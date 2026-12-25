@@ -628,6 +628,53 @@ describe("locks, private pages and history", () => {
     expect((await admin.query(api.docs.pages.children, { place: project, parentDocId: b })).rows.map((r) => r._id)).toEqual([c]);
   });
 
+  it("what was deleted before a page left its project for more readers is only for admins", async () => {
+    const w = await world();
+    const admin = asAdmin(w);
+    const member = asMember(w);
+    const docId = await withText(w, "salary list", "plan");
+    const inside = await withText(w, "salary list", "plan");
+    const foreign: PlaceInput = { kind: "project", projectId: w.foreign };
+    await admin.mutation(api.docs.pages.move, { docId, place: foreign });
+    await admin.mutation(api.docs.pages.move, { docId: inside, place: foreign, parentDocId: docId });
+    for (const id of [docId, inside]) await agentEdit(w, id, "salary list", "hello", 1);
+    await new Promise((done) => setTimeout(done, 2));
+    await admin.mutation(api.docs.pages.move, { docId, place: company, confirmWider: true });
+    for (const id of [docId, inside]) {
+      expect(JSON.stringify(await member.query(api.docs.sync.getSnapshot, { id }))).toContain("hello");
+      await expect(member.query(api.docs.sync.getSteps, { id, version: 1 })).rejects.toThrow("Reload");
+      expect(await member.query(api.docs.history.versions, { docId: id })).toEqual([]);
+      expect(await member.query(api.docs.history.changes, { docId: id })).toEqual([]);
+      expect(await admin.query(api.docs.history.versions, { docId: id })).not.toEqual([]);
+    }
+    // A move that nobody new can read keeps the history for everyone.
+    const kept = await withText(w, "one", "two");
+    await agentEdit(w, kept, "one", "three", 1);
+    await new Promise((done) => setTimeout(done, 2));
+    await admin.mutation(api.docs.pages.move, { docId: kept, place: { kind: "project", projectId: w.team } });
+    expect(await member.query(api.docs.history.versions, { docId: kept })).not.toEqual([]);
+  });
+
+  it("a move and its Undo leave the history to the team, unless somebody wrote meanwhile", async () => {
+    const w = await world();
+    const admin = asAdmin(w);
+    const member = asMember(w);
+    const team: PlaceInput = { kind: "project", projectId: w.team };
+    const foreign: PlaceInput = { kind: "project", projectId: w.foreign };
+    const wait = () => new Promise((done) => setTimeout(done, 2));
+    for (const [there, writes] of [[foreign, false], [company, false], [foreign, true]] as const) {
+      const docId = await withText(w, "one", "two");
+      await admin.mutation(api.docs.pages.move, { docId, place: team });
+      await agentEdit(w, docId, "one", "three", 1);
+      await wait();
+      await admin.mutation(api.docs.pages.move, { docId, place: there, confirmWider: true });
+      if (writes) await agentEdit(w, docId, "three", "only for them", 2);
+      await wait();
+      await admin.mutation(api.docs.pages.move, { docId, place: team, confirmWider: true });
+      expect((await member.query(api.docs.history.versions, { docId })).length > 0).toBe(!writes);
+    }
+  });
+
   it("what was deleted while a page was private or locked is not for its new readers", async () => {
     const w = await world();
     const admin = asAdmin(w);
@@ -657,49 +704,6 @@ describe("locks, private pages and history", () => {
       expect((await text(w, docId)).text).toBe("hello\nplan!");
       expect(await member.query(api.docs.history.versions, { docId })).toEqual([]);
     }
-  });
-
-  it("what was deleted in a project is not for the readers of another place, and is there again for its team", async () => {
-    const w = await world();
-    const admin = asAdmin(w);
-    const member = asMember(w);
-    const foreign: PlaceInput = { kind: "project", projectId: w.foreign };
-    const seen = async (docId: Id<"docs">) => [
-      (await member.query(api.docs.history.versions, { docId })).length > 0,
-      (await member.query(api.docs.history.changes, { docId })).length > 0,
-    ];
-    const move = async (docId: Id<"docs">, place: PlaceInput) => {
-      await new Promise((done) => setTimeout(done, 2));
-      await admin.mutation(api.docs.pages.move, { docId, place, confirmWider: true });
-    };
-    // The page itself, and one that is carried along inside it.
-    const docId = await withText(w, "salary list", "plan");
-    const inside = await withText(w, "salary list", "plan");
-    await admin.mutation(api.docs.pages.move, { docId: inside, place: company, parentDocId: docId, confirmWider: true });
-    await move(docId, foreign);
-    for (const id of [docId, inside]) await agentEdit(w, id, "salary list", "hello", 1);
-    await move(docId, company);
-    for (const id of [docId, inside]) {
-      expect(await seen(id)).toEqual([false, false]);
-      await expect(member.query(api.docs.sync.getSteps, { id, version: 1 })).rejects.toThrow("Reload");
-      expect((await admin.query(api.docs.history.versions, { docId: id })).length).toBeGreaterThan(0);
-    }
-
-    // Moved by mistake and put back: the team finds its history again.
-    const team: PlaceInput = { kind: "project", projectId: w.team };
-    const own = await withText(w, "first idea", "plan");
-    await move(own, team);
-    await agentEdit(w, own, "first idea", "second", 1);
-    expect(await seen(own)).toEqual([true, true]);
-    await move(own, company);
-    expect(await seen(own)).toEqual([false, false]);
-    await move(own, team);
-    expect(await seen(own)).toEqual([true, true]);
-
-    // Not after another project had it: that one's words are not for this team.
-    await move(own, foreign);
-    await move(own, team);
-    expect(await seen(own)).toEqual([false, false]);
   });
 
   it("what an admin wrote in their own Private is not for the page's author", async () => {

@@ -126,15 +126,11 @@ export async function loadDocForWrite(ctx: MutationCtx, auth: DocSubject, docId:
 
 /**
  * From when on the subject may see what a page used to say. A page that was
- * private, locked or in another project or client opens with its present text,
- * not with what was deleted before. Admins read every project and client.
+ * private or locked, or came to people who could not read it in its old
+ * project or client, opens with its present text, not with what was deleted before.
  */
 export function historyFrom(doc: Doc<"docs">, subject: DocSubject): number {
-  return Math.max(
-    doc.privateOf === personIdOf(subject) ? 0 : (doc.privateUntil ?? 0),
-    subject.isAdmin ? 0 : (doc.lockedUntil ?? 0),
-    subject.isAdmin || doc.sharedFrom === doc.scope ? 0 : (doc.sharedUntil ?? 0),
-  );
+  return Math.max(doc.privateOf === personIdOf(subject) ? 0 : (doc.privateUntil ?? 0), subject.isAdmin ? 0 : (doc.lockedUntil ?? 0));
 }
 
 /** The words of the page a task was made from; like any earlier text, only for who could see the page then. */

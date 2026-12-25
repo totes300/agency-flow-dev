@@ -122,7 +122,7 @@ A reviewer who had not taken part read all fixes: no blocker, high or medium, se
 ## Decisions of the owner (2026-12-25)
 
 1. **New retainer that began in the past:** months that ended before the project was made stay open until a person closes them.
-2. **A page that leaves its project or client:** what was deleted before is hidden from its readers there, admins excepted. Put back from Company, its team sees it all again.
+2. **A page that leaves its project or client for new readers:** its earlier text and settled comments are for admins only. Undo gives them back to the team unless somebody wrote on it meanwhile. A comment settled after the move stays visible. Known limit: moving a page with many pages inside, in a workspace of about 1,000 people, can fail; nothing is lost.
 3. **The leftover worksheet folder:** deleted.
 
 ## Next steps, not part of this release's changes

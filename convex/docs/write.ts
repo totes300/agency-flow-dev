@@ -657,23 +657,49 @@ export async function renameDoc(ctx: MutationCtx, auth: AuthContext, docId: Id<"
   await refreshDerived(ctx, docId);
 }
 
-/** What a page remembers when it stops being private or locked, or leaves its project or client (`historyFrom`). */
-function opened(doc: Doc<"docs">, scope: string): Partial<Doc<"docs">> {
+/** Counts who could read a page after a change but not before; asks once per pair of scopes. */
+type CountNewReaders = (before: string, after: string) => Promise<number>;
+function newReadersCounter(ctx: MutationCtx, orgId: string): CountNewReaders {
+  const known = new Map<string, Promise<number>>();
+  return (before, after) => {
+    const key = `${before}>${after}`;
+    const count = known.get(key) ?? newReaders(ctx, orgId, before, after);
+    known.set(key, count);
+    return count;
+  };
+}
+
+/** What a page remembers when it opens to people who could not read it before (`historyFrom`). */
+async function opened(ctx: MutationCtx, doc: Doc<"docs">, scope: string, count: CountNewReaders): Promise<Partial<Doc<"docs">>> {
   if (scope === doc.scope) return {};
+  // Undo of a move: back to the people who could read all of it.
+  if (doc.movedFrom?.scope === scope && !(await writtenSince(ctx, doc._id, doc.movedFrom.at))) {
+    return { lockedUntil: doc.movedFrom.lockedUntil, movedFrom: undefined };
+  }
   if (doc.scope.startsWith("private:")) {
     const owner = doc.scope.slice("private:".length) as Id<"users">;
     // After two owners nobody may see what both of them wrote.
     return { privateUntil: Date.now(), privateOf: doc.privateUntil === undefined || doc.privateOf === owner ? owner : undefined };
   }
   if (doc.scope === "admins") return { lockedUntil: Date.now() };
-  // Everybody reads Company, so nobody new comes from there; into Private or behind a lock, neither.
-  if (doc.scope === "company" || scope === "admins" || scope.startsWith("private:")) return {};
-  // After two teams neither may see what both of them wrote.
-  return { sharedUntil: Date.now(), sharedFrom: doc.sharedUntil === undefined || doc.sharedFrom === doc.scope ? doc.scope : undefined };
+  const now = Date.now();
+  const left = /^(project|client):/.test(doc.scope) ? { movedFrom: { scope: doc.scope, at: now, lockedUntil: doc.lockedUntil } } : {};
+  return (await count(doc.scope, scope)) > 0 ? { ...left, lockedUntil: now } : left;
+}
+
+/** Whether the text or the comments of a page changed from `at` on. */
+async function writtenSince(ctx: MutationCtx, docId: Id<"docs">, at: number): Promise<boolean> {
+  for (const part of ["page", "synced"] as const) {
+    if (((await bodyOf(ctx, docId, part))?.editedAt ?? 0) >= at) return true;
+  }
+  for (const state of ["open", "resolved", "deleted"] as const) {
+    if (await ctx.db.query("docThreads").withIndex("by_docId_state_lastAt", (q) => q.eq("docId", docId).eq("state", state).gte("lastAt", at)).first()) return true;
+  }
+  return false;
 }
 
 /** Rewrites root and scope of everything below `doc` after it changed place or lock. */
-async function settleBranch(ctx: MutationCtx, docId: Id<"docs">, below: Doc<"docs">[], place: DocPlace): Promise<void> {
+async function settleBranch(ctx: MutationCtx, docId: Id<"docs">, below: Doc<"docs">[], place: DocPlace, count: CountNewReaders): Promise<void> {
   const fields = placeFields(place);
   for (const page of below) {
     const parent = await ctx.db.get(page.parentDocId!);
@@ -681,7 +707,7 @@ async function settleBranch(ctx: MutationCtx, docId: Id<"docs">, below: Doc<"doc
     await ctx.db.patch(page._id, {
       ...fields,
       scope,
-      ...opened(page, scope),
+      ...(await opened(ctx, page, scope, count)),
       ...(page.rootKey === fields.rootKey ? {} : { systemKey: keyAfterMove(page) }),
     });
   }
@@ -734,9 +760,10 @@ export async function moveDoc(ctx: MutationCtx, auth: AuthContext, docId: Id<"do
 
   // In a private place a lock means nothing but is kept, for when the page comes back.
   const scope = scopeOf(rootKey, doc.adminsOnly, parent);
+  const count = newReadersCounter(ctx, auth.orgId);
   if (!confirmWider) {
     // A page inside with a lock of its own keeps it; the rest follow this page.
-    const wider = await newReaders(ctx, auth.orgId, doc.scope, scope);
+    const wider = await count(doc.scope, scope);
     if (wider > 0) return { status: "confirm", newReaders: wider, pagesInside: below.filter((d) => d.archivedAt === undefined).length };
   }
   const from: DocTarget = { place: placeOf(doc), parentDocId: doc.parentDocId, ...(await positionOf(ctx, doc)) };
@@ -746,10 +773,10 @@ export async function moveDoc(ctx: MutationCtx, auth: AuthContext, docId: Id<"do
     parentDocId: parent?._id,
     sortKey,
     scope,
-    ...opened(doc, scope),
+    ...(await opened(ctx, doc, scope, count)),
     systemKey: sameRoot ? doc.systemKey : keyAfterMove(doc),
   });
-  if (!sameRoot || scope !== doc.scope) await settleBranch(ctx, docId, below, target.place);
+  if (!sameRoot || scope !== doc.scope) await settleBranch(ctx, docId, below, target.place, count);
   return { status: "moved", from };
 }
 
@@ -772,8 +799,9 @@ export async function setAdminsOnly(ctx: MutationCtx, auth: AuthContext, docId: 
   const below = await branchBelow(ctx, doc);
   const parent = doc.parentDocId ? await ctx.db.get(doc.parentDocId) : null;
   const scope = scopeOf(doc.rootKey, adminsOnly, parent);
-  await ctx.db.patch(docId, { adminsOnly: adminsOnly || undefined, scope, ...opened(doc, scope) });
-  await settleBranch(ctx, docId, below, placeOf(doc));
+  const count = newReadersCounter(ctx, auth.orgId);
+  await ctx.db.patch(docId, { adminsOnly: adminsOnly || undefined, scope, ...(await opened(ctx, doc, scope, count)) });
+  await settleBranch(ctx, docId, below, placeOf(doc), count);
 }
 
 /** Archives a page with the pages inside it; they come back together. */

@@ -310,12 +310,12 @@ export default defineSchema({
     archivedAt: v.optional(v.number()),
     // Until when the page was private, or for admins only: what was in it before is not for its later readers.
     // `privateOf`: the one person whose private page it was, who may still see it all.
+    // `lockedUntil`: also when it last left a project or client for more readers; admins still see it all.
     privateUntil: v.optional(v.number()),
     privateOf: v.optional(v.id("users")),
     lockedUntil: v.optional(v.number()),
-    // The same for a page that left its project or client. `sharedFrom`: the scope it left; back there, its team sees it all again.
-    sharedUntil: v.optional(v.number()),
-    sharedFrom: v.optional(v.string()),
+    // The project or client scope it left last, and `lockedUntil` then: put back when it returns with nothing written since.
+    movedFrom: v.optional(v.object({ scope: v.string(), at: v.number(), lockedUntil: v.optional(v.number()) })),
     // When the call was, or when the page was made: the order under "Calls and emails".
     happenedAt: v.optional(v.number()),
     // The page whose archiving took this one along.

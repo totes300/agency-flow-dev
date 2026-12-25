@@ -656,6 +656,20 @@ describe("runs of agents on a page", () => {
     expect(await seen(w.member, locked)).toEqual([]);
   });
 
+  it("a thread open when the page opened to more people stays theirs once it is resolved; one settled before does not", async () => {
+    const w = await world();
+    const docId = await w.page({ kind: "company" });
+    const before = await start(w.admin, docId);
+    await w.admin.mutation(api.docs.comments.setResolved, { threadId: before.threadId, resolved: true });
+    const open = await start(w.member, docId);
+    vi.advanceTimersByTime(1000);
+    await w.t.run((ctx) => ctx.db.patch(docId, { lockedUntil: Date.now() }));
+    vi.advanceTimersByTime(1000);
+    await w.member.mutation(api.docs.comments.setResolved, { threadId: open.threadId, resolved: true });
+    expect((await threads(w.member, docId, "resolved")).map((t) => t.id)).toEqual([open.threadId]);
+    await w.member.mutation(api.docs.comments.setResolved, { threadId: open.threadId, resolved: false });
+  });
+
   it("one thread by its id, for who may see it", async () => {
     const w = await world();
     const { threadId } = await start(w.admin, w.docId);

@@ -3,6 +3,7 @@
 import * as React from "react"
 import { useInlineEdit } from "@/lib/hooks/use-inline-edit"
 import { toastError } from "@/lib/toast-helpers"
+import { parseAmount } from "@/lib/parse-amount"
 import { cn } from "@/lib/utils"
 import { Input } from "@/components/ui/input"
 
@@ -40,17 +41,8 @@ function blurOnSubmitOrCancel(e: React.KeyboardEvent<HTMLInputElement>) {
   }
 }
 
-// Allow only digits and a single decimal point. Anything else (letters,
-// extra dots, signs) is silently dropped before it reaches the draft.
-function sanitizeNumericInput(raw: string): string {
-  const stripped = raw.replace(/[^0-9.]/g, "")
-  const firstDot = stripped.indexOf(".")
-  if (firstDot === -1) return stripped
-  return (
-    stripped.slice(0, firstDot + 1) +
-    stripped.slice(firstDot + 1).replace(/\./g, "")
-  )
-}
+// Letters and signs never reach the draft; which mark is the decimal one is settled on save (`parseAmount`).
+const keepAmountCharacters = (raw: string) => raw.replace(/[^0-9.,]/g, "")
 
 // ─── Text ────────────────────────────────────────────────────────────────────
 
@@ -187,7 +179,7 @@ export function InlineEditableNumber({
     value,
     serialize: (v) => String(v),
     onCommit: async (draft) => {
-      const parsed = parseFloat(draft)
+      const parsed = parseAmount(draft)
       if (Number.isNaN(parsed)) return false
       // Clamp to non-negative.
       const clamped = Math.max(0, parsed)
@@ -248,7 +240,7 @@ export function InlineEditableNumber({
         }}
         onChange={(e) => {
           if (!edit.editing) edit.beginEdit()
-          edit.setDraft(sanitizeNumericInput(e.target.value))
+          edit.setDraft(keepAmountCharacters(e.target.value))
         }}
         onBlur={() => void edit.commit()}
         onKeyDown={(e) => {

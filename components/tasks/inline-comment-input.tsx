@@ -175,14 +175,16 @@ export function InlineCommentInput({
         class: "inline-comment-editor tiptap-content focus:outline-none",
       },
       handleKeyDown: (_view, event) => {
-        if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.isComposing) {
+        if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
           // Read the editor through a ref: this closure is captured at editor
           // CREATION time, when the `editor` state variable is still null —
           // reading it directly makes this branch silently swallow Enter.
           const ed = editorRef.current
           if (!ed) return false
           if (mentionOpenRef.current) return false
-          if (ed.isActive("listItem") || ed.isActive("taskItem") || ed.isActive("codeBlock")) {
+          // In a list or code Enter makes a new line; with Cmd or Ctrl it sends from there too.
+          const always = event.metaKey || event.ctrlKey
+          if (!always && (ed.isActive("listItem") || ed.isActive("taskItem") || ed.isActive("codeBlock"))) {
             return false
           }
           event.preventDefault()

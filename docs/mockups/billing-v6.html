@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Billing: clickable mockup v6</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:oklch(.248 .002 90);--mute:oklch(.53 .0084 80.71);--faint:oklch(.6 .006 80);
+  --line:oklch(.94 0 0);--border:oklch(.922 0 0);--wash:oklch(.98 .002 247.84);--group:oklch(.978 .001 286);
+  --side:oklch(.967 .001 286.375);--side-on:oklch(.928 .003 286.3);
+  --blue:oklch(.604 .161 252.33);--blue-h:oklch(.56 .165 252.33);--red:oklch(.55 .22 27.325);--amber:oklch(.53 .11 65);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:13px/20px Inter,system-ui,sans-serif;color:var(--ink);background:var(--side);-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+h1,h2,h3,p,dl,dd,ul{margin:0}
+.m{color:var(--mute)}.f{color:var(--faint)}.r{text-align:right}.red{color:var(--red)}.amber{color:var(--amber)}.b{font-weight:500}.sp{flex:1}
+.r,.fig dd,.big,.kv dd,.tl,.total,.d{font-variant-numeric:tabular-nums}a{color:inherit;text-decoration:none}
+.only-m{display:none!important}.mob{display:none}.use,.mob{font-variant-numeric:tabular-nums}
+
+/* shell */
+.shell{display:grid;grid-template-columns:214px minmax(0,1fr);height:100vh;height:100dvh}
+.side{padding:18px 12px;overflow:auto;background:var(--side)}
+.org{display:flex;gap:9px;align-items:center;padding:0 8px 14px}
+.org i{width:26px;height:26px;border-radius:7px;background:#1c1c1c;flex:none}
+.org b{display:block;font-weight:500;line-height:16px}.org span{font-size:11px;line-height:14px;color:var(--mute);display:block}
+.side h6{margin:16px 8px 4px;font-size:11px;font-weight:400;color:var(--mute)}
+.nav{display:flex;align-items:center;gap:9px;width:100%;height:28px;padding:0 8px;border-radius:7px;text-align:left}
+.nav:hover,.nav.on{background:var(--side-on)}
+.nav em{margin-left:auto;font-style:normal;font-size:11px;font-weight:500;color:var(--red);background:oklch(.577 .245 27.325/.1);border-radius:9px;padding:0 6px;line-height:18px}
+.panel{margin:7px 7px 7px 0;background:#fff;border:1px solid var(--border);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+.top{height:41px;flex:none;display:flex;align-items:center;gap:8px;padding:0 20px;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden}
+.top button:hover{color:var(--ink)}.top .sep{color:var(--faint)}
+.body{flex:1;overflow:auto;min-height:0}
+
+/* controls */
+.bar{display:flex;align-items:center;gap:6px;height:42px;padding:0 14px 0 12px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff;z-index:3}
+.pill{height:26px;padding:0 11px;border-radius:13px;border:1px solid var(--border);color:var(--mute);white-space:nowrap}
+.pill:hover{color:var(--ink)}.pill.on{background:oklch(.95 0 0);border-color:transparent;color:var(--ink);font-weight:500}
+.pill span{margin-left:5px;color:var(--mute);font-weight:400}
+.filters{display:flex;gap:20px;padding:12px 20px 8px;overflow-x:auto}
+.filters button{color:var(--mute);white-space:nowrap;height:24px}.filters button:hover,.filters .on{color:var(--ink)}.filters .on{font-weight:500}
+.filters span{margin-left:4px;color:var(--mute);font-weight:400}
+.search{height:28px;width:260px;border:1px solid var(--border);border-radius:7px;padding:0 10px;outline-offset:0}
+.search::placeholder{color:var(--mute)}
+.btn{height:28px;padding:0 11px;border-radius:7px;border:1px solid var(--border);background:#fff;font-weight:500;white-space:nowrap;box-shadow:0 1px 2px rgb(0 0 0/.05)}
+.btn:hover{background:var(--wash)}
+.btn.p{background:var(--blue);border-color:var(--blue);color:#fff}.btn.p:hover{background:var(--blue-h)}
+.btn.d{background:var(--red);border-color:var(--red);color:#fff}
+.btn.w{width:100%;height:34px}
+.dots{width:28px;height:28px;border-radius:7px;display:inline-grid;place-items:center;color:var(--mute)}
+.dots:hover{background:oklch(.95 0 0);color:var(--ink)}.dots:disabled{opacity:.35;pointer-events:none}
+.row-act{min-width:104px}
+.tag{display:inline-flex;vertical-align:middle;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:5px;font-size:12px;white-space:nowrap}
+.tag:before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor}
+.tag.blue{background:oklch(.95 .025 252);color:oklch(.5 .16 252)}
+.tag.amber{background:oklch(.96 .035 80);color:var(--amber)}
+.tag.red{background:oklch(.955 .025 25);color:oklch(.53 .2 27)}
+.tag.green{background:oklch(.955 .035 155);color:oklch(.47 .11 155)}
+.tag.grey{background:oklch(.96 0 0);color:var(--mute)}
+
+/* figures */
+.figs{display:flex;flex-wrap:wrap;padding:18px 20px 22px}.fig{width:208px;padding-left:20px;border-left:1px solid var(--line)}.fig:first-child{padding-left:0;border:0}.four .fig{flex:1;width:auto;min-width:0}
+.fig dt{color:var(--mute)}.fig dd{font-size:22px;line-height:30px;font-weight:600;letter-spacing:-.015em;margin-top:2px}
+.fig small{display:block;font-size:12px;line-height:18px;color:var(--mute)}.fig small.red{color:var(--red)}
+
+/* tables */
+table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed}
+th{height:32px;padding:0 10px;font-size:12px;font-weight:400;color:var(--mute);text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+td{height:41px;padding:0 10px;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+th.r,td.r{text-align:right}
+th:first-child,td:first-child{padding-left:20px}th:last-child,td:last-child{padding-right:14px}
+tr.go{cursor:pointer}tr.go:hover td{background:var(--wash)}
+tr.g td{height:33px;background:var(--group);font-weight:500}
+.hubt tr.g td{position:sticky;top:42px;z-index:2}
+tr.g i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:9px;vertical-align:0}
+tr.g span{color:var(--mute);font-weight:400;margin-left:6px}
+td .c{color:var(--mute);margin-left:8px}td .c.red{color:var(--red)}
+td.act{overflow:visible;text-overflow:clip}
+.foot{padding:14px 20px 30px;color:var(--mute);font-size:12px}
+.empty{padding:80px 20px;text-align:center;color:var(--mute)}.empty b{display:block;color:var(--ink);font-weight:500}.empty .btn{margin-top:14px;color:var(--ink)}
+
+/* review + invoice */
+.split{display:grid;grid-template-columns:minmax(0,1fr) 320px;min-height:100%}
+.main{padding:26px 32px 60px 20px;min-width:0}
+.rail{border-left:1px solid var(--line);padding:26px 24px}
+.rail>div{position:sticky;top:26px}
+.title{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.title h1{font-size:18px;line-height:26px;font-weight:600;letter-spacing:-.01em}
+.sub{color:var(--mute);margin-top:2px}
+.big{font-size:28px;line-height:36px;font-weight:600;letter-spacing:-.01em;margin:2px 0 14px}
+.kv{border-top:1px solid var(--line);padding:9px 0 12px}
+.kv div,.tl li{display:flex;justify-content:space-between;gap:16px;padding:4px 0}
+.kv dt,.tl li>span:first-child{color:var(--mute)}
+.kv .tot,.kv .tot dt{color:var(--ink);font-weight:500}.kv .tot{border-top:1px solid var(--line);margin-top:4px;padding-top:8px}
+.hint{color:var(--mute);font-size:12px;line-height:18px;margin-top:10px}
+.between{display:flex;align-items:center;justify-content:space-between}
+.sec{margin-top:24px}.sec h3{font-size:12px;font-weight:500;color:var(--mute);margin-bottom:5px}
+.tl{list-style:none;padding:0}
+.bal{table-layout:auto}.bal th,.bal td{height:27px;border:0;padding:0!important;font-size:13px}.bal th{font-size:12px;height:22px}.bal td:first-child{color:var(--mute)}
+.link{display:flex;align-items:center;gap:8px;width:calc(100% + 16px);margin:0 -8px;height:30px;padding:0 8px;border-radius:7px;text-align:left}
+.link:hover{background:var(--wash)}.link svg{width:15px;height:15px;color:var(--mute)}.link span{margin-left:auto;color:var(--mute);font-size:12px}
+.tools{display:flex;align-items:center;gap:6px;margin-top:18px}
+.ent{margin-top:10px;border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.ent td{height:36px}.ent td:first-child{padding-left:14px}.ent tr:last-child td{border-bottom:0}
+.mv{color:var(--mute);opacity:0;font-size:12px}tr:hover .mv,.mv:focus-visible{opacity:1}.mv:hover{color:var(--ink)}
+.moved td{color:var(--mute)}.moved .mv{opacity:1;color:var(--ink)}
+.footbar{display:none}
+
+/* invoice document */
+.sheet .main{background:oklch(.972 .001 286);padding:32px}
+.doc{background:#fff;border:1px solid var(--border);border-radius:8px;padding:40px 44px 48px;max-width:720px;margin:0 auto;box-shadow:0 1px 2px rgb(0 0 0/.04),0 8px 24px rgb(0 0 0/.05)}
+.doc small{display:block;font-size:12px;line-height:18px;color:var(--mute)}.doc td{height:auto;padding-top:11px;padding-bottom:11px;vertical-align:top}
+.doc header{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.doc header b{font-size:20px;line-height:28px;font-weight:600;letter-spacing:-.01em}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:32px;margin:26px 0}
+.cols h4{margin:0 0 4px;font-size:12px;font-weight:400;color:var(--mute)}
+.doc th:first-child,.doc td:first-child{padding-left:0}.doc th:last-child,.doc td:last-child{padding-right:0}
+.total{display:flex;justify-content:flex-end;gap:48px;font-weight:600;font-size:15px;padding-top:14px}
+
+/* project */
+.ph{padding:14px 20px 0}.ph h1{font-size:15px;font-weight:600;display:inline;margin-right:10px}
+.tabs{display:flex;gap:6px;padding:12px 20px;border-bottom:1px solid var(--line);overflow-x:auto}
+.pj{display:grid;grid-template-columns:minmax(0,1fr) 270px;min-height:calc(100% - 85px)}
+.pj aside{border-left:1px solid var(--line);padding:20px}
+.pj aside h3{font-size:12px;font-weight:500;color:var(--mute);margin-bottom:6px}
+.pj aside section+section{margin-top:20px;padding-top:18px;border-top:1px solid var(--line)}
+.pjt td{height:39px}
+.h2{font-size:13px;font-weight:600;padding:4px 20px 8px}
+.pnav{display:flex;align-items:center;gap:2px;padding:16px 20px 0 13px}.pnav h2{font-size:16px;font-weight:600;letter-spacing:-.01em;margin:0 8px 0 5px}
+
+/* overlays */
+.menu{position:fixed;z-index:20;min-width:200px;background:#fff;border:1px solid var(--border);border-radius:9px;padding:4px;box-shadow:0 8px 24px rgb(0 0 0/.09)}
+.menu button{display:flex;gap:16px;justify-content:space-between;align-items:center;width:100%;min-height:30px;padding:0 9px;border-radius:6px;text-align:left}
+.menu button:hover,.menu button:focus-visible{background:var(--wash)}.menu button[aria-disabled]{color:var(--faint);cursor:default;background:none}.menu small{font-size:12px;color:var(--mute)}
+.toast{position:fixed;right:24px;bottom:24px;z-index:30;display:flex;gap:16px;align-items:center;background:#fff;border:1px solid var(--border);border-radius:10px;padding:9px 10px 9px 16px;min-height:46px;box-shadow:0 8px 24px rgb(0 0 0/.1)}
+dialog{border:1px solid var(--border);border-radius:12px;padding:20px;width:400px;max-width:calc(100vw - 32px);box-shadow:0 16px 48px rgb(0 0 0/.16);color:var(--ink)}
+dialog::backdrop{background:rgb(0 0 0/.2)}
+dialog h2{font-size:15px;line-height:22px;font-weight:600}dialog p{color:var(--mute);margin-top:4px}
+dialog label{display:block;margin-top:14px;font-weight:500}dialog input{display:block;width:100%;height:34px;margin-top:5px;padding:0 10px;border:1px solid var(--border);border-radius:7px;font-weight:400;background:#fff}
+dialog .err{color:var(--red);font-size:12px;min-height:18px;margin-top:6px}
+.actions .mvb{margin-right:auto}.actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}.actions .btn{height:32px}
+
+@media(hover:none){.mv{opacity:1}}
+@media(max-width:1180px) and (min-width:781px){.split{grid-template-columns:minmax(0,1fr) 280px}.main{padding-right:20px}.rail{padding:26px 18px}.hide-t{display:none}}
+@media(max-width:1180px) and (min-width:781px){.shell{grid-template-columns:minmax(0,1fr)}.side{display:none}.panel{margin:0;border:0;border-radius:0}}
+@media(max-width:1000px) and (min-width:781px){.hubt tr.go td{height:54px}.hubt td .c{display:block;margin-left:0}
+  .hubt col:nth-child(1){width:21%!important}.hubt col:nth-child(2){width:22%!important}.hubt col:nth-child(3){width:16%!important}.hubt col:nth-child(4){width:13%!important}.hubt col:nth-child(5){width:11%!important}.hubt col:nth-child(6){width:17%!important}}
+@media(max-width:1000px) and (min-width:781px){.hubt.rett col:nth-child(1){width:21%!important}.hubt.rett col:nth-child(2){width:22%!important}.hubt.rett col:nth-child(3){width:20%!important}.hubt.rett col:nth-child(4){width:11%!important}.hubt.rett col:nth-child(5){width:14%!important}.hubt.rett col:nth-child(6){width:12%!important}}
+@media(max-width:1180px){.dots.only-m{display:inline-grid!important}
+  .shell.open .side{display:block;position:fixed;inset:41px 0 0 0;width:auto;z-index:10}.shell.open .nav{height:40px}}
+@media(max-width:780px){
+  body{font-size:14px}
+  .shell{grid-template-columns:minmax(0,1fr)}.side{display:none}.panel{margin:0;border:0;border-radius:0}
+  .top{padding:0 16px 0 8px}.top .crumb0{display:none}
+  .bar{height:auto;padding:10px 16px;flex-wrap:wrap}.bar .sp{display:none}.search{width:100%;height:38px;order:3;font-size:16px}
+  .pill{height:34px;padding:0 14px;border-radius:17px}.filters{padding:10px 16px;gap:22px}.filters button{height:34px}
+  .figs{display:grid;grid-template-columns:1fr 1fr;gap:14px 16px;padding:16px}.fig{width:auto;padding:0!important;border:0}.row-act{min-width:0}.fig:first-child:nth-last-child(odd){grid-column:1/-1}
+  .btn{height:36px}.btn.w{height:42px}.dots{width:36px;height:36px}
+  colgroup,thead{display:none}table,tbody{display:block}
+  .hubt tr.g td{top:0;position:static}
+  tr{display:grid;border-bottom:1px solid var(--line);padding:11px 16px;column-gap:12px;row-gap:3px;align-items:center;grid-template-columns:minmax(0,1fr) auto}
+  tr.g{display:block;padding:0}tr.g td{display:block;height:auto;padding:7px 16px!important;border:0}
+  td,.ent td,.pjt td{display:block;height:auto;border:0;padding:0!important}
+  tr.go:hover td{background:none}
+  td .cl{display:block;margin-left:0}
+  .hubt .hrs,.x-m{display:none}
+  .hubt tr.go{grid-template-areas:"who amt" "type act" "per act"}.hubt .type{grid-area:type}.mob{display:block}.hubt .who{grid-area:who}.hubt .per{grid-area:per}.hubt .amt{grid-area:amt;align-self:start}.hubt .act{grid-area:act}
+  .invt tr{grid-template-columns:minmax(0,1fr) auto 36px;grid-template-areas:"who amt act" "no st act" "per st act"}
+  .invt .no{grid-area:no;color:var(--mute)}.invt .who{grid-area:who}.invt .per{grid-area:per;color:var(--mute)}.invt .st{grid-area:st;text-align:right}.invt .amt{grid-area:amt}.invt .act{grid-area:act}
+  .pjt tr{grid-template-areas:"mo amt" "hrs act" "st act"}.pjt .mo{grid-area:mo}.pjt .amt{grid-area:amt}.pjt .hrs{grid-area:hrs;text-align:left}.pjt .st{grid-area:st}.pjt .act{grid-area:act}.pjt .men,.pjt .x-m,.hubt .x-m{display:none}
+  .taskt tr{grid-template-columns:minmax(0,1fr) auto auto}
+  .split,.pj{grid-template-columns:minmax(0,1fr);min-height:0}
+  .main{padding:18px 16px 20px;min-width:0}.rail{border:0;padding:0 16px 24px}.rail>div{position:static}
+  .rev .main{display:contents}.rev{padding-bottom:78px}.rev .head{order:1;padding:18px 16px 0}.rev .rail,.rev .rail>div{display:contents}.rev .rail>div>*{order:2;margin-left:16px;margin-right:16px}.rev .rail>div>p:first-child{margin-top:14px}.rev .work{order:3;margin-top:4px;padding:0 16px 20px;min-width:0}.rev .rail>div>.more{order:4;margin-bottom:24px}
+  .more .sec:first-child{margin-top:4px}
+  .inv{padding-bottom:78px}
+  .ent tr{padding:9px 12px;grid-template-columns:56px minmax(0,1fr) auto;grid-template-areas:"d n h" "d p mv"}
+  .ent tr.g{padding:0}.ent .g td{display:inline-block}.ent tr.g{display:flex;justify-content:space-between;background:var(--group)}
+  .ent .d{grid-area:d;color:var(--mute);align-self:start}.ent .n{grid-area:n;white-space:normal}.ent .p{grid-area:p}.ent .h{grid-area:h}.ent .a{grid-area:mv}
+  .mv{opacity:1;min-height:30px;padding:0 0 0 12px;font-size:13px}
+  .bal{display:table}.bal thead{display:table-header-group}.bal tbody{display:table-row-group}.bal tr{display:table-row}.bal td{display:table-cell;height:30px}
+  .footbar{display:block;position:fixed;inset:auto 0 0 0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--line);z-index:4}
+  .cta{display:none}
+  .sheet .main{background:none;padding:18px 16px 20px}.doc{padding:20px 16px;box-shadow:none}.doc td{padding:0!important}.cols{gap:16px;margin:20px 0}.doc header b{font-size:16px}
+  .doc tr{padding:10px 0;grid-template-areas:"a n" "q n"}.doc .a{grid-area:a;white-space:normal}.doc .q1{display:none}.doc .only-m{display:inline!important;white-space:pre}.doc .q{grid-area:q;display:block;color:var(--mute);text-align:left}.doc .n{grid-area:n}
+  .pj aside{border-left:0;border-top:1px solid var(--line);padding:18px 16px}
+  .ph{padding:14px 16px 0}.tabs{padding:12px 16px}.pnav{padding:12px 16px 0 6px}.h2{padding:6px 16px}.foot{padding:14px 16px 28px}
+  .link{height:40px}.toast{left:16px;right:16px;bottom:88px;justify-content:space-between}.menu button{min-height:42px}
+}
+@media(prefers-reduced-motion:no-preference){.toast{animation:in .16s ease-out}@keyframes in{from{opacity:0;transform:translateY(6px)}}}
+@media print{.side,.top,.rail,.toast,.footbar,.menu,.mv,.tools .btn,.more{display:none!important}.shell,.panel,.body{display:block;height:auto;overflow:visible;border:0;margin:0}body{background:#fff}.split{display:block}.doc{border:0;padding:0}}
+</style>
+</head>
+<body>
+<div class="shell" id="shell">
+  <nav class="side" id="side"></nav>
+  <main class="panel"><div class="top" id="top"></div><div class="body" id="body"></div></main>
+</div>
+<dialog id="dialog"></dialog>
+<div id="over"></div>
+<script>
+/* Billing v6, clickable mockup. Amounts are dev demo data; client names are stand-ins.
+   Period rules follow the backend: an open entry belongs to the first period, at or after its own,
+   that has no live close. Nothing stores a second copy of the hours or of an amount.
+   Not in the backend yet: the automatic close (5th of the next month) and an editable paid date. */
+const I={
+ inbox:'<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/>',
+ grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+ target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/>',check:'<rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
+ users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 20a6.5 6.5 0 0 0-2-4.7"/>',
+ box:'<path d="M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/>',cal:'<rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+ bill:'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9.5 8h5M9.5 12h5"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+ dots:'<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',down:'<path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 20h14"/>',file:'<path d="M6 3h8l4 4v14H6zM14 3v4h4"/>',
+ l:'<path d="m15 18-6-6 6-6"/>',rr:'<path d="m9 18 6-6-6-6"/>',menu:'<path d="M4 7h16M4 12h16M4 17h16"/>'};
+const ic=n=>`<svg viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+const el=id=>document.getElementById(id),sum=a=>a.reduce((x,y)=>x+y,0);
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
+const M='January February March April May June July August September October November December'.split(' ');
+const TODAY='2026-12-24',NOW=11; // months are counted from January 2026
+const hm=m=>{const h=Math.floor(m/60),r=m%60;return h?r?`${h}h ${r}m`:h+'h':r?r+'m':'0h'}; // same as formatHoursShort in lib/format.ts
+const sgn=m=>m<0?'−'+hm(-m):m>0?'+'+hm(m):'0h';
+const iso=(n,d)=>new Date(Date.UTC(2026,n,d)).toISOString().slice(0,10);
+const date=(s,y)=>new Date(s+'T00:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:y?'numeric':undefined,timeZone:'UTC'});
+const plus=(s,n)=>new Date(Date.parse(s)+864e5*n).toISOString().slice(0,10);
+const abs=s=>(+s.slice(0,4)-2026)*12+ +s.slice(5,7)-1;
+const demo=new URLSearchParams(location.search).get('demo');
+
+/* ── projects ── */
+const P={
+ ongoing:{n:'Ongoing',c:'Pragmatico',t:'Time & materials',rate:100,task:'Shop maintenance',h:{3:630,4:375,6:270,7:240}},
+ growth:{n:'Growth retainer',c:'Halden Studio',t:'3-month rollover retainer',rate:120,inc:480,len:3,from:1,task:'Cycle work',h:{1:660,2:600,3:600,10:540,11:480}},
+ arlow:{n:'Arlow monthly retainer',c:'Arlow',t:'Monthly retainer',rate:80,inc:600,fee:1000,task:'Website updates',h:{3:525,4:840,5:1240,6:45,7:60,9:240,11:420}},
+ shop:{n:'Shopify support',c:'Northwind Coffee',t:'Time & materials',rate:150,task:'Hourly engagement',h:{}},
+ seo:{n:'SEO retainer',c:'Fjord Outdoor',t:'3-month rollover retainer',rate:120,inc:480,len:3,from:1,task:'SEO work',h:{1:720,2:750,3:750,10:360,11:180}},
+ web:{n:'Website redesign',c:'Lumen Dental',t:'Fixed fee',fixed:1},
+ sup:{n:'Support retainer',c:'Brightside',t:'Monthly retainer',rate:100,inc:480,from:3,task:'Support',h:{3:720,11:510}}};
+if(demo==='edge'){P.ongoing.cur='EUR';P.growth.rate=null}
+if(demo==='empty')for(const p of Object.values(P))p.h={};
+if(demo==='scale')for(let i=1;i<=55;i++)P['x'+i]={...P.ongoing,n:'Support contract '+i,c:'Studio '+i};
+
+let eid=0,nextNo=3,nextId=10,search='',filter='all',month=NOW;
+const NOTES=['Product page fixes','Checkout review','Menu and footer updates','','Image compression'];
+for(const p of Object.values(P)){
+  p.len||=1;p.from??=0;p.periods=[];p.e=[];
+  if(!p.fixed)for(let n=p.from;n<=NOW;n+=p.len)p.periods.push({n,len:p.len,close:null});
+  for(const[k,min]of Object.entries(p.h||{})){let left=min,j=0;const step=p.len>1?60:150;
+    while(left>0){const m=p.len>1&&j===0&&left%60===0&&left>600?120:Math.min(step,left);
+      p.e.push({id:++eid,day:iso(+k,3+j*2),m,by:p===P.growth||j%3!==2?'Adam Toth':'Eszter Nagy',task:p.task,note:p.len>1?(+k===1&&j<2?'Theme cleanup and QA':''):NOTES[j%5]});left-=m;j++}}
+}
+if(demo!=='empty'){for(let j=0;j<4;j++)P.shop.e.push({id:++eid,day:iso(3,3+j*3),m:j<3?150:90,by:'Adam Toth',task:'Hourly engagement',note:NOTES[j]});
+  P.shop.e.push({id:++eid,day:iso(3,20),m:120,by:'Eszter Nagy',task:'Internal QA',rate:100,note:'Release check'})}
+
+/* ── periods ── */
+const last=q=>q.n+q.len-1,yr=n=>2026+Math.floor(n/12),mon=n=>M[(n+12)%12];
+const pname=(q,short)=>{const f=n=>short?mon(n).slice(0,3):mon(n);return q.len===1?`${f(q.n)} ${yr(q.n)}`:yr(q.n)===yr(last(q))?`${f(q.n)} – ${f(last(q))} ${yr(q.n)}`:`${f(q.n)} ${yr(q.n)} – ${f(last(q))} ${yr(last(q))}`};
+const say=q=>q.len===1?mon(q.n):`${mon(q.n).slice(0,3)} – ${mon(last(q)).slice(0,3)}`;
+const elapsed=q=>last(q)<NOW;
+const natural=(k,e)=>P[k].periods.find(q=>q.n<=abs(e.day)&&last(q)>=abs(e.day));
+const nextOpen=(k,q)=>P[k].periods.find(x=>x.n>q.n&&!x.close);
+const home=(k,e)=>{if(e.lock!=null)return P[k].periods.find(q=>q.n===e.lock);const s=e.skip!=null?e.skip+1:abs(e.day);return P[k].periods.find(q=>last(q)>=s&&!q.close)};
+const rowsOf=(k,q)=>P[k].e.filter(e=>home(k,e)===q).sort((a,b)=>a.day.localeCompare(b.day));
+const movedOut=(k,q)=>P[k].e.filter(e=>e.skip!=null&&natural(k,e)===q&&home(k,e)!==q);
+const round=n=>Math.round(n*100)/100;
+/* The only place that turns minutes into money. */
+function value(k,q){
+  const p=P[k],rows=rowsOf(k,q),min=sum(rows.map(e=>e.m)),inc=p.inc?p.inc*p.len:0,noRate=!Number.isFinite(p.rate);
+  if(p.inc){const over=Math.max(0,min-inc),amt=over?noRate?null:round(over*p.rate/60):0;
+    return{k,q,rows,min,inc,over,amt,lines:over?[[`Overage<small>${hm(min)} used, ${hm(inc)} included</small>`,over,p.rate,amt]]:[]}}
+  const g=new Map();for(const e of rows){const r=e.rate??p.rate,x=g.get(e.task+r)||[e.task,0,r,0];x[1]+=e.m;x[3]=r==null?null:round(x[1]*r/60);g.set(e.task+r,x)}
+  const lines=[...g.values()];return{k,q,rows,min,inc,over:min,amt:lines.some(l=>l[3]==null)?null:sum(lines.map(l=>l[3])),lines}}
+/* Oldest first: periods with nothing to invoice close on their own until one needs a decision. */
+function autoClose(k,first){for(const q of P[k].periods){
+  if(q.close)continue;if(!elapsed(q))break;const v=value(k,q);
+  if(v.amt!==0||q.hold)break;if(!P[k].inc&&!v.rows.length)continue;
+  settle(k,q,{auto:true,on:first?iso(last(q)+1,5):TODAY})}}
+function settle(k,q,close){for(const e of rowsOf(k,q))e.lock=q.n;q.close=close;q.hold=false}
+function unsettle(k,q){for(const e of P[k].e)if(e.lock===q.n)delete e.lock;q.close=null}
+const queue=k=>P[k].periods.filter(q=>!q.close&&elapsed(q)).map(q=>value(k,q)).filter(v=>v.amt!==0||v.q.hold);
+const projects=()=>Object.keys(P).filter(k=>queue(k).length);
+
+/* ── invoices ── */
+const INV=[];
+if(demo!=='empty'){
+  const add=(id,no,k,st,iss)=>{const q=P[k].periods.find(q=>q.n<=3&&last(q)>=3),v=value(k,q);INV.push({id,no,k,st,q,per:pname(q,1),iss,due:iss&&plus(iss,30),amt:v.amt,min:v.min,lines:v.lines,rows:v.rows.map(e=>({...e}))});return q};
+  settle('shop',add(1,'INV-002','shop','inv','2026-10-25'),{inv:1,on:'2026-10-25'});
+  INV.push({id:2,k:'web',st:'draft',per:'Fixed fee',amt:5000,lines:[['Website redesign',null,null,5000]],rows:[]});
+  settle('seo',add(3,null,'seo','draft'),{inv:3,on:'2026-10-25'});
+  settle('sup',add(4,null,'sup','draft'),{inv:4,on:'2026-10-25'});
+  INV.push({...INV[3],id:5,no:'INV-001',st:'void',iss:'2026-10-17',due:'2026-11-16'});
+}
+for(const k in P)autoClose(k,true);
+const state=i=>i.st==='inv'&&i.due<TODAY?'past':i.st;
+const inv=id=>INV.find(i=>i.id==id),by=s=>INV.filter(i=>state(i)===s);
+const late=i=>Math.round((Date.parse(TODAY)-Date.parse(i.due))/864e5)+' days late';
+const ST={past:['Past due','red'],draft:['Draft','amber'],inv:['Invoiced','blue'],paid:['Paid','green'],void:['Void','grey'],ready:['Ready to invoice','blue'],none:['Nothing to invoice','grey'],rate:['Missing rate','amber']};
+const tag=s=>`<span class="tag ${ST[s][1]}">${ST[s][0]}</span>`;
+const vstate=v=>v.amt==null?'rate':v.amt?'ready':'none';
+const money=(n,k)=>n==null?'—':n.toLocaleString('en-US',{style:'currency',currency:P[k]?.cur||'USD'});
+/* One total per currency, never added together. */
+function total(a){const g=new Map();for(const x of a)if(x.amt!=null){const c=P[x.k].cur||'USD',t=g.get(c)||{k:x.k,n:0};t.n+=Math.round(x.amt*100);g.set(c,t)}
+  return[...g.values()].filter(t=>t.n).map(t=>money(t.n/100,t.k))}
+const todo=()=>by('past').length+projects().length+by('draft').length;
+
+/* ── pieces ── */
+const usage=(min,inc)=>`<span class="${min?'':'m'}">${hm(min)}</span>${inc?`<span class="m"> / ${hm(inc)}</span>`:''}`;
+const billed=i=>sum(i.lines.map(l=>l[1]||0));
+const act=(a,l,c='')=>`<button class="btn ${c}" data-a="${a}">${l}</button>`;
+const dots=(a,l)=>`<button class="dots" data-menu="${a}" aria-label="Actions for ${esc(l)}">${ic('dots')}</button>`;
+const who=(k,h)=>`<a class="b" href="#${h}">${P[k].n}</a><span class="c cl">${P[k].c}</span>`;
+const fig=(l,v,s,red)=>v.length?`<div class="fig"><dt>${l}</dt><dd>${v.join('<br>')}</dd>${s?`<small class="${red?'red':''}">${s}</small>`:''}</div>`:'';
+const li=(a,b)=>`<li><span>${a}</span><span>${b}</span></li>`;
+const crumb=(...a)=>a.map((x,i)=>Array.isArray(x)?`<button class="m ${a.length>2&&!i?'crumb0':''}" data-go="${x[1]}">${x[0]}</button>`+`<span class="sep ${a.length>2&&!i?'crumb0':''}">/</span>`:`<span class="b">${x}</span>`).join('');
+const files=k=>`<div class="sec"><h3>Files</h3><button class="link" data-a="print">${ic('file')}Period report<span>PDF</span></button><button class="link" data-a="csv:${k}">${ic('down')}Worksheet<span>CSV</span></button></div>`;
+const hit=(k,no)=>[P[k].n,P[k].c,no||''].join(' ').toLowerCase().includes(search.trim().toLowerCase());
+const nothing=`<div class="empty"><b>No matching results</b>Try another project, client or invoice number.<br>${act('clear','Clear search')}</div>`;
+
+function figures(keys,list){
+  const all=keys.flatMap(queue),now=keys.map(k=>queue(k)[0]).filter(Boolean),d=list.filter(i=>i.st==='draft'),o=list.filter(i=>i.st==='inv'),late=o.filter(i=>state(i)==='past').length,un=all.filter(v=>v.amt==null).length,rd=total(now);
+  const f=fig('Unbilled',total(all),[rd.length?rd.join(' and ')+' ready now':'',un?`${un} period${un>1?'s':''} without a rate not included`:'',keys.some(k=>P[k].inc)?'Retainer fees not included':''].filter(Boolean).join('<br>'))
+   +fig('Drafts',total(d),d.length+' to issue')+fig('Unpaid invoices',total(o),late?`${late} past due`:'None past due',late);
+  return f&&`<dl class="figs">${f}</dl>`}
+
+/* ── hub ── */
+function hub(tab){
+  const bar=`<div class="bar"><button class="pill ${tab==='todo'?'on':''}" data-go="billing">To do<span>${todo()}</span></button><button class="pill ${tab==='inv'?'on':''}" data-go="invoices">Invoices<span>${INV.length}</span></button><button class="pill ${tab==='ret'?'on':''}" data-go="retainers">Retainers<span>${Object.values(P).filter(p=>p.inc).length}</span></button><div class="sp"></div><input class="search" id="q" type="search" placeholder="Search project, client or invoice" aria-label="Search project, client or invoice" value="${esc(search)}"></div>`;
+  return[`<span class="b">Billing</span>`,bar+(tab==='todo'?work():tab==='ret'?retainers():invoices())]}
+function work(){
+  const keys=Object.keys(P).filter(k=>hit(k)),list=INV.filter(i=>hit(i.k,i.no)),v=keys.map(k=>queue(k)[0]).filter(Boolean);
+  const grp=(c,l,a)=>a.length?`<tr class="g"><td colspan="6"><i style="background:${c}"></i>${l}<span>${a.length}</span></td></tr>${a.join('')}`:'';
+  const tr=(go,k,per,note,red,inc,min,amt,a)=>`<tr class="go" data-go="${go}"><td class="who">${who(k,go)}</td><td class="type">${P[k].t}</td><td class="per">${per}${note?`<span class="c ${red}">${note}</span>`:''}${min?`<span class="mob">${usage(min,inc)}</span>`:''}</td><td class="use x-m">${min==null?'':usage(min,inc)}</td><td class="r b amt">${amt}</td><td class="r act">${a}</td></tr>`;
+  const per=(x,s)=>{const n=queue(x.k).length-1,p=P[x.k];return tr('review/'+x.k,x.k,pname(x.q,1),n?`+${n} period${n>1?'s':''}`:'','',x.inc,x.min,x.amt==null?'<span class="amber">No rate</span>':money(x.amt,x.k),s==='rate'?act('rate:'+x.k,'Set rate','row-act'):act('go:review/'+x.k,'Review','row-act'))};
+  const iv=i=>{const p=P[i.k],pd=state(i)==='past';return tr('invoice/'+i.id,i.k,p.fixed?'':i.per,pd?late(i):'','red',p.inc?p.inc*p.len:0,billed(i)?i.min:null,money(i.amt,i.k),pd?act('paid:'+i.id,'Mark as paid','row-act'):act('go:invoice/'+i.id,'Open draft','row-act'))};
+  const pick=s=>v.filter(x=>vstate(x)===s).map(x=>per(x,s)),of=s=>list.filter(i=>state(i)===s).map(iv);
+  const rows=grp('var(--red)','Past due',of('past'))+grp('oklch(.62 .15 55)','Missing rate',pick('rate'))+grp('var(--blue)','Ready to invoice',pick('ready'))+grp('var(--faint)','Nothing to invoice',pick('none'))+grp('oklch(.78 .14 80)','Drafts',of('draft'));
+  if(!rows)return search?nothing:`<div class="empty"><b>All caught up</b>December can be reviewed from January 1.</div>`;
+  return figures(keys,list)+`<table class="hubt"><colgroup><col style="width:28%"><col style="width:18%"><col style="width:18%"><col style="width:12%"><col style="width:11%"><col style="width:13%"></colgroup><thead><tr><th>Project</th><th>Type</th><th>Period</th><th>Used / retainer</th><th class="r">Amount</th><th></th></tr></thead><tbody>${rows}</tbody></table><div class="foot">Periods with nothing to invoice close automatically on the 5th of the next month.</div>`}
+/* The period running today for every retainer, the one with the least time left first. */
+function retainers(){
+  const L=Object.keys(P).filter(k=>P[k].inc&&hit(k)).map(k=>value(k,P[k].periods.at(-1))).sort((a,b)=>(a.inc-a.min)-(b.inc-b.min));
+  if(!L.length)return search?nothing:`<div class="empty"><b>No retainers yet</b>Projects with included hours show up here.</div>`;
+  const row=v=>{const k=v.k,left=v.inc-v.min,end=date(plus(iso(last(v.q)+1,1),-1));
+    return`<tr class="go" ${k==='arlow'?'data-go="project"':'data-a="out"'}><td class="who">${k==='arlow'?who(k,'project'):`<span class="b">${P[k].n}</span><span class="c cl">${P[k].c}</span>`}</td><td class="type">${P[k].t}</td><td class="per">${pname(v.q,1)}<span class="mob">${usage(v.min,v.inc)}<span class="m"> · ends ${end}</span></span></td><td class="m x-m">${end}</td><td class="use x-m">${usage(v.min,v.inc)}</td><td class="r amt ${left<0?'red b':'b'}">${left<0?hm(-left)+' over':hm(left)+' left'}</td></tr>`};
+  return`<table class="hubt rett"><colgroup><col style="width:28%"><col style="width:19%"><col style="width:18%"><col style="width:10%"><col style="width:14%"><col style="width:11%"></colgroup><thead><tr><th>Project</th><th>Type</th><th>Current period</th><th>Ends</th><th>Used / retainer</th><th class="r">Remaining</th></tr></thead><tbody>${L.map(row).join('')}</tbody></table>`}
+function invoices(){
+  const F={all:'All',draft:'Draft',inv:'Invoiced',past:'Past due',paid:'Paid',void:'Void'},ok=f=>INV.filter(i=>hit(i.k,i.no)&&(f==='all'||state(i)===f)),L=ok(filter);
+  if(!INV.length)return`<div class="empty"><b>No invoices yet</b>Create a draft from a reviewed period.</div>`;
+  if(search&&!ok('all').length)return nothing;
+  return`<div class="filters" role="group" aria-label="Status">${Object.entries(F).map(([k,l])=>`<button class="${filter===k?'on':''}" aria-pressed="${filter===k}" data-a="filter:${k}">${l}${ok(k).length?`<span>${ok(k).length}</span>`:''}</button>`).join('')}</div>`
+  +(L.length?`<table class="invt"><colgroup><col style="width:30%"><col style="width:10%"><col style="width:14%"><col style="width:10%"><col style="width:10%"><col style="width:11%"><col style="width:11%"><col style="width:58px"></colgroup><thead><tr><th>Project</th><th>Invoice</th><th>Period</th><th>Issued</th><th>Due</th><th>Status</th><th class="r">Amount</th><th></th></tr></thead><tbody>${L.map(i=>`<tr class="go" data-go="invoice/${i.id}"><td class="who">${who(i.k,'invoice/'+i.id)}</td><td class="no ${i.no?'':'m'}">${i.no||''}</td><td class="per">${i.per}</td><td class="m x-m">${i.iss?date(i.iss):''}</td><td class="m x-m">${i.due?date(i.due):''}</td><td class="st">${tag(state(i))}</td><td class="r amt ${i.st==='void'?'m':'b'}">${money(i.amt,i.k)}</td><td class="r act">${dots('inv:'+i.id,i.no||P[i.k].n+' draft')}</td></tr>`).join('')}</tbody></table>`
+  :`<div class="empty"><b>No ${F[filter].toLowerCase()} invoices</b>${act('filter:all','Show all')}</div>`)}
+
+/* ── review ── */
+function review(k){
+  const p=P[k],v=queue(k)[0];
+  if(!v)return[crumb(['Billing','billing'],p.n),`<div class="empty"><b>Nothing to review</b>${p.n} has no open period.<br>${act('go:billing','Back to Billing')}</div>`];
+  const{q,rows,min,inc,over,amt}=v,s=vstate(v),out=movedOut(k,q),dest=nextOpen(k,q),nn=rows.filter(e=>!e.note).length,later=queue(k).slice(1),people=[...new Set([...rows,...out].map(e=>e.by))],many=people.length>1;
+  const tr=(e,o)=>{const from=natural(k,e);return`<tr class="${o&&e.lock!=null?'':'go'} ${o?'moved':''}" ${o&&e.lock!=null?'':`tabindex="0" data-a="edit:${k}:${e.id}"`}><td class="d">${date(e.day)}</td><td class="n">${e.note?esc(e.note):'<span class="f">No note</span>'}${!o&&from!==q?`<span class="c">from ${say(from)}</span>`:''}</td>${many?`<td class="m p hide-t">${e.by}</td>`:''}<td class="r a">${o?e.lock!=null?'':`<button class="mv" data-a="back:${k}:${e.id}">Bring back</button>`:dest?`<button class="mv" data-a="move:${k}:${e.id}">Move to ${say(dest)}</button>`:''}</td><td class="r h">${hm(e.m)}</td></tr>`};
+  const tb=(h,a,o)=>`<div class="ent"><table><colgroup><col style="width:76px"><col>${many?'<col class="hide-t" style="width:110px">':''}<col style="width:150px"><col style="width:92px"></colgroup><tbody><tr class="g"><td colspan="${many?4:3}">${h}<span>${a.length}</span></td><td class="r">${hm(sum(a.map(e=>e.m)))}</td></tr>${a.map(e=>tr(e,o)).join('')}</tbody></table></div>`;
+  const tasks=[...new Set(rows.map(e=>e.task))],homes=[...new Set(out.map(e=>home(k,e)))];
+  const cta=s==='rate'?act('rate:'+k,'Set rate','p w'):act('commit:'+k,s==='ready'?'Create draft invoice':'Close without invoice','p w');
+  const hint=s==='rate'?`${hm(over)} cannot be priced yet.${P[k].periods.some(x=>x.n>q.n&&elapsed(x)&&!x.close)?' Later periods wait until this one is settled.':''}`:s==='ready'?'Time locks when the draft is created. Nothing is sent to the client.':'Closes automatically on January 5 if you leave it.';
+  let bal=0;
+  const ladder=q.len>1?`<div class="sec"><h3>Rollover, ${hm(p.inc)} included per month</h3><table class="bal"><thead><tr><th>Month</th><th class="r">Used</th><th class="r">Balance</th></tr></thead><tbody>${Array.from({length:q.len},(_,i)=>{const n=q.n+i,u=sum(rows.filter(e=>Math.max(q.n,abs(e.day))===n).map(e=>e.m));bal+=p.inc-u;return`<tr><td>${mon(n)}</td><td class="r">${hm(u)}</td><td class="r">${sgn(bal)}</td></tr>`}).join('')}</tbody></table></div>`:'';
+  const calc=`<div><dt>Used</dt><dd>${hm(min)}</dd></div>`+(p.inc?`<div><dt>Retainer</dt><dd>−${hm(inc)}</dd></div><div class="tot"><dt>Overage</dt><dd>${hm(over)}</dd></div>${p.rate!=null?`<div><dt>Rate</dt><dd>× ${money(p.rate,k)} / h</dd></div>`:''}`:v.lines.length>1?v.lines.map(l=>`<div><dt>${l[0]}</dt><dd>${hm(l[1])} × ${money(l[2],k)}</dd></div>`).join(''):`<div><dt>Rate</dt><dd>× ${money(p.rate,k)} / h</dd></div>`);
+  return[crumb(['Billing','billing'],p.n),`<div class="split rev"><div class="main"><div class="head"><div class="title"><h1>${pname(q)}</h1>${tag(s)}</div><p class="sub">${p.c} · ${p.t}</p></div>
+   <div class="work"><div class="tools"><span class="m">${rows.length} ${rows.length===1?'entry':'entries'}${people.length===1?' by '+people[0]:''}${nn?`, ${nn} without a note`:''}</span><div class="sp"></div>${act('add:'+k,'Add time')}</div>
+   ${homes.map(h=>tb('Moved to '+say(h),out.filter(e=>home(k,e)===h),1)).join('')}${tasks.map(t=>tb(t,rows.filter(e=>e.task===t),0)).join('')}${rows.length?'':'<div class="empty">No time in this period.</div>'}</div></div>
+   <div class="rail"><div><p class="m">Invoice total</p><p class="big">${amt==null?'—':money(amt,k)}</p><dl class="kv">${calc}</dl><div class="cta">${cta}</div><p class="hint">${hint}</p>
+   <div class="more">${ladder}${later.length?`<div class="sec"><h3>Next in this project</h3><ul class="tl">${later.map(x=>li(pname(x.q),x.amt==null?'No rate':money(x.amt,k))).join('')}</ul></div>`:''}${files('p.'+k+'.'+q.n)}</div></div></div></div><div class="footbar">${cta}</div>`]}
+
+/* ── invoice ── */
+function invoice(id){
+  const i=inv(id);if(!i)return[crumb(['Billing','billing'],['Invoices','invoices'],'Draft'),`<div class="empty"><b>This draft was deleted</b>${act('go:invoices','Back to invoices')}</div>`];
+  const p=P[i.k],s=state(i),hrs=i.lines.some(l=>l[1]),no='INV-'+String(nextNo).padStart(3,'0');
+  const cta=s==='draft'?act('issue:'+id,i.no?'Reissue '+i.no:'Issue invoice','p w'):i.st==='inv'?act('paid:'+id,'Mark as paid','p w'):'';
+  const hint=s==='draft'?`${i.no?'Keeps its number.':'Gets number '+no+'.'} Due ${date(plus(TODAY,30),1)}. Nothing is sent to the client.`:s==='past'?`<span class="red">${late(i)}</span>`:s==='paid'?`Paid ${date(i.paid,1)}`:'';
+  return[crumb(['Billing','billing'],['Invoices','invoices'],i.no||'Draft'),`<div class="split sheet ${cta?'inv':''}"><div class="main"><div class="doc"><header><div><b>${s==='draft'?'Draft invoice'+(i.no?' '+i.no:''):'Invoice '+i.no}</b><p class="m">${p.n}${i.q?' · '+i.per:''}</p></div><div class="r m">${i.iss?`Issued ${date(i.iss,1)}<br>Due ${date(i.due,1)}`:'Due 30 days after issue'}</div></header>
+   <div class="cols"><div><h4>From</h4><span class="b">Konverted Web Agency Kft</span><br><span class="m">Jászberény, Hungary</span></div><div><h4>Bill to</h4><span class="b">${p.c}</span><br><span class="m">100 Test Street, Brooklyn 11201, US</span></div></div>
+   <table><colgroup><col>${hrs?'<col style="width:80px"><col style="width:100px">':''}<col style="width:120px"></colgroup><thead><tr><th>Description</th>${hrs?'<th class="r">Time</th><th class="r">Rate</th>':''}<th class="r">Amount</th></tr></thead><tbody>${i.lines.map(l=>`<tr><td class="a">${l[0]}</td>${hrs?`<td class="r q1">${hm(l[1])}</td><td class="r q"><span class="only-m">${hm(l[1])} × </span>${money(l[2],i.k)}</td>`:''}<td class="r n">${money(l[3],i.k)}</td></tr>`).join('')}</tbody></table>
+   <div class="total"><span>Total</span><span>${money(i.amt,i.k)}</span></div></div></div>
+   <div class="rail"><div><div class="between">${tag(s)}${dots('inv:'+id,i.no||'draft')}</div><p class="big" style="margin-top:6px">${money(i.amt,i.k)}</p><div class="cta">${cta}</div>${hint?`<p class="hint">${hint}</p>`:''}
+   <div class="sec"><h3>Files</h3><button class="link" data-a="print">${ic('file')}Invoice<span>PDF</span></button>${i.rows.length?`<button class="link" data-a="csv:i.${id}">${ic('down')}Worksheet<span>CSV</span></button>`:''}</div></div></div></div>${cta?`<div class="footbar">${cta}</div>`:''}`]}
+
+/* ── project ── */
+const phead=t=>`<div class="ph"><h1>${P.arlow.n}</h1><span class="m">Arlow · ${P.arlow.t}</span></div><div class="tabs">${[['Overview','overview'],['Tasks'],['Time'],['Billing','project'],['Settings']].map(([l,h])=>`<button class="pill ${t===l?'on':''}" ${h?`data-go="${h}"`:'data-a="out"'}>${l}</button>`).join('')}</div>`;
+const terms=()=>`<section><h3>Retainer</h3><ul class="tl">${li('Included','10h / month')+li('Fee','$1,000.00 / month')+li('Overage rate','$80.00 / h')+li('Rollover','Off')}</ul></section>`;
+const latest=k=>P[k].periods.filter(q=>q.close).at(-1);
+/* Why a closed period cannot be reopened right now, said before the click. */
+function blocked(k,q){const l=latest(k);if(l===q)return'';const i=inv(l.close.inv);return i?`${i.st==='draft'&&!i.no?'Delete':'Void'} the ${mon(l.n)} ${i.st==='draft'&&!i.no?'draft':'invoice'} first`:`Reopen ${mon(l.n)} first`}
+function status(k,q){
+  const Q=queue(k),v=value(k,q),i=q.close&&inv(q.close.inv);
+  if(i)return tag(state(i));
+  if(q.close)return`<span class="m">${q.close.auto?'Auto-closed':'Closed'} ${date(q.close.on)}</span>`;
+  if(!elapsed(q))return'<span class="m">Until Dec 31</span>';
+  if(Q[0]?.q===q)return tag(vstate(v));
+  return`<span class="m">${v.amt===0?'Closes after':'After'} ${say(Q.filter(x=>x.q.n<q.n).at(-1).q)}</span>`}
+function project(){
+  const k='arlow',p=P[k],Q=queue(k);
+  const row=q=>{const v=value(k,q),i=q.close&&inv(q.close.inv),first=Q[0]?.q===q,go=i?'invoice/'+i.id:first?'review/'+k:'';
+    return`<tr class="${go?'go':''}" ${go?`data-go="${go}"`:''}><td class="b mo">${pname(q)}</td><td class="st">${status(k,q)}</td><td class="hrs use">${usage(v.min,v.inc)}</td><td class="r b amt">${i?money(i.amt,k):v.amt?money(v.amt,k):''}</td><td class="r act">${first?act('go:'+go,'Review','p row-act'):i?act('go:'+go,i.st==='draft'?'Open draft':'Open invoice','row-act'):''}</td><td class="r act men">${dots('per:'+q.n,pname(q))}</td></tr>`};
+  const open=Q.map(v=>v.q),back=[...p.periods].reverse(),grp=(c,l,a)=>a.length?`<tr class="g"><td colspan="6"><i style="background:${c}"></i>${l}<span>${a.length}</span></td></tr>${a.map(row).join('')}`:'';
+  const rows=grp('var(--blue)','To review',open)+grp('oklch(.78 0 0)','Nothing to invoice',back.filter(q=>!q.close&&elapsed(q)&&!open.includes(q)))+grp('oklch(.68 .13 155)','In progress',back.filter(q=>!q.close&&!elapsed(q)))+grp('oklch(.55 0 0)','Closed',back.filter(q=>q.close));
+  return[crumb(['Projects','project'],p.n),phead('Billing')+`<div class="pj"><div>${figures([k],INV.filter(i=>i.k===k))}<table class="pjt"><colgroup><col style="width:21%"><col style="width:23%"><col style="width:20%"><col style="width:13%"><col><col style="width:50px"></colgroup><thead><tr><th>Period</th><th>Status</th><th>Used / retainer</th><th class="r">Overage</th><th></th><th></th></tr></thead><tbody>${rows}</tbody></table></div><aside>${terms()}</aside></div>`]}
+function overview(){
+  const k='arlow',p=P[k],q=p.periods[month],v=value(k,q),x=queue(k)[0],n=queue(k).length-1,cost=v.min/60*35,rev=p.fee+(v.amt||0),d=INV.find(i=>i.k===k&&i.st==='draft');
+  const T=month===NOW?[['Inbox',['Test campaign page','Old retainer task from January','Slice 8 draw demo']],['Next up',['Newsletter signup form']]]:[];
+  const f=(l,a,s)=>`<div class="fig"><dt>${l}</dt><dd>${a}</dd><small>${s}</small></div>`,row=(t,m)=>`<tr><td>${t}</td><td class="m">Adam</td><td class="r m">${m?hm(m):''}</td></tr>`;
+  return[crumb(['Projects','project'],p.n),phead('Overview')+`<div class="pj"><div><div class="pnav"><button class="dots" data-a="month:-1" aria-label="Previous month" ${month?'':'disabled'}>${ic('l')}</button><button class="dots" data-a="month:1" aria-label="Next month" ${month<NOW?'':'disabled'}>${ic('rr')}</button><h2>${mon(month)} 2026</h2>${month===NOW?'<span class="m">7 days left</span>':status(k,q)}</div>
+   <dl class="figs four">${f('Used',hm(v.min),`of ${hm(v.inc)} retainer`)+f('Overage',money(v.amt,k),v.over?hm(v.over)+' over':'Within budget')+f('Revenue',money(rev,k),v.over?'Fee and overage':'Monthly fee')+(v.min?f('Profit',money(round(rev-cost),k),Math.round((rev-cost)/rev*100)+'% margin'):f('Profit','—','No time logged yet'))}</dl>
+   <div class="h2">Work in ${mon(month)}</div>${v.rows.length||T.length?`<table class="taskt"><colgroup><col><col style="width:140px"><col style="width:90px"></colgroup><thead><tr><th>Task</th><th>Assignee</th><th class="r">Time</th></tr></thead><tbody>${v.rows.length?`<tr class="g"><td colspan="3"><i style="background:oklch(.68 .13 155)"></i>Done<span>1</span></td></tr>${row(p.task,v.min)}`:''}${T.map(([g,t])=>`<tr class="g"><td colspan="3"><i style="border:1.5px solid var(--faint)"></i>${g}<span>${t.length}</span></td></tr>${t.map(a=>row(a,0)).join('')}`).join('')}</tbody></table>`:'<div class="empty">No time logged.</div>'}</div>
+   <aside><section><h3>Billing</h3>${x?`<p><span class="b">${pname(x.q)}</span> · ${ST[vstate(x)][0].toLowerCase()}</p><p class="m">${money(x.amt,k)}${n?`, then ${n} more period${n>1?'s':''}`:''}</p><div style="margin-top:10px">${act('go:review/'+k,'Review')}</div>`:d?`<p class="b">${d.per} draft</p><p class="m">${money(d.amt,k)}</p><div style="margin-top:10px">${act('go:invoice/'+d.id,'Open draft')}</div>`:'<p class="m">Nothing to invoice.</p>'}</section>${terms()}<section>${files('p.arlow.'+month).replace('class="sec"','')}</section></aside></div>`]}
+
+/* ── shell ── */
+function side(on){
+  const n=(i,l,h,e)=>`<button class="nav ${on===l?'on':''}" ${h?`data-go="${h}"`:'data-a="out"'}>${ic(i)}${l}${e?`<em>${e}</em>`:''}</button>`;
+  return`<div class="org"><i></i><div><b>Konverted Web Agency</b><span>Organization</span></div></div>${n('inbox','Inbox')}<h6>Overview</h6>${n('grid','Dashboard')}<h6>Work</h6>${n('target','My Tasks')}${n('check','Tasks')}<h6>Manage</h6>${n('users','Clients')}${n('box','Projects','project')}<h6>Insights</h6>${n('cal','Workday')}${n('cal','Planner')}<h6>Finance</h6>${n('bill','Billing','billing',todo())}${n('clock','My Time')}`}
+function render(keep){
+  const[h,a]=(location.hash.slice(1)||'billing').split('/');
+  const[t,b]=(h==='invoices'?hub('inv'):h==='retainers'?hub('ret'):h==='review'&&P[a]&&!P[a].fixed?review(a):h==='invoice'?invoice(a):h==='project'?project():h==='overview'?overview():hub('todo'));
+  const B=el('body'),y=B.scrollTop;el('top').innerHTML=`<button class="dots only-m" data-a="nav" aria-label="Menu">${ic('menu')}</button>`+t;
+  B.innerHTML=b;B.scrollTop=keep?y:0;el('side').innerHTML=side(h==='project'||h==='overview'?'Projects':'Billing');closeMenu()}
+const go=h=>{if(location.hash==='#'+h)render();else location.hash=h};
+let tt;const closeMenu=()=>el('over').querySelector('.menu')?.remove();
+function toast(m,l,a){el('over').querySelector('.toast')?.remove();const d=document.createElement('div');d.className='toast';d.setAttribute('role','status');d.innerHTML=`<span>${m}</span>`+(l?act(a,l):'');el('over').append(d);clearTimeout(tt);tt=setTimeout(()=>d.remove(),6000)}
+function ask({title,body='',ok,danger,fields='',extra='',done}){
+  const D=el('dialog');D.innerHTML=`<form novalidate><h2>${title}</h2>${body?`<p>${body}</p>`:''}${fields}${fields?'<div class="err" role="alert"></div>':''}<div class="actions">${extra}<button type="button" class="btn" data-a="cancel">Cancel</button><button class="btn ${danger?'d':'p'}">${ok}</button></div></form>`;
+  D.querySelector('form').onsubmit=e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target)),er=done(f);if(er)D.querySelector('.err').textContent=er;else D.close()};D.showModal()}
+const field=(n,l,v,x='')=>`<label>${l}<input name="${n}" value="${esc(v)}" ${x}></label>`;
+const mins=s=>{s=s.trim().toLowerCase().replace(',','.');let m=/^(\d{1,2}):([0-5]\d)$/.exec(s);if(m)return m[1]*60+ +m[2];m=/^(?:(\d+(?:\.\d+)?)(?:\s*h\s*|$))?(?:(\d+)\s*m)?$/.exec(s);return m?Math.round((m[1]||0)*60+ +(m[2]||0)):0};
+function menu(b){
+  closeMenu();const[k,id]=b.dataset.menu.split(':');let it;
+  if(k==='inv'){const i=inv(id),s=i.st;it=[...(s==='draft'?[]:s==='inv'?[['Revert to draft','revert:'+id]]:s==='paid'?[['Mark as unpaid','unpaid:'+id]]:[]),...(i.rows.length?[['Download worksheet','csv:i.'+id]]:[]),['Print or save PDF','print:'+id],...(s==='draft'&&!i.no?[['Delete draft…','del:'+id]]:s==='draft'||s==='inv'?[['Void invoice…','void:'+id]]:[])]}
+  else{const q=P.arlow.periods.find(q=>q.n==id),r=q.close&&!inv(q.close.inv)?blocked('arlow',q):null;it=[['Download worksheet','csv:p.arlow.'+id],['Period report','print'],...(r===null?[]:[['Reopen…','reopen:'+id,r]])]}
+  const d=document.createElement('div'),r=b.getBoundingClientRect();d.className='menu';d.innerHTML=it.map(([l,a,why])=>`<button data-a="${why?'blocked':a}" ${why?'aria-disabled="true"':''}>${l}${why?`<small>${why}</small>`:''}</button>`).join('');
+  el('over').append(d);d.style.top=Math.min(r.bottom+4,innerHeight-d.offsetHeight-8)+'px';d.style.left=Math.max(8,r.right-d.offsetWidth)+'px';d.querySelector('button').focus()}
+function csv(ref){
+  const[t,a,b]=ref.split('.'),rows=t==='i'?inv(a).rows:rowsOf(a,P[a].periods.find(q=>q.n==b));
+  const x=document.createElement('a');x.href='data:text/csv;charset=utf-8,'+encodeURIComponent('Date,Person,Task,Hours,Note\n'+rows.map(e=>[e.day,e.by,e.task,(e.m/60).toFixed(2),'"'+(e.note||'').replaceAll('"','""')+'"'].join(',')).join('\n'));x.download='worksheet.csv';x.click()}
+function release(i){const q=i.q;INV.splice(INV.indexOf(i),i.st==='void'?0:1);if(q){unsettle(i.k,q);if(!value(i.k,q).amt)q.hold=true}}
+
+function run(a,b){
+  const[c,x,y]=a.split(':'),i=inv(x),D=el('dialog');closeMenu();
+  switch(c){
+  case'go':return go(x);
+  case'nav':return el('shell').classList.toggle('open');
+  case'out':return toast('Not part of this mockup.');
+  case'blocked':return;
+  case'cancel':return D.close();
+  case'clear':search='';return render();
+  case'filter':filter=x;return render();
+  case'month':month+=+x;return render(1);
+  case'print':if(i)go('invoice/'+x);return setTimeout(()=>window.print(),60);
+  case'csv':return csv(x);
+  case'move':{D.close();const e=P[x].e.find(e=>e.id==y),q=home(x,e);e.skip=last(q);q.hold=true;render(1);return toast(`${hm(e.m)} moved to ${say(home(x,e))}.`,'Undo',`back:${x}:${y}`)}
+  case'back':{const e=P[x].e.find(e=>e.id==y);delete e.skip;return render(1)}
+  case'add':case'edit':{
+    const p=P[x],e=c==='edit'?p.e.find(e=>e.id==y):null,q=e?home(x,e):queue(x)[0].q;
+    return ask({title:e?'Edit time':'Add time',body:`${p.n} · ${pname(q)}`,ok:e?'Save':'Add time',extra:e&&e.skip==null&&nextOpen(x,q)?`<button type="button" class="btn mvb" data-a="move:${x}:${y}">Move to ${say(nextOpen(x,q))}</button>`:'',fields:field('day','Date',e?e.day:iso(q.n,1),`type="date" ${e?'':`min="${iso(q.n,1)}" max="${iso(last(q)+1,0)}"`}`)+field('m','Time',e?hm(e.m):'','placeholder="1h 30m" autocomplete="off"')+field('note','Note',e?.note||'','autocomplete="off"'),
+      done:f=>{const m=mins(f.m);if(!m||m>1440)return'Enter time like 1h 30m or 1:30, up to 24h.';if(!f.day||(!e&&(f.day<iso(q.n,1)||f.day>iso(last(q)+1,0))))return`Pick a date in ${pname(q)}.`;
+        if(e)Object.assign(e,{day:f.day,m,note:f.note});else p.e.push({id:++eid,day:f.day,m,note:f.note,task:p.task,by:'Adam Toth'});q.hold=true;render(1)}})}
+  case'rate':{const p=P[x],cur=p.cur||'USD';return ask({title:p.inc?'Set overage rate':'Set hourly rate',body:`${p.n}. Applies to every open period.`,ok:'Set rate',fields:field('r',`Rate per hour, ${cur}`,p.rate??'','inputmode="decimal" autocomplete="off"'),done:f=>{const r=parseFloat(f.r.replace(',','.'));if(!(r>0))return'Enter a rate above 0.';p.rate=round(r);autoClose(x);render(1);toast(`Rate set to ${money(p.rate,x)} / h.`)}})}
+  case'commit':{
+    const v=queue(x)[0];if(!v||v.amt==null)return;const q=v.q;
+    if(!v.amt){settle(x,q,{auto:false,on:TODAY});autoClose(x);const n=queue(x)[0];go(n?'review/'+x:'billing');return toast(`${pname(q)} closed.`)}
+    const n={id:nextId++,k:x,st:'draft',q,per:pname(q,1),amt:v.amt,min:v.min,lines:v.lines,rows:v.rows.map(e=>({...e}))};INV.unshift(n);settle(x,q,{inv:n.id,on:TODAY});autoClose(x);
+    go('invoice/'+n.id);const nx=queue(x)[0];return toast(`${pname(q)} draft created.`,nx&&`Review ${say(nx.q)}`,'go:review/'+x)}
+  case'reopen':{const q=P.arlow.periods.find(q=>q.n==x);return ask({title:`Reopen ${pname(q)}?`,body:'Its time can be edited again. Later periods wait until it is closed.',ok:'Reopen',done:()=>{unsettle('arlow',q);q.hold=true;go('review/arlow')}})}
+  case'issue':i.no||='INV-'+String(nextNo++).padStart(3,'0');i.iss=TODAY;i.due=plus(TODAY,30);i.st='inv';render();return toast(`${i.no} issued. Nothing was sent.`,'Undo','revert:'+x);
+  case'revert':i.st='draft';delete i.iss;delete i.due;render(1);return toast(`${i.no} is a draft again and keeps its number.`);
+  case'paid':return ask({title:`Mark ${i.no} as paid?`,body:`${money(i.amt,i.k)} from ${P[i.k].c}.`,ok:'Mark as paid',fields:field('d','Paid on',TODAY,`type="date" min="${i.iss}" max="${TODAY}"`),done:f=>{if(!f.d||f.d>TODAY||f.d<i.iss)return`Pick a date from ${date(i.iss)} to today.`;i.st='paid';i.paid=f.d;render(1);toast(`${i.no} marked as paid.`,'Undo','unpaid:'+x)}});
+  case'unpaid':i.st='inv';delete i.paid;return render(1);
+  case'del':case'void':{
+    const v=c==='void',q=i.q,kept=q?P[i.k].e.filter(e=>e.skip===last(q)):[],to=[...new Set(kept.map(e=>say(home(i.k,e))))];
+    return ask({title:v?`Void ${i.no}?`:'Delete this draft?',danger:1,ok:v?'Void invoice':'Delete draft',body:(q?`${pname(q)} opens again and its ${hm(i.min)} can be edited.${kept.length?` ${hm(sum(kept.map(e=>e.m)))} moved to ${to.join(' and ')} stays there.`:''}`:'The fee can be invoiced again from the project.')+(v?' The number stays in the list as void.':''),
+      done:()=>{if(v){i.st='void'}release(i);const here=location.hash.startsWith('#invoice/');if(v||!here)render(1);else go('billing');toast(v?`${i.no} voided.`:'Draft deleted.',q&&`Review ${say(q)}`,'go:review/'+i.k)}})}
+  }}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-a],[data-menu],[data-go]');if(!b)return e.target.closest('.menu')||closeMenu();
+  if(b.dataset.menu)return menu(b);if(b.dataset.a)return run(b.dataset.a,b);go(b.dataset.go)});
+document.addEventListener('input',e=>{if(e.target.id!=='q')return;search=e.target.value;const c=e.target.selectionStart;render(1);const q=el('q');q.focus();q.setSelectionRange(c,c)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu();
+  const m=e.target.closest?.('.menu');if(m&&/^Arrow(Up|Down)$/.test(e.key)){e.preventDefault();const a=[...m.children],n=a.indexOf(e.target)+(e.key==='ArrowDown'?1:-1);a[(n+a.length)%a.length].focus()}
+  if((e.key==='Enter'||e.key===' ')&&e.target.matches?.('tr')){e.preventDefault();e.target.click()}});
+el('body').addEventListener('scroll',closeMenu);
+addEventListener('hashchange',()=>{el('shell').classList.remove('open');render()});render();
+</script>
+</body>
+</html>

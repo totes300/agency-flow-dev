@@ -26,13 +26,13 @@ export function PlannerGridSkeleton({ dayCount = 14 }: { dayCount?: number }) {
         className="grid border-b border-border"
         style={{ gridTemplateColumns: gridTemplate }}
       >
-        <div className="flex items-end border-r border-border px-3.5 pb-[7px] pt-2">
+        <div className="flex items-end border-r border-border px-3.5 pb-1.5 pt-2">
           <Skeleton className="h-3 w-10" />
         </div>
         {days.map((d) => (
           <div
             key={d}
-            className="flex items-end justify-center border-l border-border/60 pb-1.5 pt-[7px]"
+            className="flex items-end justify-center border-l border-border-subtle pb-1.5 pt-1.5"
           >
             <Skeleton className="h-3.5 w-9" />
           </div>
@@ -48,8 +48,8 @@ export function PlannerGridSkeleton({ dayCount = 14 }: { dayCount?: number }) {
           <div className="flex items-center gap-2.5 border-r border-border px-3.5 py-2.5">
             <Skeleton className="size-8 rounded-full" />
             <div className="flex flex-1 flex-col gap-1.5">
-              <Skeleton className="h-[13px] w-24" />
-              <Skeleton className="h-[11px] w-14" />
+              <Skeleton className="h-3.5 w-24" />
+              <Skeleton className="h-3 w-14" />
             </div>
           </div>
           <div
@@ -59,7 +59,7 @@ export function PlannerGridSkeleton({ dayCount = 14 }: { dayCount?: number }) {
             {bars.map(([start, span], i) => (
               <Skeleton
                 key={i}
-                className="absolute h-[46px] rounded-md"
+                className="absolute h-11.5 rounded-md"
                 style={{
                   left: `${(start / dayCount) * 100}%`,
                   width: `${(span / dayCount) * 100}%`,

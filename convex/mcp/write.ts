@@ -1,9 +1,10 @@
 import { v } from "convex/values";
 import { mutation } from "../_generated/server";
 import { getMcpAuthContext } from "../lib/mcpAuth";
-import { assertBatch, mcpActor, recordIdempotent, replayIdempotent, requestFingerprint } from "../lib/mcpWrites";
+import { assertBatch, mcpActor, recordWrite, replayIdempotent, requestFingerprint } from "../lib/mcpWrites";
 import { saveTasks as saveTaskItems } from "../lib/mcpSaveTasks";
 import { saveComments as saveCommentItems } from "../lib/mcpSaveComments";
+import { saveDocs as saveDocItems } from "../lib/mcpSaveDocs";
 import { deleteRecords } from "../lib/mcpDelete";
 import { saveTimeEntries as saveTimeEntryItems } from "../lib/mcpSaveTimeEntries";
 import { saveClients as saveClientItems } from "../lib/mcpSaveClients";
@@ -39,7 +40,7 @@ export const saveTasks = mutation({
         title: v.optional(v.string()),
         description: v.optional(v.string()),
         project: v.optional(v.union(v.string(), v.null())),
-        parent: v.optional(v.string()),
+        parent: v.optional(v.union(v.string(), v.null())),
         status: v.optional(v.string()),
         done: v.optional(v.boolean()),
         after: v.optional(v.string()),
@@ -54,6 +55,7 @@ export const saveTasks = mutation({
         estimateMinutes: v.optional(v.union(v.number(), v.null())),
         category: v.optional(v.union(v.string(), v.null())),
         externalRefs: v.optional(v.array(v.string())),
+        source: v.optional(v.object({ ref: v.string(), quote: v.optional(v.string()) })),
         archived: v.optional(v.boolean()),
       }),
     ),
@@ -68,7 +70,7 @@ export const saveTasks = mutation({
     if (replay) return { ...replay, replayed: true };
     assertBatch(args.items.length, "item");
     const result = await saveTaskItems(ctx, auth, args.items, now);
-    await recordIdempotent(ctx, auth, "save_tasks", args.idempotencyKey, fingerprint, result, now);
+    await recordWrite(ctx, auth, "save_tasks", args.idempotencyKey, fingerprint, result, now);
     return { ...result, replayed: false };
   },
 });
@@ -94,7 +96,53 @@ export const saveComments = mutation({
     if (replay) return { ...replay, replayed: true };
     assertBatch(args.items.length, "item");
     const result = await saveCommentItems(ctx, auth, args.items);
-    await recordIdempotent(ctx, auth, "save_comments", args.idempotencyKey, fingerprint, result, now);
+    await recordWrite(ctx, auth, "save_comments", args.idempotencyKey, fingerprint, result, now);
+    return { ...result, replayed: false };
+  },
+});
+
+export const saveDocs = mutation({
+  args: {
+    items: v.array(
+      v.object({
+        ref: v.optional(v.string()),
+        kind: v.optional(v.union(v.literal("page"), v.literal("brief"))),
+        title: v.optional(v.string()),
+        project: v.optional(v.string()),
+        client: v.optional(v.string()),
+        place: v.optional(v.union(v.literal("company"), v.literal("private"))),
+        parent: v.optional(v.string()),
+        markdown: v.optional(v.string()),
+        append: v.optional(v.string()),
+        edits: v.optional(
+          v.array(
+            v.object({
+              oldText: v.string(),
+              newText: v.string(),
+              reason: v.optional(v.string()),
+              source: v.optional(v.string()),
+            }),
+          ),
+        ),
+        expectedVersion: v.optional(v.number()),
+        externalRefs: v.optional(v.array(v.string())),
+        call: v.optional(v.object({ source: v.string(), at: v.string(), people: v.optional(v.string()) })),
+        summary: v.optional(v.string()),
+        transcript: v.optional(v.string()),
+      }),
+    ),
+    idempotencyKey: v.optional(v.string()),
+    clientName: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const auth = mcpActor(await getMcpAuthContext(ctx), args.clientName);
+    const now = Date.now();
+    const fingerprint = requestFingerprint("save_docs", { items: args.items });
+    const replay = await replayIdempotent(ctx, auth, "save_docs", args.idempotencyKey, fingerprint, now);
+    if (replay) return { ...replay, replayed: true };
+    assertBatch(args.items.length, "item");
+    const result = await saveDocItems(ctx, auth, args.items);
+    await recordWrite(ctx, auth, "save_docs", args.idempotencyKey, fingerprint, result, now);
     return { ...result, replayed: false };
   },
 });
@@ -124,7 +172,7 @@ export const saveTimeEntries = mutation({
     if (replay) return { ...replay, replayed: true };
     assertBatch(args.items.length, "item");
     const result = await saveTimeEntryItems(ctx, auth, args.items, now);
-    await recordIdempotent(ctx, auth, "save_time_entries", args.idempotencyKey, fingerprint, result, now);
+    await recordWrite(ctx, auth, "save_time_entries", args.idempotencyKey, fingerprint, result, now);
     return { ...result, replayed: false };
   },
 });
@@ -144,7 +192,7 @@ export const remove = mutation({
     if (replay) return { ...replay, replayed: true };
     assertBatch(args.refs.length, "ref");
     const result = await deleteRecords(ctx, auth, args.refs, { deleteTimeEntries: args.deleteTimeEntries ?? false });
-    await recordIdempotent(ctx, auth, "delete", args.idempotencyKey, fingerprint, result, now);
+    await recordWrite(ctx, auth, "delete", args.idempotencyKey, fingerprint, result, now);
     return { ...result, replayed: false };
   },
 });
@@ -184,7 +232,7 @@ export const saveClients = mutation({
     if (replay) return { ...replay, replayed: true };
     assertBatch(args.items.length, "item");
     const result = await saveClientItems(ctx, auth, args.items);
-    await recordIdempotent(ctx, auth, "save_clients", args.idempotencyKey, fingerprint, result, now);
+    await recordWrite(ctx, auth, "save_clients", args.idempotencyKey, fingerprint, result, now);
     return { ...result, replayed: false };
   },
 });
@@ -224,7 +272,7 @@ export const saveProjects = mutation({
     if (replay) return { ...replay, replayed: true };
     assertBatch(args.items.length, "item");
     const result = await saveProjectItems(ctx, auth, args.items);
-    await recordIdempotent(ctx, auth, "save_projects", args.idempotencyKey, fingerprint, result, now);
+    await recordWrite(ctx, auth, "save_projects", args.idempotencyKey, fingerprint, result, now);
     return { ...result, replayed: false };
   },
 });
@@ -252,7 +300,7 @@ export const savePlan = mutation({
     if (replay) return { ...replay, replayed: true };
     assertBatch(args.items.length, "item");
     const result = await savePlanItems(ctx, auth, args.items);
-    await recordIdempotent(ctx, auth, "save_plan", args.idempotencyKey, fingerprint, result, now);
+    await recordWrite(ctx, auth, "save_plan", args.idempotencyKey, fingerprint, result, now);
     return { ...result, replayed: false };
   },
 });
@@ -275,7 +323,7 @@ export const saveDailyNotes = mutation({
     const replay = await replayIdempotent(ctx, auth, "save_daily_notes", args.idempotencyKey, fingerprint, now);
     if (replay) return { ...replay, replayed: true };
     const result = await saveDailyNote(ctx, auth, request, now);
-    await recordIdempotent(ctx, auth, "save_daily_notes", args.idempotencyKey, fingerprint, result, now);
+    await recordWrite(ctx, auth, "save_daily_notes", args.idempotencyKey, fingerprint, result, now);
     return { ...result, replayed: false };
   },
 });
@@ -295,7 +343,7 @@ export const markRead = mutation({
     if (replay) return { ...replay, replayed: true };
     assertBatch(args.refs.length, "ref");
     const result = await markReadRefs(ctx, auth, args.refs, now);
-    await recordIdempotent(ctx, auth, "mark_read", args.idempotencyKey, fingerprint, result, now);
+    await recordWrite(ctx, auth, "mark_read", args.idempotencyKey, fingerprint, result, now);
     return { ...result, replayed: false };
   },
 });

@@ -2,7 +2,6 @@
 
 import { ArrowUpRightIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { CELL_PRIMARY } from "@/lib/table-tokens"
 
 /**
  * Clickable task title inside a table row — opens the task detail
@@ -32,22 +31,19 @@ export function TaskTitleButton({
       }}
       className={cn(
         "group/task-open block min-w-0 max-w-full cursor-pointer rounded-sm text-left",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-1",
+        "focus-ring",
         className,
       )}
     >
       <span className="flex min-w-0 items-center gap-1">
         <span
-          className={cn(
-            CELL_PRIMARY,
-            "min-w-0 truncate transition-colors group-hover/task-open:text-foreground/70",
-          )}
+          className="min-w-0 truncate text-sm font-medium transition-colors group-hover/task-open:text-muted-foreground"
         >
           {title}
         </span>
         <ArrowUpRightIcon
           aria-hidden
-          className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/task-open:opacity-100"
+          className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/task-open:opacity-100 group-focus-visible/task-open:opacity-100"
         />
       </span>
       {note && (

@@ -10,15 +10,17 @@ import {
   MoreHorizontalIcon,
   PencilIcon,
   PlusIcon,
+  TagIcon,
   Trash2Icon,
 } from "lucide-react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { LabelSettingsRow } from "@/convex/labels"
+import { SettingsSection } from "@/components/settings/settings-section"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { EmptyState } from "@/components/empty-state"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,8 +30,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { ConfirmDialog } from "@/components/confirm-dialog"
-import { StatusDot } from "@/components/status-dot"
-import { toStatusColor } from "@/components/settings/color-swatch-picker"
+import { toStatusColor } from "@/lib/hues"
 import {
   InlineEditRow,
   SettingsListRow,
@@ -37,6 +38,7 @@ import {
   type InlineEditValues,
 } from "@/components/settings/settings-list-row"
 import { afterIdForMove, formatTaskUsage, reorderAfter } from "@/components/settings/settings-list-model"
+import { Dot } from "@/components/ui/dot"
 import { useIsAdmin } from "@/lib/hooks/use-is-admin"
 import { toastError } from "@/lib/toast-helpers"
 import { cn } from "@/lib/utils"
@@ -64,7 +66,7 @@ function LabelsSkeleton() {
         <Skeleton className="h-7 w-24" />
       </div>
       {Array.from({ length: 4 }).map((_, i) => (
-        <div key={i} className="flex h-10 items-center gap-3 border-b border-border/60 pl-6">
+        <div key={i} className="flex h-10 items-center gap-3 pl-6">
           <Skeleton className="size-2.5 rounded-full" />
           <Skeleton className="h-3.5 w-32" />
         </div>
@@ -138,7 +140,7 @@ export function SettingsLabels() {
         <InlineEditRow
           key={row._id}
           initial={{ name: row.name, color: toStatusColor(row.color), description: "" }}
-          renderPreview={(color) => <StatusDot color={color} className="size-2.5" />}
+          renderPreview={(color) => <Dot hue={color} size="lg" />}
           namePlaceholder="Label name"
           submitLabel="Save"
           onSubmit={(values) => submit(row, values)}
@@ -154,7 +156,7 @@ export function SettingsLabels() {
       >
         <div className={COLUMNS}>
           <span className="flex justify-center">
-            <StatusDot color={row.color} className={cn("size-2.5", row.archived && "opacity-50")} />
+            <Dot hue={row.color} size="lg" className={cn(row.archived && "opacity-50")} />
           </span>
           <span className="truncate font-medium">{row.name}</span>
           <span className="text-right text-xs text-muted-foreground tabular-nums">
@@ -179,25 +181,24 @@ export function SettingsLabels() {
   const activeRows = active.map((row, i) => renderRow(row, i, sortable))
 
   return (
-    <div className="flex flex-col">
-      <div className="flex h-9 items-center gap-2">
-        <span className="text-xs text-muted-foreground tabular-nums">
-          {active.length === 1 ? "1 label" : `${active.length} labels`}
-        </span>
-        <span className="flex-1" />
-        {canEdit ? (
-          <Button variant="ghost" size="sm" onClick={() => setEditing({ kind: "create" })}>
+    <SettingsSection
+      title="Labels"
+      description="Tag tasks across projects, for example Bug or Copy."
+      action={
+        canEdit ? (
+          <Button variant="outline" size="sm" onClick={() => setEditing({ kind: "create" })}>
             <PlusIcon data-icon="inline-start" />
-            New label
+            Add label
           </Button>
-        ) : null}
-      </div>
+        ) : null
+      }
+    >
 
-      <div className="border-t border-border/60">
+      <div>
         {editing?.kind === "create" ? (
           <InlineEditRow
             initial={{ name: "", color: "blue", description: "" }}
-            renderPreview={(color) => <StatusDot color={color} className="size-2.5" />}
+            renderPreview={(color) => <Dot hue={color} size="lg" />}
             namePlaceholder="Label name"
             submitLabel="Create"
             onSubmit={(values) => submit(null, values)}
@@ -208,25 +209,20 @@ export function SettingsLabels() {
         {sortable ? <SortableSettingsList onReorder={reorder}>{activeRows}</SortableSettingsList> : activeRows}
 
         {active.length === 0 && editing?.kind !== "create" ? (
-          <Empty className="py-10">
-            <EmptyHeader>
-              <EmptyTitle>No labels yet</EmptyTitle>
-              <EmptyDescription>Labels tag tasks across projects, for example Bug or Copy.</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
+          <EmptyState icon={TagIcon} title="No labels yet" description="Add the first one to start tagging tasks." />
         ) : null}
       </div>
 
       {archived.length > 0 ? (
-        <Collapsible open={archivedOpen} onOpenChange={setArchivedOpen} className="mt-6">
+        <Collapsible open={archivedOpen} onOpenChange={setArchivedOpen}>
           <CollapsibleTrigger asChild>
-            <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground">
+            <Button variant="quiet" size="sm" className="-ml-2">
               <ChevronRightIcon data-icon="inline-start" className={cn("transition-transform", archivedOpen && "rotate-90")} />
               Archived
               <span className="tabular-nums">{archived.length}</span>
             </Button>
           </CollapsibleTrigger>
-          <CollapsibleContent className="mt-1 border-t border-border/60">
+          <CollapsibleContent className="mt-1">
             {archived.map((row, i) => renderRow(row, i, false))}
           </CollapsibleContent>
         </Collapsible>
@@ -255,7 +251,7 @@ export function SettingsLabels() {
           }, "Failed to delete label")
         }}
       />
-    </div>
+    </SettingsSection>
   )
 }
 

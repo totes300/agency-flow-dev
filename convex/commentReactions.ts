@@ -1,6 +1,7 @@
 import { v, ConvexError } from "convex/values";
 import { query, mutation } from "./_generated/server";
 import { getAuthContext } from "./lib/auth";
+import { assertEmoji, groupReactions, type ReactionGroup } from "./lib/reactions";
 import { loadTaskForReadOrNull } from "./tasks/access";
 
 // ─── Query ──────────────────────────────────────────────────────────────────────
@@ -30,30 +31,11 @@ export const byTask = query({
       }
     }
 
-    // Group by commentId → emoji
-    const grouped: Record<
-      string,
-      Array<{ emoji: string; count: number; userNames: string[]; hasReacted: boolean }>
-    > = {};
-
-    for (const r of reactions) {
-      if (!grouped[r.commentId]) grouped[r.commentId] = [];
-      const group = grouped[r.commentId];
-      const existing = group.find((g) => g.emoji === r.emoji);
-      const userName = userCache.get(r.userId) ?? "Unknown";
-
-      if (existing) {
-        existing.count++;
-        existing.userNames.push(userName);
-        if (r.userId === userId) existing.hasReacted = true;
-      } else {
-        group.push({
-          emoji: r.emoji,
-          count: 1,
-          userNames: [userName],
-          hasReacted: r.userId === userId,
-        });
-      }
+    const byComment = new Map<string, typeof reactions>();
+    for (const r of reactions) byComment.set(r.commentId, [...(byComment.get(r.commentId) ?? []), r]);
+    const grouped: Record<string, ReactionGroup[]> = {};
+    for (const [commentId, rows] of byComment) {
+      grouped[commentId] = groupReactions(rows, userId, (id) => userCache.get(id) ?? "Unknown");
     }
 
     return grouped;
@@ -75,10 +57,7 @@ export const toggle = mutation({
     const auth = await getAuthContext(ctx);
     const { orgId, userId } = auth;
 
-    // Validate emoji length (covers flags, ZWJ sequences)
-    if (!emoji || emoji.length > 16) {
-      throw new ConvexError("Invalid emoji");
-    }
+    assertEmoji(emoji);
 
     const comment = await ctx.db.get(commentId);
     if (!comment || comment.orgId !== orgId) {

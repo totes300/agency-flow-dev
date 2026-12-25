@@ -22,6 +22,7 @@ import { formatMinutes } from "@/lib/format"
 import { parseDuration } from "@/lib/duration"
 import { toastError } from "@/lib/toast-helpers"
 import { cn } from "@/lib/utils"
+import { Input } from "@/components/ui/input"
 
 export function TimeEntryHoursCell({
   entryId,
@@ -79,7 +80,7 @@ export function TimeEntryHoursCell({
 
   if (editing) {
     return (
-      <input
+      <Input
         // Entered via an explicit click on the value; focus must follow
         // the interaction.
         autoFocus
@@ -102,12 +103,8 @@ export function TimeEntryHoursCell({
         disabled={pending}
         aria-label="Edit hours"
         aria-invalid={invalid || undefined}
-        className={cn(
-          "h-6 w-16 rounded border border-input bg-background px-1.5 text-right text-sm tabular-nums outline-none",
-          "focus-visible:ring-2 focus-visible:ring-ring/50",
-          invalid && "border-destructive focus-visible:ring-destructive/30",
-          pending && "opacity-60",
-        )}
+        inputSize="sm"
+        className="w-16 px-1.5 text-right tabular-nums"
       />
     )
   }
@@ -118,8 +115,8 @@ export function TimeEntryHoursCell({
       onClick={startEditing}
       aria-label={`Edit hours (${display})`}
       className={cn(
-        "-mx-1.5 cursor-text rounded px-1.5 py-0.5 text-right tabular-nums",
-        "hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+        "-mx-1.5 cursor-text rounded-xs px-1.5 py-0.5 text-right tabular-nums",
+        "hover:bg-muted focus-ring",
       )}
     >
       {display}

@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
   computeCloseFlags,
-  reviewFlagCount,
   summarizeCloseFlags,
   LONG_ENTRY_MINUTES,
 } from "../closeFlags";
@@ -124,19 +123,7 @@ describe("computeCloseFlags", () => {
         ],
       }),
     });
-    expect(reviewFlagCount(infoOnly)).toBe(0);
-  });
-
-  it("reviewFlagCount counts warnings + blockers only", () => {
-    const flags = computeCloseFlags({
-      scope: report({
-        issues: ["missing-overage-rate"],
-        entries: [scopeEntry({ note: "" })],
-      }),
-      runningTimers: [{ entryId: id<"timeEntries">("t") }],
-    });
-    // missing-overage-rate + missing-note + running-timer = 3.
-    expect(reviewFlagCount(flags)).toBe(3);
+    expect(infoOnly.every((f) => f.severity === "info")).toBe(true);
   });
 });
 

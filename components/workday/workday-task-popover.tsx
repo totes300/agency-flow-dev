@@ -3,10 +3,10 @@
 import { useMemo } from "react"
 import { useConvexAuth, useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
-import { getCategoryColor } from "@/convex/lib/constants"
-import { formatDuration } from "@/lib/duration"
+import { formatHoursShort } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { WorkdayBox } from "@/convex/workday"
+import { Dot } from "@/components/ui/dot"
 import {
   HoverCard,
   HoverCardContent,
@@ -37,8 +37,6 @@ export function WorkdayTaskPopover({
   onOpenTask: () => void
   children: React.ReactNode
 }) {
-  const c = box.categoryColor ? getCategoryColor(box.categoryColor) : null
-  const tint = c?.dot ?? "var(--color-muted-foreground)"
   const meta = [box.projectName, box.categoryName].filter(Boolean).join(" · ")
 
   // Convex dedupes this subscription with the page's own load — no extra round-trip.
@@ -56,20 +54,16 @@ export function WorkdayTaskPopover({
         align="start"
         side="right"
         sideOffset={6}
-        className="w-[360px] p-0"
+        className="w-90 p-0"
       >
         <div className="flex items-start gap-2 px-3.5 pb-2.5 pt-3">
-          <span
-            aria-hidden
-            className="mt-[5px] size-2 shrink-0 rounded-full"
-            style={{ backgroundColor: tint }}
-          />
+          <Dot hue={box.categoryColor} className="mt-1" />
           <div className="min-w-0 flex-1">
-            <div className="text-[13.5px] font-semibold leading-tight tracking-[-0.005em] text-foreground">
+            <div className="text-ui font-semibold leading-tight text-foreground">
               {box.taskTitle}
             </div>
             {meta && (
-              <div className="mt-0.5 truncate text-[11.5px] leading-[1.3] text-muted-foreground">
+              <div className="mt-0.5 truncate text-xs leading-snug text-muted-foreground">
                 {meta}
               </div>
             )}
@@ -89,29 +83,25 @@ export function WorkdayTaskPopover({
                     onOpenTask()
                   }}
                   className={cn(
-                    "grid w-full items-center gap-3 px-3.5 py-1.5 text-left text-[12px]",
-                    "transition-colors hover:bg-muted/60",
+                    "grid w-full items-center gap-3 px-3.5 py-1.5 text-left text-xs focus-ring",
+                    "transition-colors hover:bg-muted-subtle",
                   )}
                   style={{ gridTemplateColumns: "auto auto 1fr auto" }}
                 >
-                  <span className="font-mono tabular-nums text-foreground">
+                  <span className="tabular-nums text-foreground">
                     {start}–{end}
                   </span>
-                  <span className="font-mono tabular-nums text-muted-foreground">
-                    {formatDuration(e.durationMinutes)}
+                  <span className="tabular-nums text-muted-foreground">
+                    {formatHoursShort(e.durationMinutes)}
                   </span>
-                  <span className="truncate text-foreground/80">
+                  <span className="truncate text-foreground">
                     {e.note ?? ""}
                   </span>
-                  <span
-                    aria-hidden
-                    className={cn(
-                      "size-1.5 rounded-full",
-                      e.isBillable
-                        ? "bg-primary"
-                        : "bg-transparent ring-1 ring-muted-foreground/40",
-                    )}
+                  <Dot
+                    size="sm"
+                    tone={e.isBillable ? "success" : "empty"}
                     title={e.isBillable ? "Billable" : "Non-billable"}
+                    aria-label={e.isBillable ? "Billable" : "Non-billable"}
                   />
                 </button>
               </li>
@@ -119,10 +109,10 @@ export function WorkdayTaskPopover({
           })}
         </ul>
 
-        <div className="flex items-center justify-between border-t border-border bg-muted/30 px-3.5 py-2 text-[12px]">
+        <div className="flex items-center justify-between border-t border-border bg-muted-subtle px-3.5 py-2 text-xs">
           <span className="text-muted-foreground">Total today</span>
           <span className="font-semibold tabular-nums text-foreground">
-            {formatDuration(box.totalMinutes)}
+            {formatHoursShort(box.totalMinutes)}
           </span>
         </div>
       </HoverCardContent>

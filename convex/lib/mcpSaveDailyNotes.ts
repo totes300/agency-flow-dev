@@ -1,6 +1,6 @@
 import { ConvexError } from "convex/values";
 import type { MutationCtx } from "../_generated/server";
-import type { McpAuthContext } from "./mcpAuth";
+import { personIdOf, type McpAuthContext } from "./mcpAuth";
 import { createRefResolver } from "./mcpRefs";
 import { orgClock } from "./mcpRecords";
 import { markdownToRichText, richTextOptions } from "./mcpWrites";
@@ -58,7 +58,7 @@ export async function saveDailyNote(
 
   const candidates = await ctx.db
     .query("dailyNotes")
-    .withIndex("by_userId_date", (q) => q.eq("userId", auth.userId).eq("date", date))
+    .withIndex("by_userId_date", (q) => q.eq("userId", personIdOf(auth)).eq("date", date))
     .collect();
   const existing = candidates.find((n) => n.orgId === auth.orgId) ?? null;
 
@@ -87,7 +87,7 @@ export async function saveDailyNote(
   if (existing && (existing.content ?? undefined) === content) {
     return { tool: "save_daily_notes", noteId: existing._id, date, action: "unchanged" };
   }
-  const noteId = await upsertDailyNoteForAuth(ctx, auth, { userId: auth.userId, date, content });
+  const noteId = await upsertDailyNoteForAuth(ctx, auth, { userId: personIdOf(auth), date, content });
   return {
     tool: "save_daily_notes",
     noteId,

@@ -4,7 +4,7 @@ import { useCallback } from "react"
 import { toast } from "sonner"
 import type { Id } from "@/convex/_generated/dataModel"
 import { useTimerActions } from "@/lib/hooks/use-timer"
-import { formatDuration } from "@/lib/duration"
+import { formatHoursShort } from "@/lib/format"
 import { toastError } from "@/lib/toast-helpers"
 
 /**
@@ -20,7 +20,7 @@ export function useStopTimer() {
     const stopped = await stopTimer()
     if (stopped && !stopped.discarded && stopped.entryId) {
       setPendingStopResult(stopped)
-      toast.info(`${formatDuration(stopped.roundedMinutes)} saved on "${stopped.taskName}"`, {
+      toast.info(`${formatHoursShort(stopped.roundedMinutes)} saved on "${stopped.taskName}"`, {
         description: "Adjust it in the floating widget if needed",
       })
     } else if (stopped?.discarded) {

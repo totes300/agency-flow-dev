@@ -10,7 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { convexTest } from "convex-test";
 import schema from "../schema";
-import { api, internal } from "../_generated/api";
+import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import {
   addEntry,
@@ -62,8 +62,8 @@ describe("monthly retainer", () => {
       ["2026-04", "April 2026", "ready_to_close", false, "2026-03"],
       ["2026-03", "March 2026", "ready_to_invoice", true, null],
     ]);
-    // §5.5: blocked periods count — they are work waiting.
-    expect(m?.needsActionCount).toBe(3);
+    // One thing to do per project: the oldest period; the rest wait behind it.
+    expect(m?.toDoCount).toBe(1);
     expect(m?.totals.unbilledMinor).toBe(15000);
     const march = m!.periods[3];
     expect(march).toMatchObject({
@@ -93,7 +93,7 @@ describe("monthly retainer", () => {
       invoice: { id: invoiceId, number: null, status: "draft" },
       closeStatus: "draft",
     });
-    expect((await model(w, p))?.needsActionCount).toBe(1);
+    expect((await model(w, p))?.toDoCount).toBe(1);
 
     await setInvoiceStatus(w, invoiceId!, "invoiced");
     const invoiced = await row(w, p, "2026-03");
@@ -101,12 +101,12 @@ describe("monthly retainer", () => {
     expect(invoiced?.invoice?.number).toMatch(/^INV-\d+/);
     expect(invoiced?.undo.map((u) => u.kind)).toEqual(["revert_to_draft", "void_invoice"]);
     expect(invoiced?.documents.monthlyReport).toBe("final");
-    expect((await model(w, p))?.totals.outstandingMinor).toBe(9000);
+    expect((await model(w, p))?.totals.unpaidMinor).toBe(9000);
 
     // Past due uses the org timezone's today against the due date.
     setToday("2026-06-10");
     expect((await row(w, p, "2026-03"))?.state).toBe("past_due");
-    expect((await model(w, p))?.pastDueCount).toBe(1);
+    expect((await model(w, p))?.totals.pastDueCount).toBe(1);
 
     await setInvoiceStatus(w, invoiceId!, "paid");
     expect(await row(w, p, "2026-03")).toMatchObject({ state: "paid", action: null, undo: [{ kind: "mark_unpaid" }] });
@@ -129,7 +129,7 @@ describe("monthly retainer", () => {
   });
 
   it("§11.4 — reopening behind a later live close is disabled with the reason", async () => {
-    setToday("2026-05-10");
+    setToday("2026-05-04");
     const w = await billingWorld(modules);
     const p = await addProject(w, retainer);
     await commit(w, p, "2026-03-01");
@@ -269,7 +269,7 @@ describe("fixed fee and non-billable", () => {
     const m = await model(w, p);
     expect(m?.periods).toEqual([]);
     expect(m?.fixed).toMatchObject({ status: "draft", draftMinor: 600000, remainingMinor: 600000, draft: { id: invoiceId } });
-    expect(m?.needsActionCount).toBe(1);
+    expect(m?.toDoCount).toBe(1);
     await setInvoiceStatus(w, invoiceId, "invoiced");
     expect((await model(w, p))?.fixed).toMatchObject({ status: "partly_invoiced", invoicedMinor: 600000, draft: null });
   });
@@ -278,7 +278,7 @@ describe("fixed fee and non-billable", () => {
     setToday("2026-04-10");
     const w = await billingWorld(modules);
     const p = await addProject(w, { billingType: "non_billable", startDate: undefined });
-    expect(await model(w, p)).toMatchObject({ periods: [], fixed: null, needsActionCount: 0 });
+    expect(await model(w, p)).toMatchObject({ periods: [], fixed: null, toDoCount: 0 });
   });
 });
 
@@ -304,9 +304,8 @@ describe("N11 — a period row agrees with every surface", () => {
     await addEntry(w, p, "2026-03-18", 255);
     await addEntry(w, p, "2026-03-20", 120, { billable: false });
 
-    const queue = (await asAdmin(w).query(internal.billingViews.getCloseQueue, {})).months
-      .flatMap((m) => m.rows)
-      .find((r) => r.projectId === p.projectId);
+    const { rows } = await asAdmin(w).query(api.billingViews.getHub, {});
+    const queue = rows.find((r) => r.projectId === p.projectId);
     const ws = await asAdmin(w).query(api.billingViews.getCloseWorkspace, { projectId: p.projectId, period: "2026-03" });
     const report = () =>
       asAdmin(w).query(api.billingReports.getMonthlyReport, { projectId: p.projectId, year: 2026, month: 3 });

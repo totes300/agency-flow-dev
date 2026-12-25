@@ -1,0 +1,2437 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Agency Flow · Billing v4</title>
+    <style>
+      :root {
+        --ink: #1d2129;
+        --muted: #606874;
+        --line: #e6e8ed;
+        --soft: #f7f8fa;
+        --blue: #355bd1;
+        --red: #b63434;
+        --green: #107552;
+        --amber: #945508;
+        --pad: clamp(22px, 3.8vw, 68px);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: var(--ink);
+        font:
+          14px/1.45 "SF Pro Text",
+          "Helvetica Neue",
+          Arial,
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+        -webkit-font-smoothing: antialiased;
+        background: #f6f7f9;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      button,
+      a {
+        background: none;
+        border: 0;
+        text-decoration: none;
+        color: inherit;
+        cursor: pointer;
+        padding: 0;
+      }
+      button,
+      a,
+      .row,
+      .nav,
+      .badge,
+      .search,
+      .actions,
+      .title,
+      .cap,
+      .tabs,
+      .next,
+      .summary dt,
+      header {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      button,
+      a {
+        font-weight: 500;
+        justify-content: center;
+      }
+      button:hover,
+      a:hover {
+        color: var(--blue);
+      }
+      :focus-visible {
+        outline: 2px solid #587aec;
+        outline-offset: 2px;
+      }
+      svg {
+        width: 17px;
+        height: 17px;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 1.75;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        flex: none;
+      }
+      b,
+      strong,
+      h1,
+      h2,
+      h3,
+      th {
+        font-weight: 600;
+      }
+      h1,
+      h2,
+      h3,
+      p,
+      dl,
+      dd {
+        margin: 0;
+      }
+      h1 {
+        font-size: 26px;
+        letter-spacing: -0.035em;
+        line-height: 1.25;
+      }
+      h2 {
+        font-size: 17px;
+        letter-spacing: -0.02em;
+      }
+      h3 {
+        font-size: 14px;
+      }
+      small,
+      .small {
+        font-size: 12px;
+      }
+      small,
+      .muted,
+      dt {
+        color: var(--muted);
+      }
+      small {
+        display: block;
+        line-height: 1.5;
+        font-weight: 400;
+      }
+      .red {
+        color: var(--red);
+      }
+      .blue {
+        color: var(--blue);
+      }
+      .amber {
+        color: var(--amber);
+      }
+      .sp {
+        flex: 1;
+      }
+      .between,
+      .cap,
+      header {
+        justify-content: space-between;
+      }
+      .shell {
+        display: grid;
+        grid-template-columns: 218px minmax(0, 1fr);
+        height: 100dvh;
+      }
+      nav {
+        padding: 21px 13px 15px;
+        display: flex;
+        flex-direction: column;
+        overflow: auto;
+        gap: 2px;
+      }
+      .org {
+        margin: 0 6px 21px;
+        letter-spacing: -0.015em;
+        gap: 10px;
+        font-size: 13px;
+      }
+      .mark {
+        background: var(--ink);
+        border-radius: 8px;
+        color: white;
+        width: 30px;
+        height: 30px;
+        display: grid;
+        place-items: center;
+        flex: none;
+      }
+      .mark svg {
+        width: 21px;
+        height: 21px;
+        stroke-width: 2.6px;
+      }
+      .nav {
+        height: 34px;
+        flex-shrink: 0;
+        justify-content: start;
+        padding: 0 10px;
+        gap: 11px;
+        color: #444b56;
+        border-radius: 7px;
+        font-size: 13.5px;
+        font-weight: 450;
+      }
+      .nav:hover,
+      .nav.active {
+        color: var(--ink);
+        background: #e8eaf0;
+      }
+      .nav.active {
+        font-weight: 600;
+      }
+      .nav svg {
+        color: #5d6472;
+      }
+      .nav.active svg {
+        color: var(--ink);
+      }
+      nav h3 {
+        margin: 19px 10px 4px;
+        color: #737b88;
+        font-size: 12px;
+        font-weight: 500;
+      }
+      .avatar {
+        margin: 20px 6px 0;
+        padding-top: 16px;
+        border-top: 1px solid var(--line);
+        font-size: 13px;
+      }
+      .avatar i {
+        border-radius: 50%;
+        background: #dde5fc;
+        color: #345191;
+        display: grid;
+        place-items: center;
+        font: 600 11px Arial;
+        width: 30px;
+        height: 30px;
+      }
+      main {
+        background: white;
+        border: 1px solid #e0e3e8;
+        border-radius: 13px;
+        overflow: auto;
+        margin: 8px 8px 8px 0;
+        scroll-padding-top: 145px;
+      }
+      header {
+        height: 49px;
+        justify-content: flex-start;
+        border-bottom: 1px solid var(--line);
+        padding: 0 22px;
+        gap: 12px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      header span:last-child {
+        color: var(--ink);
+        font-weight: 500;
+      }
+      header svg {
+        width: 16px;
+      }
+      header > svg {
+        width: 13px;
+        color: #8f97a3;
+      }
+      header .icon {
+        margin-right: 4px;
+      }
+      header button + span,
+      header button + a {
+        border-left: 1px solid var(--line);
+        padding-left: 16px;
+      }
+      .collapsed {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .collapsed nav {
+        display: none;
+      }
+      .collapsed main {
+        margin-left: 8px;
+      }
+      .page {
+        max-width: 1410px;
+        padding: 0 var(--pad) 50px;
+        margin: auto;
+      }
+      .title {
+        padding: 32px 0 18px;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .count {
+        font-size: 12px;
+        background: #eef0f4;
+        color: #545d6b;
+        font-weight: 500;
+        border-radius: 6px;
+        min-width: 21px;
+        line-height: 19px;
+        text-align: center;
+        padding: 0 5px;
+      }
+      .nav .count {
+        margin-left: auto;
+        background: #fff9;
+        color: var(--ink);
+      }
+      .tabs {
+        gap: 26px;
+        height: 52px;
+        border-bottom: 1px solid var(--line);
+      }
+      .tabs a,
+      .tabs button {
+        height: 100%;
+        position: relative;
+        font-size: 14px;
+        color: var(--muted);
+      }
+      .tabs .active,
+      .tabs a:hover {
+        color: var(--ink);
+        font-weight: 600;
+      }
+      .tabs .active:after {
+        content: "";
+        position: absolute;
+        bottom: -1px;
+        height: 2px;
+        inset-inline: 0;
+        background: var(--ink);
+      }
+      .tabs .active .count {
+        background: #e8eeff;
+        color: var(--blue);
+      }
+      .search {
+        color: var(--muted);
+        background: white;
+        border: 1px solid #dce0e6;
+        border-radius: 7px;
+        padding: 0 10px;
+        height: 33px;
+        width: 245px;
+        box-shadow: 0 1px 2px #12182605;
+      }
+      .search:focus-within {
+        border-color: var(--blue);
+        box-shadow: 0 0 0 3px #355bd115;
+      }
+      .search svg {
+        width: 15px;
+      }
+      .search input {
+        padding: 0;
+        outline: 0;
+        border: 0;
+        width: 100%;
+        font-size: 13px;
+        color: var(--ink);
+        min-width: 0;
+      }
+      .summary {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        padding: 24px 0 28px;
+        row-gap: 20px;
+      }
+      .summary > div {
+        padding: 0 8px 0 10%;
+        border-left: 1px solid var(--line);
+      }
+      .summary > div:first-child {
+        padding-left: 0;
+        border: 0;
+      }
+      .summary dt {
+        font-size: 13px;
+        font-weight: 500;
+        gap: 7px;
+      }
+      .summary dd {
+        font-size: clamp(21px, 1.9vw, 29px);
+        font-weight: 600;
+        letter-spacing: -0.035em;
+        margin: 4px 0 2px;
+        line-height: 1.35;
+      }
+      .summary dd span {
+        display: block;
+      }
+      .summary small {
+        font-size: 13px;
+      }
+      .summary svg {
+        width: 16px;
+      }
+      .summary .blue,
+      .summary .red {
+        font-weight: 500;
+      }
+      .btn,
+      .icon {
+        border-radius: 7px;
+        min-height: 32px;
+        padding: 0 12px;
+        border: 1px solid #d9dde4;
+        box-shadow: 0 1px 2px #17223b09;
+        font-size: 13px;
+        background: white;
+        white-space: nowrap;
+        line-height: 1.25;
+      }
+      .btn:hover,
+      .icon:hover {
+        background: #f5f7fb;
+        color: var(--ink);
+        border-color: #cdd2dc;
+      }
+      .icon {
+        padding: 0;
+        width: 30px;
+        border: 0;
+        box-shadow: none;
+        background: none;
+        color: var(--muted);
+      }
+      .primary {
+        background: var(--blue);
+        color: white;
+        border-color: #2c51c3;
+        box-shadow:
+          inset 0 1px #ffffff25,
+          0 1px 2px #1735821a;
+      }
+      .primary:hover {
+        background: #2b4fbf;
+        border-color: #2b4fbf;
+        color: white;
+      }
+      .btn svg {
+        width: 14px;
+      }
+      .wide {
+        width: 100%;
+        height: 39px;
+        font-size: 14px;
+      }
+      .stick {
+        position: sticky;
+        top: 0;
+        z-index: 5;
+        background: white;
+      }
+      .filters {
+        display: flex;
+        align-items: center;
+        gap: 20px;
+        padding: 14px 0;
+        overflow: auto;
+      }
+      .filters button {
+        font-size: 13px;
+        color: var(--muted);
+        white-space: nowrap;
+        min-height: 30px;
+        gap: 5px;
+      }
+      .filters button.active {
+        color: var(--blue);
+        font-weight: 600;
+      }
+      .filters span {
+        font-size: 12px;
+        font-weight: 400;
+      }
+      .grid {
+        display: grid;
+        align-items: center;
+        gap: 14px;
+        padding: 0 14px;
+        font-size: 13px;
+      }
+      .todo {
+        grid-template-columns: minmax(0, 1fr) 19% 15% 13% 114px;
+      }
+      .invoices {
+        grid-template-columns: 82px minmax(0, 1fr) 14% 10% 10% 105px 12% 26px;
+        gap: 8px;
+      }
+      .history {
+        grid-template-columns: minmax(112px, 1fr) 26% 17% 15% 104px;
+      }
+      .item {
+        border-bottom: 1px solid var(--line);
+        min-height: 58px;
+        padding-block: 9px;
+      }
+      .item[data-url] {
+        cursor: pointer;
+      }
+      .item[data-url]:hover,
+      .entry:hover {
+        background: #fafbfe;
+      }
+      .item a:not(.btn) {
+        justify-content: start;
+        display: block;
+        font-weight: 550;
+        font-size: 14px;
+        overflow-wrap: anywhere;
+        width: fit-content;
+      }
+      .item small {
+        font-size: 12.5px;
+        margin-top: 1px;
+      }
+      .r {
+        text-align: right;
+      }
+      .end {
+        justify-self: end;
+      }
+      .amount {
+        font-weight: 550;
+        font-size: 14px;
+        letter-spacing: -0.01em;
+      }
+      .head {
+        font-size: 12px;
+        color: var(--muted);
+        height: 36px;
+        border-block: 1px solid var(--line);
+        background: white;
+        position: sticky;
+        top: 52px;
+        z-index: 3;
+      }
+      .head.invoices {
+        top: 110px;
+      }
+      .head.history {
+        top: 0;
+      }
+      .group {
+        height: 37px;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        background: var(--soft);
+        border-bottom: 1px solid var(--line);
+        padding: 0 14px;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .group svg {
+        width: 16px;
+      }
+      .group span {
+        color: var(--muted);
+        font-weight: 400;
+        font-size: 12px;
+      }
+      .todo .btn {
+        min-width: 88px;
+      }
+      .todo .btn svg {
+        width: 13px;
+      }
+      .badge {
+        font-size: 12px;
+        font-weight: 500;
+        background: #eff1f4;
+        color: #515968;
+        border-radius: 6px;
+        gap: 6px;
+        padding: 3px 8px;
+        white-space: nowrap;
+        width: fit-content;
+      }
+      .badge:before {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+      .past {
+        background: #fff0ee;
+        color: var(--red);
+      }
+      .draft {
+        background: #fff5e3;
+        color: var(--amber);
+      }
+      .inv,
+      .ready {
+        background: #edf2ff;
+        color: #3156c4;
+      }
+      .paid {
+        color: var(--green);
+        background: #e6f7f0;
+      }
+      .empty {
+        text-align: center;
+        padding: 64px 14px;
+        color: var(--muted);
+      }
+      .empty h2 {
+        color: var(--ink);
+        margin-bottom: 5px;
+      }
+      .empty button {
+        margin: 14px auto;
+      }
+      .split {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 290px;
+        gap: 4%;
+        align-items: start;
+      }
+      .rail {
+        padding-left: 24px;
+        border-left: 1px solid var(--line);
+        position: sticky;
+        top: 24px;
+      }
+      .block {
+        padding-top: 20px;
+        border-top: 1px solid var(--line);
+        margin-top: 22px;
+      }
+      .block h3 {
+        margin-bottom: 10px;
+      }
+      .detail {
+        font-size: 13px;
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 5px 0;
+      }
+      .detail dd {
+        text-align: right;
+      }
+      .big {
+        font-size: 32px;
+        font-weight: 600;
+        letter-spacing: -0.04em;
+        margin: 4px 0 14px;
+      }
+      .calc {
+        border-block: 1px solid var(--line);
+        padding: 9px 0;
+        margin-bottom: 18px;
+      }
+      .hint {
+        font-size: 13px;
+        color: var(--muted);
+        margin-top: 10px;
+        line-height: 1.5;
+      }
+      .eyebrow {
+        font-size: 13px;
+        color: var(--muted);
+        margin-bottom: 6px;
+      }
+      .cap {
+        margin: 24px 0 12px;
+        flex-wrap: wrap;
+      }
+      .entry {
+        display: grid;
+        grid-template-columns: 62px minmax(0, 1fr) 96px 54px 34px;
+        align-items: center;
+        font-size: 13px;
+        gap: 9px;
+        border-bottom: 1px solid var(--line);
+        padding: 5px 8px;
+      }
+      .entry .icon svg {
+        width: 16px;
+      }
+      .entry .icon {
+        border: 1px solid transparent;
+      }
+      .entry .icon:hover {
+        border-color: var(--line);
+      }
+      .panel {
+        margin-top: 28px;
+      }
+      .sheet {
+        padding: clamp(20px, 3.2vw, 52px);
+        border: 1px solid #dfe2e8;
+        box-shadow: 0 2px 9px #11192e07;
+        border-radius: 10px;
+      }
+      .cols {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 18px;
+        margin: 36px 0;
+        font-size: 13px;
+      }
+      .line {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 12% 21% 22%;
+        gap: 6px;
+        font-size: 13px;
+        padding: 14px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .line > *:not(:first-child) {
+        text-align: right;
+      }
+      .total {
+        font-size: 18px;
+        margin-top: 20px;
+        justify-content: end;
+        gap: 38px;
+      }
+      .sheet h1 {
+        font-size: 23px;
+      }
+      .next {
+        background: #f3f6ff;
+        padding: 16px 18px;
+        border-radius: 9px;
+        justify-content: space-between;
+        margin-bottom: 24px;
+      }
+      .next b {
+        display: block;
+        margin-bottom: 2px;
+      }
+      .next small {
+        font-size: 13px;
+      }
+      .history .btn {
+        min-width: 84px;
+      }
+      .history {
+        font-size: 13px;
+      }
+      .history.item {
+        min-height: 49px;
+      }
+      .pj .summary {
+        border-bottom: 1px solid var(--line);
+        margin-bottom: 24px;
+      }
+      .pj .summary dd {
+        font-size: 22px;
+      }
+      .pj .summary small {
+        font-size: 12px;
+      }
+      .pj .rail {
+        margin-top: 24px;
+      }
+      .project-title {
+        padding-bottom: 10px;
+      }
+      dialog {
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 24px;
+        color: var(--ink);
+        max-width: min(410px, 92vw);
+        width: 100%;
+        box-shadow: 0 16px 65px #0f172a24;
+      }
+      dialog::backdrop {
+        background: #19223838;
+      }
+      dialog h2 {
+        margin-bottom: 8px;
+      }
+      dialog label {
+        margin: 16px 0;
+        display: grid;
+        gap: 6px;
+      }
+      dialog input {
+        padding: 8px;
+        border: 1px solid #ccd1d9;
+        border-radius: 6px;
+        min-width: 0;
+      }
+      dialog .actions {
+        margin-top: 22px;
+        justify-content: end;
+      }
+      .menu {
+        position: fixed;
+        z-index: 9;
+        background: white;
+        border-radius: 9px;
+        box-shadow: 0 6px 28px #1c23331a;
+        border: 1px solid var(--line);
+        padding: 5px;
+      }
+      .menu button,
+      .menu a {
+        padding: 8px 12px;
+        width: 100%;
+        justify-content: start;
+        border-radius: 5px;
+        font-size: 13px;
+      }
+      .menu button:hover,
+      .menu a:hover {
+        background: var(--soft);
+      }
+      .toast {
+        position: fixed;
+        bottom: 20px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: var(--ink);
+        color: white;
+        padding: 13px 16px;
+        border-radius: 10px;
+        z-index: 10;
+        max-width: 94vw;
+        width: max-content;
+        font-size: 13px;
+      }
+      .toast a {
+        color: white;
+        text-decoration: underline;
+      }
+      .mobile {
+        display: none;
+      }
+      @media (max-width: 1180px) {
+        :root {
+          --pad: 26px;
+        }
+        .shell {
+          grid-template-columns: 188px minmax(0, 1fr);
+        }
+        .org {
+          font-size: 12px;
+        }
+        .org .mark {
+          width: 26px;
+        }
+        .split {
+          grid-template-columns: minmax(0, 1fr) 245px;
+          gap: 22px;
+        }
+        .rail {
+          padding-left: 16px;
+        }
+        .pj {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .pj .rail {
+          padding: 16px 0 0;
+          margin: 0;
+          border: 0;
+          border-top: 1px solid var(--line);
+        }
+        .invoices {
+          grid-template-columns: 76px minmax(0, 1fr) 15% 11% 98px 13% 24px;
+        }
+        .issued {
+          display: none;
+        }
+        .entry {
+          grid-template-columns: 53px minmax(0, 1fr) 78px 44px 30px;
+        }
+      }
+      @media (max-width: 980px) {
+        .shell,
+        .shell.collapsed {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        nav {
+          display: none;
+        }
+        .collapsed nav {
+          display: flex;
+          position: fixed;
+          inset: 47px auto 0 0;
+          background: #f6f7f9;
+          width: 220px;
+          z-index: 20;
+          box-shadow: 6px 10px 20px #12182614;
+        }
+        main,
+        .collapsed main {
+          margin: 0;
+          border: 0;
+          border-radius: 0;
+        }
+      }
+      @media (max-width: 780px) {
+        :root {
+          --pad: 18px;
+        }
+        header {
+          padding: 0 16px;
+          gap: 7px;
+          height: 46px;
+          font-size: 12px;
+        }
+        h1 {
+          font-size: 23px;
+        }
+        .title {
+          padding: 22px 0 12px;
+        }
+        .title .search {
+          width: 100%;
+        }
+        .tabs {
+          gap: 20px;
+          height: 46px;
+        }
+        .tabs a {
+          min-height: 42px;
+        }
+        .summary {
+          padding: 18px 0 20px;
+          grid-template-columns: 1fr 1fr;
+          gap: 12px 10px;
+        }
+        .summary > div {
+          padding: 0;
+          border: 0;
+        }
+        .summary > div:first-child {
+          grid-column: 1/-1;
+          border-bottom: 1px solid var(--line);
+          padding-bottom: 12px;
+        }
+        .summary dd,
+        .pj .summary dd {
+          font-size: 20px;
+        }
+        .summary > div:first-child dd {
+          font-size: 24px;
+        }
+        .summary small {
+          font-size: 12px;
+        }
+        .summary dt {
+          font-size: 12px;
+        }
+        .summary dt svg {
+          width: 14px;
+        }
+        .head,
+        .desktop {
+          display: none !important;
+        }
+        .mobile {
+          display: block;
+        }
+        .grid {
+          padding-inline: 3px;
+        }
+        .group {
+          padding: 0 8px;
+          min-height: 36px;
+          height: auto;
+        }
+        .item {
+          padding-block: 12px;
+          gap: 3px 8px;
+        }
+        .todo,
+        .invoices,
+        .history {
+          grid-template-columns: 1fr auto auto;
+        }
+        .todo .who,
+        .invoices .who,
+        .history .who {
+          grid-column: 1;
+          grid-row: 1;
+          min-width: 0;
+        }
+        .todo .period,
+        .invoices .period,
+        .history .period {
+          grid-row: 2;
+          grid-column: 1;
+          font-size: 12px;
+          color: var(--muted);
+        }
+        .item .amount {
+          grid-column: 2;
+          grid-row: 1;
+          align-self: start;
+        }
+        .todo .end,
+        .history .end {
+          grid-column: 2;
+          grid-row: 2;
+        }
+        .item .btn {
+          font-size: 12px;
+          min-width: auto;
+          height: 32px;
+        }
+        .invoices .end {
+          grid-column: 3;
+          grid-row: 1/3;
+        }
+        .invoices .badge {
+          grid-column: 2;
+          grid-row: 2;
+          justify-self: end;
+        }
+        .invoices .icon,
+        .entry .icon {
+          width: 36px;
+          min-height: 38px;
+        }
+        .filters {
+          gap: 16px;
+          padding: 6px 0;
+        }
+        .filters button {
+          min-height: 38px;
+        }
+        .split {
+          display: flex;
+          flex-direction: column;
+          gap: 18px;
+          align-items: stretch;
+        }
+        .rail,
+        .pj .rail {
+          position: static;
+          padding: 0;
+          border: none;
+          margin: 0;
+        }
+        .review .rail {
+          display: contents;
+        }
+        .approval {
+          order: -1;
+        }
+        .approval .big {
+          font-size: 27px;
+          margin-bottom: 8px;
+        }
+        .review .extras {
+          order: 2;
+        }
+        .approval .btn {
+          display: none;
+        }
+        .approval .hint {
+          margin-top: 0;
+        }
+        .calc {
+          padding: 5px 0;
+          margin-bottom: 10px;
+        }
+        .cap {
+          margin-top: 12px;
+        }
+        .entry {
+          grid-template-columns: 52px minmax(0, 1fr) 42px 36px;
+          padding: 6px 0;
+          gap: 6px;
+        }
+        .entry .person {
+          grid-column: 2;
+          grid-row: 2;
+          font-size: 12px;
+        }
+        .entry button {
+          grid-row: 1/3;
+          grid-column: 4;
+        }
+        .entry .r {
+          grid-column: 3;
+          grid-row: 1/3;
+        }
+        .entry .date {
+          grid-row: 1/3;
+        }
+        .footbar {
+          position: sticky;
+          bottom: 0;
+          background: white;
+          z-index: 6;
+          border-top: 1px solid var(--line);
+          padding: 10px 0 calc(10px + env(safe-area-inset-bottom));
+        }
+        .footbar .btn {
+          height: 44px;
+        }
+        .page:has(.footbar) {
+          padding-bottom: 0;
+        }
+        .panel {
+          margin-top: 16px;
+        }
+        .sheet {
+          padding: 16px;
+        }
+        .cols {
+          margin: 22px 0;
+          gap: 8px;
+        }
+        .line {
+          grid-template-columns: 1fr auto;
+          font-size: 13px;
+        }
+        .line .desc {
+          grid-column: 1/-1;
+        }
+        .line .r {
+          grid-column: 2;
+        }
+        .line small {
+          text-align: left;
+        }
+        .sheet .row {
+          flex-wrap: wrap;
+        }
+        .sheet h1 {
+          font-size: 19px;
+        }
+        .sheet .r {
+          font-size: 12px;
+        }
+        .total {
+          font-size: 16px;
+        }
+        .next {
+          padding: 12px;
+        }
+        .next small {
+          font-size: 12px;
+        }
+        .next .btn {
+          padding-inline: 9px;
+        }
+        .pj .summary {
+          margin-bottom: 16px;
+        }
+        .pj .rail {
+          border-top: 1px solid var(--line);
+          padding-top: 18px;
+        }
+        .toast {
+          bottom: 76px;
+        }
+        .history .badge {
+          font-size: 11px;
+        }
+      }
+
+      .hub-title {
+        padding: 24px 0 7px;
+      }
+      .stick .search {
+        position: absolute;
+        right: 0;
+        top: 8px;
+      }
+      .summary {
+        padding-block: 20px 24px;
+      }
+      .group {
+        height: 34px;
+      }
+      .item {
+        padding-block: 7px;
+        min-height: 54px;
+      }
+      .hint.red {
+        color: var(--red);
+      }
+      .review .cap {
+        margin-top: 0;
+      }
+      .btn.subtle {
+        border: none;
+        box-shadow: none;
+        color: var(--muted);
+        background: none;
+      }
+      .subtle:hover {
+        color: var(--blue);
+      }
+      .rail .next {
+        flex-wrap: wrap;
+      }
+      .rail .next small {
+        white-space: nowrap;
+      }
+      .docs {
+        display: grid;
+        gap: 6px;
+      }
+      @media (min-width: 781px) {
+        .review .rail {
+          max-height: calc(100dvh - 60px);
+          overflow-y: auto;
+          padding-right: 2px;
+        }
+      }
+      @media (max-width: 780px) {
+        .stick .search {
+          position: static;
+          width: 100%;
+        }
+        .stick {
+          padding-top: 7px;
+        }
+        .hub-title {
+          padding-top: 16px;
+        }
+        .item {
+          padding-block: 10px;
+        }
+        .todo,
+        .history {
+          grid-template-columns: 1fr auto;
+        }
+        .todo .period small:not(:empty) {
+          display: inline-block;
+          margin-left: 6px;
+          font-size: 12px;
+        }
+        .todo .period {
+          align-self: center;
+        }
+        .item .btn {
+          min-height: 36px;
+        }
+        .line small.mobile {
+          text-align: left;
+        }
+        .entry .icon {
+          min-height: 42px;
+          width: 40px;
+        }
+        .review .cap {
+          margin-top: 12px;
+        }
+        .review .cap .small {
+          flex: 1;
+        }
+        .summary dd {
+          overflow-wrap: anywhere;
+        }
+        .summary {
+          padding-block: 14px 18px;
+        }
+      }
+      @media print {
+        .review .entry button,
+        .review .cap button {
+          display: none;
+        }
+        .review .entry {
+          break-inside: avoid;
+        }
+        .review .rail {
+          max-height: none;
+          overflow: visible;
+        }
+        .review .entry {
+          display: flex;
+          justify-content: space-between;
+        }
+        .review .rail,
+        .review .approval {
+          display: block;
+          position: static;
+          border: 0;
+        }
+        .review .extras,
+        .review .approval button,
+        .review .hint {
+          display: none;
+        }
+        body,
+        main,
+        .shell {
+          height: auto;
+          overflow: visible;
+          display: block;
+          background: white;
+          margin: 0;
+          border: 0;
+        }
+        nav,
+        header,
+        .rail,
+        .toast,
+        .footbar,
+        .menu {
+          display: none;
+        }
+        .split {
+          display: block;
+        }
+        .sheet {
+          border: 0;
+          box-shadow: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell" id="shell">
+      <nav id="nav"></nav>
+      <main id="main"></main>
+    </div>
+    <dialog id="dialog"></dialog>
+    <div id="overlay"></div>
+    <div role="status" id="notice"></div>
+    <script>
+      const I = {
+        inbox:
+          '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/>',
+        grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+        target:
+          '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/>',
+        check:
+          '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
+        users:
+          '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 20a6.5 6.5 0 0 0-2-4.7"/>',
+        box: '<path d="M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/>',
+        cal: '<rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+        bill: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9.5 8h5M9.5 12h5"/>',
+        clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+        search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+        filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
+        dots: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',
+        down: '<path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 20h14"/>',
+        file: '<path d="M6 3h8l4 4v14H6zM14 3v4h4"/>',
+        l: '<path d="m15 18-6-6 6-6"/>',
+        rr: '<path d="m9 18 6-6-6-6"/>',
+      };
+      const ic = (n) =>
+        `<svg viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+      const hm = (m) =>
+        `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
+
+      const P = {
+        ongoing: {
+          n: "Ongoing",
+          c: "Pragmatico",
+          t: "Time & materials",
+          rate: 100,
+          cat: "Development",
+          task: "Shop maintenance",
+          q: [
+            ["Apr 2026", "April 2026", 630],
+            ["May 2026", "May 2026", 375],
+            ["Jul 2026", "July 2026", 270],
+            ["Aug 2026", "August 2026", 240],
+          ],
+        },
+        growth: {
+          n: "Growth retainer",
+          c: "Halden Studio",
+          t: "Retainer, 3-month rollover",
+          rate: 120,
+          inc: 1440,
+          cat: "Development",
+          task: "Cycle work",
+          q: [["Feb – Apr 2026", "February – April 2026", 1860]],
+        },
+        arlow: {
+          n: "Arlow monthly retainer",
+          c: "Arlow",
+          t: "Monthly retainer",
+          rate: 80,
+          inc: 600,
+          cat: "Development",
+          task: "Website updates",
+          q: [
+            ["May 2026", "May 2026", 840],
+            ["Jun 2026", "June 2026", 1240],
+          ],
+        },
+        shop: {
+          n: "Shopify support",
+          c: "Northwind Coffee",
+          t: "Time & materials",
+          q: [],
+        },
+        seo: {
+          n: "SEO retainer",
+          c: "Fjord Outdoor",
+          t: "Retainer, 3-month rollover",
+          q: [],
+        },
+        web: {
+          n: "Website redesign",
+          c: "Lumen Dental",
+          t: "Fixed fee",
+          q: [],
+        },
+        sup: {
+          n: "Support retainer",
+          c: "Brightside",
+          t: "Monthly retainer",
+          q: [],
+        },
+      };
+      const INV = [
+        {
+          id: 1,
+          no: "INV-002",
+          p: "shop",
+          per: "Apr 2026",
+          st: "past",
+          iss: "Oct 25",
+          due: "Nov 24",
+          amt: 1550,
+          min: 660,
+          lines: [
+            ["Hourly engagement", 540, 150, 1350],
+            ["Internal QA", 120, 100, 200],
+          ],
+        },
+        {
+          id: 2,
+          p: "web",
+          per: "Fixed fee",
+          st: "draft",
+          amt: 5000,
+          lines: [["Website redesign", null, null, 5000]],
+        },
+        {
+          id: 3,
+          p: "seo",
+          per: "Feb – Apr 2026",
+          st: "draft",
+          amt: 1560,
+          min: 2220,
+          lines: [["Overage, 13:00 over 24:00 included", 780, 120, 1560]],
+        },
+        {
+          id: 4,
+          p: "sup",
+          per: "Apr 2026",
+          st: "draft",
+          amt: 400,
+          min: 720,
+          lines: [["Overage, 4:00 over 8:00 included", 240, 100, 400]],
+        },
+        {
+          id: 5,
+          no: "INV-001",
+          p: "sup",
+          per: "Apr 2026",
+          st: "void",
+          iss: "Oct 17",
+          due: "Nov 16",
+          amt: 400,
+          min: 720,
+          lines: [["Overage, 4:00 over 8:00 included", 240, 100, 400]],
+        },
+      ];
+      Object.assign(I, {
+        logo: '<path d="M3 19 11 5h4L7 19M13 18l4.7-8L22 18z"/>',
+        side: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/>',
+        alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 4v-.2"/>',
+        draft:
+          '<path d="M13 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M17 3l4 4-10 10-5 1 1-5z"/>',
+        arrow: '<path d="M4 12h16m-6-6 6 6-6 6"/>',
+        move: '<path d="M4 5v8a3 3 0 0 0 3 3h12m-5-5 5 5-5 5"/>',
+        undo: '<path d="M3 9h11a6 6 0 0 1 0 12h-2M8 4 3 9l5 5"/>',
+      });
+      const el = (id) => document.getElementById(id),
+        esc = (s) =>
+          String(s)
+            .replaceAll("&", "&amp;")
+            .replaceAll("<", "&lt;")
+            .replaceAll('"', "&quot;");
+      const today = "2026-12-24",
+        months =
+          "January February March April May June July August September October November December".split(
+            " ",
+          );
+      const date = (s, full = false) =>
+        s
+          ? new Date(s + "T00:00:00Z").toLocaleDateString("en-US", {
+              month: "short",
+              day: "numeric",
+              year: full ? "numeric" : undefined,
+              timeZone: "UTC",
+            })
+          : "—";
+      const plusDays = (s, n) =>
+        new Date(Date.parse(s) + 86400000 * n).toISOString().slice(0, 10);
+      const monthKey = (n) => months[n].slice(0, 3) + " 2026";
+      const sum = (a) => a.reduce((x, y) => x + y, 0);
+      let nextId = 6,
+        nextNo = 3,
+        search = "",
+        filter = "all",
+        entryId = 0;
+      const status = {
+        past: "Past due",
+        draft: "Draft",
+        inv: "Invoiced",
+        paid: "Paid",
+        void: "Void",
+        ready: "Ready for review",
+        closed: "Closed",
+        live: "In progress",
+      };
+      const badge = (s) => `<span class="badge ${s}">${status[s]}</span>`;
+      const btn = (a, l, c = "") =>
+        `<button class="btn ${c}" data-act="${a}">${l}</button>`;
+      const link = (h, l, c = "") => `<a href="#${h}" class="${c}">${l}</a>`;
+      const detail = (label, value) =>
+        `<div class="detail"><dt>${label}</dt><dd>${value}</dd></div>`;
+      const money = (n, k) =>
+        Number.isFinite(n)
+          ? n.toLocaleString("en-US", {
+              style: "currency",
+              currency: P[k]?.currency || "USD",
+              currencyDisplay: multi() ? "code" : "symbol",
+            })
+          : "—";
+      const multi = () =>
+        new Set(Object.values(P).map((p) => p.currency || "USD")).size > 1;
+      const find = (id) => INV.find((i) => i.id == id);
+      const by = (s, list = INV) =>
+        list.filter((i) =>
+          s === "out" ? ["inv", "past"].includes(i.st) : i.st === s,
+        );
+      const daysLate = (i) =>
+        Math.round((Date.parse(today) - Date.parse(i.due)) / 86400000) +
+        " days late";
+      const scenario = new URLSearchParams(location.search).get("demo");
+      if (scenario === "empty") {
+        INV.length = 0;
+        for (const p of Object.values(P)) p.q = [];
+        P.arlow.q = [];
+      }
+      if (scenario === "edge") {
+        P.ongoing.currency = "EUR";
+        P.growth.rate = null;
+      }
+      if (scenario === "scale")
+        for (let index = 1; index <= 55; index++)
+          P["extra" + index] = {
+            ...P.ongoing,
+            n: "Support contract " + index,
+            c: "Studio " + index,
+          };
+      Object.assign(P.seo, { inc: 1440, rate: 120 });
+      Object.assign(P.sup, { inc: 480, rate: 100 });
+      // A period owns the original entries. A committed transfer is a reference, never a copy of the hours.
+      function period(k, n, m, length = 1) {
+        const start = months[n],
+          end = months[n + length - 1],
+          range = length === 1 ? start : start + " – " + end;
+        const per =
+          length === 1
+            ? monthKey(n)
+            : start.slice(0, 3) + " – " + end.slice(0, 3) + " 2026";
+        const e = [],
+          add = (d, m, note = "") => e.push({ id: ++entryId, d, m, note });
+        if (length === 3 && m === 1860) {
+          for (let j = 0; j < 3; j++)
+            for (let d = 0; d < 10; d++)
+              add(
+                months[n + j].slice(0, 3) + " " + (3 + 2 * d),
+                !j && !d ? 120 : 60,
+                !j && d < 2 ? "Theme cleanup and QA" : "",
+              );
+        } else
+          for (let j = 0; m > 0; j++) {
+            const v = Math.min(m, 150);
+            add(
+              start.slice(0, 3) + " " + (3 + j * 2),
+              v,
+              [
+                "Product page fixes",
+                "Checkout review",
+                "Menu and footer updates",
+                "",
+                "Image compression",
+              ][j % 5],
+            );
+            m -= v;
+          }
+        return {
+          p: k,
+          n,
+          length,
+          per,
+          title: range + " 2026",
+          e,
+          skip: new Set(),
+          sent: [],
+          closed: false,
+        };
+      }
+      for (const [k, p] of Object.entries(P)) {
+        p.periods = p.q.map(([short, _, m]) =>
+          period(
+            k,
+            months.findIndex((t) => short.startsWith(t.slice(0, 3))),
+            m,
+            short.includes("–") ? 3 : 1,
+          ),
+        );
+        delete p.q;
+      }
+      P.arlow.periods = [0, 0, 0, 525, 840, 1240, 45, 60, 0, 240, 0, 0].map(
+        (m, n) => period("arlow", n, m),
+      );
+      if (scenario === "empty") for (const q of P.arlow.periods) q.e = [];
+      for (const i of INV) {
+        if (i.iss) {
+          i.iss = i.id === 1 ? "2026-10-25" : "2026-10-17";
+          i.due = plusDays(i.iss, 30);
+        }
+        if (i.st === "void") continue;
+        const q = period(
+          i.p,
+          i.p === "seo" ? 1 : 3,
+          i.min || 0,
+          i.p === "seo" ? 3 : 1,
+        );
+        q.per = q.title = i.per;
+        q.fixed = i.lines;
+        q.invoice = i.id;
+        i.q = q;
+        P[i.p].periods.push(q);
+      }
+      function target(q) {
+        const p = P[q.p],
+          n = q.n + q.length;
+        let next = p.periods.find((x) => x.n === n);
+        if (!next) {
+          next = period(q.p, n, 0, q.length);
+          p.periods.push(next);
+          p.periods.sort((a, b) => a.n - b.n);
+        }
+        return next;
+      }
+      function allEntries(q) {
+        const prev = P[q.p].periods.find((x) => x.n + x.length === q.n);
+        return [...(prev?.sent || []), ...q.e];
+      }
+      function charge(q, min) {
+        const p = P[q.p],
+          bill = Math.max(0, min - (p.inc || 0));
+        const amt = q.fixed
+          ? sum(q.fixed.map((l) => l[3]))
+          : !Number.isFinite(p.rate)
+            ? null
+            : Math.round((bill * p.rate * 100) / 60) / 100;
+        return { bill, amt };
+      }
+      function values(q, preview = false) {
+        const rows = allEntries(q).filter((e) =>
+          preview ? !q.skip.has(e.id) : !q.sent.includes(e),
+        );
+        const min = sum(rows.map((e) => e.m)),
+          { bill, amt } = charge(q, min);
+        return { p: q.p, q, rows, min, bill, amt };
+      }
+      function reconcile(k, initial = false) {
+        let waiting = false;
+        for (const q of P[k].periods) {
+          if (q.invoice || q.closed || q.n + q.length > 11) continue;
+          if (!waiting && values(q).amt === 0 && !q.reopened) {
+            q.closed = true;
+            q.auto = true;
+            q.closedAt = initial
+              ? months[q.n + q.length].slice(0, 3) + " 5"
+              : date(today);
+          } else waiting = true;
+        }
+      }
+      function queue(k) {
+        return P[k].periods
+          .filter((q) => !q.invoice && !q.closed && q.n + q.length <= 11)
+          .map((q) => values(q))
+          .filter((x) => x.amt !== 0 || x.q.reopened);
+      }
+      const projects = () => Object.keys(P).filter((k) => queue(k).length);
+      const count = () =>
+        by("past").length + projects().length + by("draft").length;
+      for (const k of Object.keys(P)) reconcile(k, true);
+      function totals(a) {
+        const groups = new Map();
+        for (const x of a) {
+          if (x.amt == null) continue;
+          const cur = P[x.p].currency || "USD";
+          const g = groups.get(cur) || { k: x.p, n: 0 };
+          g.n += Math.round(x.amt * 100);
+          groups.set(cur, g);
+        }
+        return groups.size
+          ? [...groups.values()].map((g) => money(g.n / 100, g.k)).join("<br>")
+          : a.length || multi()
+            ? "—"
+            : money(0);
+      }
+      function summary(keys, invoices) {
+        const periods = keys.flatMap(queue),
+          now = keys.map((k) => queue(k)[0]).filter(Boolean),
+          drafts = by("draft", invoices),
+          out = by("out", invoices),
+          late = by("past", invoices);
+        const fig = (icon, name, amount, hint) =>
+          `<div><dt>${ic(icon)}${name}</dt><dd>${amount}</dd><small>${hint}</small></div>`;
+        const missing = periods.filter((x) => x.amt === null).length;
+        return `<dl class="summary">${fig("bill", "Unbilled", totals(periods), (now.some((x) => x.amt !== null) ? `<span class="blue">${totals(now)} ready to review</span>` : "Nothing to review") + (missing ? `<br>Excludes ${missing} unpriced period${missing === 1 ? "" : "s"}` : ""))}
+ ${fig("draft", "Drafts", totals(drafts), drafts.length ? drafts.length + " to issue" : "No drafts")}
+ ${fig("clock", "Outstanding", totals(out), late.length ? `<span class="red">${totals(late)} past due</span>` : "Nothing past due")}</dl>`;
+      }
+      function sidebar(project) {
+        const n = (icon, label, href) =>
+          href
+            ? link(
+                href,
+                ic(icon) +
+                  label +
+                  (href === "billing" && count()
+                    ? `<span class="count">${count()}</span>`
+                    : ""),
+                "nav " + (project === (href === "project") ? "active" : ""),
+              )
+            : `<span class="nav">${ic(icon)}${label}</span>`;
+        return `<div class="row org"><span class="mark">${ic("logo")}</span><div><b>Konverted</b><small>Web Agency</small></div></div>
+ ${n("inbox", "Inbox")}<h3>Overview</h3>${n("grid", "Dashboard")}<h3>Work</h3>${n("target", "My Tasks")}${n("check", "Tasks")}<h3>Manage</h3>${n("users", "Clients")}${n("box", "Projects", "project")}<h3>Insights</h3>${n("cal", "Workday")}${n("cal", "Planner")}<h3>Finance</h3>${n("bill", "Billing", "billing")}${n("clock", "My Time")}
+ <div class="sp"></div><div class="row avatar"><i>AT</i> Adam Toth</div>`;
+      }
+      const match = (k, no = "") =>
+        [P[k].n, P[k].c, no]
+          .join(" ")
+          .toLowerCase()
+          .includes(search.trim().toLowerCase());
+      const tabs = (items, active) =>
+        `<div class="tabs">${items.map(([h, l, n]) => link(h, l + (n == null ? "" : `<span class="count">${n}</span>`), h === active ? "active" : "")).join("")}</div>`;
+      const empty = (title, text, action = "") =>
+        `<div class="empty"><h2>${title}</h2><p>${text}</p>${action}</div>`;
+      function hub(h) {
+        const todo = h === "billing";
+        return `<div class="title hub-title"><h1>Billing</h1></div><div class="stick"><label class="search">${ic("search")}<input type="search" id="search" placeholder="Search project, client or invoice" aria-label="Search project, client or invoice" value="${esc(search)}"></label>${tabs(
+          [
+            ["billing", "To do", count()],
+            ["invoices", "Invoices", INV.length],
+          ],
+          h,
+        )}${todo ? "" : filters()}</div>
+ ${todo ? work() : invoices()}`;
+      }
+      const noMatches = () =>
+        empty(
+          "No matching results",
+          "Try another project, client or invoice number.",
+          btn("reset", "Clear search"),
+        );
+      function work() {
+        const keys = Object.keys(P).filter((k) => match(k)),
+          list = INV.filter((i) => match(i.p, i.no));
+        const group = (icon, tone, label, rows) =>
+          rows.length
+            ? `<div class="group"><div class="row ${tone}">${ic(icon)}</div>${label}<span>${rows.length}</span></div>${rows.join("")}`
+            : "";
+        function row(x, type) {
+          const k = x.p,
+            p = P[k],
+            ready = type === "ready",
+            past = type === "past",
+            url = ready ? "review/" + k : "invoice/" + x.id;
+          const more = ready ? queue(k).length - 1 : 0,
+            per = ready ? x.q.per : x.per;
+          const hours = x.min
+            ? hm(x.min) + (p.inc ? " of " + hm(p.inc) : "")
+            : "—";
+          const sub = past
+            ? daysLate(x)
+            : more
+              ? "+" + more + (more === 1 ? " period" : " periods")
+              : "";
+          const action = ready
+            ? x.amt == null
+              ? "Set rate"
+              : "Review"
+            : past
+              ? "Open invoice"
+              : "Open draft";
+          return `<div class="grid todo item" data-url="${url}"><div class="who">${link(url, p.n)}<small>${p.c}</small></div>
+ <div class="period">${past ? x.no : per}<small class="${past ? "red" : ""}">${sub}</small></div>
+ <div class="r muted desktop">${past ? "Due " + date(x.due) : hours}</div>
+ <div class="amount r">${x.amt == null ? '<small class="amber">Missing hourly rate</small>' : money(x.amt, k)}</div>
+ <div class="end">${link(url, action + (ready ? " " + ic("arrow") : ""), "btn")}</div></div>`;
+        }
+        const rows =
+          group(
+            "alert",
+            "red",
+            "Past due",
+            by("past", list).map((x) => row(x, "past")),
+          ) +
+          group(
+            "alert",
+            "amber",
+            "Missing rate",
+            keys
+              .filter((k) => queue(k)[0]?.amt === null)
+              .map((k) => row(queue(k)[0], "ready")),
+          ) +
+          group(
+            "check",
+            "blue",
+            "Ready for review",
+            keys
+              .filter((k) => queue(k).length && queue(k)[0].amt !== null)
+              .map((k) => row(queue(k)[0], "ready")),
+          ) +
+          group(
+            "draft",
+            "amber",
+            "Drafts",
+            by("draft", list).map((x) => row(x, "draft")),
+          );
+        if (!rows && search) return noMatches();
+        return (
+          (search ? '<p class="hint">Totals for matching results</p>' : "") +
+          summary(keys, list) +
+          (rows
+            ? `<div class="grid todo head"><span>Project / Client</span><span>Period / Invoice</span><span class="r">Hours / Due</span><span class="r">Amount</span></div>${rows}`
+            : empty(
+                "All caught up",
+                "No periods, drafts or overdue invoices need attention.",
+              ))
+        );
+      }
+      const modes = {
+        all: "All",
+        draft: "Draft",
+        out: "Outstanding",
+        paid: "Paid",
+        void: "Void",
+      };
+      const matches = (f) =>
+        INV.filter(
+          (i) => match(i.p, i.no) && (f === "all" || by(f, [i]).length),
+        );
+      function filters() {
+        return `<div class="filters">${Object.entries(modes)
+          .map(
+            ([k, l]) =>
+              `<button data-act="filter:${k}" class="${k === filter ? "active" : ""}" aria-pressed="${k === filter}">${l} <span>${matches(k).length}</span></button>`,
+          )
+          .join("")}</div>`;
+      }
+      const more = (i) =>
+        `<button class="icon" aria-label="Actions for ${i.no || P[i.p].n}" data-act="menu:${i.id}">${ic("dots")}</button>`;
+      function invoices() {
+        const a = matches(filter);
+        if (!a.length)
+          return !INV.length
+            ? empty("No invoices yet", "Create a draft from a reviewed period.")
+            : !matches("all").length
+              ? noMatches()
+              : empty(
+                  "No invoices in this view",
+                  "Try another status.",
+                  btn("filter:all", "All invoices"),
+                );
+        return (
+          `<div class="grid invoices head"><span>Invoice</span><span>Project / Client</span><span>Period</span><span class="issued">Issued</span><span>Due</span><span>Status</span><span class="r">Amount</span></div>` +
+          a
+            .map((i) => {
+              const p = P[i.p],
+                h = "invoice/" + i.id;
+              return `<div class="grid invoices item" data-url="${h}"><span class="desktop">${i.no || "Draft"}</span><div class="who">${link(h, p.n)}<small>${p.c}</small></div>
+ <div class="period"><span class="mobile">${i.no || ""} ${i.due && i.st !== "void" ? " · Due " + date(i.due) : ""}</span>${i.per}</div><span class="muted issued">${date(i.iss)}</span><span class="desktop ${i.st === "past" ? "red" : "muted"}">${date(i.due)}</span>${badge(i.st)}<span class="amount r">${money(i.amt, i.p)}</span><div class="end">${more(i)}</div></div>`;
+            })
+            .join("")
+        );
+      }
+      function review(k) {
+        const p = P[k],
+          q = queue(k)[0]?.q;
+        if (!q)
+          return empty(
+            "Nothing to review",
+            "There are no open periods.",
+            link("billing", "Back to Billing"),
+          );
+        const { rows, min, bill, amt } = values(q, true),
+          off = allEntries(q).filter((e) => q.skip.has(e.id));
+        const action =
+          amt == null
+            ? btn("rate:" + k, "Set hourly rate", "primary wide")
+            : btn(
+                "commit:" + k,
+                amt ? "Create draft invoice" : "Close without invoice",
+                "primary wide",
+              );
+        const explanation =
+          amt == null
+            ? "Missing hourly rate. Set a rate before closing."
+            : amt
+              ? "Creating a draft locks these entries. Nothing is sent to the client."
+              : "No billable balance. Closing locks the remaining entries.";
+        const dest = p.periods.find((t) => t.n === q.n + q.length);
+        const locked = dest?.invoice || dest?.closed;
+        const next =
+            q.length === 1
+              ? months[q.n + 1]
+              : months[q.n + q.length] + " – " + months[q.n + q.length * 2 - 1],
+          later = queue(k).slice(1);
+        const group = (a, moving) =>
+          `<div class="group">${moving ? "Moving to " + next : p.task || p.n}<span>${a.length}</span><div class="sp"></div>${hm(sum(a.map((e) => e.m)))}</div>` +
+          a
+            .map((e) => {
+              const label = moving ? "Bring back" : "Move to " + next;
+              return `<div class="entry"><span class="date">${e.d}</span><span>${e.note || '<span class="muted">—</span>'}</span><span class="person muted">Adam Toth</span><span class="r">${hm(e.m)}</span>
+ ${locked ? "" : `<button class="icon" data-act="move:${k}:${e.id}" aria-label="${label} · ${e.d}" title="${label}">${ic(moving ? "undo" : "move")}</button>`}</div>`;
+            })
+            .join("");
+        return `<div class="title"><h1>${q.title}</h1>${amt === null ? '<span class="badge draft">Missing rate</span>' : badge("ready")}</div><p class="muted">${p.n} · ${p.c} · ${p.t}</p>
+ <div class="split panel review"><div>
+ ${
+   q.fixed
+     ? `<div class="group">Invoice items</div>${lines(q.fixed, k)}`
+     : `<div class="cap"><h3>Time entries <span class="muted">${rows.length}</span></h3><span class="muted small">${rows.filter((e) => !e.note).length} without a note</span>${btn("add:" + k, "Add time")}</div>
+ ${locked ? '<p class="hint">The next period is locked. Entries cannot be moved to it.</p>' : ""}
+ ${off.length ? group(off, true) : ""}${group(rows, false)}`
+ }
+ </div><aside class="rail"><div class="approval"><p class="muted">Invoice total</p><div class="big">${money(amt, k)}</div>
+ <dl class="calc">${min || !q.fixed ? detail("Logged", hm(min)) : ""}${p.inc ? detail("Included", hm(p.inc)) + detail("Overage", hm(bill)) : ""}
+ ${!q.fixed && p.rate != null ? detail("Hourly rate", money(p.rate, k)) : ""}
+ ${off.length ? detail("To " + next, hm(sum(off.map((e) => e.m)))) : ""}</dl>
+ ${action}<p class="hint">${explanation}</p></div>
+ <div class="extras">
+ ${
+   q.length > 1
+     ? `<div class="block"><h3>By month</h3>${months
+         .slice(q.n, q.n + q.length)
+         .map((m) =>
+           detail(
+             m,
+             hm(
+               sum(
+                 rows
+                   .filter((e) => e.d.startsWith(m.slice(0, 3)))
+                   .map((e) => e.m),
+               ),
+             ) + " of 8:00",
+           ),
+         )
+         .join("")}</div>`
+     : ""
+ }
+ ${later.length ? `<div class="block"><h3>Next in this project</h3>${later.map((x) => detail(x.q.title, money(x.q === dest && off.length ? charge(x.q, x.min + sum(off.map((e) => e.m))).amt : x.amt, k))).join("")}</div>` : ""}
+ ${q.fixed ? "" : `<div class="block docs">${btn("print", ic("file") + " Period report · PDF")}${btn("csv:" + k, ic("down") + " Worksheet · CSV")}</div>`}
+ </div></aside></div><div class="mobile footbar">${action}</div>`;
+      }
+      function lines(items, k) {
+        return (
+          `<div class="line desktop muted"><span>Description</span><span>Hours</span><span>Rate</span><span>Amount</span></div>` +
+          items
+            .map(
+              ([name, m, r, n]) =>
+                `<div class="line"><span class="desc">${name}</span><span class="desktop">${m ? hm(m) : "—"}</span><span class="desktop">${money(r, k)}</span><small class="mobile">${m ? hm(m) + " × " + money(r, k) + "/h" : ""}</small><b class="r">${money(n, k)}</b></div>`,
+            )
+            .join("")
+        );
+      }
+      function invoice(i) {
+        if (!i)
+          return empty(
+            "Invoice unavailable",
+            "This draft may have been deleted.",
+            link("invoices", "Back to invoices"),
+          );
+        const p = P[i.p],
+          draft = i.st === "draft",
+          pay = ["inv", "past"].includes(i.st);
+        const hint = draft
+          ? (i.no
+              ? "Keeps " + i.no + "."
+              : "A number is assigned when issued.") +
+            " Due " +
+            date(plusDays(today, 30), true) +
+            ". Nothing is sent automatically."
+          : pay
+            ? (i.st === "past" ? daysLate(i) + " · " : "") +
+              "Due " +
+              date(i.due, true)
+            : i.paid
+              ? "Paid " + date(i.paid, true)
+              : "Voided";
+        return `<div class="split panel">
+ <article class="sheet"><div class="row between"><h1>${draft ? "Draft invoice" : "Invoice"} ${i.no || ""}</h1>${i.iss ? `<div class="r muted">Issued ${date(i.iss, true)}<br>Due ${date(i.due, true)}</div>` : ""}</div>
+ <p class="muted">${p.n} · ${i.per}</p>
+ <div class="cols"><div><p class="eyebrow">From</p>Konverted Web Agency Kft<small>Jászberény, Hungary</small></div><div><p class="eyebrow">Bill to</p>${p.c}<small>100 Test Street, Brooklyn 11201, US</small></div></div>
+ ${lines(i.lines, i.p)}<div class="row total">Total <strong>${money(i.amt, i.p)}</strong></div></article>
+ <aside class="rail"><div class="row between">${badge(i.st)}${more(i)}</div><div class="big">${money(i.amt, i.p)}</div>
+ ${draft ? btn("issue:" + i.id, i.no ? "Reissue " + i.no : "Issue invoice", "primary wide") : pay ? btn("paid:" + i.id, "Mark as paid", "primary wide") : ""}
+ <p class="hint ${i.st === "past" ? "red" : ""}">${hint}</p>
+ <div class="block">${btn("print", ic("down") + " Print / Save PDF", "wide")}</div></aside></div>`;
+      }
+      const terms = () =>
+        `<h3>Retainer</h3><dl>${detail("Included", "10:00 / month")}${detail("Monthly fee", money(1000, "arlow"))}${detail("Overage rate", money(80, "arlow") + " / h")}${detail("Rollover", "Off")}</dl>`;
+      function nextAction() {
+        const x = queue("arlow")[0],
+          i = by("draft").find((i) => i.p === "arlow");
+        return x
+          ? `<div class="next"><div><b>${x.q.title}</b><small>${hm(x.bill)} overage · ${money(x.amt, "arlow")}</small></div>${link("review/arlow", "Review " + months[x.q.n], "btn primary")}</div>`
+          : i
+            ? `<div class="next"><b>${i.per}</b>${link("invoice/" + i.id, "Open draft", "btn")}</div>`
+            : '<div class="next">December review starts Jan 1. Months within budget close Jan 5.</div>';
+      }
+      function project(overview) {
+        const p = P.arlow,
+          current = values(p.periods.find((q) => q.n === 11)),
+          qs = queue("arlow"),
+          inv = INV.filter((i) => i.p === "arlow");
+        const row = (q) => {
+          const x = values(q),
+            i = find(q.invoice),
+            first = qs[0]?.q === q,
+            live = q.n === 11;
+          const waiting = qs.filter((y) => y.q.n < q.n).at(-1);
+          const state = i
+            ? badge(i.st)
+            : live
+              ? x.amt
+                ? "Review from Jan 1"
+                : waiting
+                  ? "Auto-closes Jan 5 or after " + months[waiting.q.n]
+                  : "Auto-closes Jan 5"
+              : q.closed
+                ? q.auto
+                  ? "Auto-closed " + q.closedAt
+                  : badge("closed")
+                : first
+                  ? badge("ready")
+                  : waiting
+                    ? (x.amt ? "Waiting for " : "Auto-closes after ") +
+                      months[waiting.q.n]
+                    : "Pending";
+          const url = i ? "invoice/" + i.id : first ? "review/arlow" : "";
+          return `<div class="grid history item" ${url ? 'data-url="' + url + '"' : ""}><div class="who">${months[q.n]} <span class="muted">2026</span><small class="mobile">${hm(x.min)} of 10:00</small></div>
+ <div class="period muted">${state}</div><div class="r desktop">${hm(x.min)} <span class="muted">/ 10:00</span></div>
+ <div class="r amount">${x.amt ? money(x.amt, "arlow") : "—"}</div><div class="end">${url ? link(url, i ? "Open" : "Review", "btn") : q.auto ? btn("reopen:" + q.n, "Reopen", "subtle") : ""}</div></div>`;
+        };
+        return `<div class="title project-title"><h1>Arlow monthly retainer</h1></div><p class="muted">Arlow · Monthly retainer · USD</p>
+ ${tabs(
+   [
+     ["overview", "Overview"],
+     ["project", "Billing"],
+   ],
+   overview ? "overview" : "project",
+ )}
+ <div class="split pj"><div>${
+   overview
+     ? `<div class="cap"><h2>December 2026</h2>${badge("live")}</div>
+ <dl class="summary"><div><dt>Billable time</dt><dd>${hm(current.min)}</dd><small>of 10:00 included</small></div><div><dt>Overage</dt><dd>${money(current.amt, "arlow")}</dd><small>${current.bill ? hm(current.bill) + " over" : "Within budget"}</small></div><div><dt>Revenue</dt><dd>${money(1000 + current.amt, "arlow")}</dd><small>${current.bill ? "Fee + overage" : "Monthly fee"}</small></div></dl>
+ <div class="cap"><h2>Work in December</h2></div>${current.rows.length ? `<div class="row item">Carried entries<div class="sp"></div><small>Adam · ${hm(current.min)}</small></div>` : ""}
+ ${["Test campaign page", "Old retainer task from January", "Slice 8 draw demo", "Newsletter signup form"].map((t) => `<div class="row item">${ic("target")}${t}<div class="sp"></div><small>Adam · 0:00</small></div>`).join("")}`
+     : summary(["arlow"], inv) +
+       nextAction() +
+       `<div class="cap"><h2>Billing history</h2></div><div class="grid history head"><span>Month</span><span>Status</span><span class="r">Hours</span><span class="r">Overage</span></div>${[...p.periods].reverse().map(row).join("")}`
+ }
+ </div><aside class="rail">${overview ? '<h3 class="eyebrow">Next billing action</h3>' + nextAction() : ""}${terms()}</aside></div>`;
+      }
+      const main = el("main"),
+        dialog = el("dialog"),
+        overlay = el("overlay");
+      let timer;
+      function toast(message, extra = "") {
+        clearTimeout(timer);
+        el("notice").innerHTML =
+          `<div class="toast row">${message} ${extra}</div>`;
+        timer = setTimeout(() => el("notice").replaceChildren(), 4500);
+      }
+      function ask(title, body, ok, done, field = "") {
+        dialog.innerHTML = `<form><h2>${title}</h2><p class="muted">${body}</p>${field}<div class="actions"><button type="button" class="btn" data-act="cancel">Cancel</button><button class="btn primary">${ok}</button></div></form>`;
+        dialog.querySelector("form").onsubmit = (e) => {
+          e.preventDefault();
+          const value = dialog.querySelector("input")?.value;
+          dialog.close();
+          done(value);
+        };
+        dialog.showModal();
+      }
+      function render(keep = false) {
+        const [h = "billing", a] = (location.hash.slice(1) || "billing").split(
+          "/",
+        );
+        const y = main.scrollTop,
+          isProject = h === "project" || h === "overview",
+          i = h === "invoice" && find(a);
+        const crumb = isProject
+          ? [link("project", "Projects"), P.arlow.n]
+          : h === "review"
+            ? [link("billing", "Billing"), P[a]?.n]
+            : h === "invoice"
+              ? [
+                  link("billing", "Billing"),
+                  link("invoices", "Invoices"),
+                  i?.no || "Draft",
+                ]
+              : ["Finance", "Billing"];
+        const view = isProject
+          ? project(h === "overview")
+          : h === "review" && P[a]
+            ? review(a)
+            : h === "invoice"
+              ? invoice(i)
+              : hub(h);
+        el("nav").innerHTML = sidebar(isProject);
+        main.innerHTML = `<header><button class="icon" data-act="nav" aria-label="Toggle navigation">${ic("side")}</button>${crumb.map((c) => "<span>" + (c || "") + "</span>").join(ic("rr"))}</header><div class="page">${view}</div>`;
+        main.scrollTop = keep ? y : 0;
+        overlay.replaceChildren();
+      }
+      function go(h) {
+        if (location.hash === "#" + h) render();
+        else location.hash = h;
+      }
+      function commit(k) {
+        const q = queue(k)[0]?.q;
+        if (!q) return;
+        const x = values(q, true),
+          p = P[k];
+        if (x.amt == null) return;
+        if (
+          q.skip.size &&
+          p.periods.some(
+            (t) => t.n === q.n + q.length && (t.invoice || t.closed),
+          )
+        ) {
+          toast("The next period is locked.");
+          return;
+        }
+        q.sent = allEntries(q).filter((e) => q.skip.has(e.id));
+        if (q.sent.length) target(q);
+        q.skip.clear();
+        if (x.amt === 0) {
+          q.closed = true;
+          q.auto = false;
+          reconcile(k);
+          go("billing");
+          toast("Closed without an invoice.");
+          return;
+        }
+        q.invoice = nextId++;
+        const description = p.inc
+          ? "Overage above " + hm(p.inc) + " included"
+          : p.task;
+        INV.unshift({
+          id: q.invoice,
+          p: k,
+          st: "draft",
+          q,
+          per: q.per,
+          min: x.min,
+          amt: x.amt,
+          lines: q.fixed || [[description, x.bill, p.rate, x.amt]],
+        });
+        reconcile(k);
+        go("invoice/" + q.invoice);
+        const next = queue(k)[0];
+        toast(
+          "Draft created. Time locked.",
+          next ? link("review/" + k, "Review " + next.q.per) : "",
+        );
+      }
+      function release(i, voided) {
+        const q = i.q,
+          p = P[i.p];
+        if (!q || q.invoice !== i.id) return;
+        const later = p.periods.filter((t) => t.n > q.n);
+        if (
+          later.some(
+            (t) => (t.invoice || (t.closed && !t.auto)) && q.sent.length,
+          )
+        ) {
+          toast(
+            "Reopen the receiving period first to avoid counting time twice.",
+          );
+          return;
+        }
+        for (const t of later) {
+          if (t.auto) {
+            t.closed = false;
+            t.auto = false;
+          }
+        }
+        q.invoice = null;
+        q.sent = [];
+        q.skip.clear();
+        for (const t of later) t.skip.clear();
+        q.closed = false;
+        if (voided) i.st = "void";
+        else INV.splice(INV.indexOf(i), 1);
+        reconcile(i.p);
+        go("billing");
+        toast(q.per + " reopened.");
+      }
+      function menu(i, b) {
+        let options =
+          i.st === "paid"
+            ? [["unpaid", "Mark as unpaid"]]
+            : i.st === "void"
+              ? []
+              : i.st === "draft"
+                ? []
+                : [["revert", "Revert to draft"]];
+        if (!["paid", "void"].includes(i.st))
+          options.push(
+            i.no ? ["void", "Void invoice…"] : ["delete", "Delete draft…"],
+          );
+        overlay.innerHTML = `<div class="menu">${link("invoice/" + i.id, "Open invoice")}${options.map(([a, l]) => `<button data-act="${a}:${i.id}" class="${a === "void" || a === "delete" ? "red" : ""}">${l}</button>`).join("")}</div>`;
+        const rect = b.getBoundingClientRect(),
+          m = overlay.firstChild;
+        m.style.right = Math.max(8, innerWidth - rect.right) + "px";
+        m.style.top =
+          Math.min(rect.bottom + 3, innerHeight - m.offsetHeight - 10) + "px";
+        m.firstChild.focus();
+      }
+      function act(b) {
+        const [op, v, id] = b.dataset.act.split(":"),
+          i = find(v);
+        switch (op) {
+          case "nav":
+            el("shell").classList.toggle("collapsed");
+            return;
+          case "reset":
+            search = "";
+            filter = "all";
+            render();
+            return;
+          case "filter":
+            filter = v;
+            render();
+            return;
+          case "cancel":
+            dialog.close();
+            return;
+          case "print":
+            window.print();
+            return;
+          case "menu":
+            menu(i, b);
+            return;
+          case "move": {
+            const q = queue(v)[0].q;
+            if (q.skip.has(+id)) q.skip.delete(+id);
+            else q.skip.add(+id);
+            render(true);
+            toast(
+              q.skip.has(+id)
+                ? "Moves to " + months[q.n + q.length] + " on close."
+                : "Entry restored.",
+            );
+            return;
+          }
+          case "add": {
+            const q = queue(v)[0].q,
+              from = new Date(Date.UTC(2026, q.n, 1))
+                .toISOString()
+                .slice(0, 10),
+              to = new Date(Date.UTC(2026, q.n + q.length, 0))
+                .toISOString()
+                .slice(0, 10);
+            ask(
+              "Add time",
+              P[v].n + " · " + q.title,
+              "Add time",
+              (day) => {
+                q.e.push({
+                  id: ++entryId,
+                  d: date(day),
+                  m: Number(el("duration").value),
+                  note: "Manual entry",
+                });
+                render(true);
+              },
+              `<label>Work date<input type="date" min="${from}" max="${to}" value="${from}" required></label><label>Minutes<input id="duration" type="number" min="1" max="1440" required></label>`,
+            );
+            return;
+          }
+          case "rate":
+            ask(
+              "Set hourly rate",
+              "Applies to open periods for " + P[v].n + ".",
+              "Set rate",
+              (n) => {
+                P[v].rate = Number(n);
+                render();
+              },
+              '<label>Hourly rate (USD)<input type="number" step=".01" min=".01" required></label>',
+            );
+            return;
+          case "commit":
+            commit(v);
+            return;
+          case "csv": {
+            const x = values(queue(v)[0].q, true),
+              a = document.createElement("a");
+            a.href =
+              "data:text/csv;charset=utf-8," +
+              encodeURIComponent(
+                "Date,Person,Minutes,Note\n" +
+                  x.rows
+                    .map((e) =>
+                      [
+                        e.d,
+                        "Adam Toth",
+                        e.m,
+                        '"' + e.note.replaceAll('"', '""') + '"',
+                      ].join(","),
+                    )
+                    .join("\n"),
+              );
+            a.download = x.q.per + ".csv";
+            a.click();
+            return;
+          }
+          case "reopen": {
+            const q = P.arlow.periods[+v];
+            if (P.arlow.periods.some((t) => t.n > q.n && t.invoice)) {
+              toast(
+                "A later period has an invoice. Resolve it before reopening.",
+              );
+              return;
+            }
+            ask(
+              "Reopen " + q.title + "?",
+              "This month was auto-closed with no overage. Add the missing time, then review this month again.",
+              "Reopen and review",
+              (n) => {
+                q.e.push({
+                  id: ++entryId,
+                  d: date(el("late-day").value),
+                  m: +n,
+                  note: "Late entry · demo",
+                });
+                q.closed = q.auto = false;
+                q.reopened = true;
+                for (const t of P.arlow.periods)
+                  if (t.n > q.n && t.auto) t.closed = t.auto = false;
+                reconcile("arlow");
+                go("review/arlow");
+              },
+              `<label>Late time (minutes)<input type="number" min="1" max="1440" required></label><label>Work date<input id="late-day" type="date" min="${new Date(Date.UTC(2026, q.n, 1)).toISOString().slice(0, 10)}" max="${new Date(Date.UTC(2026, q.n + 1, 0)).toISOString().slice(0, 10)}" required></label>`,
+            );
+            return;
+          }
+          case "issue":
+            if (i.st !== "draft") return;
+            i.no ||= "INV-" + String(nextNo++).padStart(3, "0");
+            i.iss = today;
+            i.due = plusDays(today, 30);
+            i.st = "inv";
+            toast(i.no + " issued. Nothing sent.");
+            break;
+          case "paid":
+            ask(
+              "Mark " + i.no + " as paid?",
+              money(i.amt, i.p) +
+                " received from " +
+                P[i.p].c +
+                " on " +
+                date(today, true) +
+                ".",
+              "Mark as paid",
+              () => {
+                i.st = "paid";
+                i.paid = today;
+                render();
+                toast("Payment recorded.");
+              },
+            );
+            return;
+          case "unpaid":
+            delete i.paid;
+            i.st = i.due < today ? "past" : "inv";
+            break;
+          case "revert":
+            i.st = "draft";
+            delete i.iss;
+            delete i.due;
+            toast(i.no + " is a draft again. Its number is reserved.");
+            break;
+          case "delete":
+          case "void":
+            ask(
+              op === "void" ? "Void " + i.no + "?" : "Delete draft?",
+              "Reopens " +
+                i.per +
+                " for " +
+                P[i.p].n +
+                " and unlocks its time.",
+              op === "void" ? "Void invoice" : "Delete draft",
+              () => release(i, op === "void"),
+            );
+            return;
+        }
+        render(true);
+      }
+      document.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-act]"),
+          row = e.target.closest("[data-url]");
+        overlay.replaceChildren();
+        if (b) act(b);
+        else if (!e.target.closest("a") && row) go(row.dataset.url);
+      });
+      document.addEventListener("input", (e) => {
+        if (e.target.id !== "search") return;
+        const pos = e.target.selectionStart;
+        search = e.target.value;
+        render();
+        const field = el("search");
+        field.focus();
+        field.setSelectionRange(pos, pos);
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") overlay.replaceChildren();
+      });
+      main.addEventListener("scroll", () => overlay.replaceChildren());
+      addEventListener("hashchange", () => {
+        if (innerWidth <= 980) el("shell").classList.remove("collapsed");
+        render();
+      });
+      render();
+    </script>
+  </body>
+</html>

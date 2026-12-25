@@ -25,7 +25,7 @@ function EmojiPicker({
       pickerElement = new Picker({
         data,
         perLine: 8,
-        theme: "auto",
+        theme: "light",
         skinTonePosition: "none",
         onEmojiSelect,
       }) as unknown as HTMLElement

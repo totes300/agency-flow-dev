@@ -41,10 +41,10 @@ export function SidebarTimer() {
         <SidebarMenuAction
           aria-label="Stop timer"
           title="Stop timer"
-          className="top-2 right-1.5 size-4 rounded-full bg-muted-foreground/15 text-destructive hover:bg-destructive/15 hover:text-destructive"
+          className="top-2 right-1.5 size-4 rounded-full bg-sidebar-accent text-destructive hover:bg-destructive/15 hover:text-destructive"
           onClick={() => void stop().catch((err) => toastError(err, "Failed to stop timer"))}
         >
-          <span className="block size-1.5 rounded-[1.5px] bg-current" />
+          <span className="block size-1.5 bg-current" />
         </SidebarMenuAction>
       </SidebarMenuItem>
     </SidebarMenu>

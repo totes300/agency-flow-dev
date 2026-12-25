@@ -1,7 +1,7 @@
 import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { AuthContext } from "./auth";
+import { personIdOf, type AuthContext } from "./auth";
 import type { McpAuthContext } from "./mcpAuth";
 import { sanitizeClientName } from "../../lib/mcp/client-name";
 import { CONNECTION_LAST_USED_INTERVAL_MS } from "../../lib/mcp/limits";
@@ -18,23 +18,26 @@ import { CONNECTION_LAST_USED_INTERVAL_MS } from "../../lib/mcp/limits";
  * across instances, so a row is written at most once per hour per client.
  */
 
-/**
- * The state of this org + user + client's connection: "missing" (no row yet:
- * the /mcp route creates it before a client's first call), "revoked" in
- * Connected apps (D-REVOKE), or "allowed". Exactly one indexed read;
- * `getMcpAuthContext` runs it on every MCP call and fails closed unless
- * "allowed".
- */
-export async function connectionStatus(
+/** This org + user + client's connection. Exactly one indexed read. */
+export async function findConnection(
   ctx: QueryCtx,
   orgId: string,
   userId: Id<"users">,
   clientId: string,
-): Promise<"allowed" | "revoked" | "missing"> {
-  const row = await ctx.db
+): Promise<Doc<"mcpConnections"> | null> {
+  return await ctx.db
     .query("mcpConnections")
     .withIndex("by_orgId_userId_clientId", (q) => q.eq("orgId", orgId).eq("userId", userId).eq("clientId", clientId))
     .unique();
+}
+
+/**
+ * The state of this org + user + client's connection: "missing" (no row yet:
+ * the /mcp route creates it before a client's first call), "revoked" in
+ * Connected apps (D-REVOKE), or "allowed". `getMcpAuthContext` checks it on
+ * every MCP call and fails closed unless "allowed".
+ */
+export function connectionStatus(row: Doc<"mcpConnections"> | null): "allowed" | "revoked" | "missing" {
   if (!row) return "missing";
   return row.revokedAt !== undefined ? "revoked" : "allowed";
 }
@@ -66,13 +69,13 @@ export async function stampConnection(
   const existing = await ctx.db
     .query("mcpConnections")
     .withIndex("by_orgId_userId_clientId", (q) =>
-      q.eq("orgId", auth.orgId).eq("userId", auth.userId).eq("clientId", auth.clientId),
+      q.eq("orgId", auth.orgId).eq("userId", personIdOf(auth)).eq("clientId", auth.clientId),
     )
     .unique();
   if (!existing) {
     await ctx.db.insert("mcpConnections", {
       orgId: auth.orgId,
-      userId: auth.userId,
+      userId: personIdOf(auth),
       clientId: auth.clientId,
       clientName,
       firstUsedAt: now,
@@ -98,6 +101,10 @@ export type ConnectionRow = {
   lastUsedAt: number;
   /** When access was revoked; null while allowed. */
   revokedAt: number | null;
+  /** The coworker it works as; null when it writes in the user's own name. */
+  coworker: string | null;
+  /** It was a coworker and was removed: it stays refused until an admin adds it again. */
+  removed: boolean;
 };
 
 /** The caller's own connections in the caller's org, most recently used first. */
@@ -107,14 +114,21 @@ export async function listConnectionsForAuth(ctx: QueryCtx, auth: AuthContext): 
     .withIndex("by_orgId_userId_lastUsedAt", (q) => q.eq("orgId", auth.orgId).eq("userId", auth.userId))
     .order("desc")
     .take(CONNECTIONS_LIST_MAX);
-  return rows.map((row) => ({
-    id: row._id,
-    clientId: row.clientId,
-    clientName: row.clientName,
-    connectedAt: row.firstUsedAt,
-    lastUsedAt: row.lastUsedAt,
-    revokedAt: row.revokedAt ?? null,
-  }));
+  return await Promise.all(
+    rows.map(async (row) => {
+      const agent = row.agentId ? await ctx.db.get(row.agentId) : null;
+      return {
+        id: row._id,
+        clientId: row.clientId,
+        clientName: row.clientName,
+        connectedAt: row.firstUsedAt,
+        lastUsedAt: row.lastUsedAt,
+        revokedAt: row.revokedAt ?? null,
+        coworker: agent && agent.removedAt === undefined ? ((await ctx.db.get(agent.userId))?.name ?? null) : null,
+        removed: row.agentId !== undefined && (!agent || agent.removedAt !== undefined),
+      };
+    }),
+  );
 }
 
 /**

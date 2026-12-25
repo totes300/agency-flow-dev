@@ -2,12 +2,14 @@ import { v, ConvexError } from "convex/values";
 import { query, mutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { DataModel, Doc, Id } from "./_generated/dataModel";
 import type { GenericDatabaseReader } from "convex/server";
-import { assertAdmin, getAuthContext, requireAdmin, type AuthContext } from "./lib/auth";
+import { assertAdmin, getAuthContext, personIdOf, requireAdmin, type AuthContext } from "./lib/auth";
 import { roundMinutes } from "./lib/rounding";
 import { formatDurationHHMM, getDateInTimezone, ORG_TIMEZONE_FALLBACK } from "./lib/timer";
 import { getOrgSettings, getProjectCurrency, resolveRateSnapshot, resolveEntryCategory } from "./lib/orgHelpers";
-import { validateAssignees } from "./lib/task_helpers";
+import { visibleTimeEntry } from "./lib/moneyVisibility";
+import { assertPerson, validateAssignees } from "./lib/task_helpers";
 import { assertValidDateString } from "./lib/dateValidation";
+import { addDaysToDateString } from "./lib/todayPlan";
 import type { EntryCloseSnapshot } from "./lib/types";
 import { billableOverviewBucket, entryStatus } from "./lib/entryStatus";
 import { loadEntryCloseInfo } from "./lib/billing/entryCloseInfo";
@@ -58,10 +60,10 @@ async function closeLockMessage(
  * every entry of the org, members only their own.
  */
 export function visibleTimeEntries<E extends Pick<Doc<"timeEntries">, "userId">>(
-  auth: Pick<AuthContext, "userId" | "isAdmin">,
+  auth: Pick<AuthContext, "userId" | "isAdmin" | "agent">,
   entries: readonly E[],
 ): E[] {
-  return auth.isAdmin ? [...entries] : entries.filter((e) => e.userId === auth.userId);
+  return auth.isAdmin ? [...entries] : entries.filter((e) => e.userId === personIdOf(auth));
 }
 
 export const listByTask = query({
@@ -116,7 +118,7 @@ export const listByTask = query({
             }
           : {};
         return {
-          ...e,
+          ...visibleTimeEntry({ isAdmin }, e),
           ...snapshot,
           invoiceId: inv?._id,
           invoicePrefix: inv?.prefix,
@@ -131,7 +133,7 @@ export const listByTask = query({
 export const listToday = query({
   args: {},
   handler: async (ctx) => {
-    const { userId, orgId } = await getAuthContext(ctx);
+    const { userId, orgId, isAdmin } = await getAuthContext(ctx);
 
     const orgSettings = await getOrgSettings(ctx, orgId);
     const timezone = orgSettings?.timezone ?? ORG_TIMEZONE_FALLBACK;
@@ -159,7 +161,7 @@ export const listToday = query({
       .map((e) => {
         const task = taskMap.get(e.taskId.toString());
         return {
-          ...e,
+          ...visibleTimeEntry({ isAdmin }, e),
           taskName: task?.title ?? "Unknown",
         };
       });
@@ -197,23 +199,44 @@ export const sumByTasks = query({
   },
 });
 
+/** The user's own tracked minutes in this org between two dates (both inclusive). */
+async function sumOwnMinutes(
+  ctx: QueryCtx,
+  { userId, orgId }: Pick<AuthContext, "userId" | "orgId">,
+  startDate: string,
+  endDate: string,
+): Promise<number> {
+  const entries = ctx.db
+    .query("timeEntries")
+    .withIndex("by_userId_date", (q) =>
+      q.eq("userId", userId).gte("date", startDate).lte("date", endDate),
+    );
+  let minutes = 0;
+  // The index spans every org the user belongs to: count only this one's.
+  for await (const entry of entries) {
+    if (entry.orgId === orgId) minutes += entry.durationMinutes;
+  }
+  return minutes;
+}
+
 export const sumMyToday = query({
   args: {},
   handler: async (ctx) => {
-    const { userId, orgId } = await getAuthContext(ctx);
-    const orgSettings = await getOrgSettings(ctx, orgId);
+    const auth = await getAuthContext(ctx);
+    const orgSettings = await getOrgSettings(ctx, auth.orgId);
     const timezone = orgSettings?.timezone ?? ORG_TIMEZONE_FALLBACK;
-    const todayStr = getDateInTimezone(Date.now(), timezone);
+    const today = getDateInTimezone(Date.now(), timezone);
+    return await sumOwnMinutes(ctx, auth, today, today);
+  },
+});
 
-    const entries = await ctx.db
-      .query("timeEntries")
-      .withIndex("by_userId_date", (q) =>
-        q.eq("userId", userId).eq("date", todayStr),
-      )
-      .filter((q) => q.eq(q.field("orgId"), orgId))
-      .collect();
-
-    return entries.reduce((sum, e) => sum + e.durationMinutes, 0);
+/** The caller's own tracked minutes in the week that starts on `weekStart` (seven days). */
+export const sumMyWeek = query({
+  args: { weekStart: v.string() },
+  handler: async (ctx, args): Promise<number> => {
+    assertValidDateString(args.weekStart, "weekStart");
+    const auth = await getAuthContext(ctx);
+    return await sumOwnMinutes(ctx, auth, args.weekStart, addDaysToDateString(args.weekStart, 6));
   },
 });
 
@@ -271,12 +294,13 @@ export async function createTimeEntryForAuth(
   args: CreateTimeEntryInput,
 ): Promise<Id<"timeEntries">> {
   // Determine the user this entry belongs to
-  let entryUserId = auth.userId;
-  if (args.userId && args.userId !== auth.userId) {
+  let entryUserId = personIdOf(auth);
+  if (args.userId && args.userId !== entryUserId) {
     if (!auth.isAdmin) {
       throw new ConvexError("Only admins can log time for other users");
     }
     await validateAssignees(ctx, auth.orgId, [args.userId]);
+    await assertPerson(ctx, args.userId);
     entryUserId = args.userId;
   }
 
@@ -403,7 +427,7 @@ export async function updateTimeEntryForAuth(
   if (!entry || entry.orgId !== orgId) throw new ConvexError("Time entry not found");
 
   // Permission check
-  if (!isAdmin && entry.userId !== userId) {
+  if (!isAdmin && entry.userId !== personIdOf(auth)) {
     throw new ConvexError("You can only edit your own time entries");
   }
 
@@ -565,7 +589,7 @@ export async function removeTimeEntryForAuth(
   const entry = await ctx.db.get(id);
   if (!entry || entry.orgId !== orgId) throw new ConvexError("Time entry not found");
 
-  if (!isAdmin && entry.userId !== userId) {
+  if (!isAdmin && entry.userId !== personIdOf(auth)) {
     throw new ConvexError("You can only delete your own time entries");
   }
 
@@ -824,14 +848,15 @@ export const listProjectEntries = query({
       durationMinutes: number;
       note: string | undefined;
       isBillable: boolean;
-      billableRate: number;
-      costRate: number;
+      /** Money is set for admins only (lib/moneyVisibility.ts). */
+      billableRate?: number;
+      costRate?: number;
       /**
        * Ledger value of the entry (minutes × its rate snapshot), raw — a
        * reporting figure, never rounded (the bill comes from the close). The
        * UI sums it and never multiplies rates itself.
        */
-      amount: number;
+      amount?: number;
       workCategoryId: Id<"workCategories"> | undefined;
       workCategoryName: string | undefined;
       workCategoryColor: string | undefined;
@@ -867,9 +892,13 @@ export const listProjectEntries = query({
         durationMinutes: e.durationMinutes,
         note: e.note,
         isBillable: e.isBillable,
-        billableRate: e.billableRate,
-        costRate: e.costRate,
-        amount: (e.durationMinutes / 60) * e.billableRate,
+        ...(isAdmin
+          ? {
+              billableRate: e.billableRate,
+              costRate: e.costRate,
+              amount: (e.durationMinutes / 60) * e.billableRate,
+            }
+          : {}),
         workCategoryId: catId,
         workCategoryName: cat?.name,
         workCategoryColor: cat?.color,

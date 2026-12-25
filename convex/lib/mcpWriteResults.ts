@@ -11,6 +11,7 @@ import { billingTypeValidator } from "./validators";
 export const MCP_WRITE_TOOLS = [
   "save_tasks",
   "save_comments",
+  "save_docs",
   "delete",
   "save_time_entries",
   "timer",
@@ -22,23 +23,76 @@ export const MCP_WRITE_TOOLS = [
   "create_upload",
   "attach_file",
   "invite_members",
+  "update_run",
 ] as const;
 export type McpWriteTool = (typeof MCP_WRITE_TOOLS)[number];
 
+/** Agents that were mentioned or assigned and did not wake, and why (agents/wake.ts). */
+const notWoken = v.optional(
+  v.array(
+    v.object({
+      name: v.string(),
+      why: v.union(v.literal("paused"), v.literal("no_address"), v.literal("no_access"), v.literal("loop")),
+    }),
+  ),
+);
+
+const namedTaskFields = { identifier: v.string(), title: v.string() };
+
+/** Everything past the first three fields is optional: results stored before a field existed stay valid. */
 export const saveTasksResultValidator = v.object({
   tool: v.literal("save_tasks"),
   items: v.array(
     v.object({
-      identifier: v.string(),
-      title: v.string(),
+      ...namedTaskFields,
       action: v.union(v.literal("created"), v.literal("updated"), v.literal("unchanged")),
+      /** Created items: what the defaults (parent, project, caller) made of them. */
+      status: v.optional(v.string()),
+      assignees: v.optional(v.array(v.string())),
+      /** The item moved the task: task keys, `null` = no parent; `was` = its key before a cross-project move. */
+      parentChange: v.optional(
+        v.object({
+          from: v.union(v.string(), v.null()),
+          to: v.union(v.string(), v.null()),
+          was: v.optional(v.string()),
+        }),
+      ),
+      /** The item asked for another parent but was only matched by `matchedRef`: the parent it kept (`null` = none). */
+      parentKept: v.optional(v.union(v.string(), v.null())),
+      /** The project it kept with that parent (code; `null` = none), though the item asked for another. */
+      projectKept: v.optional(v.union(v.string(), v.null())),
+      /** `after` / `before` was not applied: a re-run keeps the order; a created sub-task went last, its sibling is gone. */
+      orderKept: v.optional(v.boolean()),
+      /** Sub-tasks that left Backlog with this parent. */
+      activatedSubtasks: v.optional(v.number()),
+      /** The item archived the task: the sub-tasks archived with it, and how many of them were open. */
+      archivedSubtasks: v.optional(v.object({ total: v.number(), open: v.number() })),
+      /** The task is archived after this item. */
+      archived: v.optional(v.boolean()),
       /** Editor formatting markdown cannot carry, dropped by a description rewrite. */
       formattingRemoved: v.optional(v.array(v.string())),
       /** The item had no `ref`: the external ref that chose this existing task (D21). */
       matchedRef: v.optional(v.string()),
       /** With `matchedRef`: the fields the item changed (`title`, `description`, `assignees`, `externalRefs`, …). */
       changed: v.optional(v.array(v.string())),
+      notWoken,
     }),
+  ),
+  /** Every parent the call touched and the caller can read, as it stands after the last item. */
+  parents: v.optional(
+    v.array(
+      v.object({
+        ...namedTaskFields,
+        status: v.string(),
+        closed: v.boolean(),
+        archived: v.optional(v.boolean()),
+        /** Progress over the active (non-archived) sub-tasks. */
+        done: v.number(),
+        total: v.number(),
+        /** The first open sub-task of an open parent. */
+        next: v.optional(v.object({ ...namedTaskFields, assignees: v.array(v.string()) })),
+      }),
+    ),
   ),
 });
 
@@ -46,11 +100,34 @@ export const saveCommentsResultValidator = v.object({
   tool: v.literal("save_comments"),
   items: v.array(
     v.object({
-      commentId: v.id("comments"),
+      commentId: v.union(v.id("comments"), v.id("docComments")),
+      /** The task's key; the page's title when `docId` is set. */
       task: v.string(),
+      docId: v.optional(v.id("docs")),
       action: v.union(v.literal("created"), v.literal("updated"), v.literal("unchanged")),
       /** Editor formatting markdown cannot carry, dropped by an edit. */
       formattingRemoved: v.optional(v.array(v.string())),
+      /** Mentioned people who cannot see the comment, so they were not told. */
+      notTold: v.optional(v.array(v.string())),
+      notWoken,
+    }),
+  ),
+});
+
+export const saveDocsResultValidator = v.object({
+  tool: v.literal("save_docs"),
+  items: v.array(
+    v.object({
+      docId: v.id("docs"),
+      title: v.string(),
+      kind: v.union(v.literal("page"), v.literal("brief")),
+      action: v.union(v.literal("created"), v.literal("updated"), v.literal("unchanged")),
+      /** The version of the page's own text: the next edit's expectedVersion. */
+      version: v.number(),
+      /** The external ref that found the page when the item had no `ref`. */
+      matchedRef: v.optional(v.string()),
+      /** What the item sent and a page found by its external ref kept as it was. */
+      kept: v.optional(v.array(v.string())),
     }),
   ),
 });
@@ -68,6 +145,7 @@ export const deleteResultValidator = v.object({
         v.literal("client"),
         v.literal("plan_segment"),
         v.literal("file"),
+        v.literal("doc"),
       ),
       /**
        * `ARLO-21 · Title`, `comment on ARLO-21`, `time entry 2026-10-20 · 1h 30m · Alice
@@ -76,7 +154,8 @@ export const deleteResultValidator = v.object({
        * `file "brief.pdf" on ARLO-21` (snapshot: the record is gone).
        */
       label: v.string(),
-      action: v.union(v.literal("deleted"), v.literal("already_deleted")),
+      /** Pages are archived, with the pages inside them; a person can restore them. */
+      action: v.union(v.literal("deleted"), v.literal("already_deleted"), v.literal("archived"), v.literal("already_archived")),
     }),
   ),
 });
@@ -88,7 +167,7 @@ export const saveTimeEntriesResultValidator = v.object({
     v.object({
       entryId: v.id("timeEntries"),
       /** The entry's task key. */
-      task: v.string(),
+      task: v.union(v.string(), v.null()),
       date: v.string(),
       minutes: v.number(),
       member: v.string(),
@@ -104,7 +183,7 @@ export const timerResultValidator = v.object({
   tool: v.literal("timer"),
   /** `discarded`: nothing saved (see `discardReason`). */
   action: v.union(v.literal("started"), v.literal("stopped"), v.literal("discarded")),
-  /** Absent when a discarded timer's task no longer exists. */
+  /** Absent when a discarded timer's task no longer exists, or a coworker agent cannot open it. */
   task: v.optional(v.object({ identifier: v.string(), title: v.string() })),
   /** Why nothing was saved: under 30 seconds, or the timer's task / project is gone. */
   discardReason: v.optional(v.union(v.literal("too_short"), v.literal("task_missing"))),
@@ -168,7 +247,8 @@ export const savePlanResultValidator = v.object({
   items: v.array(
     v.object({
       segmentId: v.id("planSegments"),
-      task: v.object({ identifier: v.string(), title: v.string() }),
+      /** Null when a coworker agent cannot open the task of its person's bar. */
+      task: v.union(v.object({ identifier: v.string(), title: v.string() }), v.null()),
       member: v.object({ id: v.id("users"), name: v.string() }),
       startDate: v.string(),
       endDate: v.string(),
@@ -193,8 +273,8 @@ export const markReadResultValidator = v.object({
   items: v.array(
     v.object({
       input: v.string(),
-      type: v.union(v.literal("notification"), v.literal("task"), v.literal("comment"), v.literal("inbox")),
-      /** `ARLO-21 · Title` (task, comment — its task —, notification) or `inbox`. */
+      type: v.union(v.literal("notification"), v.literal("task"), v.literal("comment"), v.literal("thread"), v.literal("inbox")),
+      /** `ARLO-21 · Title` (task, comment — its task —, notification), a page's title or `inbox`. */
       label: v.string(),
       action: v.union(v.literal("marked_read"), v.literal("already_read")),
       /** inbox: how many unread notifications were marked. */
@@ -256,9 +336,26 @@ export const inviteMembersResultValidator = v.object({
   ),
 });
 
+/** Where a run of an agent stands after its `update_run` (docs/agents-build.md, Runs). */
+export const updateRunResultValidator = v.object({
+  tool: v.literal("update_run"),
+  run: v.id("coworkerRuns"),
+  /** `stopped`: somebody stopped it, and nothing was saved. The last two: it failed, and its task is closed since. */
+  state: v.union(v.literal("working"), v.literal("asking"), v.literal("done"), v.literal("stopped"), v.literal("not_reached"), v.literal("stopped_responding")),
+  /** The task's key, or the page's title with `docId`. Absent when it is gone. */
+  on: v.optional(v.string()),
+  docId: v.optional(v.id("docs")),
+  /** The task's status now. */
+  status: v.optional(v.string()),
+  /** The comment that asks. */
+  commentId: v.optional(v.union(v.id("comments"), v.id("docComments"))),
+  notWoken,
+});
+
 export const mcpWriteResultValidator = v.union(
   saveTasksResultValidator,
   saveCommentsResultValidator,
+  saveDocsResultValidator,
   deleteResultValidator,
   saveTimeEntriesResultValidator,
   timerResultValidator,
@@ -270,10 +367,12 @@ export const mcpWriteResultValidator = v.union(
   createUploadResultValidator,
   attachFileResultValidator,
   inviteMembersResultValidator,
+  updateRunResultValidator,
 );
 
 export type SaveTasksResult = Infer<typeof saveTasksResultValidator>;
 export type SaveCommentsResult = Infer<typeof saveCommentsResultValidator>;
+export type SaveDocsResult = Infer<typeof saveDocsResultValidator>;
 export type DeleteResult = Infer<typeof deleteResultValidator>;
 export type SaveTimeEntriesResult = Infer<typeof saveTimeEntriesResultValidator>;
 export type TimerResult = Infer<typeof timerResultValidator>;
@@ -285,4 +384,5 @@ export type MarkReadResult = Infer<typeof markReadResultValidator>;
 export type CreateUploadResult = Infer<typeof createUploadResultValidator>;
 export type AttachFileResult = Infer<typeof attachFileResultValidator>;
 export type InviteMembersResult = Infer<typeof inviteMembersResultValidator>;
+export type UpdateRunResult = Infer<typeof updateRunResultValidator>;
 export type McpWriteResult = Infer<typeof mcpWriteResultValidator>;

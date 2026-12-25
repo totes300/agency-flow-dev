@@ -1,3 +1,5 @@
+import { formatHoursShort } from "./format"
+
 /**
  * Frontend deriver for retainer usage display strings. The backend
  * (`convex/statements.ts`, `convex/invoices.ts`) returns state primitives
@@ -20,31 +22,22 @@ export type RetainerUsageLabels = {
   totalLabel: string;
   /** Balance column header, e.g. "Cycle balance" / "Balance". */
   balanceLabel: string;
-  /** Subtitle next to the table title, e.g. "05:00 monthly budget · rollover applied". */
+  /** Subtitle next to the table title, e.g. "5h per month, rolls over". */
   subtitle: string;
 }
 
-/** "00:00" / "-01:30" minute formatter, matches the server usage block (`convex/lib/billing/usageBlock.ts`). */
-function formatMinutesLabel(minutes: number): string {
-  const abs = Math.abs(minutes)
-  const hours = Math.floor(abs / 60)
-  const mins = abs % 60
-  const formatted = `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}`
-  return minutes < 0 ? `-${formatted}` : formatted
-}
-
 export function getRetainerUsageLabels(state: RetainerUsageState): RetainerUsageLabels {
-  const monthlyBudget = formatMinutesLabel(state.monthlyIncludedMinutes)
+  const monthlyBudget = formatHoursShort(state.monthlyIncludedMinutes)
   if (state.kind === "cycle") {
     return {
       totalLabel: state.closed ? "Cycle total" : "Cycle to date",
       balanceLabel: "Cycle balance",
-      subtitle: `${monthlyBudget} monthly budget · rollover applied`,
+      subtitle: `${monthlyBudget} per month, rolls over`,
     }
   }
   return {
     totalLabel: "Month total",
     balanceLabel: "Balance",
-    subtitle: `${monthlyBudget} monthly budget · no rollover`,
+    subtitle: `${monthlyBudget} per month`,
   }
 }

@@ -1,19 +1,23 @@
 import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { McpAuthContext } from "./mcpAuth";
+import { asPerson, type McpAuthContext } from "./mcpAuth";
 import { createRefResolver } from "./mcpRefs";
 import { orgClock, richTextMarkdown, userNames } from "./mcpRecords";
 import { runItem } from "./mcpWrites";
 import type { MarkReadResult } from "./mcpWriteResults";
-import { loadTaskForReadOrNull } from "../tasks/access";
+import { agentTaskCheck, loadTaskForReadOrNull } from "../tasks/access";
 import { getUserState, markViewedForAuth } from "../tasks/userState";
 import {
   MARK_ALL_READ_CAP,
   markAllNotificationsReadForAuth,
   markNotificationsReadForAuth,
+  notifiedPages,
+  ownAgentOf,
   type NotificationType,
 } from "../notifications";
+import { markThreadRead } from "../docs/comments";
+import { docTitle } from "./mcpDocs";
 import type { TaskAccess } from "../tasks/access";
 import { capText } from "../../lib/mcp/tiptap-markdown";
 import { decodeInboxCursor, encodeInboxCursor, type InboxCursor, type InboxPosition } from "../../lib/mcp/cursor";
@@ -45,6 +49,12 @@ import { parseRef } from "../../lib/mcp/refs";
  * Idempotent: something already read reports "already read" and writes
  * nothing (a task is still stamped viewed, as opening it again would).
  *
+ * For a coworker agent the inbox is its person's, and reading marks nothing
+ * read. What it may open of it is decided by its own role: a row about a
+ * task or page it cannot open is not listed, counted or marked read, so its
+ * person never loses a notice nobody saw. The same goes for rows about its
+ * own runs: what it asked, or that it did not respond, is for its person.
+ *
  * Read budget: the inbox reads at most `limit + 1` rows per section (two
  * ranges each) plus 101 unread rows for the count, then per row one task,
  * one actor, one comment and (per distinct task) up to three access reads,
@@ -58,7 +68,21 @@ export const INBOX_UNREAD_COUNT_CAP = 100;
 /** Rough text budget of one inbox page (characters), like the changes feed's. */
 export const INBOX_TEXT_BUDGET = 40_000;
 
-const COMMENT_TYPES: ReadonlySet<NotificationType> = new Set<NotificationType>(["mention_comment", "comment", "comment_reply"]);
+/** Rows examined per section for an agent that may not see all of them; the cursor continues after them. */
+const AGENT_SCAN_CAP = 200;
+/** Unread rows examined by an agent's mark_read("inbox"), newest first. */
+const AGENT_MARK_SCAN_CAP = 500;
+
+/** Whether the caller may see a row of the inbox it reads. Always true unless it is a coworker agent. */
+function inboxRowCheck(ctx: QueryCtx | MutationCtx, auth: McpAuthContext) {
+  const mayOpen = agentTaskCheck(ctx, auth);
+  const pageOf = notifiedPages(ctx, auth);
+  return async (row: Doc<"notifications">): Promise<boolean> =>
+    auth.agent === undefined ||
+    (!(row.runId && row.actorId === auth.userId) && (row.taskId ? await mayOpen(row.taskId) : (await pageOf(row)) !== null));
+}
+
+const COMMENT_TYPES: ReadonlySet<NotificationType> = new Set<NotificationType>(["mention_comment", "comment", "comment_reply", "agent_question", "agent_done"]);
 
 export type InboxArgs = { cursor?: string; includeRead: boolean; limit: number; now: number };
 
@@ -116,23 +140,30 @@ export async function listInbox(ctx: QueryCtx, auth: McpAuthContext, args: Inbox
     }
   }
   const clock = await orgClock(ctx, auth.orgId, args.now);
+  const me = asPerson(auth);
   const unreadSlice = await ctx.db
     .query("notifications")
-    .withIndex("by_recipient_org_state", (q) => q.eq("recipientId", auth.userId).eq("orgId", auth.orgId).eq("inboxState", "unread"))
+    .withIndex("by_recipient_org_state", (q) => q.eq("recipientId", me.userId).eq("orgId", auth.orgId).eq("inboxState", "unread"))
+    .order("desc")
     .take(INBOX_UNREAD_COUNT_CAP + 1);
 
-  const anyRead =
-    (await ctx.db
-      .query("notifications")
-      .withIndex("by_recipient_org_state", (q) => q.eq("recipientId", auth.userId).eq("orgId", auth.orgId).eq("inboxState", "read"))
-      .first()) !== null;
+  // An agent may not see all of its person's rows.
+  const restricted = auth.agent !== undefined;
+  const shows = inboxRowCheck(ctx, auth);
+  const readSlice = await ctx.db
+    .query("notifications")
+    .withIndex("by_recipient_org_state", (q) => q.eq("recipientId", me.userId).eq("orgId", auth.orgId).eq("inboxState", "read"))
+    .order("desc")
+    .take(restricted ? INBOX_UNREAD_COUNT_CAP : 1);
+  let anyRead = false;
+  for (const row of readSlice) anyRead ||= await shows(row);
 
   // Unread, then (includeRead) read; a cursor in the read section skips the unread one.
-  const cap = args.limit + 1;
+  const cap = restricted ? Math.max(args.limit + 1, AGENT_SCAN_CAP) : args.limit + 1;
   const candidates: Doc<"notifications">[] =
-    from?.state === "read" ? [] : await sectionRows(ctx, auth, "unread", from, cap);
+    from?.state === "read" ? [] : await sectionRows(ctx, me, "unread", from, cap);
   if (args.includeRead && candidates.length < cap) {
-    candidates.push(...(await sectionRows(ctx, auth, "read", from, cap - candidates.length)));
+    candidates.push(...(await sectionRows(ctx, me, "read", from, cap - candidates.length)));
   }
 
   const tasks = new Map<Id<"tasks">, { task: Doc<"tasks"> | null; readable: boolean }>();
@@ -144,6 +175,12 @@ export async function listInbox(ctx: QueryCtx, auth: McpAuthContext, args: Inbox
     }
     return tasks.get(taskId)!;
   };
+  const pageOf = notifiedPages(ctx, auth);
+  // What the app's badge leaves out too: rows of a page the caller lost.
+  let unreadCount = 0;
+  for (const row of unreadSlice) if (row.taskId ? await shows(row) : await pageOf(row)) unreadCount += 1;
+  // Rows it may not see took places in the slice: older ones may still count.
+  const countCut = restricted && unreadSlice.length > INBOX_UNREAD_COUNT_CAP;
   const nameOf = userNames(ctx);
   const markdown = richTextMarkdown(ctx, auth.orgId);
 
@@ -157,18 +194,26 @@ export async function listInbox(ctx: QueryCtx, auth: McpAuthContext, args: Inbox
       break;
     }
     const position: InboxPosition = { state: row.inboxState === "unread" ? "unread" : "read", createdAt: row.createdAt, creationTime: row._creationTime };
-    const { task, readable } = await taskOf(row.taskId);
-    if (!task) {
-      // Deleted task: dropped, as the app's inbox does.
+    const { task, readable } = row.taskId ? await taskOf(row.taskId) : { task: null, readable: false };
+    const page = task ? null : await pageOf(row);
+    if ((!task && !page) || (task && !(await shows(row)))) {
+      // Deleted task or a page the caller may not open: dropped, as the app's inbox does.
       last = position;
       continue;
     }
     let text: { text: string; truncated: boolean; snapshot: boolean; deleted: boolean } | null = null;
-    if (row.type === "mention_description") {
+    const said = page ? page.comment !== null : row.commentId !== undefined;
+    if (row.type === "agent_failed" || (row.runId && !said)) {
+      // About a run and not a comment: what the app wrote then.
+      text = row.previewText ? { text: row.previewText, truncated: false, snapshot: true, deleted: false } : null;
+    } else if (page?.comment) {
+      const capped = capText(await markdown.content(JSON.parse(page.comment.content)), CHANGE_COMMENT_TEXT_MAX);
+      text = { text: capped.text, truncated: capped.truncated, snapshot: false, deleted: false };
+    } else if (row.type === "mention_description") {
       text = { text: row.previewText, truncated: false, snapshot: true, deleted: false };
     } else if (COMMENT_TYPES.has(row.type)) {
       const comment = readable && row.commentId ? await ctx.db.get(row.commentId) : null;
-      if (comment && comment.orgId === auth.orgId && comment.taskId === task._id) {
+      if (comment && comment.orgId === auth.orgId && comment.taskId === row.taskId) {
         const capped = capText(await markdown.content(comment.content), CHANGE_COMMENT_TEXT_MAX);
         text = { text: capped.text, truncated: capped.truncated, snapshot: false, deleted: false };
       } else {
@@ -180,9 +225,10 @@ export async function listInbox(ctx: QueryCtx, auth: McpAuthContext, args: Inbox
       unread: row.inboxState === "unread",
       type: row.type,
       at: row.createdAt,
-      actor: await nameOf(row.actorId),
-      task: { identifier: task.identifier ?? task._id, title: task.title },
-      commentId: row.commentId ?? null,
+      actor: (await ownAgentOf(ctx, row)) ?? (await nameOf(row.actorId)),
+      task: task ? { identifier: task.identifier ?? task._id, title: task.title } : null,
+      page: page ? { id: page.doc._id, title: docTitle(page.doc) } : null,
+      commentId: page?.comment?._id ?? row.commentId ?? null,
       text,
     };
     const cost = 200 + (text?.text.length ?? 0);
@@ -198,8 +244,8 @@ export async function listInbox(ctx: QueryCtx, auth: McpAuthContext, args: Inbox
   if (!more && candidates.length === cap) more = true;
   return {
     items,
-    unreadCount: Math.min(unreadSlice.length, INBOX_UNREAD_COUNT_CAP),
-    unreadCapped: unreadSlice.length > INBOX_UNREAD_COUNT_CAP,
+    unreadCount: Math.min(unreadCount, INBOX_UNREAD_COUNT_CAP),
+    unreadCapped: countCut || unreadCount > INBOX_UNREAD_COUNT_CAP,
     cursor: more && last ? encodeInboxCursor({ ...last, includeRead: args.includeRead }) : null,
     includeRead: args.includeRead,
     readHidden: !args.includeRead && anyRead,
@@ -241,34 +287,62 @@ async function viewTask(
   now: number,
 ): Promise<{ label: string; action: MarkRow["action"] }> {
   const { task } = access;
-  const unread = await taskHasUnread(ctx, auth, task);
-  await markViewedForAuth(ctx, access, now);
+  const me = asPerson(auth);
+  const unread = await taskHasUnread(ctx, me, task);
+  const isAssignee = auth.agent ? task.assigneeIds.includes(me.userId) : access.isAssignee;
+  await markViewedForAuth(ctx, { ...access, auth: me, isAssignee }, now);
   return { label: `${task.identifier ?? task._id} · ${task.title}`, action: unread ? "marked_read" : "already_read" };
 }
 
+/** "Mark all as read" for a coworker agent: only what it may see, the rest stays unread for its person. */
+async function markShownRead(ctx: MutationCtx, auth: McpAuthContext): Promise<{ count: number; more: boolean }> {
+  const me = asPerson(auth);
+  const unread = await ctx.db
+    .query("notifications")
+    .withIndex("by_recipient_org_state", (q) => q.eq("recipientId", me.userId).eq("orgId", auth.orgId).eq("inboxState", "unread"))
+    .order("desc")
+    .take(AGENT_MARK_SCAN_CAP);
+  const shows = inboxRowCheck(ctx, auth);
+  let count = 0;
+  for (const row of unread) {
+    if (count >= MARK_ALL_READ_CAP) break;
+    if (!(await shows(row))) continue;
+    await markNotificationsReadForAuth(ctx, me, [row._id]);
+    count += 1;
+  }
+  if (count === 0 && unread.length === AGENT_MARK_SCAN_CAP) {
+    throw new ConvexError(`None of the newest ${AGENT_MARK_SCAN_CAP} unread items is about something you can open. Mark older ones by their item id. ${INBOX_HINT}`);
+  }
+  return { count, more: count >= MARK_ALL_READ_CAP || (count > 0 && unread.length === AGENT_MARK_SCAN_CAP) };
+}
+
 async function markOne(ctx: MutationCtx, auth: McpAuthContext, resolver: ReturnType<typeof createRefResolver>, input: string, now: number): Promise<MarkRow> {
+  const me = asPerson(auth);
   const parsed = parseRef(input);
   if (parsed.ok && parsed.ref.kind === "special" && parsed.ref.name === "inbox") {
-    const count = await markAllNotificationsReadForAuth(ctx, auth);
+    const { count, more } = auth.agent
+      ? await markShownRead(ctx, auth)
+      : await markAllNotificationsReadForAuth(ctx, me).then((n) => ({ count: n, more: n >= MARK_ALL_READ_CAP }));
     return {
       input,
       type: "inbox",
       label: "inbox",
       action: count > 0 ? "marked_read" : "already_read",
       count,
-      ...(count >= MARK_ALL_READ_CAP ? { more: true } : {}),
+      ...(more ? { more: true } : {}),
     };
   }
   const raw = input.trim();
   const notificationId = ctx.db.normalizeId("notifications", raw);
   if (notificationId) {
     const row = await ctx.db.get(notificationId);
-    if (!row || row.recipientId !== auth.userId || row.orgId !== auth.orgId) {
+    if (!row || row.recipientId !== me.userId || row.orgId !== auth.orgId || !(await inboxRowCheck(ctx, auth)(row))) {
       throw new ConvexError(`Inbox item ${raw} not found. ${INBOX_HINT}`);
     }
-    const label = await taskLabel(ctx, row.taskId);
+    const page = row.taskId ? null : await notifiedPages(ctx, auth)(row);
+    const label = row.taskId ? await taskLabel(ctx, row.taskId) : page ? docTitle(page.doc) : "a page you cannot open";
     if (row.inboxState === "read") return { input, type: "notification", label, action: "already_read" };
-    await markNotificationsReadForAuth(ctx, auth, [notificationId]);
+    await markNotificationsReadForAuth(ctx, me, [notificationId]);
     return { input, type: "notification", label, action: "marked_read" };
   }
   const resolution = await resolver.resolve(input);
@@ -277,6 +351,10 @@ async function markOne(ctx: MutationCtx, auth: McpAuthContext, resolver: ReturnT
   if (resolved.type === "task") return { input, type: "task", ...(await viewTask(ctx, auth, resolved.access, now)) };
   // A comment is read with its task: the app has no per-comment read state.
   if (resolved.type === "comment") return { input, type: "comment", ...(await viewTask(ctx, auth, resolved.access, now)) };
+  if (resolved.type === "doc_comment") {
+    const unread = await markThreadRead(ctx, me, resolved.thread);
+    return { input, type: "thread", label: docTitle(resolved.doc), action: unread ? "marked_read" : "already_read" };
+  }
   throw new ConvexError(
     `mark_read takes inbox items (from fetch("inbox")), tasks, comments or "inbox"; "${input.trim()}" is a ${resolved.type.replace("_", " ")}.`,
   );

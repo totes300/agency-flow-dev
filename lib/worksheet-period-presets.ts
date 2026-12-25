@@ -16,6 +16,7 @@
  *   - all:     `{startYear}-{endYear}-all-time` when known, else `all-time`
  *   - custom:  `{startYMD}-to-{endYMD}`
  */
+import { formatMonthName } from "@/lib/format"
 
 export type PeriodPresetKey =
   | "this-month"
@@ -49,18 +50,6 @@ function lastDayOfMonth(year: number, monthOneIndexed: number): number {
   return new Date(year, monthOneIndexed, 0).getDate()
 }
 
-function monthName(monthOneIndexed: number): string {
-  return new Date(2000, monthOneIndexed - 1, 1).toLocaleDateString("en-US", {
-    month: "long",
-  })
-}
-
-function monthNameShort(monthOneIndexed: number): string {
-  return new Date(2000, monthOneIndexed - 1, 1).toLocaleDateString("en-US", {
-    month: "short",
-  })
-}
-
 function pad2(n: number): string {
   return String(n).padStart(2, "0")
 }
@@ -69,11 +58,11 @@ function pad2(n: number): string {
 function rangeLabel(start: string, end: string): string {
   const [sy, sm, sd] = start.split("-").map(Number)
   const [ey, em, ed] = end.split("-").map(Number)
-  const startStr = `${monthNameShort(sm)} ${sd}`
+  const startStr = `${formatMonthName(sm, "short")} ${sd}`
   if (sy === ey) {
-    return `${startStr} – ${monthNameShort(em)} ${ed}, ${ey}`
+    return `${startStr} – ${formatMonthName(em, "short")} ${ed}, ${ey}`
   }
-  return `${startStr}, ${sy} – ${monthNameShort(em)} ${ed}, ${ey}`
+  return `${startStr}, ${sy} – ${formatMonthName(em, "short")} ${ed}, ${ey}`
 }
 
 /**
@@ -103,8 +92,8 @@ export function resolvePeriodPreset(input: {
       return {
         start,
         end,
-        label: `${monthName(tm)} ${ty}`,
-        slug: `${ty}-${monthNameShort(tm).toLowerCase()}`,
+        label: `${formatMonthName(tm)} ${ty}`,
+        slug: `${ty}-${formatMonthName(tm, "short").toLowerCase()}`,
       }
     }
     case "last-month": {
@@ -116,8 +105,8 @@ export function resolvePeriodPreset(input: {
       return {
         start,
         end,
-        label: `${monthName(m)} ${y}`,
-        slug: `${y}-${monthNameShort(m).toLowerCase()}`,
+        label: `${formatMonthName(m)} ${y}`,
+        slug: `${y}-${formatMonthName(m, "short").toLowerCase()}`,
       }
     }
     case "this-quarter": {

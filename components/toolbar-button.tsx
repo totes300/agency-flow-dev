@@ -1,5 +1,6 @@
 "use client"
-import { cn } from "@/lib/utils"
+
+import { Button } from "@/components/ui/button"
 
 export function ToolbarButton({
   active,
@@ -12,16 +13,15 @@ export function ToolbarButton({
   children: React.ReactNode
 } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
-    <button
+    <Button
       type="button"
       onClick={onClick}
-      className={cn(
-        "flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-        active && "bg-muted text-foreground",
-      )}
+      variant="quiet"
+      size="icon-sm"
+      aria-pressed={active}
       {...props}
     >
       {children}
-    </button>
+    </Button>
   )
 }

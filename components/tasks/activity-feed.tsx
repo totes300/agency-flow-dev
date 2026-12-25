@@ -7,12 +7,17 @@ import { api } from "@/convex/_generated/api"
 import { ChatMessage } from "@/components/tasks/chat-message"
 import { mergeActivityFeed, type FeedItem } from "@/lib/task-detail"
 import { groupFeedForCommentsView, computeMessageGrouping, getDayLabel, type GroupedFeedItem, type AuditBatch } from "@/lib/activity-grouping"
-import { firstName } from "@/lib/format"
+import { firstName, formatActivityTimestamp } from "@/lib/format"
 import { ActivityBatch } from "@/components/tasks/activity-batch"
+import { LooseRun, RunsUnderComment } from "@/components/tasks/feed-runs"
+import { placeRuns } from "@/components/tasks/run-placement"
+import { useTaskRuns, type TaskRuns } from "@/components/tasks/use-task-runs"
 import { useCommentDeepLink } from "@/components/tasks/use-comment-deep-link"
 import type { Id } from "@/convex/_generated/dataModel"
 import { toastError } from "@/lib/toast-helpers"
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Button } from "@/components/ui/button"
 import { ArrowDown, X } from "lucide-react"
 import { cn } from "@/lib/utils"
 
@@ -44,6 +49,7 @@ export function ActivityFeed({ taskId, isAdmin, scrollRef, replyContext, onReply
   const reactionsMap = useQuery(api.commentReactions.byTask, isAuthenticated ? { taskId } : "skip")
   const attachmentsMap = useQuery(api.commentAttachments.byTask, isAuthenticated ? { taskId } : "skip")
   const readReceipts = useQuery(api.comments.readReceipts, isAuthenticated ? { taskId } : "skip")
+  const taskRuns = useTaskRuns(taskId)
   const myLastSeen = useQuery(api.comments.myLastSeen, isAuthenticated ? { taskId } : "skip")
 
   const toggleReaction = useMutation(api.commentReactions.toggle)
@@ -71,8 +77,10 @@ export function ActivityFeed({ taskId, isAdmin, scrollRef, replyContext, onReply
     async (commentId: string, content: unknown) => {
       try {
         await updateComment({ id: commentId as Id<"comments">, content })
+        return true
       } catch (err) {
         toastError(err, "Failed to update comment")
+        return false
       }
     },
     [updateComment],
@@ -314,8 +322,8 @@ export function ActivityFeed({ taskId, isAdmin, scrollRef, replyContext, onReply
     <>
       {feed === null ? (
         <FeedSkeleton />
-      ) : feed.length === 0 ? (
-        <div className="flex items-center justify-center p-8 text-xs text-muted-foreground/50">
+      ) : feed.length === 0 && taskRuns.runs.length === 0 ? (
+        <div className="flex items-center justify-center p-8 text-xs text-muted-foreground">
           No activity yet
         </div>
       ) : (
@@ -331,6 +339,7 @@ export function ActivityFeed({ taskId, isAdmin, scrollRef, replyContext, onReply
           attachmentsMap={stableAttachmentsMap}
           readReceipts={readReceipts}
           messageGrouping={messageGrouping}
+          taskRuns={taskRuns}
           onReply={handleReply}
           onToggleReaction={handleToggleReaction}
           onEdit={handleEditComment}
@@ -340,35 +349,28 @@ export function ActivityFeed({ taskId, isAdmin, scrollRef, replyContext, onReply
         />
       )}
 
+      {taskRuns.failed ? <p className="pt-4 text-xs text-muted-foreground">What agents do here couldn&apos;t load. Reload the page to try again.</p> : null}
+
       {/* Sentinel at the bottom — marks comments as seen when user scrolls here */}
-      <div ref={sentinelRef} className="h-0 w-0" aria-hidden />
+      <div ref={sentinelRef} className="size-0" aria-hidden />
 
       {/* Floating "N new messages" pill — Slack-style */}
       <div
         className={cn(
-          "pointer-events-none absolute bottom-2 left-1/2 z-10 -translate-x-1/2 transition-all duration-200 ease-out",
+          "pointer-events-none absolute bottom-2 left-1/2 z-10 -translate-x-1/2 transition duration-200 ease-out",
           newBelowCount > 0
             ? "pointer-events-auto translate-y-0 opacity-100"
             : "translate-y-2 opacity-0",
         )}
       >
         <div className="flex items-center rounded-full bg-primary shadow-lg">
-          <button
-            type="button"
-            onClick={scrollToBottom}
-            className="flex items-center gap-1.5 py-1.5 pl-3 pr-1 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
-          >
-            <ArrowDown className="size-3.5" />
+          <Button type="button" size="sm" shape="pill" onClick={scrollToBottom}>
+            <ArrowDown data-icon="inline-start" />
             {newBelowCount} new {newBelowCount === 1 ? "message" : "messages"}
-          </button>
-          <button
-            type="button"
-            onClick={dismissNewMessages}
-            className="flex items-center rounded-full p-1.5 text-primary-foreground/70 transition-colors hover:text-primary-foreground"
-            aria-label="Dismiss"
-          >
-            <X className="size-3.5" />
-          </button>
+          </Button>
+          <Button type="button" size="icon-sm" shape="pill" onClick={dismissNewMessages} aria-label="Dismiss">
+            <X />
+          </Button>
         </div>
       </div>
     </>
@@ -391,9 +393,10 @@ type ViewProps = {
   attachmentsMap: Record<string, AttachmentEntry[]> | undefined
   readReceipts: ReadReceipt[] | undefined
   messageGrouping: Map<string, boolean>
+  taskRuns: TaskRuns
   onReply: (commentId: string, userName: string) => void
   onToggleReaction: (commentId: string, emoji: string) => void
-  onEdit: (commentId: string, content: unknown) => void
+  onEdit: (commentId: string, content: unknown) => Promise<boolean>
   onDelete: (commentId: string) => void
   onResolve: (commentId: string) => void
   onUnresolve: (commentId: string) => void
@@ -413,6 +416,7 @@ function CommentsView({
   attachmentsMap,
   readReceipts,
   messageGrouping,
+  taskRuns,
   onReply,
   onToggleReaction,
   onEdit,
@@ -466,12 +470,26 @@ function CommentsView({
     return feed.filter((item) => item.kind === "comment" && item.createdAt > newDividerAt && item.userId !== currentUserId).length
   }, [feed, newDividerAt, currentUserId])
 
+  const { runs } = taskRuns
+  const placed = useMemo(() => placeRuns(runs, feed.filter((item) => item.kind === "comment")), [runs, feed])
+
   const lastGroupedCommentIndex = groupedFeed.findLastIndex((item) => item.kind === "comment")
   let newDividerRendered = false
   let lastDayLabel = ""
   const rendered: React.ReactNode[] = []
+  const loose = [...placed.loose]
+  // After somebody else's line, a comment says again who wrote it.
+  let afterRun = false
+  const renderLooseUntil = (time: number) => {
+    while (loose.length > 0 && (loose[0].at ?? Infinity) <= time) {
+      const { run, asks } = loose.shift()!
+      rendered.push(<LooseRun key={`run-${run.id}`} run={run} asks={asks} taskRuns={taskRuns} viewerId={currentUserId} />)
+      afterRun = true
+    }
+  }
 
   groupedFeed.forEach((item, i) => {
+    renderLooseUntil(item.kind === "batch" ? item.startTime : item.createdAt)
     // Day dividers only before comments — batches carry their own date in the header
     if (item.kind === "comment") {
       const dayLabel = getDayLabel(item.createdAt)
@@ -498,7 +516,9 @@ function CommentsView({
         <ActivityBatch key={item.id} batch={item} currentUserId={currentUserId} />,
       )
     } else {
-      const isGrouped = messageGrouping.get(item.id) ?? false
+      const isGrouped = !afterRun && (messageGrouping.get(item.id) ?? false)
+      const under = placed.under.get(item.id)
+      afterRun = under !== undefined && under.lines.length > 0
       rendered.push(
         <ChatMessage
           key={item.id}
@@ -518,6 +538,9 @@ function CommentsView({
           onUnresolve={onUnresolve}
         />,
       )
+      if (under) {
+        rendered.push(<RunsUnderComment key={`runs-${item.id}`} under={under} taskRuns={taskRuns} viewerId={currentUserId} />)
+      }
       if (i === lastGroupedCommentIndex) {
         rendered.push(
           <SeenBy key="seen-by" feed={feed} readReceipts={readReceipts} currentUserId={currentUserId} />,
@@ -525,6 +548,8 @@ function CommentsView({
       }
     }
   })
+
+  renderLooseUntil(Infinity)
 
   return <div className="flex flex-col">{rendered}</div>
 }
@@ -534,7 +559,7 @@ function CommentsView({
 
 function buildFeed(
   activities: { _id: string; type: string; userId: string; userName: string; viaName?: string; metadata: unknown; createdAt: number }[] | undefined,
-  comments: { _id: string; userId: string; userName: string; viaName?: string; userImageUrl?: string; content: unknown; parentCommentId?: Id<"comments">; parentUserName?: string; parentPreview?: string; resolvedAt?: number; resolvedBy?: Id<"users">; resolvedByName?: string; createdAt: number; updatedAt?: number }[] | undefined,
+  comments: { _id: string; userId: string; userName: string; viaName?: string; isAgent?: boolean; userImageUrl?: string; content: unknown; parentCommentId?: Id<"comments">; parentUserName?: string; parentPreview?: string; resolvedAt?: number; resolvedBy?: Id<"users">; resolvedByName?: string; createdAt: number; updatedAt?: number }[] | undefined,
 ): FeedItem[] | null {
   if (!activities || !comments) return null
 
@@ -555,6 +580,7 @@ function buildFeed(
     userId: c.userId,
     userName: c.userName,
     viaName: c.viaName,
+    isAgent: c.isAgent,
     userImageUrl: c.userImageUrl,
     content: c.content,
     parentCommentId: c.parentCommentId,
@@ -574,10 +600,11 @@ function buildFeed(
 
 function DayDivider({ label }: { label: string }) {
   return (
-    <div className="my-5 flex items-center gap-3">
-      <div className="h-px flex-1 bg-border" />
-      <span className="text-[11px] font-medium text-muted-foreground">{label}</span>
-      <div className="h-px flex-1 bg-border" />
+    // The next message brings its own top margin: pull it in, so the label sits closer to its own day.
+    <div className="mt-6 -mb-1 flex items-center gap-3 first:mt-0">
+      <div className="h-px flex-1 bg-border-subtle" />
+      <span className="text-2xs font-medium text-muted-foreground">{label}</span>
+      <div className="h-px flex-1 bg-border-subtle" />
     </div>
   )
 }
@@ -588,8 +615,8 @@ function NewDivider({ count, fading, onFaded }: { count: number; fading: boolean
   return (
     <div
       className={cn(
-        "flex items-center gap-3 overflow-hidden transition-all duration-500 ease-in-out",
-        fading ? "my-0 max-h-0 opacity-0" : "my-3 max-h-8 opacity-100",
+        "flex items-center gap-3 overflow-hidden transition-[margin,max-height,opacity] duration-500 ease-in-out",
+        fading ? "my-0 max-h-0 opacity-0" : "mt-5 -mb-1 max-h-8 opacity-100",
       )}
       onTransitionEnd={(e) => {
         if (e.propertyName === "opacity" && fading) onFaded()
@@ -630,16 +657,16 @@ function SeenBy({
   return (
     <TooltipProvider>
       <div className="mb-2 mt-0.5 flex items-center gap-0.5 pl-8">
-        <span className="text-[10px] text-muted-foreground/40">Seen by</span>
+        <span className="text-3xs text-muted-foreground">Seen by</span>
         {seenUsers.map((user, i) => (
           <Tooltip key={user.userId}>
             <TooltipTrigger asChild>
-              <span className="cursor-default text-[10px] text-muted-foreground/40 hover:text-muted-foreground/70">
+              <span className="cursor-default text-3xs text-muted-foreground hover:text-foreground">
                 {firstName(user.userName)}{i < seenUsers.length - 1 ? "," : ""}
               </span>
             </TooltipTrigger>
-            <TooltipContent side="top" className="text-xs">
-              Seen at {new Date(user.lastSeenAt).toLocaleString()}
+            <TooltipContent side="top">
+              Seen {formatActivityTimestamp(user.lastSeenAt)}
             </TooltipContent>
           </Tooltip>
         ))}
@@ -655,32 +682,32 @@ function FeedSkeleton() {
     <div className="flex flex-col gap-1 px-0 py-2">
       {/* Message 1 — full (avatar + name + timestamp + body) */}
       <div className="flex items-start gap-2.5 py-1.5">
-        <div className="size-6 shrink-0 animate-pulse rounded-full bg-muted" />
+        <Skeleton className="size-6 shrink-0 rounded-full" />
         <div className="flex flex-1 flex-col gap-1.5">
           <div className="flex items-center gap-2">
-            <div className="h-3 w-20 animate-pulse rounded bg-muted" />
-            <div className="h-2.5 w-10 animate-pulse rounded bg-muted" />
+            <Skeleton className="h-3 w-20" />
+            <Skeleton className="h-2.5 w-10" />
           </div>
-          <div className="h-3 w-3/4 animate-pulse rounded bg-muted" />
-          <div className="h-3 w-1/2 animate-pulse rounded bg-muted" />
+          <Skeleton className="h-3 w-3/4" />
+          <Skeleton className="h-3 w-1/2" />
         </div>
       </div>
       {/* Message 2 — grouped (no avatar, just body) */}
       <div className="flex items-start gap-2.5 py-1">
         <div className="size-6 shrink-0" />
         <div className="flex flex-1 flex-col gap-1.5">
-          <div className="h-3 w-2/3 animate-pulse rounded bg-muted" />
+          <Skeleton className="h-3 w-2/3" />
         </div>
       </div>
       {/* Message 3 — full */}
       <div className="mt-4 flex items-start gap-2.5 py-1.5">
-        <div className="size-6 shrink-0 animate-pulse rounded-full bg-muted" />
+        <Skeleton className="size-6 shrink-0 rounded-full" />
         <div className="flex flex-1 flex-col gap-1.5">
           <div className="flex items-center gap-2">
-            <div className="h-3 w-16 animate-pulse rounded bg-muted" />
-            <div className="h-2.5 w-10 animate-pulse rounded bg-muted" />
+            <Skeleton className="h-3 w-16" />
+            <Skeleton className="h-2.5 w-10" />
           </div>
-          <div className="h-3 w-5/6 animate-pulse rounded bg-muted" />
+          <Skeleton className="h-3 w-5/6" />
         </div>
       </div>
     </div>

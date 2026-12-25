@@ -61,9 +61,10 @@ async function toolsList(): Promise<{ raw: string; tools: ListedTool[] }> {
  * every definition on every turn (§6). Owner decision D-TOKENDIET
  * (2026-10-25): at most 30,000 characters (~7k tokens), down from ~51,000;
  * the review's schema compaction (DESIGN-4) brought the list to ~26,600, so
- * the bound sits ~5 % above that. Raise it only deliberately.
+ * the bound sat ~5 % above that. Raise it only deliberately: the owner raised
+ * it to 33,000 on 2026-12-25 for pages, deals and agent runs (docs/prd-docs.md).
  */
-const TOOLS_LIST_MAX_CHARS = 28_000;
+const TOOLS_LIST_MAX_CHARS = 33_000;
 
 describe("tools/list", () => {
   it("matches the committed snapshot", async () => {
@@ -73,7 +74,7 @@ describe("tools/list", () => {
 
   it("stays within its size budget", async () => {
     const { raw, tools } = await toolsList();
-    expect(tools).toHaveLength(18);
+    expect(tools).toHaveLength(20);
     expect(raw.length).toBeLessThanOrEqual(TOOLS_LIST_MAX_CHARS);
   });
 
@@ -91,7 +92,7 @@ describe("tools/list", () => {
       /saves all or none/,
       /Omitted fields stay unchanged; null clears/,
       /same key within 24 hours replays the first result, and a key reused for a different call is refused/,
-      /unassigned in a Backlog status stays quiet/,
+      /assigning a member or @mentioning them notifies them, whatever the status; create a task with assignees \[\] to keep it quiet. One exception: a new sub-task for exactly its parent's assignees does not notify/,
     ]) {
       expect(result.instructions).toMatch(rule);
     }

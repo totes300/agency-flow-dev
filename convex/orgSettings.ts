@@ -1,7 +1,9 @@
 import { query, mutation } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { getAuthContextOptional, requireAdmin, validateStringLength } from "./lib/auth";
+import { visibleOrgSettings } from "./lib/moneyVisibility";
 import { currencyValidator, roundingValidator, statusColorValidator, categoryColorValidator } from "./lib/validators";
+import { isTimezone } from "./lib/timer";
 import { taskCategoryValidator } from "./tasks/model";
 import { seedOrgStatuses } from "./statuses";
 
@@ -41,9 +43,14 @@ export const get = query({
     void _cfgBy;
     void _rmAt;
     void _rmBy;
-    return safe;
+    return visibleOrgSettings(authCtx, safe);
   },
 });
+
+function assertTimezone(timezone: string): void {
+  validateStringLength(timezone, 100, "Timezone");
+  if (!isTimezone(timezone)) throw new ConvexError("This timezone is not known. Choose one from the list.");
+}
 
 export const create = mutation({
   args: {
@@ -69,7 +76,7 @@ export const create = mutation({
     const { orgId, userId } = await requireAdmin(ctx);
 
     // Validate timezone
-    validateStringLength(args.timezone, 100, "Timezone");
+    assertTimezone(args.timezone);
 
     // Prevent duplicate creation
     const existing = await ctx.db
@@ -160,7 +167,7 @@ export const update = mutation({
 
     // Validate string lengths
     if (args.timezone !== undefined) {
-      validateStringLength(args.timezone, 100, "Timezone");
+      assertTimezone(args.timezone);
     }
     if (args.brandName !== undefined) {
       validateStringLength(args.brandName, 500, "Brand name");

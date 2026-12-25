@@ -3,9 +3,9 @@
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { ColorSwatchPicker } from "@/components/color-swatch-picker"
 import { CATEGORY_COLOR_NAMES } from "@/convex/lib/constants"
 import type { CategoryColor } from "@/convex/lib/constants"
-import { CategoryDot } from "./shared"
 import type { CategoryDraft } from "./shared"
 import {
   PlusIcon,
@@ -64,33 +64,27 @@ export function StepCategories({
   }
 
   return (
-    <div className="space-y-3">
+    <div className="flex flex-col gap-3">
       <p className="text-sm text-muted-foreground">
         Work categories like Design, Development, PM. Used for task classification and billing rates.
       </p>
 
-      <div className="space-y-1">
+      <div className="flex flex-col gap-1">
         {categories.map((cat, index) => (
-          <div key={cat.id} className="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted/50">
-            <div className="relative">
-              <CategoryDot color={cat.color} />
-              <select
-                className="absolute inset-0 cursor-pointer opacity-0"
-                value={cat.color}
-                onChange={(e) => handleEdit(cat.id, { color: e.target.value as CategoryColor })}
-                aria-label="Category color"
-              >
-                {CATEGORY_COLOR_NAMES.map((c) => (
-                  <option key={c} value={c}>{c}</option>
-                ))}
-              </select>
-            </div>
+          <div key={cat.id} className="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted-subtle">
+            <ColorSwatchPicker
+              value={cat.color}
+              onChange={(color) => handleEdit(cat.id, { color })}
+              colors={CATEGORY_COLOR_NAMES}
+            />
 
             <Input
               value={cat.name}
               onChange={(e) => handleEdit(cat.id, { name: e.target.value })}
               aria-label={`Category name for ${cat.name || "new category"}`}
-              className="h-7 flex-1 border-transparent bg-transparent px-1 text-sm hover:border-input focus:border-input"
+              variant="cell"
+              inputSize="sm"
+              className="flex-1"
             />
 
             <Input
@@ -101,7 +95,8 @@ export function StepCategories({
               onChange={(e) => handleRateChange(cat.id, e.target.value)}
               aria-label={`Bill rate for ${cat.name || "new category"}`}
               placeholder="Bill rate"
-              className="h-7 w-20 px-1 text-xs"
+              inputSize="sm"
+              className="w-24"
             />
 
             <div className="flex items-center gap-0.5">
@@ -124,9 +119,8 @@ export function StepCategories({
                 <ArrowDownIcon />
               </Button>
               <Button
-                variant="ghost"
+                variant="quiet-destructive"
                 size="icon-xs"
-                className="text-muted-foreground hover:text-destructive"
                 onClick={() => handleRemove(cat.id)}
                 aria-label="Remove"
               >
@@ -142,12 +136,15 @@ export function StepCategories({
           className="flex items-center gap-2 rounded-md border px-2 py-1.5"
           onSubmit={(e) => { e.preventDefault(); handleAdd() }}
         >
-          <CategoryDot color={newColor} />
+          <ColorSwatchPicker value={newColor} onChange={setNewColor} colors={CATEGORY_COLOR_NAMES} />
           <Input
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             placeholder="Category name"
-            className="h-7 flex-1 border-transparent bg-transparent px-1 text-sm"
+            aria-label="Category name"
+            variant="cell"
+            inputSize="sm"
+            className="flex-1"
             autoFocus
           />
           <Button size="xs" variant="ghost" type="submit">

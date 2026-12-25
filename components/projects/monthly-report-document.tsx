@@ -4,7 +4,8 @@ import type { FunctionReturnType } from "convex/server"
 import type { api } from "@/convex/_generated/api"
 import { DocumentPaymentSummary } from "@/components/document/payment-summary"
 import { RetainerUsageTable } from "@/components/document/retainer-usage-table"
-import { ColoredPillBadge } from "@/components/ui/colored-pill-badge"
+import { Tag } from "@/components/ui/tag"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { formatCurrency, formatInvoiceIdentifier, formatMinutes } from "@/lib/format"
 import { getRetainerUsageLabels } from "@/lib/retainerLabels"
 
@@ -48,7 +49,7 @@ export function MonthlyReportDocument({ report }: { report: MonthlyReport }) {
     <div className="flex flex-col gap-8 rounded-lg border bg-card p-6 md:p-8">
       <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(240px,320px)]">
         <div>
-          <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+          <p className="text-xs font-medium text-muted-foreground">
             Monthly Report
           </p>
           <h1 className="mt-1 text-2xl font-semibold">{period.label}</h1>
@@ -94,7 +95,7 @@ export function MonthlyReportDocument({ report }: { report: MonthlyReport }) {
 
       <div className="flex flex-wrap items-center gap-6 border-y py-4">
         <div>
-          <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+          <p className="text-xs font-medium text-muted-foreground">
             Period
           </p>
           <p className="mt-1 text-sm">
@@ -102,26 +103,23 @@ export function MonthlyReportDocument({ report }: { report: MonthlyReport }) {
           </p>
         </div>
         <div>
-          <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+          <p className="text-xs font-medium text-muted-foreground">
             {project.rolloverEnabled ? "Cycle result" : "Month result"}
           </p>
           <div className="mt-1">
-            <ColoredPillBadge
-              tone={retainerUsage.total.balanceMinutes >= 0 ? "green" : "amber"}
-              label={resultLabel}
-            />
+            <Tag tone={retainerUsage.total.balanceMinutes >= 0 ? "success" : "warning"}>{resultLabel}</Tag>
           </div>
         </div>
         {project.rolloverEnabled && (
           <div>
-            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+            <p className="text-xs font-medium text-muted-foreground">
               Cycle
             </p>
             <p className="mt-1 text-sm">{project.cycleLength}-month rollover</p>
           </div>
         )}
         <div>
-          <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+          <p className="text-xs font-medium text-muted-foreground">
             Payment rule
           </p>
           <p className="mt-1 text-sm">
@@ -131,7 +129,7 @@ export function MonthlyReportDocument({ report }: { report: MonthlyReport }) {
       </div>
 
       {inProgress && (
-        <ColoredPillBadge tone="neutral" label="In progress — partial data" />
+        <Tag>In progress — partial data</Tag>
       )}
 
       <RetainerUsageTable
@@ -145,20 +143,20 @@ export function MonthlyReportDocument({ report }: { report: MonthlyReport }) {
 
       {billableCategoryGroups.length > 0 && (
         <section>
-          <h2 className="mb-3 text-sm font-semibold">Work Breakdown</h2>
-          <table className="w-full text-sm">
-            <thead className="border-b text-xs uppercase tracking-wider text-muted-foreground">
-              <tr>
-                <th className="px-3 py-2 text-left font-medium">Category / Task</th>
-                <th className="px-3 py-2 text-right font-medium">Hours</th>
-              </tr>
-            </thead>
-            <tbody>
+          <h2 className="mb-3 text-sm font-semibold">Work breakdown</h2>
+          <Table className="w-full text-sm">
+            <TableHeader className="text-xs font-medium border-b text-muted-foreground">
+              <TableRow>
+                <TableHead className="px-3 py-2 text-left font-medium">Category / Task</TableHead>
+                <TableHead className="px-3 py-2 text-right font-medium">Hours</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {billableCategoryGroups.map((cat) => (
                 <CategorySection key={cat.categoryName} cat={cat} />
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </section>
       )}
 
@@ -170,24 +168,24 @@ export function MonthlyReportDocument({ report }: { report: MonthlyReport }) {
           <h2 className="mb-3 text-sm font-semibold">
             Carried over from {cg.monthLabel}
           </h2>
-          <table className="w-full text-sm">
-            <thead className="border-b text-xs uppercase tracking-wider text-muted-foreground">
-              <tr>
-                <th className="px-3 py-2 text-left font-medium">Category / Task</th>
-                <th className="px-3 py-2 text-right font-medium">Hours</th>
-              </tr>
-            </thead>
-            <tbody>
+          <Table className="w-full text-sm">
+            <TableHeader className="text-xs font-medium border-b text-muted-foreground">
+              <TableRow>
+                <TableHead className="px-3 py-2 text-left font-medium">Category / Task</TableHead>
+                <TableHead className="px-3 py-2 text-right font-medium">Hours</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {cg.billableCategoryGroups.map((cat) => (
                 <CategorySection key={cat.categoryName} cat={cat} />
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </section>
       ))}
 
       {(billing.monthlyFee > 0 || billing.overageAmount > 0) && (
-        <section className="rounded-md border bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
+        <section className="rounded-md border bg-muted-subtle px-4 py-3 text-xs text-muted-foreground">
           {billing.monthlyFee > 0 && (
             <p>
               Monthly retainer fee ({formatCurrency(billing.monthlyFee, billing.currency)}/mo)
@@ -222,30 +220,30 @@ function CategorySection({
 }) {
   return (
     <>
-      <tr className="border-t-[12px] border-t-transparent">
-        <td className="bg-muted px-3 py-2">
+      <TableRow className="border-t-[12px] border-t-transparent">
+        <TableCell className="bg-muted px-3 py-2">
           <div className="flex items-center gap-2.5">
-            <span className="text-xs font-semibold uppercase tracking-[0.08em]">
+            <span className="text-xs font-medium">
               {cat.categoryName}
             </span>
             <span className="text-xs text-muted-foreground">
               {cat.tasks.length} {cat.tasks.length === 1 ? "task" : "tasks"}
             </span>
           </div>
-        </td>
-        <td className="bg-muted px-3 py-2 text-right font-medium tabular-nums">
+        </TableCell>
+        <TableCell className="bg-muted px-3 py-2 text-right font-medium tabular-nums">
           {formatMinutes(cat.totalMinutes)}
-        </td>
-      </tr>
+        </TableCell>
+      </TableRow>
       {cat.tasks.map((task) => (
-        <tr key={task.taskId}>
-          <td className="border-b px-3 py-2.5 pl-5">
+        <TableRow key={task.taskId}>
+          <TableCell className="border-b px-3 py-2.5 pl-5">
             {task.taskTitle}
-          </td>
-          <td className="border-b px-3 py-2.5 text-right tabular-nums">
+          </TableCell>
+          <TableCell className="border-b px-3 py-2.5 text-right tabular-nums">
             {formatMinutes(task.totalMinutes)}
-          </td>
-        </tr>
+          </TableCell>
+        </TableRow>
       ))}
     </>
   )

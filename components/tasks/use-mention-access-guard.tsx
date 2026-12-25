@@ -1,11 +1,12 @@
 "use client"
 
-import { useCallback, useState } from "react"
+import { useCallback, useRef, useState } from "react"
 import { useMutation, useQuery, useConvexAuth } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { useWorkspaceMembers } from "@/lib/hooks/use-workspace-members"
+import { agentsWithoutAccess, peopleWithoutAccess } from "@/components/tasks/mention-list"
 import { extractMentionIds } from "@/lib/tiptap-utils"
 import { toastError } from "@/lib/toast-helpers"
 
@@ -35,6 +36,10 @@ type PendingGrant = {
  *   which removes the just-inserted mention — a description mention only
  *   exists if the person can see the task.
  *
+ * Agents are never offered here: tagging one is a question, not an assignment.
+ * So a comment never assigns an agent as well, and wakes it at most once. One
+ * that cannot open the task is not woken: `agentsNotAsked` names it.
+ *
  * Server-side fan-out filters no-access recipients independently — this
  * guard is UX, not the security boundary.
  */
@@ -45,9 +50,14 @@ export function useMentionAccessGuard(taskId: Id<"tasks"> | undefined) {
     api.tasks.queries.getDetail,
     isAuthenticated && taskId ? { taskId } : "skip",
   )
+  // Whoever is on the parent can open its sub-tasks. Null when the caller cannot open it.
+  const parentTaskId = task?.parentTaskId
+  const parent = useQuery(api.tasks.queries.getDetail, isAuthenticated && parentTaskId ? { taskId: parentTaskId } : "skip")
   const orgMembers = useWorkspaceMembers()
   const updateTask = useMutation(api.tasks.update)
   const [pending, setPending] = useState<PendingGrant | null>(null)
+  /** The confirm button closes the dialog too: that is no cancel. */
+  const confirmed = useRef(false)
 
   const assigneeIds = task?.assigneeIds
 
@@ -56,13 +66,7 @@ export function useMentionAccessGuard(taskId: Id<"tasks"> | undefined) {
       // Context not loaded → post normally; the server filters recipients
       if (!assigneeIds || !orgMembers) return true
 
-      const mentionIds = new Set(extractMentionIds(content))
-      const noAccess = orgMembers.filter(
-        (m) =>
-          mentionIds.has(m._id) &&
-          m.role !== "admin" &&
-          !assigneeIds.includes(m._id),
-      )
+      const noAccess = peopleWithoutAccess(orgMembers, extractMentionIds(content), assigneeIds)
       if (noAccess.length === 0) return true
 
       setPending({
@@ -73,6 +77,16 @@ export function useMentionAccessGuard(taskId: Id<"tasks"> | undefined) {
       return false
     },
     [assigneeIds, orgMembers],
+  )
+
+  /** The names of the agents this comment tags in vain. Nobody is named while the parent of a sub-task is not known. */
+  const parentAssigneeIds = parent?.assigneeIds
+  const agentsNotAsked = useCallback(
+    (content: unknown): string[] =>
+      assigneeIds && orgMembers && (!parentTaskId || parentAssigneeIds)
+        ? agentsWithoutAccess(orgMembers, extractMentionIds(content), [...assigneeIds, ...(parentAssigneeIds ?? [])]).map((m) => m.name)
+        : [],
+    [assigneeIds, orgMembers, parentTaskId, parentAssigneeIds],
   )
 
   const guardMentionInsert = useCallback(
@@ -118,7 +132,8 @@ export function useMentionAccessGuard(taskId: Id<"tasks"> | undefined) {
         open={pending !== null}
         onOpenChange={(open) => {
           if (!open && pending) {
-            pending.onCancel?.() // description: remove the inserted mention
+            if (!confirmed.current) pending.onCancel?.() // description: remove the inserted mention
+            confirmed.current = false
             setPending(null)
           }
         }}
@@ -133,13 +148,17 @@ export function useMentionAccessGuard(taskId: Id<"tasks"> | undefined) {
         }
         cancelLabel={isDescription ? "Említés eltávolítása" : "Mégse"}
         stacked
-        onConfirm={() => void handleConfirm()}
+        onConfirm={() => {
+          confirmed.current = true
+          void handleConfirm()
+        }}
       />
     )
   }
 
   return {
     guardMentionAccess,
+    agentsNotAsked,
     guardMentionInsert,
     renderMentionAccessDialog,
     taskAssigneeIds: assigneeIds,

@@ -1,4 +1,5 @@
-import { format, formatDistanceStrict } from "date-fns"
+import { formatDistanceStrict } from "date-fns"
+import { formatTimestampDate } from "@/lib/format"
 import { CONNECTION_LAST_USED_INTERVAL_MS } from "@/lib/mcp/limits"
 
 /**
@@ -15,11 +16,15 @@ export type ConnectionView = {
   connectedAt: number
   lastUsedAt: number
   revokedAt: number | null
+  /** The coworker it works as; null when it writes in the user's own name. */
+  coworker?: string | null
+  /** It was a coworker and an admin removed it, so it cannot use Agency Flow. */
+  removed?: boolean
 }
 
 /** The muted line under a connection's name. */
 export function connectionMeta(row: ConnectionView, now: number): string {
-  const since = row.revokedAt !== null ? `Revoked ${format(row.revokedAt, "MMM d, yyyy")}` : `Connected ${format(row.connectedAt, "MMM d, yyyy")}`
+  const since = row.revokedAt !== null ? `Revoked ${formatTimestampDate(row.revokedAt)}` : `Connected ${formatTimestampDate(row.connectedAt)}`
   const lastUsed =
     now - row.lastUsedAt < CONNECTION_LAST_USED_INTERVAL_MS
       ? "used within the last hour"
@@ -61,7 +66,7 @@ export function clientDetail(clientId: string): string {
 }
 
 /** The secondary label per row: only rows whose display name another row shares get one. */
-export function connectionDetails(rows: readonly ConnectionView[]): Array<string | null> {
+export function connectionDetails(rows: readonly Pick<ConnectionView, "clientId" | "clientName">[]): Array<string | null> {
   const counts = new Map<string, number>()
   for (const row of rows) counts.set(row.clientName, (counts.get(row.clientName) ?? 0) + 1)
   return rows.map((row) => ((counts.get(row.clientName) ?? 0) > 1 ? clientDetail(row.clientId) : null))

@@ -1,16 +1,13 @@
 import { v, ConvexError } from "convex/values";
 import { query, mutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { getAuthContext, type AuthContext } from "./lib/auth";
+import { getAuthContext, isOwnWriting, type AuthContext } from "./lib/auth";
 import { loadTaskForReadOrNull } from "./tasks/access";
-import { isMimeTypeBlocked } from "./lib/content_validation";
 import { deleteContentForStorage, requestExtraction } from "./attachmentContents";
-import { ATTACHMENT_DELETE_OWN_ONLY, assertBlobUnattached, type AttachmentFileInput } from "./attachments";
-import { MAX_FILE_SIZE } from "../lib/attachment";
+import { ATTACHMENT_DELETE_OWN_ONLY, assertBlobUnattached, assertCommentFile, type AttachmentFileInput } from "./attachments";
 import { claimUploadedFile } from "./fileUploads";
 
 export const MAX_FILES_PER_COMMENT = 5;
-export const MAX_FILE_NAME_LENGTH = 255;
 
 /**
  * Files are added to a comment while writing it, so only its author may
@@ -114,15 +111,7 @@ export async function saveCommentAttachmentForAuth(
 ): Promise<{ id: Id<"commentAttachments">; comment: Doc<"comments"> }> {
   const { orgId, userId } = auth;
 
-  // Validate file name length
-  if (file.fileName.length > MAX_FILE_NAME_LENGTH) {
-    throw new ConvexError("File name too long");
-  }
-
-  // Block dangerous MIME types (XSS prevention)
-  if (isMimeTypeBlocked(file.mimeType)) {
-    throw new ConvexError("This file type is not allowed");
-  }
+  assertCommentFile(file);
 
   const comment = await ctx.db.get(commentId);
   if (!comment || comment.orgId !== orgId) {
@@ -134,7 +123,7 @@ export async function saveCommentAttachmentForAuth(
     throw new ConvexError("Comment not found");
   }
 
-  if (comment.userId !== userId) {
+  if (!isOwnWriting(auth, comment)) {
     throw new ConvexError(COMMENT_ATTACH_AUTHOR_ONLY);
   }
 
@@ -145,10 +134,6 @@ export async function saveCommentAttachmentForAuth(
     .take(MAX_FILES_PER_COMMENT + 1);
   if (existing.length >= MAX_FILES_PER_COMMENT) {
     throw new ConvexError(`Maximum ${MAX_FILES_PER_COMMENT} files per comment`);
-  }
-
-  if (file.fileSize > MAX_FILE_SIZE) {
-    throw new ConvexError("File exceeds 10MB limit");
   }
 
   await assertBlobUnattached(ctx, file.fileId);

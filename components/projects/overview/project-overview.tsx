@@ -1,36 +1,26 @@
 "use client"
 
 import { Suspense, useState } from "react"
-import { useRouter } from "next/navigation"
-import { useMutation } from "convex/react"
-import { ConvexError } from "convex/values"
-import { api } from "@/convex/_generated/api"
+import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { ProjectBillingPeriods } from "@/convex/lib/billing/projectPeriods"
-import { Button } from "@/components/ui/button"
-import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { PeriodMenu, usePeriodActions, type ActionTarget } from "@/components/billing/period-actions"
+import { PeriodStatus } from "@/components/projects/billing/period-status"
+import { PeriodFigures } from "@/components/projects/overview/period-figures"
+import { PeriodDetailSheet } from "@/components/projects/period-detail-sheet"
 import { TaskView } from "@/components/task-view/task-view"
 import { TaskTableSkeleton } from "@/components/task-view/task-view-skeleton"
-import { PeriodDetailSheet } from "@/components/projects/period-detail-sheet"
-import { PeriodMenu, invoiceHref, usePeriodActions } from "@/components/billing/period-actions"
-import { FinanceCard } from "@/components/projects/overview/finance-card"
-import { PeriodHeader, PeriodTrend } from "@/components/projects/overview/period-header"
-import { FixedFeeCard, PeriodCard } from "@/components/projects/overview/period-card"
-import { trendWindow, type SelectedPeriod } from "@/lib/billing/period-selection"
-import { toastError } from "@/lib/toast-helpers"
+import { Button } from "@/components/ui/button"
+import { EmptyState } from "@/components/empty-state"
+import { daysLeft, type SelectedPeriod } from "@/lib/billing/period-selection"
 
-/**
- * The project Overview (docs/prd-project-billing-redesign.md §7.2): the
- * selected period is the axis — header + trend, the finance card, and the
- * period's work. Fixed fee reads "Project to date" with no period.
- */
+/** The project Overview: one period at a time — its numbers, then its work. A fixed fee reads the project to date. */
 export function ProjectOverviewMain({
   projectId,
   projectName,
   billingType,
   model,
   selected,
-  firstMonthKey,
   onSelect,
   onLogTime,
 }: {
@@ -39,66 +29,24 @@ export function ProjectOverviewMain({
   billingType: "fixed" | "retainer" | "t_and_m" | "non_billable"
   model: ProjectBillingPeriods | null
   selected: SelectedPeriod
-  firstMonthKey: string
   onSelect: (key: string) => void
   onLogTime: () => void
 }) {
-  const from = `/projects/${projectId}?period=${selected.key}`
-  const actions = usePeriodActions(from)
-  const [entriesOpen, setEntriesOpen] = useState(false)
   const fixed = billingType === "fixed"
-  const cycleMonths = selected.row?.months.length ?? 1
-  const row = selected.row ?? {
-    key: selected.key,
-    start: selected.start,
-    end: selected.end,
-    label: selected.label,
-    closeId: null,
-  }
   // "October" for a month, "Feb – Apr" for a rollover cycle.
   const month = selected.label.replace(/ \d{4}$/, "")
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="@container flex flex-col">
       {fixed ? (
-        <div className="pt-1">
-          <h2 className="text-2xl leading-tight font-semibold tracking-tight">Project to date</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Fixed fee · all time logged on this project</p>
-        </div>
+        <h2 className="text-base leading-7 font-semibold">Project to date</h2>
       ) : (
-        <PeriodHeader
-          selected={selected}
-          todayStr={model?.timezoneToday ?? selected.end}
-          cycleMonths={cycleMonths}
-          onSelect={onSelect}
-          menu={
-            <PeriodMenu
-              projectId={projectId}
-              row={row}
-              undoItems={selected.row?.undo ?? []}
-              onViewEntries={() => setEntriesOpen(true)}
-              onUndo={(item) =>
-                actions.undo({ row: selected.row, invoice: selected.row?.invoice ?? null, projectId }, item)
-              }
-              align="start"
-            />
-          }
-          trend={
-            billingType === "non_billable" || !model ? null : (
-              <PeriodTrend
-                bars={trendWindow(selected, model.periods, firstMonthKey)}
-                selectedKey={selected.key}
-                includedMinutes={billingType === "retainer" ? model.terms.includedMinutesPerMonth : null}
-                onSelect={onSelect}
-              />
-            )
-          }
-        />
+        <PeriodSwitcher projectId={projectId} projectName={projectName} model={model} selected={selected} onSelect={onSelect} />
       )}
 
-      {model ? <FinanceCard projectId={projectId} periodKey={selected.key} model={model} /> : null}
+      {model ? <PeriodFigures projectId={projectId} periodKey={selected.key} model={model} /> : null}
 
-      <div className="mt-4 -mx-1">
+      <div className="-mx-1 mt-2">
         <Suspense fallback={<TaskTableSkeleton rows={4} />}>
           <TaskView
             surface="project"
@@ -108,25 +56,81 @@ export function ProjectOverviewMain({
             workTitle={fixed ? "Work" : `Work in ${month}`}
             workedIn={fixed ? null : { from: selected.start, to: selected.end }}
             workEmpty={
-              <Empty className="py-10">
-                <EmptyHeader>
-                  <EmptyTitle className="text-sm font-normal text-muted-foreground">
-                    {fixed ? "No active tasks." : `No time logged in ${month}.`}
-                  </EmptyTitle>
-                </EmptyHeader>
-                {selected.isCurrent && !fixed ? (
-                  <EmptyContent>
+              <EmptyState
+                className="py-10"
+                title={fixed ? "No active tasks" : `No time logged in ${month}`}
+                action={
+                  selected.isCurrent && !fixed ? (
                     <Button variant="outline" size="sm" onClick={onLogTime}>
                       Log time
                     </Button>
-                  </EmptyContent>
-                ) : null}
-              </Empty>
+                  ) : undefined
+                }
+              />
             }
           />
         </Suspense>
       </div>
+    </div>
+  )
+}
 
+/** ‹ › December 2026 · 8 days left ⋯ */
+function PeriodSwitcher({
+  projectId,
+  projectName,
+  model,
+  selected,
+  onSelect,
+}: {
+  projectId: Id<"projects">
+  projectName: string
+  model: ProjectBillingPeriods | null
+  selected: SelectedPeriod
+  onSelect: (key: string) => void
+}) {
+  const actions = usePeriodActions()
+  const [entriesOpen, setEntriesOpen] = useState(false)
+  const row = selected.row
+  const left = model ? daysLeft(model.timezoneToday, selected.end) : 0
+  const target: ActionTarget = {
+    projectId,
+    projectName,
+    currency: model?.currency ?? "USD",
+    period: selected,
+    invoice: row?.invoice ?? null,
+  }
+  const { prevKey, nextKey } = selected
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui">
+      <div className="-ml-1.5 flex">
+        <Button variant="ghost" size="icon-sm" aria-label="Previous period" disabled={!prevKey} onClick={() => prevKey && onSelect(prevKey)}>
+          <ChevronLeftIcon />
+        </Button>
+        <Button variant="ghost" size="icon-sm" aria-label="Next period" disabled={!nextKey} onClick={() => nextKey && onSelect(nextKey)}>
+          <ChevronRightIcon />
+        </Button>
+      </div>
+      <h2 className="text-base font-semibold">{selected.label}</h2>
+      {selected.isCurrent ? (
+        <span className="text-muted-foreground">
+          {left} {left === 1 ? "day" : "days"} left
+        </span>
+      ) : row && model ? (
+        <PeriodStatus row={row} periods={model.periods} todayStr={model.timezoneToday} />
+      ) : null}
+      <PeriodMenu
+        label={`${selected.label} actions`}
+        worksheet={{ projectId, row: row ?? { ...selected, closeId: null } }}
+        onViewEntries={() => setEntriesOpen(true)}
+        undoItems={row?.undo ?? []}
+        onUndo={(item) => actions.undo(target, item)}
+      />
+      {selected.isCurrent ? null : (
+        <Button variant="quiet" size="sm" className="ml-auto" onClick={() => onSelect(selected.currentKey)}>
+          Current period
+        </Button>
+      )}
       <PeriodDetailSheet
         open={entriesOpen}
         onOpenChange={setEntriesOpen}
@@ -138,55 +142,5 @@ export function ProjectOverviewMain({
       />
       {actions.dialogs}
     </div>
-  )
-}
-
-/** The side panel's billing card: the period card, or the fixed-fee card. */
-export function ProjectBillingCard({
-  projectId,
-  model,
-  selected,
-  onSelect,
-}: {
-  projectId: Id<"projects">
-  model: ProjectBillingPeriods
-  selected: SelectedPeriod
-  onSelect: (key: string) => void
-}) {
-  const router = useRouter()
-  const from = `/projects/${projectId}?period=${selected.key}`
-  const actions = usePeriodActions(from)
-  const createFixedInvoice = useMutation(api.billingInvoices.createFixedInvoice)
-  const [creating, setCreating] = useState(false)
-
-  if (model.billingType === "fixed") {
-    return (
-      <FixedFeeCard
-        model={model}
-        from={`/projects/${projectId}`}
-        creating={creating}
-        onCreate={async () => {
-          setCreating(true)
-          try {
-            const { invoiceId } = await createFixedInvoice({ projectId })
-            router.push(invoiceHref(invoiceId, `/projects/${projectId}`))
-          } catch (err) {
-            // A5: a draft already exists — open it instead of drafting twice.
-            const data = err instanceof ConvexError ? (err.data as { code?: string; invoiceId?: Id<"invoices"> }) : null
-            if (data?.code === "DRAFT_EXISTS" && data.invoiceId) router.push(invoiceHref(data.invoiceId, `/projects/${projectId}`))
-            else toastError(err, "Failed to create the invoice")
-          } finally {
-            setCreating(false)
-          }
-        }}
-      />
-    )
-  }
-  if (model.billingType === "non_billable") return null
-  return (
-    <>
-      <PeriodCard projectId={projectId} model={model} selected={selected} actions={actions} from={from} onSelect={onSelect} />
-      {actions.dialogs}
-    </>
   )
 }

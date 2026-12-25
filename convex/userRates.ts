@@ -2,7 +2,7 @@ import { query, mutation } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { requireAdmin } from "./lib/auth";
 import { currencyValidator } from "./lib/validators";
-import { validateAssignees } from "./lib/task_helpers";
+import { assertPerson, validateAssignees } from "./lib/task_helpers";
 
 export const list = query({
   args: {},
@@ -43,6 +43,7 @@ export const upsert = mutation({
 
     // Validate user belongs to this org
     await validateAssignees(ctx, orgId, [args.userId]);
+    await assertPerson(ctx, args.userId);
 
     const existing = await ctx.db
       .query("userRates")

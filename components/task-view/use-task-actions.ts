@@ -8,21 +8,10 @@ import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { TaskPriority } from "@/convex/tasks/model"
 import { toastArchiveSuccess, toastError } from "@/lib/toast-helpers"
+import { toggledAssignees, type AssigneeRule } from "@/components/tasks/assignees"
 import type { TaskRowDTO } from "@/components/task-view/row-model"
 import type { ReorderNeighbours } from "@/components/task-view/row-editing"
-
-/** `tasks.bulkUpdate` accepts at most this many ids per call. */
-const BULK_LIMIT = 50
-
-function chunk<T>(items: readonly T[], size: number): T[][] {
-  const out: T[][] = []
-  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size))
-  return out
-}
-
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? "" : "s"}`
-}
+import { BULK_LIMIT, chunk, plural, useSetStatus } from "@/components/task-view/use-set-status"
 
 /**
  * Row and selection-bar writes, all through the slice-1 mutations
@@ -31,6 +20,7 @@ function plural(n: number, word: string): string {
  * change surfaces as a toast, partial bulk results report the skips.
  */
 export function useTaskActions() {
+  const setStatus = useSetStatus()
   const update = useMutation(api.tasks.update)
   const bulkUpdate = useMutation(api.tasks.bulkUpdate)
   // The server computes the same key from the same neighbours, so the
@@ -77,34 +67,6 @@ export function useTaskActions() {
     [update],
   )
 
-  const setStatus = useCallback(
-    async (tasks: readonly TaskRowDTO[], statusId: Id<"statuses">) => {
-      const targets = tasks.filter((t) => t.statusId !== statusId)
-      if (targets.length === 0) return
-      if (targets.length === 1) {
-        try {
-          await update({ id: targets[0]._id, statusId })
-        } catch (err) {
-          toastError(err, "Failed to change status")
-        }
-        return
-      }
-      try {
-        let updated = 0
-        let skipped = 0
-        for (const ids of chunk(targets.map((t) => t._id), BULK_LIMIT)) {
-          const result = await bulkUpdate({ taskIds: ids, action: { type: "status", statusId } })
-          updated += result.updated
-          skipped += result.skipped.length
-        }
-        toast.success(`${plural(updated, "task")} updated${skipped > 0 ? ` · ${skipped} skipped` : ""}`)
-      } catch (err) {
-        toastError(err, "Failed to change status")
-      }
-    },
-    [bulkUpdate, update],
-  )
-
   const setPriority = useCallback(
     (tasks: readonly TaskRowDTO[], priority: TaskPriority) =>
       updateEach(
@@ -118,9 +80,10 @@ export function useTaskActions() {
   /**
    * Toggles one assignee on the tasks: removes them when every task already
    * has them, otherwise adds them where missing. `null` clears all assignees.
+   * An agent added where there is no person brings the caller along.
    */
   const toggleAssignee = useCallback(
-    (tasks: readonly TaskRowDTO[], userId: Id<"users"> | null) => {
+    (tasks: readonly TaskRowDTO[], userId: Id<"users"> | null, rule: Pick<AssigneeRule, "me" | "isAgent">) => {
       if (userId === null) {
         return updateEach(
           tasks,
@@ -132,9 +95,8 @@ export function useTaskActions() {
       return updateEach(
         tasks,
         (t) => {
-          const has = t.assigneeIds.includes(userId)
-          if (removing) return { id: t._id, assigneeIds: t.assigneeIds.filter((id) => id !== userId) }
-          return has ? null : { id: t._id, assigneeIds: [...t.assigneeIds, userId] }
+          if (!removing && t.assigneeIds.includes(userId)) return null
+          return { id: t._id, assigneeIds: toggledAssignees(t.assigneeIds, userId, rule) }
         },
         "Failed to change assignees",
       )
@@ -159,13 +121,15 @@ export function useTaskActions() {
     [updateEach],
   )
 
-  /** One task, one patch (board drag between columns); the server enforces the field policy. */
+  /** One task, one patch (board drag between columns); the server enforces the field policy. False when it refused. */
   const patchTask = useCallback(
     async (task: TaskRowDTO, patch: Omit<Parameters<typeof update>[0], "id">, failure: string) => {
       try {
         await update({ id: task._id, ...patch })
+        return true
       } catch (err) {
         toastError(err, failure)
+        return false
       }
     },
     [update],

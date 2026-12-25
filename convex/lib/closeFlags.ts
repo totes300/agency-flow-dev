@@ -177,11 +177,6 @@ export function closeFlagLabel(summary: Pick<CloseFlagSummary, "kind" | "count">
   }
 }
 
-/** Count of review items surfaced on a queue row ("N to review") — excludes info. */
-export function reviewFlagCount(flags: CloseFlag[]): number {
-  return flags.filter((f) => f.severity !== "info").length;
-}
-
 function sortFlags(flags: CloseFlag[]): CloseFlag[] {
   return [...flags].sort((a, b) => {
     const sr = SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity];

@@ -34,7 +34,6 @@ describe("removed billing labels", () => {
     "Generate invoice",
     "Invoice unbilled hours",
     "Close cycle",
-    "Close without invoice",
     "ready to bill",
     "close & report",
     "Download cycle worksheet",

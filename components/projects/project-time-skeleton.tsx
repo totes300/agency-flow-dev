@@ -22,7 +22,7 @@ export function ProjectTimeSkeleton() {
       <div className="flex flex-wrap items-center gap-2">
         <Skeleton className="h-9 w-full max-w-xs" />
         <Skeleton className="h-9 w-20" />
-        <Skeleton className="h-9 w-[150px]" />
+        <Skeleton className="h-9 w-37.5" />
         <div className="ml-auto flex items-center gap-2">
           <Skeleton className="h-9 w-44" />
           <Skeleton className="h-9 w-28" />

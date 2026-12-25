@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useConvexAuth, useQuery } from "convex/react"
@@ -11,7 +11,8 @@ import type { Id } from "@/convex/_generated/dataModel"
 import { ErrorBoundary } from "@/components/error-boundary"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { FileQuestionIcon } from "lucide-react"
+import { EmptyState } from "@/components/empty-state"
 import { InlineTimeCell } from "@/components/tasks/inline-time-cell"
 import { ChevronLeftNavIcon } from "@/components/icons/nav-icons"
 import { PropertyMenu } from "@/components/task-view/property-menus"
@@ -21,12 +22,12 @@ import { useBreadcrumbTitle } from "@/lib/hooks/use-breadcrumb-title"
 import { formatDateToYMD } from "@/lib/format"
 import { buildDetailUrl, taskPagePath } from "@/lib/task-detail"
 import { toastError } from "@/lib/toast-helpers"
-import { TaskDetailBody } from "@/components/task-detail/task-detail"
+import { TaskDetailBody, type TaskDetailBodyHandle } from "@/components/task-detail/task-detail"
+import { TaskBreadcrumb } from "@/components/task-detail/task-breadcrumb"
 import { TaskProperties } from "@/components/task-detail/task-properties"
 import { TaskActionsMenu, TaskStepper } from "@/components/task-detail/task-detail-actions"
-import { useSubtaskCellContext } from "@/components/task-detail/task-detail-drawer"
 import { navPosition, readDetailNavList } from "@/components/task-detail/detail-nav"
-import { useTaskDetailController, useTaskDetailKeys } from "@/components/task-detail/use-task-detail"
+import { canAddSubtask, useTaskDetailController, useTaskDetailKeys } from "@/components/task-detail/use-task-detail"
 
 const noopSubscribe = () => () => {}
 
@@ -45,7 +46,8 @@ export function TaskDetailPage({ identifier }: { identifier: string }) {
   const [today] = useState(() => formatDateToYMD(new Date()))
   const task = useQuery(api.tasks.queries.getByIdentifier, isAuthenticated ? { identifier, today } : "skip")
   const controller = useTaskDetailController(task, { isAdmin })
-  const subtaskCtx = useSubtaskCellContext(controller, isAdmin)
+  const bodyRef = useRef<TaskDetailBodyHandle>(null)
+  const addSubtask = task && canAddSubtask(task) ? () => bodyRef.current?.addSubtask() : undefined
 
   // An alias or another casing → the canonical URL (keeps ?comment=).
   const canonical = task?.identifier ?? null
@@ -86,6 +88,7 @@ export function TaskDetailPage({ identifier }: { identifier: string }) {
     onStep: step,
     onToday: controller.sun.toggle,
     onTimer: controller.toggleTimer,
+    onAddSubtask: addSubtask,
   })
 
   // Esc → back to the list (unless a menu/dialog owns the key, or the user is typing).
@@ -103,20 +106,18 @@ export function TaskDetailPage({ identifier }: { identifier: string }) {
 
   if (task === null) {
     return (
-      <div className={TASK_VIEW_PANEL_CLASS} data-full-bleed>
-        <Empty className="h-full">
-          <EmptyHeader>
-            <EmptyTitle>Task not found</EmptyTitle>
-            <EmptyDescription>
-              {identifier.toUpperCase()} doesn&apos;t exist, was deleted, or you don&apos;t have access to it.
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
+      <div className={TASK_VIEW_PANEL_CLASS} data-full-bleed data-fill>
+        <EmptyState
+          className="h-full"
+          icon={FileQuestionIcon}
+          title="Task not found"
+          description="This task doesn't exist, was deleted, or you don't have access to it."
+          action={
             <Button variant="outline" size="sm" asChild>
               <Link href={back.href}>Back to {back.label}</Link>
             </Button>
-          </EmptyContent>
-        </Empty>
+          }
+        />
       </div>
     )
   }
@@ -135,31 +136,16 @@ export function TaskDetailPage({ identifier }: { identifier: string }) {
   }
 
   return (
-    <div className={TASK_VIEW_PANEL_CLASS} data-full-bleed>
+    <div className={TASK_VIEW_PANEL_CLASS} data-full-bleed data-fill>
       <ErrorBoundary>
-        <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border/60 px-3">
-          <Button variant="ghost" size="sm" className="-ml-1 gap-1 text-muted-foreground" asChild>
+        <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border-subtle px-3">
+          <Button variant="quiet" size="sm" className="-ml-1 gap-1" asChild>
             <Link href={back.href}>
               <ChevronLeftNavIcon />
               {back.label}
             </Link>
           </Button>
-          {row.client || row.project ? (
-            <div className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-              {row.client ? <span className="truncate">{row.client.name}</span> : null}
-              {row.client && row.project ? <span className="text-muted-foreground/40">/</span> : null}
-              {row.project ? <span className="truncate font-medium text-foreground/70">{row.project.name}</span> : null}
-            </div>
-          ) : null}
-          {task.parent ? (
-            <button
-              type="button"
-              onClick={() => openTask(task.parent!._id)}
-              className="max-w-[220px] truncate text-xs text-primary/80 hover:text-primary hover:underline"
-            >
-              Subtask of: {task.parent.title}
-            </button>
-          ) : null}
+          <TaskBreadcrumb task={task} row={row} onOpenTask={openTask} />
           <span className="flex-1" />
           <TaskStepper index={position?.index ?? null} total={position?.total ?? 0} onStep={step} />
           <div className="group/row shrink-0">
@@ -171,29 +157,30 @@ export function TaskDetailPage({ identifier }: { identifier: string }) {
               variant="header"
             />
           </div>
-          <div className="mx-0.5 h-4 w-px bg-border/50" />
+          <div className="mx-0.5 h-4 w-px bg-border-subtle" />
           <Button variant="ghost" size="icon-xs" onClick={() => void copyLink()} aria-label="Copy link" title="Copy link">
-            <LinkIcon className="size-4" />
+            <LinkIcon />
           </Button>
           <TaskActionsMenu
-            taskId={task._id}
-            identifier={task.identifier}
+            task={task}
+            index={controller.index}
             isAdmin={isAdmin}
-            canDelete={task.permissions.canDelete}
-            onGone={() => router.push(back.href)}
+            onAddSubtask={addSubtask}
+            onOpenTask={openTask}
+            onClose={() => router.push(back.href)}
           />
         </div>
 
         <div className="flex min-h-0 flex-1">
           <TaskDetailBody
             task={task}
-            subtaskRows={controller.subtaskRows}
-            subtaskCtx={subtaskCtx}
+            controller={controller}
             isAdmin={isAdmin}
             variant="page"
             onOpenTask={openTask}
+            ref={bodyRef}
           />
-          <aside className="hidden w-[300px] shrink-0 overflow-y-auto scrollbar-thin border-l border-border/60 lg:block">
+          <aside className="hidden w-75 shrink-0 overflow-y-auto scrollbar-thin border-l border-border-subtle lg:block">
             <TaskProperties
               task={task}
               row={row}
@@ -223,22 +210,22 @@ export function TaskDetailPage({ identifier }: { identifier: string }) {
 /** Route `loading.tsx` and first paint: top bar, reading column, property sidebar. */
 export function TaskDetailPageSkeleton() {
   return (
-    <div className={TASK_VIEW_PANEL_CLASS} data-full-bleed aria-busy="true">
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border/60 px-3">
+    <div className={TASK_VIEW_PANEL_CLASS} data-full-bleed data-fill aria-busy="true">
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border-subtle px-3">
         <Skeleton className="h-6 w-20" />
         <Skeleton className="h-4 w-32" />
       </div>
       <div className="flex min-h-0 flex-1">
-        <div className="mx-auto flex w-full max-w-[856px] flex-col gap-5 px-12 pt-10">
+        <div className="mx-auto flex w-full max-w-214 flex-col gap-5 px-12 pt-10">
           <Skeleton className="h-7 w-2/3" />
-          <div className="flex gap-4 border-b border-border/40 pb-2">
+          <div className="flex gap-4 border-b border-border-subtle pb-2">
             <Skeleton className="h-3.5 w-16" />
             <Skeleton className="h-3.5 w-10" />
             <Skeleton className="h-3.5 w-10" />
           </div>
           <Skeleton className="h-24 w-full" />
         </div>
-        <div className="hidden w-[300px] shrink-0 flex-col gap-3 border-l border-border/60 p-4 lg:flex">
+        <div className="hidden w-75 shrink-0 flex-col gap-3 border-l border-border-subtle p-4 lg:flex">
           {Array.from({ length: 8 }).map((_, i) => (
             <Skeleton key={i} className="h-5 w-full" />
           ))}

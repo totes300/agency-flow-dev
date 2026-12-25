@@ -4,6 +4,7 @@ import { useState } from "react"
 import { useTiptap } from "@tiptap/react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { ToolbarButton } from "@/components/toolbar-button"
+import { Button } from "@/components/ui/button"
 import { HighlighterIcon, XIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 
@@ -64,9 +65,9 @@ export function HighlightPopover() {
               title={name}
               onClick={() => applyHighlight(color)}
               className={cn(
-                "size-6 rounded-md border transition-all hover:scale-110",
+                "size-6 rounded-md border transition hover:scale-110 focus-ring",
                 currentColor === color
-                  ? "border-foreground ring-1 ring-foreground/20"
+                  ? "border-foreground"
                   : "border-transparent",
               )}
               style={{ backgroundColor: color }}
@@ -74,15 +75,17 @@ export function HighlightPopover() {
           ))}
           {isActive && (
             <>
-              <div className="mx-0.5 h-4 w-px bg-border/40" />
-              <button
+              <div className="mx-0.5 h-4 w-px bg-border-subtle" />
+              <Button
                 type="button"
                 title="Remove highlight"
+                aria-label="Remove highlight"
                 onClick={removeHighlight}
-                className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                variant="quiet-destructive"
+                size="icon-xs"
               >
-                <XIcon className="size-3.5" />
-              </button>
+                <XIcon />
+              </Button>
             </>
           )}
         </div>

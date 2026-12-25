@@ -3,8 +3,9 @@
 import { useState } from "react"
 import { useTiptap } from "@tiptap/react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { CheckIcon, ChevronDownIcon } from "lucide-react"
-import { cn } from "@/lib/utils"
+import { Button } from "@/components/ui/button"
+import { Option } from "@/components/ui/option"
+import { ChevronDownIcon } from "lucide-react"
 
 const HEADING_OPTIONS = [
   { level: 0, label: "Paragraph" },
@@ -39,16 +40,15 @@ export function HeadingPopover() {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button
+        <Button
           type="button"
-          className={cn(
-            "flex h-7 items-center gap-0.5 rounded-md px-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-            open && "bg-muted text-foreground",
-          )}
+          variant="quiet"
+          size="sm"
+          className="gap-0.5 px-1.5 text-xs"
         >
-          <span className="min-w-[4.5rem]">{label}</span>
-          <ChevronDownIcon className="size-3 opacity-50" />
-        </button>
+          <span className="min-w-18">{label}</span>
+          <ChevronDownIcon className="opacity-50" />
+        </Button>
       </PopoverTrigger>
       <PopoverContent
         align="start"
@@ -56,20 +56,13 @@ export function HeadingPopover() {
         onOpenAutoFocus={(e) => e.preventDefault()}
       >
         {HEADING_OPTIONS.map(({ level, label: optLabel }) => (
-          <button
+          <Option
             key={level}
-            type="button"
             onClick={() => applyHeading(level)}
-            className={cn(
-              "flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-sm transition-colors",
-              activeLevel === level
-                ? "text-foreground"
-                : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-            )}
+            selected={activeLevel === level} check
           >
             {optLabel}
-            {activeLevel === level && <CheckIcon className="size-3.5" />}
-          </button>
+          </Option>
         ))}
       </PopoverContent>
     </Popover>

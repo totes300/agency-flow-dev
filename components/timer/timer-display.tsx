@@ -12,10 +12,10 @@ export function TimerDisplay({
   return (
     <div
       className={cn(
-        "font-mono text-[26px] font-normal tracking-tight",
-        status === "running" && "text-red-500",
+        "tabular-nums text-2xl font-normal tracking-tight",
+        status === "running" && "text-destructive",
         status === "paused" && "text-muted-foreground",
-        status === "committing" && "text-muted-foreground/60",
+        status === "committing" && "text-muted-foreground",
         className,
       )}
     >

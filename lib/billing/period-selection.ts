@@ -102,42 +102,6 @@ export function selectPeriod(input: {
   }
 }
 
-/**
- * The selected period and the two before it — the header trend (§7.2). A
- * rollover cycle shows its own months instead. Nothing before the first
- * period is shown.
- */
-export function trendWindow(
-  selected: SelectedPeriod,
-  rows: readonly PeriodRow[],
-  firstMonthKey: string,
-): { key: string; label: string; minutes: number; selectKey: string }[] {
-  const row = selected.row
-  if (row && row.months.length > 1) {
-    return row.months.map((m) => ({
-      key: m.key,
-      label: shortMonth(m.key),
-      minutes: m.workedMinutes,
-      selectKey: row.key,
-    }))
-  }
-  const firstAbs = Math.min(absMonthOf(`${firstMonthKey}-01`), ...rows.map((r) => absMonthOf(r.start)))
-  const abs = absMonthOf(selected.start)
-  return [abs - 2, abs - 1, abs]
-    .filter((a) => a >= firstAbs)
-    .map((a) => {
-      const key = monthKeyFromAbs(a)
-      const r = rows.find((x) => x.key === key)
-      return { key, label: shortMonth(key), minutes: r?.usageMinutes ?? 0, selectKey: key }
-    })
-}
-
-export function shortMonth(key: string): string {
-  return new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, 1).toLocaleDateString("en-US", {
-    month: "short",
-  })
-}
-
 /** Whole days from today to `end`, inclusive of today ("8 days left"). */
 export function daysLeft(todayStr: string, end: string): number {
   const ms = Date.parse(`${end}T00:00:00Z`) - Date.parse(`${todayStr}T00:00:00Z`)

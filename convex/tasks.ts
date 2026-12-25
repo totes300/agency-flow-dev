@@ -1,9 +1,9 @@
 import { v, ConvexError } from "convex/values";
-import { query, mutation, type QueryCtx } from "./_generated/server";
-import { Doc, Id } from "./_generated/dataModel";
+import { query, mutation } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
 import { getAuthContext } from "./lib/auth";
+import { agentsAmong } from "./agents/model";
 import { MAX_TIMER_MS } from "./lib/timer";
-import { taskHasTimeEntries } from "./lib/task_helpers";
 import {
   TASK_NOT_FOUND,
   canChangeAssignees,
@@ -16,13 +16,19 @@ import { taskPriorityValidator } from "./tasks/model";
 import { loadSubtasksOf } from "./tasks/read";
 import {
   archiveTask,
+  countOpenSubtasks,
   createTask,
   duplicateTask,
+  membersOn,
+  personStays,
   removeTask,
   reorderSubtasks as reorderSubtasksWrite,
   reorderTask as reorderTaskWrite,
+  restoreBlocked,
   restoreTask,
+  treeHasTimeEntries,
   updateTask,
+  type ActivatedSubtask,
   type TimerRescue,
 } from "./tasks/write";
 
@@ -47,32 +53,6 @@ export const getWorkCategoryId = query({
 
 // ─── Sub-tasks ───────────────────────────────────────────────────────────────────
 
-export const createSubtask = mutation({
-  args: {
-    parentTaskId: v.id("tasks"),
-    title: v.string(),
-    statusId: v.optional(v.id("statuses")),
-    workCategoryId: v.optional(v.id("workCategories")),
-    assigneeIds: v.optional(v.array(v.id("users"))),
-  },
-  handler: async (ctx, args) => {
-    const auth = await getAuthContext(ctx);
-    // Parent access, one-level rule and project inheritance (T8) live in write.ts.
-    return await createTask(
-      ctx,
-      auth,
-      {
-        title: args.title,
-        parentTaskId: args.parentTaskId,
-        statusId: args.statusId,
-        workCategoryId: args.workCategoryId,
-        assigneeIds: args.assigneeIds,
-      },
-      { defaultAssignee: true },
-    );
-  },
-});
-
 export const reorderSubtasks = mutation({
   args: {
     parentTaskId: v.id("tasks"),
@@ -91,6 +71,7 @@ const taskPatchArgs = {
   description: v.optional(v.string()),
   statusId: v.optional(v.id("statuses")),
   projectId: v.optional(v.union(v.id("projects"), v.null())),
+  parentTaskId: v.optional(v.union(v.id("tasks"), v.null())),
   assigneeIds: v.optional(v.array(v.id("users"))),
   workCategoryId: v.optional(v.union(v.id("workCategories"), v.null())),
   estimate: v.optional(v.union(v.number(), v.null())),
@@ -107,6 +88,8 @@ export const create = mutation({
     description: v.optional(v.string()),
     statusId: v.optional(v.id("statuses")),
     projectId: v.optional(v.id("projects")),
+    /** Creates a sub-task; what it takes from the parent is decided in write.ts. */
+    parentTaskId: v.optional(v.id("tasks")),
     assigneeIds: v.optional(v.array(v.id("users"))),
     workCategoryId: v.optional(v.id("workCategories")),
     estimate: v.optional(v.number()),
@@ -131,10 +114,16 @@ export const create = mutation({
 
 export const update = mutation({
   args: { id: v.id("tasks"), ...taskPatchArgs },
-  handler: async (ctx, args) => {
+  /**
+   * `openSubtasks` > 0: this call closed a parent that still has open
+   * sub-tasks. `activatedSubtasks`: what followed the parent out of Backlog,
+   * so an undo can put it back too.
+   */
+  handler: async (ctx, args): Promise<{ openSubtasks: number; activatedSubtasks: ActivatedSubtask[] }> => {
     const { id, estimate, ...patch } = args;
     const access = await loadTaskForWrite(ctx, id);
-    await updateTask(ctx, access, { ...patch, estimateMinutes: estimate });
+    const { openSubtasks, activatedSubtasks } = await updateTask(ctx, access, { ...patch, estimateMinutes: estimate });
+    return { openSubtasks, activatedSubtasks };
   },
 });
 
@@ -169,7 +158,7 @@ export const restore = mutation({
 });
 
 /**
- * What deleting this task (and its subtasks) would destroy. Powers the
+ * What deleting this task (and its sub-tasks) would destroy. Powers the
  * delete-confirmation dialog so the user gets the resolution (archive /
  * delete-with-entries) in place instead of a dead-end error.
  */
@@ -279,6 +268,25 @@ export const bulkUpdate = mutation({
     if (args.taskIds.length > 50) throw new ConvexError("Maximum 50 tasks per bulk operation");
     const action = args.action;
 
+    // Top-level tasks first: a selected parent's cascade then covers its
+    // selected sub-tasks, and no sub-task meets a parent still to be handled.
+    // Removing an assignee goes the other way: it has no cascade, and a member
+    // may reach a selected sub-task only through its parent.
+    const taskIds = [...new Set(args.taskIds)];
+    const selected = new Set(taskIds);
+    const parentOf = new Map<Id<"tasks">, Id<"tasks">>();
+    for (const id of taskIds) {
+      const parentId = (await ctx.db.get(id))?.parentTaskId;
+      if (parentId) parentOf.set(id, parentId);
+    }
+    const topLevel = taskIds.filter((id) => !parentOf.has(id));
+    const subtasks = taskIds.filter((id) => parentOf.has(id));
+    const ordered = action.type === "removeAssignee" ? [...subtasks, ...topLevel] : [...topLevel, ...subtasks];
+    /** Selected tasks this call deleted or restored, with their sub-tasks. */
+    const cascaded = new Set<Id<"tasks">>();
+    const closedWithOpenSubtasks: Id<"tasks">[] = [];
+    const activatedSubtasks: ActivatedSubtask[] = [];
+
     let updated = 0;
     const autoSavedTimers: TimerRescue["saved"] = [];
     const timerSaveFailures: TimerRescue["failed"] = [];
@@ -287,16 +295,22 @@ export const bulkUpdate = mutation({
     // Every per-task rule is checked BEFORE that task's writes, so a skip
     // never leaves a half-applied task behind; unexpected errors abort the
     // whole batch (transaction rollback).
-    for (const taskId of args.taskIds) {
+    for (const taskId of ordered) {
+      const parentId = parentOf.get(taskId);
+      const parentCascaded = parentId !== undefined && cascaded.has(parentId);
+      if (action.type === "delete" && parentCascaded) { updated++; continue; }
       const access = await loadTaskForReadOrNull(ctx, taskId, auth);
       if (!access) { skipped.push({ taskId, title: "Unknown", reason: TASK_NOT_FOUND }); continue; }
       const { task } = access;
       const skip = (reason: string) => skipped.push({ taskId, title: task.title, reason });
 
       switch (action.type) {
-        case "status":
-          await updateTask(ctx, access, { statusId: action.statusId });
+        case "status": {
+          const result = await updateTask(ctx, access, { statusId: action.statusId }, { alsoUpdating: selected });
+          if (result.openSubtasks > 0) closedWithOpenSubtasks.push(taskId);
+          activatedSubtasks.push(...result.activatedSubtasks);
           break;
+        }
         case "addAssignee":
           if (!task.assigneeIds.includes(action.userId)) {
             await updateTask(ctx, access, { assigneeIds: [...task.assigneeIds, action.userId] });
@@ -305,8 +319,13 @@ export const bulkUpdate = mutation({
         case "removeAssignee": {
           if (!task.assigneeIds.includes(action.userId)) break;
           const next = task.assigneeIds.filter((id) => id !== action.userId);
-          const decision = canChangeAssignees(access, task.assigneeIds, next);
+          const current = await membersOn(ctx, task);
+          const kept = next.filter((id) => current.includes(id));
+          const agents = await agentsAmong(ctx, current);
+          const decision = canChangeAssignees(access, current, kept, agents);
           if (!decision.ok) { skip(decision.reason); continue; }
+          const person = personStays(auth, current, kept, agents);
+          if (!person.ok) { skip(person.reason); continue; }
           await updateTask(ctx, access, { assigneeIds: next });
           break;
         }
@@ -315,7 +334,7 @@ export const bulkUpdate = mutation({
           await updateTask(ctx, access, { workCategoryId: action.workCategoryId });
           break;
         case "project": {
-          if (task.projectId === action.projectId) break;
+          if (task.projectId === action.projectId) break; // also a sub-task its selected parent just took along
           if (!canEditField(access, "project")) { skip("Only admins can change the project"); continue; }
           if (task.parentTaskId) { skip("Sub-tasks follow their parent's project"); continue; }
           if (await treeHasTimeEntries(ctx, task)) { skip("Has time entries — cannot change project"); continue; }
@@ -333,30 +352,31 @@ export const bulkUpdate = mutation({
           // Time entries are ledger records — same rule as projects.remove.
           if (await treeHasTimeEntries(ctx, task)) { skip("Task has logged time — archive it instead"); continue; }
           await removeTask(ctx, access);
+          cascaded.add(taskId);
           break;
-        case "restore":
-          if (!task.archivedAt) { skip("Task is not archived"); continue; }
+        case "restore": {
+          if (!task.archivedAt) {
+            if (parentCascaded) break;
+            skip("Task is not archived");
+            continue;
+          }
+          const blocked = await restoreBlocked(ctx, task);
+          if (blocked) { skip(blocked); continue; }
           await restoreTask(ctx, access);
+          cascaded.add(taskId);
           break;
+        }
       }
       updated++;
     }
 
-    return { updated, skipped, autoSavedTimers, timerSaveFailures };
+    // Counted last: sub-tasks closed in this same call are not left open.
+    let openSubtasks = 0;
+    for (const id of closedWithOpenSubtasks) openSubtasks += await countOpenSubtasks(ctx, (await ctx.db.get(id))!);
+
+    return { updated, skipped, autoSavedTimers, timerSaveFailures, openSubtasks, activatedSubtasks };
   },
 });
-
-async function treeHasTimeEntries(ctx: QueryCtx, task: Doc<"tasks">): Promise<boolean> {
-  if (await taskHasTimeEntries(ctx, task._id)) return true;
-  const children = await ctx.db
-    .query("tasks")
-    .withIndex("by_orgId_parentTaskId", (q) => q.eq("orgId", task.orgId).eq("parentTaskId", task._id))
-    .collect();
-  for (const child of children) {
-    if (await taskHasTimeEntries(ctx, child._id)) return true;
-  }
-  return false;
-}
 
 // ─── Reorder task (drag & drop, fractional indexing) ────────────────────────
 

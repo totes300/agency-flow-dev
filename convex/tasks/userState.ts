@@ -26,7 +26,9 @@ import { markTaskNotificationsRead } from "../notifications";
  * - a comment delete recounts `unreadComments` (comments by others newer
  *   than the user's `lastViewedAt`) for rows that had unread comments;
  * - an activity event in `UNSEEN_CHANGE_TYPES` sets `hasUnseenChanges` for
- *   every subscriber except the actor;
+ *   every subscriber except the actor. A write made through an agent (`via`)
+ *   lights it for the acting user too, who has not seen what the agent did,
+ *   and `task_created` counts for such writes;
  * - opening the task (`markViewed`) resets `unreadComments` and
  *   `hasUnseenChanges` and stamps `lastViewedAt`.
  *
@@ -51,6 +53,8 @@ export const UNSEEN_CHANGE_TYPES: ReadonlySet<ActivityType> = new Set<ActivityTy
   "assignee_removed",
   "subtask_created",
   "subtask_completed",
+  "subtask_moved",
+  "parent_changed",
   "due_date_changed",
   "start_date_changed",
   "priority_changed",
@@ -59,6 +63,11 @@ export const UNSEEN_CHANGE_TYPES: ReadonlySet<ActivityType> = new Set<ActivityTy
   "category_changed",
   "project_changed",
 ]);
+
+/** Whether an activity event lights the dot; a task an agent created is news even to its creator. */
+function lightsUnseen(type: ActivityType, viaAgent: boolean): boolean {
+  return UNSEEN_CHANGE_TYPES.has(type) || (viaAgent && type === "task_created");
+}
 
 type StatePatch = Partial<
   Pick<Doc<"taskUserState">, "lastViewedAt" | "unreadComments" | "hasUnseenChanges" | "subscribed" | "muted">
@@ -185,9 +194,9 @@ export async function onCommentDeleted(ctx: MutationCtx, task: Doc<"tasks">): Pr
 export async function onTaskChanged(
   ctx: MutationCtx,
   task: Doc<"tasks">,
-  event: { type: ActivityType; actorId: Id<"users"> },
+  event: { type: ActivityType; actorId: Id<"users">; viaAgent: boolean },
 ): Promise<void> {
-  if (!UNSEEN_CHANGE_TYPES.has(event.type)) return;
+  if (!lightsUnseen(event.type, event.viaAgent)) return;
   for (const { userId, state } of await fanOutTargets(ctx, task, event.actorId)) {
     if (state?.hasUnseenChanges) continue;
     await upsertState(ctx, task, userId, state, { subscribed: true, hasUnseenChanges: true }, {
@@ -195,6 +204,20 @@ export async function onTaskChanged(
       subscribed: true,
     });
   }
+  if (!event.viaAgent) return;
+  // The acting user did not see the agent's change either. Lighting the dot
+  // does not subscribe an admin who is not a participant.
+  const own = await getUserState(ctx, task._id, event.actorId);
+  if (own?.muted) return;
+  const participant = task.assigneeIds.includes(event.actorId) || task.createdBy === event.actorId;
+  await upsertState(
+    ctx,
+    task,
+    event.actorId,
+    own,
+    { hasUnseenChanges: true, ...(participant ? { subscribed: true } : {}) },
+    { lastViewedAt: 0, subscribed: participant },
+  );
 }
 
 /** Reset on open: the caller has now seen every comment and change. */
@@ -260,11 +283,12 @@ export async function loadUserStates(
  * semantics above: subscribers = assignees ∪ creator ∪ commenters ∪ existing
  * subscribed rows ∪ muted users; `lastViewedAt` = the newest of the legacy
  * view/comment receipts and the existing row; unread = comments by others
- * after `lastViewedAt`; unseen = an `UNSEEN_CHANGE_TYPES` event by someone
- * else after `lastViewedAt` (muted rows keep their counters; mute history is
- * not recorded, so for a user who muted and later unmuted the recompute also
- * counts what arrived while muted). Idempotent:
- * writes only differences, so after the hooks ran it is a no-op (tested).
+ * after `lastViewedAt`; unseen = an `UNSEEN_CHANGE_TYPES` event after
+ * `lastViewedAt` by someone else, or by an agent acting for the user (muted
+ * rows keep their counters; mute history is not recorded, so for a user who
+ * muted and later unmuted the recompute also counts what arrived while
+ * muted). Idempotent: writes only differences, so after the hooks ran it is a
+ * no-op (tested).
  * Used by `devSeedTasks`; the hooks keep rows current afterwards.
  */
 export async function recomputeUserStates(
@@ -290,7 +314,11 @@ export async function recomputeUserStates(
     ...states.filter((s) => s.subscribed).map((s) => s.userId),
     ...legacy.mutedUserIds,
   ]);
-  const users = new Set<Id<"users">>([...subscribers, ...states.map((s) => s.userId)]);
+  const users = new Set<Id<"users">>([
+    ...subscribers,
+    ...states.map((s) => s.userId),
+    ...events.filter((e) => e.via).map((e) => e.userId),
+  ]);
   let inserted = 0;
   let updated = 0;
   for (const userId of users) {
@@ -306,7 +334,11 @@ export async function recomputeUserStates(
       hasUnseenChanges: muted
         ? (existing?.hasUnseenChanges ?? false)
         : events.some(
-            (e) => e.userId !== userId && e.createdAt > lastViewedAt && UNSEEN_CHANGE_TYPES.has(e.type),
+            (e) =>
+              // The actor's own agent, or (for subscribers) anyone else.
+              (e.userId === userId ? e.via !== undefined : subscribers.has(userId)) &&
+              e.createdAt > lastViewedAt &&
+              lightsUnseen(e.type, e.via !== undefined),
           ),
       subscribed: subscribers.has(userId),
       muted,

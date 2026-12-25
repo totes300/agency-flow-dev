@@ -5,7 +5,8 @@ import { useMutation, useQuery } from "convex/react"
 import { useConvexAuth } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import { parseDuration, formatDuration, formatTimerDisplay } from "@/lib/duration"
+import { parseDuration, formatTimerDisplay } from "@/lib/duration"
+import { formatHoursShort } from "@/lib/format"
 import { TimerDisplay } from "@/components/timer/timer-display"
 import { Switch } from "@/components/ui/switch"
 import { Button } from "@/components/ui/button"
@@ -22,6 +23,7 @@ import { toast } from "sonner"
 import { toastError } from "@/lib/toast-helpers"
 import { ClockIcon, AlignLeftIcon, HashIcon } from "lucide-react"
 import type { StopResult } from "@/components/timer-provider"
+import { Input } from "@/components/ui/input"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -55,7 +57,7 @@ export function TimerCommitForm({
     api.workCategories.list,
     isAuthenticated ? { includeArchived: true } : "skip",
   )
-  const [durationStr, setDurationStr] = useState(formatDuration(stopResult.roundedMinutes))
+  const [durationStr, setDurationStr] = useState(formatHoursShort(stopResult.roundedMinutes))
   const [note, setNote] = useState("")
   const [isBillable, setIsBillable] = useState(stopResult.isBillable)
   // The entry already exists with a resolved (sticky) category; seed from it.
@@ -92,7 +94,7 @@ export function TimerCommitForm({
           ...(changedCategory ? { workCategoryId: categoryId } : {}),
         })
       }
-      toast.success(`${formatDuration(minutes)} logged on "${stopResult.taskName}"`)
+      toast.success(`${formatHoursShort(minutes)} logged on "${stopResult.taskName}"`)
       onDone()
     } catch (err) {
       toastError(err, "Failed to save time entry")
@@ -131,30 +133,32 @@ export function TimerCommitForm({
       </div>
       {/* Saved reassurance */}
       <p className="text-xs text-muted-foreground">
-        {formatDuration(stopResult.roundedMinutes)} saved — adjust below if needed.
+        {formatHoursShort(stopResult.roundedMinutes)} saved — adjust below if needed.
       </p>
       {/* Duration input row */}
-      <div className="flex items-center gap-2.5 border-b border-border/40 py-2">
+      <div className="flex items-center gap-2.5 border-b border-border-subtle py-2">
         <ClockIcon className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} />
-        <input
+        <Input
           type="text"
           value={durationStr}
           onChange={(e) => setDurationStr(e.target.value)}
-          className="flex-1 bg-transparent font-mono text-sm text-foreground outline-none placeholder:text-muted-foreground/40"
+          variant="ghost"
+          className="flex-1 tabular-nums"
           placeholder="0h 00m"
           aria-label="Duration"
           autoFocus
         />
-        <span className="text-[11px] text-muted-foreground">exact</span>
+        <span className="text-2xs text-muted-foreground">exact</span>
       </div>
       {/* Note input row */}
-      <div className="flex items-center gap-2.5 border-b border-border/40 py-2">
+      <div className="flex items-center gap-2.5 border-b border-border-subtle py-2">
         <AlignLeftIcon className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} />
-        <input
+        <Input
           type="text"
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          className="flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/60"
+          variant="ghost"
+          className="flex-1"
           placeholder="What did you work on?"
           aria-label="Note"
           onKeyDown={(e) => { if (e.key === "Enter") handleSave() }}
@@ -162,7 +166,7 @@ export function TimerCommitForm({
       </div>
       {/* Category — the entry's billing category (decides the rate). Seeded
           from the saved entry; changing it re-resolves the rate server-side. */}
-      <div className="flex items-center gap-2.5 border-b border-border/40 py-2">
+      <div className="flex items-center gap-2.5 border-b border-border-subtle py-2">
         <HashIcon className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} />
         <Select
           value={categoryId ?? ""}
@@ -172,7 +176,9 @@ export function TimerCommitForm({
         >
           <SelectTrigger
             size="sm"
-            className="h-7 flex-1 border-transparent bg-transparent px-0 shadow-none hover:bg-transparent focus-visible:ring-0"
+            variant="ghost"
+            className="flex-1"
+            aria-label="Category"
           >
             <SelectValue placeholder="No category">
               {selectedCategory ? (
@@ -199,10 +205,10 @@ export function TimerCommitForm({
 
       {/* Billable toggle */}
       {stopResult.isBillable && (
-        <div className="flex items-center gap-2.5 py-1">
+        <label className="flex items-center gap-2.5 py-1">
           <Switch checked={isBillable} onCheckedChange={setIsBillable} />
           <span className="text-sm text-muted-foreground">Billable</span>
-        </div>
+        </label>
       )}
       {/* Buttons */}
       <div className="mt-0.5 flex flex-col gap-1.5">
@@ -226,7 +232,7 @@ export function TimerCommitForm({
           <AlertDialogHeader>
             <AlertDialogTitle>Delete this time entry?</AlertDialogTitle>
             <AlertDialogDescription>
-              The saved {formatDuration(stopResult.roundedMinutes)} on &ldquo;{stopResult.taskName}&rdquo; will be permanently deleted.
+              The saved {formatHoursShort(stopResult.roundedMinutes)} on &ldquo;{stopResult.taskName}&rdquo; will be permanently deleted.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

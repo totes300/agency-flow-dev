@@ -1,11 +1,11 @@
 "use client"
 
-import { Badge } from "@/components/ui/badge"
-import { formatDuration } from "@/lib/duration"
+import { formatHoursShort } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { CAPACITY_MINUTES, WORKDAY_HEIGHT_PX } from "@/lib/workday"
 import type { WorkdayBox, WorkdayDay } from "@/convex/workday"
 import { WorkdayTaskBox } from "./workday-task-box"
+import { Tag } from "@/components/ui/tag"
 
 export function WorkdayDayCell({
   day,
@@ -26,17 +26,10 @@ export function WorkdayDayCell({
     <div
       className={cn(
         "relative flex flex-col border-r border-border last:border-r-0",
-        "px-[10px] pt-[14px] pb-[12px]",
-        isWeekend && "bg-muted/30",
+        "px-2.5 pt-3.5 pb-3",
+        isWeekend && "bg-muted-subtle",
+        isToday && "bg-primary/3",
       )}
-      style={
-        isToday
-          ? {
-              backgroundColor:
-                "color-mix(in srgb, var(--primary) 3%, transparent)",
-            }
-          : undefined
-      }
     >
       <div
         className="relative flex flex-col gap-1"
@@ -53,7 +46,7 @@ export function WorkdayDayCell({
           ))
         ) : (
           <div className="absolute inset-0 flex items-center justify-center">
-            <span className="text-[11.5px] text-muted-foreground/60">
+            <span className="text-xs text-muted-foreground">
               No work logged
             </span>
           </div>
@@ -66,8 +59,8 @@ export function WorkdayDayCell({
             className="pointer-events-none absolute inset-x-0 flex items-center gap-1.5"
             style={{ top: `${WORKDAY_HEIGHT_PX}px`, transform: "translateY(-50%)" }}
           >
-            <div className="h-0 flex-1 border-t border-dashed border-foreground/30" />
-            <span className="text-[10px] font-medium tabular-nums text-muted-foreground/80">
+            <div className="h-0 flex-1 border-t border-dashed border-subtle-foreground" />
+            <span className="text-3xs font-medium tabular-nums text-muted-foreground">
               8h
             </span>
           </div>
@@ -75,28 +68,23 @@ export function WorkdayDayCell({
       </div>
 
       {hasBoxes && (
-        <div className="flex items-center justify-between gap-2 border-t border-border pb-0 pt-2.5 text-[12px] font-medium tabular-nums">
-          <span className="text-[11px] font-normal text-muted-foreground/70">
+        <div className="flex items-center justify-between gap-2 border-t border-border pb-0 pt-2.5 text-xs font-medium tabular-nums">
+          <span className="text-2xs font-normal text-muted-foreground">
             total
           </span>
           <div className="flex items-center gap-2">
             {isOvertime && (
-              <Badge
-                variant="destructive"
-                className="h-auto px-1.5 py-0.5 text-[10px] font-semibold"
-              >
-                +{formatDuration(overtimeMinutes)}
-              </Badge>
+              <Tag tone="destructive" className="tabular-nums">+{formatHoursShort(overtimeMinutes)}</Tag>
             )}
             <span
               className={cn(
-                "font-mono",
+                "tabular-nums",
                 isOvertime
                   ? "font-semibold text-destructive"
                   : "text-muted-foreground",
               )}
             >
-              {formatDuration(day.totalMinutes)}
+              {formatHoursShort(day.totalMinutes)}
             </span>
           </div>
         </div>

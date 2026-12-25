@@ -1,7 +1,8 @@
 import { ConvexError } from "convex/values";
 import type { QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { AuthContext } from "./auth";
+import { personIdOf, type AuthContext } from "./auth";
+import { agentTaskCheck } from "../tasks/access";
 import { assertValidDateString } from "./dateValidation";
 import { getOrgSettings, getProjectCurrency } from "./orgHelpers";
 import { ORG_TIMEZONE_FALLBACK, getDateInTimezone } from "./timer";
@@ -21,8 +22,7 @@ import {
 import { collectTimesheetDataForAuth } from "../timesheets";
 import { projectMonthlyBreakdownForAuth, projectOverviewForAuth } from "../timeEntries";
 import { getMonthlyReportForAuth } from "../billingReports";
-import { getNeedsActionForAuth } from "../billingViews";
-import { PERIOD_STATE_COPY } from "./billing/periodState";
+import { getHubForAuth } from "../billingViews";
 import { daysPastDue } from "./mcpRefs";
 import { getInvoiceMetricsForAuth } from "../invoices";
 import { isClosedCategory } from "../tasks/model";
@@ -308,7 +308,7 @@ export async function timeByMemberReport(
   assertReportRange(args.from, args.to);
   const resolver = createRefResolver(ctx, auth);
   const member = args.member !== undefined ? await resolveMember(resolver, args.member) : null;
-  if (!auth.isAdmin && member && member._id !== auth.userId) {
+  if (!auth.isAdmin && member && member._id !== personIdOf(auth)) {
     throw new ConvexError(
       'Members can only report their own time, as in the app. Use member "me" or leave member out.',
     );
@@ -332,7 +332,7 @@ export async function timeByMemberReport(
         id: auth.isAdmin ? p.projectId : null,
         code: await codes(p.projectId),
         name: p.projectName,
-        client: p.clientName,
+        client: p.clientName || null,
         minutes: p.minutes,
         billableMinutes: p.billableMinutes,
         nonBillableMinutes: p.minutes - p.billableMinutes,
@@ -516,7 +516,7 @@ async function enteredStatusAt(ctx: QueryCtx, task: Doc<"tasks">): Promise<numbe
 
 /**
  * Whether time was logged on the task or any of its sub-tasks (owner rule:
- * only real gaps — a parent whose time sits on its checklist is not one).
+ * only real gaps — a parent whose time sits on its sub-tasks is not one).
  * The task's own entries by index; sub-tasks by their tracked-minutes
  * counter (kept with every entry write, tasks/derived.ts), read only when
  * the task has sub-tasks. null = more than MISSING_SUBTASK_SCAN sub-tasks and
@@ -544,7 +544,7 @@ async function hasLoggedTime(ctx: QueryCtx, task: Doc<"tasks">): Promise<boolean
  *   was closed (`completedAt`) in the period, in the org's timezone.
  * - Any other status counts when the task is in it now and entered it in the
  *   period (`enteredStatusAt`).
- * Only top-level project tasks: a sub-task is a checklist item, and a task
+ * Only top-level project tasks: a sub-task is a step of one, and a task
  * without a project cannot carry time (D28). Archived tasks are left out,
  * like the app's lists. "Time logged" = an entry by anyone on the task or a
  * sub-task (the app shows members a task's total tracked time too). Members
@@ -580,7 +580,7 @@ export async function missingTimeReport(
   const client = args.client !== undefined ? await resolveClient(resolver, args.client) : null;
   const project = args.project !== undefined ? await resolveProject(resolver, args.project) : null;
   const member = args.member !== undefined ? await resolveMember(resolver, args.member) : null;
-  if (!auth.isAdmin && member && member._id !== auth.userId) {
+  if (!auth.isAdmin && member && member._id !== personIdOf(auth)) {
     throw new ConvexError('Members see only their own tasks, as in the app. Use member "me" or leave member out.');
   }
   const timezone = await orgTimezone(ctx, auth.orgId);
@@ -589,7 +589,7 @@ export async function missingTimeReport(
   const selected = new Map(statuses.map((s) => [s.id, s]));
   const closed = statuses.filter((s) => isClosedCategory(s.category));
   const open = statuses.filter((s) => !isClosedCategory(s.category));
-  const assignee = !auth.isAdmin ? auth.userId : member?._id;
+  const assignee = !auth.isAdmin ? personIdOf(auth) : member?._id;
   const inPeriod = (at: number) => {
     const date = getDateInTimezone(at, timezone);
     return date >= args.from && date <= args.to;
@@ -658,6 +658,7 @@ export async function missingTimeReport(
 
   const rows = [];
   const unchecked: Array<{ identifier: string; reason: "status_history" | "subtasks" }> = [];
+  const mayOpen = agentTaskCheck(ctx, auth);
   const names = userNames(ctx);
   const projects = new Map<Id<"projects">, Awaited<ReturnType<typeof projectSummary>>>();
   const clientNames = new Map<Id<"clients">, string | null>();
@@ -667,6 +668,8 @@ export async function missingTimeReport(
     if (project && task.projectId !== project._id) continue;
     if (client && task.clientId !== client._id) continue;
     if (assignee && !task.assigneeIds.includes(assignee)) continue;
+    // A coworker agent of a member lists only its person's tasks it may open itself.
+    if (!(await mayOpen(task._id))) continue;
     const status = selected.get(task.statusId);
     if (!status) continue;
 
@@ -857,23 +860,17 @@ export async function retainerHealthReport(ctx: QueryCtx, auth: AuthContext, arg
 // ─── close_queue / invoice_metrics / org_finance ────────────────────────────
 
 /**
- * The Billing hub's Needs action view (`getNeedsActionForAuth`, the same read
- * model as /billing and the sidebar badge, docs/prd-project-billing-redesign.md
- * §6.2): one row per period that needs action plus past-due invoices, grouped
- * Needs rate → Ready to invoice → Ready to close → Draft → Past due, with the
- * hub's tiles. Money per currency in minor units. Admin-only.
+ * The Billing hub (`getHubForAuth`, the same read model as /billing and the
+ * sidebar badge): one row per thing that needs a person — past-due invoices,
+ * projects with a period to review, drafts — plus the totals and where every
+ * retainer stands today. Money per currency in minor units. Admin-only.
  */
 export async function closeQueueReport(ctx: QueryCtx, auth: AuthContext) {
   requireAdminReport(auth, "close_queue");
-  const data = await getNeedsActionForAuth(ctx, auth);
+  const data = await getHubForAuth(ctx, auth);
   const codes = projectCodes(ctx, auth.orgId);
-  const byCurrency = (m: Record<string, number>) =>
-    Object.entries(m)
-      .map(([currency, minor]) => ({ currency, minor }))
-      .sort((a, b) => a.currency.localeCompare(b.currency));
   const rows = [];
   for (const r of data.rows) {
-    const p = r.period;
     const inv = r.invoice;
     rows.push({
       group: r.group,
@@ -881,48 +878,27 @@ export async function closeQueueReport(ctx: QueryCtx, auth: AuthContext) {
       projectCode: await codes(r.projectId),
       projectName: r.projectName,
       clientName: r.clientName,
-      billingType: r.billingType,
+      typeLabel: r.typeLabel,
       currency: r.currency,
-      period: p
-        ? {
-            key: p.key,
-            label: p.label,
-            state: PERIOD_STATE_COPY[p.state].chip,
-            usageMinutes: p.usageMinutes,
-            includedMinutes: p.includedMinutes,
-            overageMinutes: p.overageMinutes,
-          }
-        : null,
+      period: r.period,
+      waitingCount: r.waitingCount,
+      usedMinutes: r.usedMinutes,
+      includedMinutes: r.includedMinutes,
+      amountMinor: r.amountMinor,
       invoice: inv
         ? {
             id: inv.id,
             number: inv.number,
-            status: inv.status,
-            issueDate: inv.issueDate,
             dueDate: inv.dueDate,
             daysOverdue: inv.status === "past_due" && inv.dueDate ? daysPastDue(inv.dueDate, data.today) : null,
           }
         : null,
-      amountMinor: r.amountMinor,
-      action: r.action ? { label: r.action.label, blockedReason: r.action.blocked?.reason ?? null } : null,
+      action: r.action.label,
     });
   }
-  return {
-    today: data.today,
-    needsActionCount: data.needsActionCount,
-    pastDueCount: data.pastDueCount,
-    tiles: {
-      unbilled: { byCurrency: byCurrency(data.tiles.unbilled.minorByCurrency), readyCount: data.tiles.unbilled.readyCount, draftCount: data.tiles.unbilled.draftCount },
-      outstanding: {
-        byCurrency: byCurrency(data.tiles.outstanding.minorByCurrency),
-        pastDueCount: data.tiles.outstanding.pastDueCount,
-        invoicedCount: data.tiles.outstanding.invoicedCount,
-      },
-      paidThisMonth: { byCurrency: byCurrency(data.tiles.paidThisMonth.minorByCurrency), count: data.tiles.paidThisMonth.count },
-      monthsToClose: data.tiles.monthsToClose,
-    },
-    rows,
-  };
+  const retainers = [];
+  for (const r of data.retainers) retainers.push({ ...r, projectCode: await codes(r.projectId) });
+  return { today: data.today, totals: data.totals, rows, retainers };
 }
 
 /** Org-wide invoice buckets (`getInvoiceMetricsForAuth`), per currency, plus outstanding (unpaid + past due). Admin-only. */

@@ -32,7 +32,7 @@ export function InboxSidebar() {
       className={cn(
         // U1 shell: on the grey canvas the open inbox is its own inset panel
         // next to the page panel.
-        "sticky top-2 my-2 hidden h-[calc(100svh-1rem)] shrink-0 overflow-hidden rounded-xl bg-background transition-[width,margin] duration-200 ease-linear md:block",
+        "my-2 hidden shrink-0 overflow-hidden rounded-xl bg-background transition-[width,margin] duration-200 ease-linear md:block",
         inboxOpen ? "mr-2 w-(--inbox-sidebar-width) ring-1 ring-sidebar-border" : "w-0"
       )}
       style={{ "--inbox-sidebar-width": INBOX_SIDEBAR_WIDTH } as React.CSSProperties}
@@ -41,7 +41,7 @@ export function InboxSidebar() {
       <div className="flex h-full w-(--inbox-sidebar-width) flex-col">
         {/* Suspense: InboxPanel reads useSearchParams for the active-row highlight */}
         <Suspense fallback={null}>
-          <InboxPanel variant="sidebar" onClose={closeInbox} now={lastOpenedAt} />
+          <InboxPanel variant="sidebar" onClose={closeInbox} now={lastOpenedAt} open={inboxOpen} />
         </Suspense>
       </div>
     </div>

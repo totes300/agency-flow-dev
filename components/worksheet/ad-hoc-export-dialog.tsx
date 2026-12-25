@@ -194,7 +194,7 @@ export function AdHocExportDialog({
         <div className="grid gap-5 py-2">
           {/* Period */}
           <section className="grid gap-2">
-            <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <Label className="text-xs font-medium text-muted-foreground">
               Period
             </Label>
             {timezone ? (
@@ -259,7 +259,7 @@ export function AdHocExportDialog({
 
           {/* Categories */}
           <section className="grid gap-2">
-            <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <Label className="text-xs font-medium text-muted-foreground">
               Categories
             </Label>
             {workCategories ? (
@@ -305,7 +305,7 @@ export function AdHocExportDialog({
 
           {/* Entry type */}
           <section className="grid gap-2">
-            <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <Label className="text-xs font-medium text-muted-foreground">
               Entry type
             </Label>
             <RadioGroup
@@ -333,7 +333,7 @@ export function AdHocExportDialog({
           </section>
         </div>
 
-        <DialogFooter className="gap-2">
+        <DialogFooter>
           <Button
             variant="outline"
             onClick={() => onOpenChange(false)}
@@ -345,7 +345,7 @@ export function AdHocExportDialog({
             onClick={() => void handleSubmit()}
             disabled={submitDisabled}
           >
-            <FileSpreadsheetIcon className="size-4" aria-hidden />
+            <FileSpreadsheetIcon aria-hidden />
             {pending ? "Generating…" : "Download worksheet"}
           </Button>
         </DialogFooter>

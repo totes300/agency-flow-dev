@@ -190,14 +190,17 @@ describe("/mcp: Connected apps registration", () => {
   it("a deliberate Convex refusal (e.g. revoked) is quiet and waits the hour; a transport error is logged and retried next request", async () => {
     const { POST } = await import("@/app/mcp/route");
     const { ConvexError } = await import("convex/values");
-    const { CONNECTION_REVOKED } = await import("@/convex/lib/mcpAuth");
+    const { AGENT_REMOVED, CONNECTION_REVOKED } = await import("@/convex/lib/mcpAuth");
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    authenticateRequest.mockResolvedValue({ toAuth: () => signedIn("user_revoked") });
-    fetchMutation.mockRejectedValue(new ConvexError(CONNECTION_REVOKED));
-    expect((await POST(mcpPost(bearer("org_r")))).status).toBe(200);
-    await POST(mcpPost(bearer("org_r")));
-    expect(fetchMutation).toHaveBeenCalledTimes(1);
+    for (const [user, refusal] of [["user_removed_agent", AGENT_REMOVED], ["user_revoked", CONNECTION_REVOKED]]) {
+      fetchMutation.mockClear();
+      authenticateRequest.mockResolvedValue({ toAuth: () => signedIn(user) });
+      fetchMutation.mockRejectedValue(new ConvexError(refusal));
+      expect((await POST(mcpPost(bearer("org_r")))).status).toBe(200);
+      await POST(mcpPost(bearer("org_r")));
+      expect(fetchMutation).toHaveBeenCalledTimes(1);
+    }
     expect(error).not.toHaveBeenCalled();
 
     authenticateRequest.mockResolvedValue({ toAuth: () => signedIn("user_network") });

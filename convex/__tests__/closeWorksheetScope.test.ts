@@ -34,7 +34,7 @@ afterEach(() => vi.useRealTimers());
  */
 describe("resolveScopeEntries — close", () => {
   it("selects the close snapshot: carried-in included, skipped-out and late excluded", async () => {
-    vi.setSystemTime(new Date("2026-07-10T12:00:00Z"));
+    vi.setSystemTime(new Date("2026-07-04T12:00:00Z"));
     const t = convexTest(schema, modules);
     const ids = await t.run(async (ctx) => {
       const now = Date.now();

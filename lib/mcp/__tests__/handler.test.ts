@@ -45,9 +45,9 @@ const handler = createAgencyFlowMcpHandler({
       if (name === "mcp/search:tasks") {
         const row = {
           identifier: "ARLO-21", title: "Fix hero", status: "In progress", statusCategory: "started",
-          priority: "High", assignees: ["Ada"], dueDate: "2026-10-20", overdue: true, parent: null,
+          priority: "High", assignees: ["Ada"], dueDate: "2026-10-20", overdue: true, parent: null, subtasks: null,
         };
-        return { rows: [row], total: 1, offset: 0, incomplete: false, notes: [], today: "2026-10-24" };
+        return { rows: [row], total: 1, offset: 0, incomplete: false, notes: [], today: "2026-10-24", nextStepsCut: false };
       }
       if (name === "mcp/fetch:records") {
         // A malformed record: the renderer throws outside the per-ref try (the budget pass).
@@ -168,6 +168,8 @@ describe("MCP protocol", () => {
       "fetch",
       "save_tasks",
       "save_comments",
+      "update_run",
+      "save_docs",
       "save_time_entries",
       "timer",
       "save_clients",
@@ -193,6 +195,7 @@ describe("MCP protocol", () => {
     for (const name of [
       "save_tasks",
       "save_comments",
+      "save_docs",
       "save_time_entries",
       "timer",
       "save_clients",
@@ -213,7 +216,7 @@ describe("MCP protocol", () => {
     expect(hints.search).toMatchObject({ readOnlyHint: true });
     expect(hints.fetch).toMatchObject({ readOnlyHint: true });
     // idempotentHint false is the spec default, so it is not advertised.
-    for (const name of ["save_tasks", "save_comments", "save_time_entries", "timer", "save_clients", "save_projects", "save_plan", "save_daily_notes"]) {
+    for (const name of ["save_tasks", "save_comments", "save_docs", "save_time_entries", "timer", "save_clients", "save_projects", "save_plan", "save_daily_notes"]) {
       expect(hints[name]).toEqual({ readOnlyHint: false, destructiveHint: false, openWorldHint: false });
     }
     expect(hints.mark_read).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true });

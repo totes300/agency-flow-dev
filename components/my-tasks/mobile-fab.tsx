@@ -71,9 +71,9 @@ export function MobileFab({
           }}
           placeholder="Task name…"
           aria-label="New task title"
-          className="h-12 flex-1 rounded-full bg-background px-4 shadow-lg"
+          className="flex-1 rounded-full px-4 shadow-lg"
         />
-        <Button type="submit" size="icon" className="size-12 rounded-full shadow-lg" disabled={!title.trim()} aria-label="Create task">
+        <Button shape="pill" type="submit" size="icon-lg" className="shadow-lg" disabled={!title.trim()} aria-label="Create task">
           <ArrowUpIcon />
         </Button>
       </form>
@@ -82,8 +82,9 @@ export function MobileFab({
 
   return (
     <Button
+      shape="pill"
       size="icon"
-      className="fixed right-6 bottom-6 z-40 size-12 rounded-full shadow-lg md:hidden"
+      className="fixed right-6 bottom-6 z-40 size-12 shadow-lg md:hidden"
       aria-label="New task"
       disabled={!me}
       onClick={() => setOpen(true)}

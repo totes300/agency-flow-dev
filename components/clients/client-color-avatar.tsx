@@ -1,17 +1,8 @@
 import Image from "next/image"
-import { CATEGORY_COLORS } from "@/convex/lib/constants"
 import { cn } from "@/lib/utils"
+import { tintStyle } from "@/lib/hues"
 
-const PALETTE = [
-  CATEGORY_COLORS.blue,
-  CATEGORY_COLORS.purple,
-  CATEGORY_COLORS.green,
-  CATEGORY_COLORS.indigo,
-  CATEGORY_COLORS.pink,
-  CATEGORY_COLORS.red,
-  CATEGORY_COLORS.yellow,
-  CATEGORY_COLORS.gray,
-] as const
+const PALETTE = ["blue", "purple", "green", "indigo", "pink", "red", "amber", "gray"] as const
 
 function hashName(name: string): number {
   let hash = 0
@@ -31,8 +22,6 @@ export function ClientColorAvatar({
   logoUrl?: string | null
   className?: string
 }) {
-  const colors = PALETTE[hashName(name) % PALETTE.length]
-
   if (logoUrl) {
     return (
       <div
@@ -49,10 +38,10 @@ export function ClientColorAvatar({
   return (
     <div
       className={cn(
-        "flex size-8 shrink-0 items-center justify-center rounded-lg text-xs font-semibold",
+        "tint flex size-8 shrink-0 items-center justify-center rounded-lg text-xs font-semibold",
         className,
       )}
-      style={{ backgroundColor: colors.bg, color: colors.text }}
+      style={tintStyle(PALETTE[hashName(name) % PALETTE.length])}
     >
       {name.charAt(0).toUpperCase()}
     </div>

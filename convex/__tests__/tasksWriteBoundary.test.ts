@@ -19,6 +19,10 @@ import ts from "typescript";
 const ROOT = path.resolve(__dirname, "../..");
 const WRITER = "convex/tasks/write.ts";
 const GUARDED = new Set(["tasks", "taskAssignees", "taskLabels", "taskIdentifierAliases"]);
+const DOCS_WRITER = "convex/docs/write.ts";
+const COMMENTS_WRITER = "convex/docs/comments.ts";
+const COMMENT_TABLES = new Set(["docThreads", "docComments", "docThreadPeople", "docNotify"]);
+const isDocsTable = (table: string) => /^doc[A-Z]|^docs$/.test(table);
 const WRITE_METHODS = new Set(["insert", "patch", "replace", "delete"]);
 
 type Write = { file: string; line: number; method: string; tables: string[] };
@@ -84,6 +88,15 @@ describe("T2: one writer for the task tables", () => {
   it("no module but tasks/write.ts writes tasks, taskAssignees, taskLabels or taskIdentifierAliases", () => {
     const violations = writes
       .filter((w) => w.file !== WRITER && w.tables.some((t) => GUARDED.has(t)))
+      .map((w) => `${w.file}:${w.line} ${w.method} [${w.tables.join(", ")}]`);
+    expect(violations).toEqual([]);
+  });
+
+  it("no module but docs/write.ts writes the pages' tables, and docs/comments.ts those of their comments", () => {
+    expect(writes.filter((w) => w.file === DOCS_WRITER && w.tables.includes("docs")).length).toBeGreaterThan(5);
+    expect(writes.some((w) => w.file === COMMENTS_WRITER && w.tables.includes("docThreads"))).toBe(true);
+    const violations = writes
+      .filter((w) => w.tables.some((t) => isDocsTable(t) && w.file !== (COMMENT_TABLES.has(t) ? COMMENTS_WRITER : DOCS_WRITER)))
       .map((w) => `${w.file}:${w.line} ${w.method} [${w.tables.join(", ")}]`);
     expect(violations).toEqual([]);
   });

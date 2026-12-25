@@ -1,5 +1,6 @@
 "use client"
 
+import { PageHeader } from "@/components/page-header"
 import { Separator } from "@/components/ui/separator"
 import type { Id } from "@/convex/_generated/dataModel"
 import {
@@ -31,14 +32,8 @@ export function WorkdayHeader({
   onToggleWeekend: (next: boolean) => void
 }) {
   return (
-    <header className="mb-6 flex items-end justify-between gap-4">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-[28px] font-bold tracking-tight">Workday</h1>
-        <p className="text-[13px] text-muted-foreground">
-          See what your team worked on this week.
-        </p>
-      </div>
-      <div className="flex items-center">
+    <PageHeader title="Workday" description="See what your team worked on this week.">
+      <div className="flex flex-wrap items-center gap-y-1">
         <WorkdayWeekPicker
           selectedWeek={selectedWeek}
           onSelectWeek={onSelectWeek}
@@ -46,7 +41,7 @@ export function WorkdayHeader({
         />
         {isAdmin ? (
           <>
-            <Separator orientation="vertical" className="mx-1 !h-[18px]" />
+            <Separator orientation="vertical" className="mx-1 data-vertical:h-4.5 data-vertical:self-center max-md:hidden" />
             <WorkdayMemberFilter
               members={members ?? []}
               selectedIds={selectedUserIds}
@@ -54,13 +49,13 @@ export function WorkdayHeader({
             />
           </>
         ) : null}
-        <Separator orientation="vertical" className="mx-1 !h-[18px]" />
+        <Separator orientation="vertical" className="mx-1 data-vertical:h-4.5 data-vertical:self-center max-md:hidden" />
         <WorkdayInlineToggle
           label="Weekend"
           checked={showWeekend}
           onChange={onToggleWeekend}
         />
       </div>
-    </header>
+    </PageHeader>
   )
 }

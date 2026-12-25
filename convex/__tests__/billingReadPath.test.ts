@@ -62,7 +62,7 @@ async function world(project: Record<string, unknown>, roundingMinutes = 1): Pro
       code: "PRJ-1",
       billingType: "retainer",
       startDate: "2026-03-01",
-      createdAt: now,
+      createdAt: Date.parse("2026-03-01T12:00:00Z"),
       updatedAt: now,
       createdBy: userId,
       ...project,
@@ -89,7 +89,7 @@ async function addEntry(w: World, date: string, minutes: number, over: { billabl
 
 const as = (w: World) => w.t.withIdentity(ADMIN);
 const queueRow = async (w: World) =>
-  (await as(w).query(internal.billingViews.getCloseQueue, {})).months.flatMap((m) => m.rows).find((r) => r.projectId === w.projectId);
+  (await as(w).query(api.billingViews.getHub, {})).rows.find((r) => r.projectId === w.projectId && !r.invoice);
 const workspace = (w: World, period: string) =>
   as(w).query(api.billingViews.getCloseWorkspace, { projectId: w.projectId, period });
 const report = (w: World, year: number, month: number) =>
@@ -108,7 +108,7 @@ describe("N11 — one number per period, on every surface", () => {
     await addEntry(w, "2026-03-20", 120, { billable: false });
 
     const row = await queueRow(w);
-    expect(row).toMatchObject({ periodToken: "2026-03", amount: 82.5, isCloseRow: false, pendingPeriods: 0 });
+    expect(row).toMatchObject({ group: "ready_to_invoice", period: { key: "2026-03" }, amountMinor: 8250, waitingCount: 0 });
     const ws = await workspace(w, "2026-03");
     expect(ws).toMatchObject({ amount: 82.5, usageMinutes: 655, committable: true, isClosed: false });
     expect(ws?.entries).toHaveLength(3);
@@ -139,7 +139,7 @@ describe("N11 — one number per period, on every surface", () => {
     const w = await world({ billingType: "t_and_m", startDate: undefined }, 15);
     await addEntry(w, "2026-03-03", 20, { rate: 100 });
     await addEntry(w, "2026-03-09", 50, { rate: 90 });
-    expect((await queueRow(w))?.amount).toBe(140);
+    expect((await queueRow(w))?.amountMinor).toBe(14000);
     expect((await workspace(w, "2026-03"))?.amount).toBe(140);
     const { invoiceId } = await commit(w, "2026-03-01");
     expect((await as(w).query(api.invoices.getInvoice, { identifier: invoiceId! }))?.invoice.total).toBe(140);
@@ -152,7 +152,7 @@ describe("N11 — one number per period, on every surface", () => {
     await addEntry(w, "2026-05-10", 700);
     await addEntry(w, "2026-06-10", 700);
     const row = await queueRow(w);
-    expect(row).toMatchObject({ periodToken: "2026-04", periodLabel: "Apr-Jun 2026", amount: 150 });
+    expect(row).toMatchObject({ period: { key: "2026-04", label: "Apr – Jun 2026" }, amountMinor: 15000 });
     expect((await workspace(w, "2026-05"))?.period).toMatchObject({ start: "2026-04-01", end: "2026-06-30" });
     await commit(w, "2026-04-01");
     const june = await report(w, 2026, 6);
@@ -182,7 +182,7 @@ describe("N11 — one number per period, on every surface", () => {
 
 describe("N8 — a closed month's report never changes; carried work counts once", () => {
   it("a skipped entry counts on the receiving month only (fixes B4)", async () => {
-    setToday("2026-05-10");
+    setToday("2026-05-04");
     const w = await world({ includedMinutesPerMonth: 60, overageRate: 100 });
     const skipped = await addEntry(w, "2026-03-12", 30);
     await as(w).mutation(api.billingCloses.skipEntries, { entryIds: [skipped] });
@@ -217,11 +217,11 @@ describe("queue", () => {
   it("one row per project with the periods waiting behind it", async () => {
     setToday("2026-06-10");
     const w = await world(retainer);
-    await addEntry(w, "2026-04-04", 100);
-    expect(await queueRow(w)).toMatchObject({ periodToken: "2026-03", isCloseRow: true, pendingPeriods: 2 });
-    const signals = await as(w).query(api.billingViews.getNavSignals, {});
-    // §5.5: every waiting period counts, not one per project.
-    expect(signals).toEqual({ needsActionCount: 3, pastDueCount: 0 });
+    await addEntry(w, "2026-03-04", 700);
+    await addEntry(w, "2026-04-04", 100); // within: closes by itself, not counted
+    await addEntry(w, "2026-05-04", 700);
+    expect(await queueRow(w)).toMatchObject({ period: { key: "2026-03" }, waitingCount: 1 });
+    expect(await as(w).query(api.billingViews.getToDoCount, {})).toBe(1);
   });
 
   it("an open period behind an unclosed one is flagged, not committable", async () => {
@@ -269,7 +269,7 @@ describe("§8.3 — one balance ladder on every surface", () => {
   const balances = [-200, -300, -340];
 
   async function cycleWorld() {
-    setToday("2026-07-10");
+    setToday("2026-07-04");
     const w = await world({ ...retainer, startDate: "2026-01-01", rolloverEnabled: true, cycleLength: 3 });
     const late = await addEntry(w, "2026-03-20", 300);
     await as(w).mutation(api.billingCloses.skipEntries, { entryIds: [late] });

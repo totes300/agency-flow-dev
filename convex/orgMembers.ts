@@ -2,10 +2,13 @@ import { query, mutation, internalMutation } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { getAuthContext } from "./lib/auth";
+import { assertPerson } from "./lib/task_helpers";
+import { plainLine } from "../lib/plain-line";
+import { demoteAgentsOf, isAgentExternalId, removeAgentsOf } from "./agents/model";
 
 // ─── Public query ───────────────────────────────────────────────────────────
 
-/** List all org members with their user profile data. Reactive subscription. */
+/** The people of the org with their profile data; agents are in `workspaceRefs.get`. Reactive subscription. */
 export const listOrgMembers = query({
   args: {},
   handler: async (ctx) => {
@@ -21,7 +24,7 @@ export const listOrgMembers = query({
       memberships.map(async (m) => {
         if (!m.userId) return null;
         const user = await ctx.db.get(m.userId);
-        if (!user || user.deletedAt) return null;
+        if (!user || user.deletedAt || user.isAgent) return null;
         return {
           _id: user._id,
           name: user.name,
@@ -77,6 +80,7 @@ export const setDefaultWorkCategory = mutation({
       .filter((q) => q.eq(q.field("orgId"), orgId))
       .first();
     if (!member) throw new ConvexError("Member not found");
+    await assertPerson(ctx, args.memberUserId);
 
     await ctx.db.patch(member._id, {
       defaultWorkCategoryId: args.workCategoryId,
@@ -106,6 +110,7 @@ export const upsertMembership = internalMutation({
     })),
   },
   handler: async (ctx, args) => {
+    if (isAgentExternalId(args.clerkUserId)) return;
     const role = args.role === "org:admin" ? "admin" as const : "member" as const;
 
     // Try to resolve the Convex user
@@ -116,8 +121,8 @@ export const upsertMembership = internalMutation({
 
     // If user doesn't exist but we have public_user_data, create the user record
     if (!user && args.userData) {
-      const name = [args.userData.firstName, args.userData.lastName]
-        .filter(Boolean).join(" ") || args.userData.identifier || "Unknown";
+      const name = plainLine([args.userData.firstName, args.userData.lastName].filter(Boolean).join(" "))
+        || args.userData.identifier || "Unknown";
       const now = Date.now();
       const userId = await ctx.db.insert("users", {
         externalId: args.clerkUserId,
@@ -152,16 +157,19 @@ export const upsertMembership = internalMutation({
         joinedAt: Date.now(),
       });
     }
+    const userId = user?._id ?? existing?.userId;
+    if (role === "member" && userId) await demoteAgentsOf(ctx, userId, args.orgId);
   },
 });
 
-/** Remove an org membership. */
+/** Remove an org membership, and with it the agents that work for this person there. */
 export const deleteMembership = internalMutation({
   args: {
     orgId: v.string(),
     clerkUserId: v.string(),
   },
   handler: async (ctx, args) => {
+    if (isAgentExternalId(args.clerkUserId)) return;
     const membership = await ctx.db
       .query("orgMembers")
       .withIndex("by_orgId_clerkUserId", (q) =>
@@ -171,6 +179,12 @@ export const deleteMembership = internalMutation({
 
     if (membership) {
       await ctx.db.delete(membership._id);
+      // Not linked to its user yet: found by the Clerk id.
+      const user = membership.userId
+        ? null
+        : await ctx.db.query("users").withIndex("byExternalId", (q) => q.eq("externalId", args.clerkUserId)).unique();
+      const userId = membership.userId ?? user?._id;
+      if (userId) await removeAgentsOf(ctx, userId, args.orgId);
     }
   },
 });

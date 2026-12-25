@@ -1,18 +1,3 @@
-import type { CategoryColor } from "@/convex/lib/constants"
-
-// ─── Shared display constants (used by onboarding + settings) ─────────────────
-
-export const CATEGORY_COLOR_LABELS: Record<CategoryColor, string> = {
-  gray:    "Gray",
-  red:     "Red",
-  yellow:  "Yellow",
-  green:   "Green",
-  blue:    "Blue",
-  indigo:  "Indigo",
-  purple:  "Purple",
-  pink:    "Pink",
-}
-
 export const COMMON_TIMEZONES = [
   "America/New_York",
   "America/Chicago",

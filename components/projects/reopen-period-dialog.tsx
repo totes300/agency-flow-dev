@@ -16,7 +16,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { toastError } from "@/lib/toast-helpers"
-import { formatMinutes } from "@/lib/format"
+import { formatHoursShort } from "@/lib/format"
 
 /**
  * Phase 8 Slice 3 — confirm dialog for `reopenPeriod`. AlertDialog (vs
@@ -47,7 +47,7 @@ export function ReopenPeriodDialog({
   const reopenPeriod = useMutation(api.billingCloses.reopenClose)
   const [pending, setPending] = useState(false)
 
-  const hoursLabel = formatMinutes(workedMinutes)
+  const hoursLabel = formatHoursShort(workedMinutes)
 
   async function handleConfirm() {
     if (pending) return

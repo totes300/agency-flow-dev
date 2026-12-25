@@ -59,7 +59,7 @@ describe("formatActivityText", () => {
 
   it("formats subtask_created", () => {
     const result = formatActivityText("subtask_created", "Adam", { subtaskId: "s1", title: "Design mockups" })
-    expect(result.text).toBe("Adam created subtask")
+    expect(result.text).toBe("Adam created sub-task")
     expect(result.highlight).toBe("Design mockups")
   })
 
@@ -71,8 +71,19 @@ describe("formatActivityText", () => {
 
   it("formats subtask_deleted", () => {
     const result = formatActivityText("subtask_deleted", "Adam", { subtaskId: "s1", title: "Design mockups" })
-    expect(result.text).toBe("Adam deleted subtask")
+    expect(result.text).toBe("Adam deleted sub-task")
     expect(result.highlight).toBe("Design mockups")
+  })
+
+  it("formats parent changes and moves in and out", () => {
+    const format = (type: "parent_changed" | "subtask_moved", metadata: Record<string, unknown>) => {
+      const { text, highlight } = formatActivityText(type, "Adam", metadata)
+      return [text, highlight]
+    }
+    expect(format("parent_changed", { from: null, to: "ARLO-21" })).toEqual(["Adam made this a sub-task of", "ARLO-21"])
+    expect(format("parent_changed", { from: "ARLO-21", to: null })).toEqual(["Adam turned this into its own task", undefined])
+    expect(format("subtask_moved", { title: "Copy", direction: "in" })).toEqual(["Adam moved in sub-task", "Copy"])
+    expect(format("subtask_moved", { title: "Copy", direction: "out" })).toEqual(["Adam moved out sub-task", "Copy"])
   })
 
   it("formats time_entry_logged", () => {

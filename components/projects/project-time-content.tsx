@@ -21,9 +21,10 @@ import { ProjectTimeSelectionToolbar } from "@/components/projects/project-time-
 import { ProjectTimeStats } from "@/components/projects/project-time-stats"
 import { ProjectTimeHiddenSelectionBanner } from "@/components/projects/project-time-hidden-selection-banner"
 import { TimeEntryModal } from "@/components/projects/time-entry-modal"
-import { EmptyStateBanner } from "@/components/projects/empty-state-banner"
+import { EmptyState } from "@/components/empty-state"
 import { useProjectTimeFilters } from "@/lib/hooks/use-project-time-filters"
-import { applyTimeEntryFilters } from "@/lib/time-entry-filters"
+import { applyFacetFilters } from "@/lib/facet-filter"
+import { TIME_ENTRY_FACET_FIELDS } from "@/lib/time-entry-filters"
 import { parseDateRangePreset } from "@/lib/date-buckets"
 import { useTaskDetailNav } from "@/lib/hooks/use-task-detail-nav"
 import { useOpenTaskId } from "@/components/task-detail/open-task-store"
@@ -122,10 +123,10 @@ export function ProjectTimeContent({
 
   // Notion-style facets (member / category / billing status) — state in the
   // URL, applied client-side over the server's project+range+search slice.
-  const { filters } = useProjectTimeFilters()
+  const { selection: facetSelection } = useProjectTimeFilters()
   const filteredEntries = useMemo(
-    () => applyTimeEntryFilters(entries, filters),
-    [entries, filters],
+    () => applyFacetFilters(entries, TIME_ENTRY_FACET_FIELDS, facetSelection),
+    [entries, facetSelection],
   )
 
   // ─── Effects ──────────────────────────────────────────────────────────────
@@ -234,8 +235,8 @@ export function ProjectTimeContent({
   // Billing actions live on the period card and the Billing tab; the custom
   // worksheet export is the project ⋯ menu's "Export worksheet…" (B7).
   const headerActions = (
-    <Button size="sm" className="h-9" onClick={onOpenAdd}>
-      <PlusIcon data-icon="inline-start" className="size-4" />
+    <Button size="sm" onClick={onOpenAdd}>
+      <PlusIcon data-icon="inline-start" />
       Add time
     </Button>
   )
@@ -265,6 +266,7 @@ export function ProjectTimeContent({
       />
 
       <ProjectTimeFilters
+        entries={entries}
         availableMembers={availableMembers}
         // Facet options stay active-only — the incoming list now includes
         // archived categories for display lookups (entry rows, edit modal).
@@ -279,7 +281,7 @@ export function ProjectTimeContent({
       />
 
       {tmAllInvoiced && !hasFilters && (
-        <EmptyStateBanner
+        <EmptyState
           icon={ReceiptIcon}
           title="All billable time has been invoiced."
           description="New billable entries will appear here automatically."
@@ -292,17 +294,14 @@ export function ProjectTimeContent({
       )}
 
       {filteredEntries.length === 0 ? (
-        <EmptyStateBanner
+        <EmptyState
           icon={ClipboardListIcon}
           title="No entries match your filters"
           description="Try a wider date range, or remove a filter."
           action={
-            <Link
-              href={pathname + "?tab=time&dateRange=all"}
-              className="text-sm font-medium text-primary hover:underline"
-            >
-              Show all time
-            </Link>
+            <Button variant="link" size="sm" asChild>
+              <Link href={pathname + "?tab=time&dateRange=all"}>Show all time</Link>
+            </Button>
           }
         />
       ) : groupBy === "none" ? (

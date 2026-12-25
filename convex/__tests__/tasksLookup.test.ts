@@ -346,6 +346,7 @@ describe("getTaskDetail (T1, T5)", () => {
         title: "Sub S",
         status: "Inbox",
         statusCategory: "backlog",
+        dueDate: null,
         trackedMinutes: 0,
         assignees: ["Alice"],
       },

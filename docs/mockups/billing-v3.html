@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Billing: clickable mockup v3</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:oklch(.248 .002 90);--mute:oklch(.5806 .0084 80.71);--faint:oklch(.72 .006 80);
+  --line:oklch(.94 0 0);--border:oklch(.922 0 0);--wash:oklch(.98 .002 247.84);
+  --side:oklch(.967 .001 286.375);--side-on:oklch(.928 .003 286.3);
+  --blue:oklch(.604 .161 252.33);--blue-h:oklch(.56 .165 252.33);--red:oklch(.577 .245 27.325);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:13px/20px Inter,system-ui,sans-serif;color:var(--ink);background:var(--side);-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0}
+button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+h1,h2,h3,p,dl,dd{margin:0}
+.m{color:var(--mute)}.f{color:var(--faint)}.r{text-align:right}.red{color:var(--red)}.b{font-weight:500}
+
+/* shell */
+.shell{display:grid;grid-template-columns:214px minmax(0,1fr);height:100vh}
+.side{padding:18px 12px;overflow:auto}
+.org{display:flex;gap:9px;align-items:center;padding:0 8px 14px}
+.org i{width:26px;height:26px;border-radius:7px;background:#1c1c1c}
+.org b{display:block;font-weight:500;line-height:16px}.org span{font-size:11px;line-height:14px;color:var(--mute);display:block}
+.side h6{margin:16px 8px 4px;font-size:11px;font-weight:400;color:var(--mute)}
+.nav{display:flex;align-items:center;gap:9px;width:100%;height:28px;padding:0 8px;border-radius:7px;text-align:left}
+.nav:hover,.nav.on{background:var(--side-on)}
+.nav em{margin-left:auto;font-style:normal;font-size:11px;font-weight:500;color:var(--red);background:oklch(.577 .245 27.325/.1);border-radius:9px;padding:0 6px;line-height:18px}
+.panel{margin:7px 7px 7px 0;background:#fff;border:1px solid var(--border);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+.top{height:41px;flex:none;display:flex;align-items:center;gap:8px;padding:0 20px;border-bottom:1px solid var(--line)}
+.top button:hover{color:var(--ink)}.top .sep{color:var(--faint)}
+.body{flex:1;overflow:auto;min-height:0}
+
+/* controls */
+.bar{display:flex;align-items:center;gap:6px;height:42px;padding:0 12px 0 10px;border-bottom:1px solid var(--line)}
+.pill{height:26px;padding:0 11px;border-radius:13px;border:1px solid var(--border);color:var(--mute)}
+.pill:hover{color:var(--ink)}.pill.on{background:oklch(.95 0 0);border-color:transparent;color:var(--ink);font-weight:500}
+.pill span{margin-left:5px;color:var(--faint);font-weight:400}
+.sp{flex:1}
+.ico{width:26px;height:26px;display:grid;place-items:center;border:1px solid var(--border);border-radius:13px;color:var(--mute)}
+.ico:hover{color:var(--ink);background:var(--wash)}.ico svg{width:14px;height:14px}
+.search{height:26px;width:200px;border:1px solid var(--border);border-radius:13px;padding:0 11px;font:inherit;outline:none}
+.btn{height:28px;padding:0 11px;border-radius:7px;border:1px solid var(--border);background:#fff;font-weight:500;white-space:nowrap}
+.btn:hover{background:var(--wash)}
+.btn.p{background:var(--blue);border-color:var(--blue);color:#fff}.btn.p:hover{background:var(--blue-h)}
+.btn.w{width:100%;height:34px}
+.dots{width:28px;height:28px;border-radius:7px;display:inline-grid;place-items:center;color:var(--mute)}
+.dots:hover{background:oklch(.95 0 0);color:var(--ink)}
+.tag{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:5px;font-size:12px;white-space:nowrap}
+.tag:before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor}
+.tag.blue{background:oklch(.95 .025 252);color:oklch(.5 .16 252)}
+.tag.amber{background:oklch(.96 .035 80);color:oklch(.53 .11 65)}
+.tag.red{background:oklch(.955 .025 25);color:oklch(.53 .2 27)}
+.tag.green{background:oklch(.955 .035 155);color:oklch(.47 .11 155)}
+.tag.grey{background:oklch(.96 0 0);color:var(--mute)}
+
+/* figures */
+.figs{display:grid;grid-template-columns:repeat(4,1fr);padding:20px 20px 22px}
+.fig dt{color:var(--mute)}.fig dd{font-size:22px;line-height:30px;font-weight:600;letter-spacing:-.02em;margin-top:2px}
+.fig small{display:block;font-size:12px;line-height:18px;color:var(--mute)}
+
+/* tables */
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+th{height:32px;padding:0 10px;font-size:12px;font-weight:400;color:var(--mute);text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+td{height:42px;padding:0 10px;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+th.r,td.r{text-align:right}
+th:first-child,td:first-child{padding-left:20px}th:last-child,td:last-child{padding-right:14px}
+tr.go{cursor:pointer}tr.go:hover td{background:var(--wash)}
+tr.g td{height:34px;background:oklch(.978 .001 286);font-weight:500}
+tr.g td>*{vertical-align:middle}
+tr.g i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:9px}
+tr.g span{color:var(--mute);font-weight:400;margin-left:6px}
+td .c{color:var(--mute);margin-left:8px}td .c.red{color:var(--red)}td:has(.dots){overflow:visible;text-overflow:clip;padding-left:0}
+.foot{padding:14px 20px 30px;color:var(--mute);font-size:12px}
+.empty{padding:70px 20px;text-align:center;color:var(--mute)}.empty b{display:block;color:var(--ink);font-weight:500}
+
+/* split pages: review + invoice */
+.split{display:grid;grid-template-columns:minmax(0,1fr) 320px;min-height:100%}
+.main{padding:28px 32px 60px;min-width:0}
+.rail{border-left:1px solid var(--line);padding:28px 24px}
+.rail>div{position:sticky;top:28px}
+.title{display:flex;align-items:center;gap:10px}.title h1{font-size:20px;line-height:28px;font-weight:600;letter-spacing:-.015em}
+.sub{color:var(--mute);margin-top:2px}
+.big{font-size:32px;line-height:40px;font-weight:600;letter-spacing:-.03em;margin:2px 0 18px}
+.calc{border-top:1px solid var(--line);padding:10px 0;margin:0}
+.calc div{display:flex;justify-content:space-between;gap:16px;padding:4px 0}
+.calc dt{color:var(--mute)}
+.calc .tot{font-weight:500}.calc .tot dt{color:var(--ink)}
+.rail .hint{color:var(--mute);font-size:12px;line-height:18px;margin-top:10px}
+.stack{display:grid;gap:8px;margin-top:8px}
+.row{display:flex;gap:8px;align-items:center}.row .btn{flex:1}
+.sec{margin-top:26px}.sec h3{font-size:12px;font-weight:500;color:var(--mute);margin-bottom:6px}
+.link{display:flex;align-items:center;gap:8px;width:calc(100% + 16px);margin:0 -8px;height:30px;padding:0 8px;border-radius:7px;text-align:left}
+.link:hover{background:var(--wash)}.link svg{width:15px;height:15px;color:var(--mute)}.link span{margin-left:auto;color:var(--mute);font-size:12px}
+.tl{list-style:none;margin:0;padding:0}.tl li{display:flex;justify-content:space-between;padding:4px 0}.tl li span{color:var(--mute)}
+.ent{margin-top:22px;border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.ent td,.ent th{padding-left:14px!important}.ent td{height:36px}.ent tr:last-child td{border-bottom:0}
+.ent td:last-child{overflow:visible}
+.mv{color:var(--mute);opacity:0;font-size:12px}tr:hover .mv,.mv:focus-visible{opacity:1}.mv:hover{color:var(--ink)}
+.moved td{color:var(--mute)}.moved .mv{opacity:1}
+.tools{display:flex;align-items:center;gap:6px;margin-top:20px}.tools+.ent{margin-top:10px}
+
+/* invoice document */
+.doc{border:1px solid var(--border);border-radius:10px;padding:36px 40px;max-width:760px;margin:0 auto}
+.doc header{display:flex;justify-content:space-between;align-items:flex-start}
+.doc header b{font-size:20px;line-height:28px;font-weight:600}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:32px;margin:28px 0}
+.cols h4{margin:0 0 4px;font-size:12px;font-weight:400;color:var(--mute)}
+.doc th:first-child,.doc td:first-child{padding-left:0}.doc th:last-child,.doc td:last-child{padding-right:0}
+.sum{margin:14px 0 0 auto;width:240px}.sum div{display:flex;justify-content:space-between;padding:4px 0}.sum .t{font-weight:600;font-size:15px;border-top:1px solid var(--line);margin-top:4px;padding-top:10px}
+
+/* project */
+.ph{padding:14px 20px 0}.ph h1{font-size:15px;font-weight:600;display:inline-block;margin-right:10px}
+.tabs{display:flex;gap:6px;padding:12px 20px;border-bottom:1px solid var(--line)}
+.pj{display:grid;grid-template-columns:minmax(0,1fr) 270px;min-height:calc(100% - 104px)}
+.pj aside{border-left:1px solid var(--line);padding:20px}
+.pj aside h3{font-size:12px;font-weight:500;color:var(--mute);margin-bottom:8px}
+.pj aside section+section{margin-top:22px;padding-top:20px;border-top:1px solid var(--line)}
+.facts{display:grid;grid-template-columns:repeat(4,1fr);padding:20px}
+.meter{height:4px;border-radius:2px;background:oklch(.94 0 0);overflow:hidden;margin-top:8px;max-width:180px}.meter i{display:block;height:100%;background:var(--ink)}
+.h2{font-size:14px;font-weight:600;padding:6px 20px 8px}
+.pnav{display:flex;align-items:center;gap:4px;padding:18px 20px 0 14px}.pnav h2{font-size:18px;font-weight:600;letter-spacing:-.015em;margin:0 8px 0 4px}
+
+/* overlay */
+.menu{position:fixed;z-index:20;min-width:190px;background:#fff;border:1px solid var(--border);border-radius:9px;padding:4px;box-shadow:0 8px 24px rgb(0 0 0/.09)}
+.menu button{display:block;width:100%;height:30px;padding:0 9px;border-radius:6px;text-align:left}.menu button:hover{background:var(--wash)}
+.toast{position:fixed;right:24px;bottom:24px;z-index:30;display:flex;gap:16px;align-items:center;background:#fff;border:1px solid var(--border);border-radius:10px;padding:10px 12px 10px 16px;box-shadow:0 8px 24px rgb(0 0 0/.1)}
+@media(max-width:1000px){.shell{grid-template-columns:minmax(0,1fr)}.side{display:none}.panel{margin:0;border:0;border-radius:0}.split,.pj{grid-template-columns:minmax(0,1fr)}.rail,.pj aside{border-left:0;border-top:1px solid var(--line)}.main{padding:20px}.figs,.facts{grid-template-columns:1fr 1fr;gap:16px}.body{overflow-x:auto}.hide{display:none}}
+@media(prefers-reduced-motion:no-preference){.toast{animation:in .18s ease-out}@keyframes in{from{opacity:0;transform:translateY(6px)}}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <nav class="side" id="side"></nav>
+  <main class="panel"><div class="top" id="top"></div><div class="body" id="body"></div></main>
+</div>
+<div id="over"></div>
+<script>
+/* Amounts are the dev demo data; client names are stand-ins. Every rule shown exists in the
+   backend today, except the automatic close of months with nothing to invoice. */
+const I={
+ inbox:'<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/>',
+ grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+ target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/>',check:'<rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
+ users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 20a6.5 6.5 0 0 0-2-4.7"/>',
+ box:'<path d="M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/>',cal:'<rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+ bill:'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9.5 8h5M9.5 12h5"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+ search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',filter:'<path d="M4 6h16M7 12h10M10 18h4"/>',
+ dots:'<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',down:'<path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 20h14"/>',file:'<path d="M6 3h8l4 4v14H6zM14 3v4h4"/>',
+ l:'<path d="m15 18-6-6 6-6"/>',rr:'<path d="m9 18 6-6-6-6"/>'};
+const ic=n=>`<svg viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+const $=n=>'$'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const hm=m=>`${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}`;
+const cents=n=>Math.round(n*100)/100;
+
+const P={
+ ongoing:{n:'Ongoing',c:'Pragmatico',t:'Time & materials',rate:100,cat:'Development',task:'Shop maintenance',
+  q:[['Apr 2026','April 2026',630],['May 2026','May 2026',375],['Jul 2026','July 2026',270],['Aug 2026','August 2026',240]]},
+ growth:{n:'Growth retainer',c:'Halden Studio',t:'Retainer, 3-month rollover',rate:120,inc:1440,cat:'Development',task:'Cycle work',
+  q:[['Feb – Apr 2026','February – April 2026',1860]]},
+ arlow:{n:'Arlow monthly retainer',c:'Arlow',t:'Monthly retainer',rate:80,inc:600,cat:'Development',task:'Website updates',
+  q:[['May 2026','May 2026',840],['Jun 2026','June 2026',1240]]},
+ shop:{n:'Shopify support',c:'Northwind Coffee',t:'Time & materials',q:[]},
+ seo:{n:'SEO retainer',c:'Fjord Outdoor',t:'Retainer, 3-month rollover',q:[]},
+ web:{n:'Website redesign',c:'Lumen Dental',t:'Fixed fee',q:[]},
+ sup:{n:'Support retainer',c:'Brightside',t:'Monthly retainer',q:[]}};
+const price=(p,min)=>cents(p.inc?Math.max(0,min-p.inc)/60*p.rate:min/60*p.rate);
+const INV=[
+ {id:1,no:'INV-002',p:'shop',per:'Apr 2026',st:'past',iss:'Oct 25',due:'Nov 24',amt:1550,min:660,lines:[['Hourly engagement',540,150,1350],['Internal QA',120,100,200]]},
+ {id:2,p:'web',per:'Fixed fee',st:'draft',amt:5000,lines:[['Website redesign',null,null,5000]]},
+ {id:3,p:'seo',per:'Feb – Apr 2026',st:'draft',amt:1560,min:2220,lines:[['Overage, 13:00 over 24:00 included',780,120,1560]]},
+ {id:4,p:'sup',per:'Apr 2026',st:'draft',amt:400,min:720,lines:[['Overage, 4:00 over 8:00 included',240,100,400]]},
+ {id:5,no:'INV-001',p:'sup',per:'Apr 2026',st:'void',iss:'Oct 17',due:'Nov 16',amt:400,min:720,lines:[['Overage, 4:00 over 8:00 included',240,100,400]]}];
+const ST={past:['Past due','red'],draft:['Draft','amber'],inv:['Invoiced','green'],paid:['Paid','green'],void:['Void','grey'],ready:['Ready to invoice','blue'],prog:['In progress','grey'],closed:['Closed','green']};
+const tag=s=>`<span class="tag ${ST[s][1]}">${ST[s][0]}</span>`;
+let nextNo=3,search='',invF='all',moved={};
+const who=p=>`<span class="b">${P[p].n}</span><span class="c">${P[p].c}</span>`;
+const inv=id=>INV.find(i=>i.id==id);
+const ready=()=>Object.entries(P).filter(([,p])=>p.q.length).map(([k])=>k);
+const by=s=>INV.filter(i=>i.st===s);
+const sum=a=>a.reduce((x,y)=>x+y,0);
+const todo=()=>by('past').length+ready().length+by('draft').length;
+const match=p=>(P[p].n+P[p].c).toLowerCase().includes(search.toLowerCase());
+const go=h=>{location.hash=h};
+const act=(a,label,cls='')=>`<button class="btn ${cls}" data-a="${a}">${label}</button>`;
+const more=a=>`<button class="dots" data-menu="${a}" aria-label="More actions">${ic('dots')}</button>`;
+
+/* time entries per open period */
+const cache={};
+function entries(k){
+  const p=P[k],q=p.q[0];if(!q)return[];const id=k+q[0];if(cache[id])return cache[id];
+  const out=[];let left=q[2],i=0;const mon=k==='growth'?['Feb','Mar','Apr']:[q[0].slice(0,3)];
+  const step=k==='growth'?60:150;
+  if(k==='growth'){mon.forEach((m,mi)=>{for(let d=0;d<10;d++)out.push({id:i++,d:`${m} ${3+d*2}`,m:mi===0&&d===0?120:60,note:mi===0&&d<2?'Theme cleanup and QA':''})})}
+  else while(left>0){const x=Math.min(step,left);out.push({id:i,d:`${mon[0]} ${4+i*3}`,m:x,note:['Product page fixes','Checkout bug, second round','Menu and footer updates','','Image compression'][i%5]});left-=x;i++}
+  return cache[id]=out}
+
+function hub(tab){
+  const rd=ready().filter(match),pd=by('past').filter(i=>match(i.p)),dr=by('draft').filter(i=>match(i.p));
+  const all=ready().flatMap(k=>P[k].q.map(q=>price(P[k],q[2])));
+  const out=[...by('past'),...by('inv')];
+  const bar=`<div class="bar"><button class="pill ${tab=='todo'?'on':''}" data-go="billing">To do<span>${todo()}</span></button><button class="pill ${tab=='inv'?'on':''}" data-go="invoices">Invoices<span>${INV.length}</span></button><div class="sp"></div><input class="search" id="q" placeholder="Search project or client" value="${search}" aria-label="Search project or client"><button class="ico" aria-label="Filter">${ic('filter')}</button></div>`;
+  const grp=(c,l,n)=>`<tr class="g"><td colspan="5"><i style="background:${c}"></i>${l}<span>${n}</span></td></tr>`;
+  let b;
+  if(tab=='todo'){
+    const rows=(pd.length?grp('var(--red)','Past due',pd.length)+pd.map(i=>`<tr class="go" data-go="invoice/${i.id}"><td>${who(i.p)}</td><td>${i.per}<span class="c red">30 days late</span></td><td class="m">${hm(i.min)}</td><td class="r b">${$(i.amt)}</td><td class="r">${act('paid:'+i.id,'Mark as paid')}</td></tr>`).join(''):'')
+    +(rd.length?grp('var(--blue)','Ready to invoice',rd.length)+rd.map(k=>{const p=P[k],q=p.q[0];return`<tr class="go" data-go="review/${k}"><td>${who(k)}</td><td>${q[0]}${p.q.length>1?`<span class="c">+${p.q.length-1} more</span>`:''}</td><td class="m">${p.inc?`${hm(q[2])} of ${hm(p.inc)}`:hm(q[2])}</td><td class="r b">${$(price(p,q[2]))}</td><td class="r">${act('go:review/'+k,'Review')}</td></tr>`}).join(''):'')
+    +(dr.length?grp('oklch(.75 .14 75)','Drafts',dr.length)+dr.map(i=>`<tr class="go" data-go="invoice/${i.id}"><td>${who(i.p)}</td><td>${i.per}</td><td class="m">${i.min?hm(i.min):'—'}</td><td class="r b">${$(i.amt)}</td><td class="r">${act('go:invoice/'+i.id,'Open draft')}</td></tr>`).join(''):'');
+    b=`<dl class="figs">
+     <div class="fig"><dt>Ready to invoice</dt><dd>${$(sum(all))}</dd><small>${all.length} periods in ${ready().length} projects</small></div>
+     <div class="fig"><dt>Drafts</dt><dd>${$(sum(by('draft').map(i=>i.amt)))}</dd><small>${by('draft').length} to issue</small></div>
+     <div class="fig"><dt>Awaiting payment</dt><dd>${$(sum(out.map(i=>i.amt)))}</dd><small class="${by('past').length?'red':''}">${by('past').length?$(sum(by('past').map(i=>i.amt)))+' past due':'Nothing past due'}</small></div>
+     <div class="fig"><dt>Paid in December</dt><dd>${$(sum(by('paid').map(i=>i.amt)))}</dd><small>${by('paid').length} invoice${by('paid').length==1?'':'s'}</small></div></dl>`
+     +(rows?`<table><colgroup><col><col style="width:210px"><col style="width:150px"><col style="width:120px"><col style="width:140px"></colgroup><thead><tr><th>Project</th><th>Period</th><th>Hours</th><th class="r">Amount</th><th></th></tr></thead><tbody>${rows}</tbody></table>`:`<div class="empty"><b>${search?'No matching project':'All caught up'}</b>${search?'Try another name.':'December 2026 is ready to review from January 1.'}</div>`)
+     +`<div class="foot">Months with nothing to invoice close automatically on the 5th of the next month.</div>`;
+  }else{
+    const F={all:'All',draft:'Draft',open:'Awaiting payment',paid:'Paid',void:'Void'};
+    const ok=(i,f)=>f=='all'||i.st==f||(f=='open'&&(i.st=='past'||i.st=='inv'));
+    const L=INV.filter(i=>ok(i,invF)&&match(i.p));
+    b=`<div class="bar" style="border:0;height:48px">${Object.entries(F).map(([k,l])=>`<button class="pill ${invF==k?'on':''}" data-f="${k}">${l}<span>${INV.filter(i=>ok(i,k)).length}</span></button>`).join('')}</div>`
+    +(L.length?`<table><colgroup><col style="width:110px"><col><col style="width:150px"><col style="width:90px"><col style="width:90px"><col style="width:120px"><col style="width:120px"><col style="width:58px"></colgroup><thead><tr><th>Invoice</th><th>Project</th><th>Period</th><th>Issued</th><th>Due</th><th>Status</th><th class="r">Amount</th><th></th></tr></thead><tbody>${L.map(i=>`<tr class="go" data-go="invoice/${i.id}"><td class="${i.no?'':'m'}">${i.no||'Draft'}</td><td>${who(i.p)}</td><td>${i.per}</td><td class="m">${i.iss||'—'}</td><td class="${i.st=='past'?'red':'m'}">${i.due||'—'}</td><td>${tag(i.st)}</td><td class="r b">${$(i.amt)}</td><td class="r">${more('inv:'+i.id)}</td></tr>`).join('')}</tbody></table>`:`<div class="empty"><b>No invoices here</b>Choose another status.</div>`);
+  }
+  return[`<span class="b">Billing</span>`,bar+b]}
+
+function review(k){
+  const p=P[k],q=p.q[0];if(!q)return go('billing'),['',''];
+  const E=entries(k),mv=moved[k+q[0]]||=new Set();
+  const on=E.filter(e=>!mv.has(e.id)),off=E.filter(e=>mv.has(e.id)),min=sum(on.map(e=>e.m)),amt=price(p,min),over=p.inc?Math.max(0,min-p.inc):0;
+  const nn=on.filter(e=>!e.note).length;
+  const tr=(e,o)=>`<tr class="${o?'moved':''}"><td>${e.d}</td><td>${e.note||'<span class="f">No note</span>'}</td><td class="m hide">Adam Toth</td><td class="r"><button class="mv" data-a="${o?'back':'move'}:${k}:${e.id}">${o?'Bring back':'Move to next period'}</button></td><td class="r">${hm(e.m)}</td></tr>`;
+  const tb=(h,l,a,o)=>`<div class="ent"><table><colgroup><col style="width:90px"><col><col class="hide" style="width:120px"><col style="width:150px"><col style="width:80px"></colgroup><tbody><tr class="g"><td colspan="4">${h}<span>${l}</span></td><td class="r">${hm(sum(a.map(e=>e.m)))}</td></tr>${a.map(e=>tr(e,o)).join('')}</tbody></table></div>`;
+  const mo=k=='growth'?`<div class="sec"><h3>By month</h3><ul class="tl">${['Feb','Mar','Apr'].map((m,i)=>`<li><span>${['February','March','April'][i]}</span>${hm(sum(on.filter(e=>e.d.startsWith(m)).map(e=>e.m)))} of 8:00</li>`).join('')}</ul></div>`:'';
+  const nx=p.q.length>1?`<div class="sec"><h3>Next in this project</h3><ul class="tl">${p.q.slice(1).map(x=>`<li><span>${x[1]}</span>${$(price(p,x[2]))}</li>`).join('')}</ul></div>`:'';
+  return[crumb(['Billing','billing'],p.n),`<div class="split"><div class="main"><div class="title"><h1>${q[1]}</h1>${tag('ready')}</div><p class="sub">${p.n}, ${p.c}. ${p.t}.</p>
+   <div class="tools"><span class="m">${on.length} entries${nn?`, ${nn} without a note`:''}</span><div class="sp"></div>${act('noop','Add time')}</div>
+   ${tb(p.task,p.cat,on,0)}${off.length?tb('Moved to next period','not on this invoice',off,1):''}</div>
+   <div class="rail"><div><p class="m">Invoice total</p><p class="big">${$(amt)}</p>
+   <dl class="calc">${p.inc?`<div><dt>Logged</dt><dd>${hm(min)}</dd></div><div><dt>Included</dt><dd>${hm(p.inc)}</dd></div><div class="tot"><dt>Overage</dt><dd>${hm(over)} at ${$(p.rate)}/h</dd></div>`:`<div><dt>Logged</dt><dd>${hm(min)}</dd></div><div class="tot"><dt>Rate</dt><dd>${$(p.rate)}/h</dd></div>`}</dl>
+   ${act((amt?'draft:':'close:')+k,amt?'Create draft invoice':'Close without invoice','p w')}
+   <p class="hint">${amt?'These entries lock when the draft is created. Nothing is sent to the client.':'Within budget, so there is nothing to invoice.'}</p>${mo}${nx}
+   <div class="sec"><h3>Files</h3><button class="link">${ic('file')}Monthly report<span>PDF</span></button><button class="link">${ic('down')}Worksheet<span>CSV</span></button></div></div></div></div>`]}
+
+function invoice(id){
+  const i=inv(id);if(!i)return go('invoices'),['',''];const p=P[i.p],hrs=i.lines.some(l=>l[1]);
+  const prim=i.st=='draft'?act('issue:'+id,'Issue invoice','p w'):(i.st=='inv'||i.st=='past')?act('paid:'+id,'Mark as paid','p w'):'';
+  return[crumb(['Billing','billing'],['Invoices','invoices'],i.no||'Draft'),`<div class="split"><div class="main"><div class="doc"><header><div><b>${i.st=='draft'?'Draft invoice':'Invoice '+i.no}</b><p class="m">${i.per=='Fixed fee'?p.n:p.n+', '+i.per}</p></div><div class="r m">${i.iss?`Issued ${i.iss}, 2026<br>Due ${i.due}, 2026`:'Numbered and dated<br>when issued'}</div></header>
+   <div class="cols"><div><h4>From</h4><span class="b">Konverted Web Agency Kft</span><br><span class="m">Jászberény, Hungary</span></div><div><h4>To</h4><span class="b">${p.c}</span><br><span class="m">100 Test Street, Brooklyn 11201, US</span></div></div>
+   <table><colgroup><col>${hrs?'<col style="width:80px"><col style="width:100px">':''}<col style="width:120px"></colgroup><thead><tr><th>Description</th>${hrs?'<th class="r">Hours</th><th class="r">Rate</th>':''}<th class="r">Amount</th></tr></thead><tbody>${i.lines.map(l=>`<tr><td>${l[0]}</td>${hrs?`<td class="r">${hm(l[1])}</td><td class="r">${$(l[2])}</td>`:''}<td class="r">${$(l[3])}</td></tr>`).join('')}</tbody></table>
+   <div class="sum"><div><span class="m">Subtotal</span>${$(i.amt)}</div><div class="t"><span>Total</span>${$(i.amt)}</div></div></div></div>
+   <div class="rail"><div><div class="row" style="justify-content:space-between">${tag(i.st)}${more('inv:'+id)}</div><p class="big" style="margin-top:8px">${$(i.amt)}</p>
+   <div class="stack">${prim}<div class="row">${act('noop','Download PDF')}</div></div>
+   ${i.st=='draft'?`<p class="hint">Issuing assigns the next number, INV-00${nextNo}, and sets the due date 30 days out.</p>`:''}
+   <div class="sec"><h3>Details</h3><ul class="tl"><li><span>Project</span><button class="b" data-go="${i.p=='arlow'?'project':'invoice/'+id}">${p.n}</button></li><li><span>Period</span>${i.per}</li><li><span>Issued</span>${i.iss||'—'}</li><li><span>Due</span><b class="${i.st=='past'?'red':''}" style="font-weight:400">${i.due?i.due+(i.st=='past'?', 30 days late':''):'—'}</b></li>${i.paid?`<li><span>Paid</span>${i.paid}</li>`:''}</ul></div>
+   <div class="sec"><h3>Files</h3><button class="link">${ic('down')}Worksheet<span>CSV</span></button></div></div></div></div>`]}
+
+function phead(tab){return`<div class="ph"><h1>Arlow monthly retainer</h1><span class="m">Arlow, 10:00 per month, USD</span></div><div class="tabs">${[['Overview','overview'],['Tasks'],['Time'],['Billing','project'],['Settings']].map(([l,h])=>`<button class="pill ${tab==l?'on':''}" ${h?`data-go="${h}"`:''}>${l}</button>`).join('')}</div>`}
+const props=`<section><h3>Retainer</h3><ul class="tl"><li><span>Included</span>10:00 / month</li><li><span>Fee</span>$1,000.00 / month</li><li><span>Overage rate</span>$80.00 / h</li><li><span>Rollover</span>Off</li></ul></section>`;
+function rows(){
+  const q=P.arlow.q.map(x=>x[0]),my=per=>INV.find(i=>i.p=='arlow'&&i.per==per&&i.st!='void');
+  const M=[['December 2026',0,'prog'],['November 2026',0],['October 2026',240],['September 2026',0],['August 2026',60],['July 2026',45],['June 2026',1240,'Jun 2026'],['May 2026',840,'May 2026'],['April 2026',525,'ok'],['March 2026',0,'ok'],['February 2026',0,'ok'],['January 2026',0,'ok']];
+  return M.map(([l,m,s])=>{let st,amt='—',a='',g='',mu='';
+    if(s=='prog'){st=tag('prog')}
+    else if(s=='ok'||(!s&&!q.length)){st=tag('closed')}
+    else if(!s){st=`<span class="m">Closes after ${q.includes('Jun 2026')?'June':'May'}</span>`}
+    else{const v=my(s),i=q.indexOf(s);amt=`<span class="b">${$(price(P.arlow,m))}</span>`;
+      if(v){st=tag(v.st);g=`invoice/${v.id}`;a=act('go:'+g,v.st=='draft'?'Open draft':'Open invoice')}
+      else if(i==0){st=tag('ready');g='review/arlow';a=act('go:'+g,'Review','p')}
+      else if(i>0){st='<span class="m">After May 2026</span>'}else st=tag('closed')}
+    return`<tr class="${g?'go':''}" ${g?`data-go="${g}"`:''}><td class="b">${l}</td><td>${st}</td><td class="r ${m?'':'m'}">${hm(m)} <span class="m">of 10:00</span></td><td class="r">${amt}</td><td class="r">${a}</td><td class="r">${more('per')}</td></tr>`}).join('')}
+function project(){
+  const p=P.arlow,un=sum(p.q.map(x=>price(p,x[2]))),I=INV.filter(i=>i.p=='arlow');
+  return[crumb(['Projects','project'],p.n),phead('Billing')+`<div class="pj"><div><dl class="facts">
+   <div class="fig"><dt>Ready to invoice</dt><dd>${$(un)}</dd><small>${p.q.length} month${p.q.length==1?'':'s'} over budget</small></div>
+   <div class="fig"><dt>Drafts</dt><dd>${$(sum(I.filter(i=>i.st=='draft').map(i=>i.amt)))}</dd></div>
+   <div class="fig"><dt>Awaiting payment</dt><dd>${$(sum(I.filter(i=>i.st=='inv').map(i=>i.amt)))}</dd></div>
+   <div class="fig"><dt>Paid in 2026</dt><dd>${$(sum(I.filter(i=>i.st=='paid').map(i=>i.amt)))}</dd></div></dl>
+   <table><colgroup><col><col style="width:150px"><col style="width:130px"><col style="width:110px"><col style="width:126px"><col style="width:50px"></colgroup><thead><tr><th>Month</th><th>Status</th><th class="r">Hours</th><th class="r">Overage</th><th></th><th></th></tr></thead><tbody>${rows()}</tbody></table><div class="foot">Months within budget close automatically on the 5th of the next month.</div></div><aside>${props}</aside></div>`]}
+function overview(){
+  const p=P.arlow,q=p.q[0];
+  const T=[['Inbox',['Test campaign page','Old retainer task from January','Slice 8 draw demo']],['Next up',['Newsletter signup form']]];
+  return[crumb(['Projects','project'],p.n),phead('Overview')+`<div class="pj"><div><div class="pnav"><button class="dots" aria-label="Previous month">${ic('l')}</button><button class="dots" aria-label="Next month" disabled style="opacity:.35">${ic('rr')}</button><h2>December 2026</h2><span class="m">8 days left</span></div>
+   <dl class="facts"><div class="fig"><dt>Billable time</dt><dd>0:00</dd><small>of 10:00 included</small><div class="meter"><i style="width:0%"></i></div></div><div class="fig"><dt>Overage</dt><dd>$0.00</dd><small>Within budget</small></div><div class="fig"><dt>Revenue</dt><dd>$1,000.00</dd><small>Monthly fee</small></div><div class="fig"><dt>Profit</dt><dd>$1,000.00</dd><small>100% margin</small></div></dl>
+   <div class="h2">Work in December</div><table><colgroup><col><col style="width:140px"><col style="width:90px"></colgroup><thead><tr><th>Task</th><th>Assignee</th><th class="r">Time</th></tr></thead><tbody>${T.map(([g,t])=>`<tr class="g"><td colspan="3"><i style="border:1.5px solid var(--faint)"></i>${g}<span>${t.length}</span></td></tr>`+t.map(x=>`<tr class="go"><td>${x}</td><td class="m">Adam</td><td class="r m">0:00</td></tr>`).join('')).join('')}</tbody></table></div>
+   <aside><section><h3>Billing</h3>${q?`<p class="b">${q[1]} is ready to invoice</p><p class="m">${$(price(p,q[2]))} overage${p.q.length>1?`, ${p.q.length-1} more month after it`:''}</p><div style="margin-top:10px">${act('go:review/arlow','Review')}</div>`:`<p class="b">Nothing to invoice</p><p class="m">December closes automatically on January 5.</p>`}</section>${props}<section><h3>Files for December</h3><button class="link">${ic('file')}Monthly report<span>PDF</span></button><button class="link">${ic('down')}Worksheet<span>CSV</span></button></section></aside></div>`]}
+
+const crumb=(...a)=>a.map(x=>Array.isArray(x)?`<button class="m" data-go="${x[1]}">${x[0]}</button>`:`<span class="b">${x}</span>`).join('<span class="sep">/</span>');
+function side(on){
+  const n=(i,l,h,e)=>`<button class="nav ${on==l?'on':''}" ${h?`data-go="${h}"`:''}>${ic(i)}${l}${e?`<em>${e}</em>`:''}</button>`;
+  return`<div class="org"><i></i><div><b>Konverted Web Agency</b><span>Organization</span></div></div>${n('inbox','Inbox')}<h6>Overview</h6>${n('grid','Dashboard')}<h6>Work</h6>${n('target','My Tasks')}${n('check','Tasks')}<h6>Manage</h6>${n('users','Clients')}${n('box','Projects','project')}<h6>Insights</h6>${n('cal','Workday')}${n('cal','Planner')}<h6>Finance</h6>${n('bill','Billing','billing',todo())}${n('clock','My Time')}`}
+function render(keep){
+  const[h,a]=(location.hash.slice(1)||'billing').split('/');
+  const s={billing:()=>hub('todo'),invoices:()=>hub('inv'),review:()=>review(P[a]?a:'ongoing'),invoice:()=>invoice(a),project,overview}[h]||(()=>hub('todo'));
+  const[t,b]=s()||[];if(!b)return;const B=document.getElementById('body'),y=B.scrollTop;
+  document.getElementById('top').innerHTML=t;B.innerHTML=b;B.scrollTop=keep?y:0;
+  document.getElementById('side').innerHTML=side(h=='project'||h=='overview'?'Projects':'Billing');closeMenu()}
+const over=document.getElementById('over');let tt;
+const closeMenu=()=>over.querySelector('.menu')?.remove();
+function toast(m,l,h){over.querySelector('.toast')?.remove();const d=document.createElement('div');d.className='toast';d.setAttribute('role','status');d.innerHTML=m+(l?`<button class="btn" data-go="${h}">${l}</button>`:'');over.append(d);clearTimeout(tt);tt=setTimeout(()=>d.remove(),6000)}
+function menu(el){
+  closeMenu();const[k,id]=el.dataset.menu.split(':');let it=[['View entries','noop'],['Download worksheet','noop']];
+  if(k=='inv'){const s=inv(id).st;it=[['Download PDF','noop'],['Download worksheet','noop'],...(s=='draft'?[[inv(id).no?'Void invoice…':'Delete draft',(inv(id).no?'void:':'del:')+id]]:s=='inv'||s=='past'?[['Revert to draft','revert:'+id],['Void invoice…','void:'+id]]:s=='paid'?[['Mark as unpaid','unpaid:'+id]]:[])]}
+  const d=document.createElement('div'),r=el.getBoundingClientRect();d.className='menu';d.innerHTML=it.map(([l,a])=>`<button data-a="${a}">${l}</button>`).join('');over.append(d);d.style.top=Math.min(r.bottom+4,innerHeight-d.offsetHeight-8)+'px';d.style.left=Math.max(8,r.right-d.offsetWidth)+'px'}
+function run(a){
+  const[k,x,y]=a.split(':'),i=inv(x);
+  if(k=='go')return go(x);
+  if(k=='move'||k=='back'){moved[x+P[x].q[0][0]][k=='move'?'add':'delete'](+y);return render(1)}
+  if(k=='draft'){const p=P[x],q=p.q[0],mv=moved[x+q[0]]||new Set(),min=sum(entries(x).filter(e=>!mv.has(e.id)).map(e=>e.m)),amt=price(p,min),n={id:Date.now(),p:x,per:q[0],st:'draft',amt,min,q,lines:[p.inc?[`Overage, ${hm(min-p.inc)} over ${hm(p.inc)} included`,min-p.inc,p.rate,amt]:[p.task,min,p.rate,amt]]};
+    INV.unshift(n);p.q.shift();const mvd=sum(entriesMoved(x,q,mv));if(p.q[0]&&mvd)p.q[0][2]+=mvd;go('invoice/'+n.id);const nx=p.q[0];return toast(`Draft created for ${q[0]}.`,nx?`Review ${nx[0]}`:'',nx?'review/'+x:'')}
+  if(k=='close'){P[x].q.shift();go('billing');return toast('Period closed without an invoice.')}
+  if(k=='issue'){i.st='inv';i.no||='INV-00'+nextNo++;i.iss='Dec 24';i.due='Jan 23';render();return toast(i.no+' issued.')}
+  if(k=='paid'){i.st='paid';i.paid='Dec 24';render(1);return toast(i.no+' marked as paid.')}
+  if(k=='unpaid'){i.st=i.due=='Nov 24'?'past':'inv';delete i.paid;return render(1)}
+  if(k=='revert'){i.st='draft';i.iss=i.due=undefined;render(1);return toast(i.no+' is a draft again and keeps its number.')}
+  if(k=='void'){if(confirm(`Void ${i.no}? Its period opens again so you can invoice it later.`)){i.st='void';if(i.q)P[i.p].q.unshift(i.q);render(1)}return}
+  if(k=='del'){INV.splice(INV.indexOf(i),1);if(i.q)P[i.p].q.unshift(i.q);location.hash.startsWith('#invoice/')?go('billing'):render(1);return toast('Draft deleted. Its time is open again.')}
+  closeMenu()}
+const entriesMoved=(k,q,mv)=>(cache[k+q[0]]||[]).filter(e=>mv.has(e.id)).map(e=>e.m);
+document.addEventListener('click',e=>{const el=e.target.closest('[data-a],[data-menu],[data-f],[data-go]');if(!el)return closeMenu();
+  if(el.dataset.a)return run(el.dataset.a);if(el.dataset.menu)return menu(el);if(el.dataset.f){invF=el.dataset.f;return render()}go(el.dataset.go)});
+document.addEventListener('input',e=>{if(e.target.id=='q'){search=e.target.value;const c=e.target.selectionStart;render(1);const q=document.getElementById('q');q.focus();q.setSelectionRange(c,c)}});
+document.addEventListener('keydown',e=>{if(e.key=='Escape')closeMenu()});
+addEventListener('hashchange',()=>render());render();
+</script>
+</body>
+</html>

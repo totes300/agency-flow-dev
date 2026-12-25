@@ -205,7 +205,7 @@ export function ProjectFormModal({ open, onOpenChange }: ProjectFormModalProps) 
         {step === 1 && (
           <>
             <FormModalHeader>
-              <FormModalTitle>New Project</FormModalTitle>
+              <FormModalTitle>New project</FormModalTitle>
               <FormModalDescription srOnly>
                 Add a new project to start tracking time and budgets.
               </FormModalDescription>

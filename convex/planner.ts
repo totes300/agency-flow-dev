@@ -17,6 +17,7 @@ import {
 } from "./lib/plannerMath";
 import { segmentCoversDate } from "./lib/todayPlan";
 import { getOrgSettings } from "./lib/orgHelpers";
+import { assertPerson } from "./lib/task_helpers";
 import { getDateInTimezone, ORG_TIMEZONE_FALLBACK } from "./lib/timer";
 
 /** Cap one weekGrid call well below Convex's 16k-doc read limit (mirrors
@@ -109,7 +110,7 @@ export const weekGrid = query({
     const rowUserById = new Map<string, PlannerUserRow["user"]>();
     linkedMemberships.forEach((m, i) => {
       const u = userDocs[i];
-      if (!u || u.deletedAt) return;
+      if (!u || u.deletedAt || u.isAgent) return;
       rowUserById.set(u._id.toString(), {
         _id: u._id,
         name: u.name,
@@ -385,6 +386,7 @@ async function assertOrgMember(
   if (!memberships.some((m) => m.orgId === orgId)) {
     throw new ConvexError("User is not a member of this organization");
   }
+  await assertPerson(ctx, userId);
 }
 
 const createSegmentArgs = {

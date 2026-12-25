@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { useConvexAuth, useMutation, useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
+import { PageHeader } from "@/components/page-header"
 import { Skeleton } from "@/components/ui/skeleton"
 import { toastError } from "@/lib/toast-helpers"
 import { ConnectedAppsList } from "./connected-apps-list"
@@ -10,9 +11,9 @@ import { ConnectHelp } from "./connect-help"
 
 function ListSkeleton() {
   return (
-    <div className="flex flex-col border-t border-border/60">
+    <div className="flex flex-col border-t border-border-subtle">
       {Array.from({ length: 2 }).map((_, i) => (
-        <div key={i} className="flex flex-col gap-1.5 border-b border-border/60 py-3">
+        <div key={i} className="flex flex-col gap-1.5 border-b border-border-subtle py-3">
           <Skeleton className="h-4 w-32" />
           <Skeleton className="h-3 w-56" />
         </div>
@@ -36,12 +37,10 @@ export function ConnectedAppsPage({ mcpUrl }: { mcpUrl: string | null }) {
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-10">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">Connected apps</h1>
-        <p className="text-sm text-muted-foreground">
-          AI apps that use Agency Flow as you in this workspace, through the MCP server.
-        </p>
-      </div>
+      <PageHeader
+        title="Connected apps"
+        description="AI apps that use Agency Flow as you in this workspace, through the MCP server."
+      />
 
       <section className="flex flex-col gap-3">
         {connections === undefined ? (
@@ -68,8 +67,8 @@ export function ConnectedAppsPage({ mcpUrl }: { mcpUrl: string | null }) {
         )}
       </section>
 
-      <section className="flex flex-col gap-3 border-t pt-8">
-        <h2 className="text-base font-semibold">How to connect</h2>
+      <section className="flex flex-col gap-3">
+        <h2 className="text-sm font-semibold">How to connect</h2>
         <ConnectHelp mcpUrl={mcpUrl} />
       </section>
     </div>

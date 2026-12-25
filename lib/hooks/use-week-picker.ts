@@ -75,6 +75,7 @@ export function parseIsoWeek(token: string): Date | null {
  *   Mar 30 – Apr 5, 2026           (cross-month)
  */
 export function formatRange(start: Date, end: Date): string {
+  if (isSameDay(start, end)) return format(start, "MMM d, yyyy")
   const sameMonth =
     start.getFullYear() === end.getFullYear() &&
     start.getMonth() === end.getMonth()

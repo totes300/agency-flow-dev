@@ -8,6 +8,7 @@ import {
   validateStringLength,
   type AuthContext,
 } from "./lib/auth";
+import { visibleProject } from "./lib/moneyVisibility";
 import { billingTypeValidator, retainerStatusValidator } from "./lib/validators";
 import { generateNextProjectCode, ensureUniqueProjectCode, normalizeProjectCode } from "./lib/helpers";
 import { rewriteProjectIdentifiers } from "./tasks/write";
@@ -62,7 +63,7 @@ export const list = query({
   // resolve `currency` from the client will fail type-checking instead of
   // silently shipping `undefined` to 14+ downstream consumers.
   handler: async (ctx, args): Promise<ResolvedProjectListItem[]> => {
-    const { orgId } = await getAuthContext(ctx);
+    const { orgId, isAdmin } = await getAuthContext(ctx);
 
     const [allProjects, clients] = await Promise.all([
       ctx.db.query("projects").withIndex("by_orgId", (q) => q.eq("orgId", orgId)).collect(),
@@ -89,7 +90,7 @@ export const list = query({
     return projects.map((p) => {
       const client = clientMap.get(p.clientId.toString());
       return {
-        ...p,
+        ...visibleProject({ isAdmin }, p),
         clientName: client?.name ?? "Unknown",
         clientPrefix: client?.prefix ?? "",
         clientUsePrefix: client?.usePrefix,
@@ -103,12 +104,12 @@ export const list = query({
 
 /**
  * A project of the caller's org with its client's name and currency (the
- * project page's read), or null. Shared by `get` below and MCP `fetch`
- * (which shows the billing terms to admins only).
+ * project page's read), or null. Shared by `get` below and MCP `fetch`.
+ * Prices are there for admins only (lib/moneyVisibility.ts).
  */
 export async function getProjectForAuth(
   ctx: QueryCtx,
-  auth: Pick<AuthContext, "orgId">,
+  auth: Pick<AuthContext, "orgId" | "isAdmin">,
   projectId: Id<"projects">,
 ): Promise<ResolvedProjectDetail | null> {
   const project = await ctx.db.get(projectId);
@@ -116,7 +117,7 @@ export async function getProjectForAuth(
 
   const client = await ctx.db.get(project.clientId);
   return {
-    ...project,
+    ...visibleProject(auth, project),
     clientName: client?.name ?? "Unknown",
     // Resolved currency — single source of truth is client.currency.
     currency: client?.currency ?? "USD",

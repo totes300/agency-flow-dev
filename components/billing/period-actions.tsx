@@ -1,61 +1,43 @@
 "use client"
 
-import { useCallback, useState, type ReactNode } from "react"
+import { useCallback, useState } from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
 import { useAction, useMutation } from "convex/react"
 import { toast } from "sonner"
-import {
-  ArchiveRestoreIcon,
-  EyeIcon,
-  FileSpreadsheetIcon,
-  Loader2Icon,
-  MoreHorizontalIcon,
-  Undo2Icon,
-  XIcon,
-} from "lucide-react"
+import { MoreHorizontalIcon } from "lucide-react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { PeriodInvoice, PeriodRow } from "@/convex/lib/billing/projectPeriods"
 import type { PrimaryAction, UndoAction } from "@/convex/lib/billing/periodState"
+import { MarkPaidDialog, SetRateDialog } from "@/components/billing/billing-dialogs"
+import { ConfirmDialog } from "@/components/confirm-dialog"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { ConfirmDialog } from "@/components/confirm-dialog"
 import { WorksheetMenuItem } from "@/components/worksheet/worksheet-menu-item"
-import { downloadCsv } from "@/lib/download"
-import { runExportWithToast } from "@/lib/worksheet-toast"
+import { formatMinor } from "@/lib/format"
 import { toastError } from "@/lib/toast-helpers"
-import { cn } from "@/lib/utils"
 
 /**
- * The period actions of docs/prd-project-billing-redesign.md §5.3 / §5.4 —
- * one implementation for the period card, the project Billing tab and the
- * Billing hub. Every action and undo item comes from the server row
- * (`periodState.ts`); this file only maps each kind to its one route or
- * mutation. Nothing here commits a close: Review & … opens the Close
- * workspace (D8, B1).
+ * What a person can do with a billing period or an invoice — one
+ * implementation for the hub, the project page, the review and the invoice.
+ * Which action a row offers comes from the server (`periodState.ts`); this
+ * file maps each kind to its route, dialog or mutation.
  */
-
-/** Where a period's links point. `from` is the path the invoice page's Back returns to (A9). */
-export type PeriodLinkContext = { projectId: Id<"projects">; from: string }
 
 export function closeWorkspaceHref(projectId: Id<"projects">, periodKey: string): string {
   return `/billing/close/${projectId}/${periodKey}`
 }
 
+/** `from` is the path the invoice page's Back returns to. */
 export function invoiceHref(invoiceId: Id<"invoices">, from: string): string {
   return `/invoices/${invoiceId}?from=${encodeURIComponent(from)}`
-}
-
-export function setRateHref(projectId: Id<"projects">): string {
-  return `/projects/${projectId}?tab=settings&section=retainer`
 }
 
 /** A monthly report path; a cycle reports on its latest started month. */
@@ -64,287 +46,241 @@ export function monthlyReportHref(projectId: Id<"projects">, row: Pick<PeriodRow
   return `/projects/${projectId}/reports/${month}`
 }
 
-type Target = { row: PeriodRow | null; invoice: PeriodInvoice | null; projectId: Id<"projects">; periodKey?: string }
+/** The thing an action works on. */
+export type ActionTarget = {
+  projectId: Id<"projects">
+  projectName: string
+  currency: string
+  /** Null for an invoice without a period (fixed fee), or when the list does not know it. */
+  period: { key: string; start?: string; label: string } | null
+  invoice: Pick<PeriodInvoice, "id" | "number" | "totalMinor"> | null
+}
 
-/**
- * Runs a period's primary action and undo items, and renders the confirm
- * dialogs they need (`dialogs`). Void always confirms (B8); deleting a draft
- * confirms too because it cannot be undone.
- */
-export function usePeriodActions(from: string) {
-  const router = useRouter()
+type Dialog = { kind: "mark_paid" | "set_rate" | "delete_draft" | "void_invoice"; target: ActionTarget }
+
+/** Dialogs and mutations behind the actions. Render `dialogs` once per view. */
+export function usePeriodActions() {
   const changeStatus = useMutation(api.invoices.changeInvoiceStatus)
   const deleteInvoice = useMutation(api.invoices.deleteInvoice)
   const reopenClose = useMutation(api.billingCloses.reopenClose)
-  const [pending, setPending] = useState<string | null>(null)
-  const [confirm, setConfirm] = useState<{
-    title: string
-    description: string
-    label: string
-    run: () => Promise<unknown>
-  } | null>(null)
+  const [dialog, setDialog] = useState<Dialog | null>(null)
+  const close = useCallback(() => setDialog(null), [])
 
-  const run = useCallback(async (key: string, fn: () => Promise<unknown>, success: string, failure: string) => {
-    setPending(key)
+  async function run(fn: () => Promise<unknown>, success: string, failure: string): Promise<boolean> {
     try {
       await fn()
       toast.success(success)
+      return true
     } catch (err) {
       toastError(err, failure)
-    } finally {
-      setPending(null)
+      return false
     }
-  }, [])
+  }
 
-  const primary = useCallback(
-    (target: Target, action: PrimaryAction) => {
-      if (action.blocked) return
-      const key = target.row?.key ?? target.periodKey
-      switch (action.kind) {
-        case "review_invoice":
-        case "review_close":
-          if (key) router.push(closeWorkspaceHref(target.projectId, key))
-          return
-        case "set_rate":
-          router.push(setRateHref(target.projectId))
-          return
-        case "open_draft":
-          if (target.invoice) router.push(invoiceHref(target.invoice.id, from))
-          return
-        case "mark_paid": {
-          const invoice = target.invoice
-          if (!invoice) return
-          void run(
-            `paid:${invoice.id}`,
-            () => changeStatus({ id: invoice.id, newStatus: "paid" }),
-            `${invoice.number ?? "Invoice"} marked as paid`,
-            "Failed to mark as paid",
-          )
-        }
+  function undo(target: ActionTarget, item: UndoAction) {
+    if (item.disabledReason) return
+    const { invoice, period } = target
+    const name = invoice?.number ?? "Invoice"
+    switch (item.kind) {
+      case "reopen_period": {
+        const start = period?.start
+        if (!start) return
+        return void run(
+          () => reopenClose({ projectId: target.projectId, periodStart: start }),
+          `${period.label} reopened`,
+          "Couldn't reopen the period",
+        )
       }
-    },
-    [changeStatus, from, router, run],
-  )
+      case "delete_draft":
+      case "void_invoice":
+        return setDialog({ kind: item.kind, target })
+      case "revert_to_draft":
+        if (!invoice) return
+        return void run(
+          () => changeStatus({ id: invoice.id, newStatus: "draft" }),
+          `${name} is a draft again`,
+          "Couldn't revert to draft",
+        )
+      case "mark_unpaid":
+        if (!invoice) return
+        return void run(
+          () => changeStatus({ id: invoice.id, newStatus: "invoiced" }),
+          `${name} marked as unpaid`,
+          "Couldn't mark as unpaid",
+        )
+    }
+  }
 
-  const undo = useCallback(
-    (target: Target, item: UndoAction) => {
-      if (item.disabledReason) return
-      const invoice = target.invoice
-      const name = invoice?.number ?? "this draft invoice"
-      switch (item.kind) {
-        case "reopen_period":
-          if (!target.row) return
-          return void run(
-            `reopen:${target.row.key}`,
-            () => reopenClose({ projectId: target.projectId, periodStart: target.row!.start }),
-            `${target.row.label} reopened`,
-            "Failed to reopen the period",
-          )
-        case "delete_draft":
-          if (!invoice) return
-          return setConfirm({
-            title: "Delete draft invoice?",
-            description: target.row
-              ? `The draft is deleted and ${target.row.label} reopens — its time can be billed again.`
-              : "The draft is deleted. Its amount can be invoiced again.",
-            label: "Delete draft",
-            run: () => deleteInvoice({ id: invoice.id }),
-          })
-        case "void_invoice":
-          if (!invoice) return
-          return setConfirm({
-            title: `Void ${name}?`,
-            description: target.row
-              ? "The invoice keeps its number and is marked void. The period reopens and its time can be billed again."
-              : "The invoice keeps its number and is marked void. Its amount can be invoiced again.",
-            label: "Void invoice",
-            run: () => changeStatus({ id: invoice.id, newStatus: "void" }),
-          })
-        case "revert_to_draft":
-          if (!invoice) return
-          return void run(
-            `revert:${invoice.id}`,
-            () => changeStatus({ id: invoice.id, newStatus: "draft" }),
-            `${name} is a draft again`,
-            "Failed to revert to draft",
-          )
-        case "mark_unpaid":
-          if (!invoice) return
-          return void run(
-            `unpaid:${invoice.id}`,
-            () => changeStatus({ id: invoice.id, newStatus: "invoiced" }),
-            `${name} marked as unpaid`,
-            "Failed to mark as unpaid",
-          )
-      }
-    },
-    [changeStatus, deleteInvoice, reopenClose, run],
-  )
+  async function release(target: ActionTarget, kind: "delete_draft" | "void_invoice") {
+    const { invoice } = target
+    close()
+    if (!invoice) return
+    if (kind === "delete_draft") {
+      await run(() => deleteInvoice({ id: invoice.id }), "Draft deleted", "Couldn't delete the draft")
+    } else {
+      await run(
+        () => changeStatus({ id: invoice.id, newStatus: "void" }),
+        `${invoice.number ?? "Invoice"} voided`,
+        "Couldn't void the invoice",
+      )
+    }
+  }
 
+  const target = dialog?.target
+  const again = target?.period ? `${target.period.label} opens again and its time can be billed again.` : "Its amount can be invoiced again."
   const dialogs = (
-    <ConfirmDialog
-      open={confirm !== null}
-      onOpenChange={(open) => {
-        if (!open) setConfirm(null)
-      }}
-      title={confirm?.title ?? ""}
-      description={confirm?.description ?? ""}
-      confirmLabel={confirm?.label}
-      variant="destructive"
-      onConfirm={() => {
-        const c = confirm
-        setConfirm(null)
-        if (c) void run(`confirm:${c.label}`, c.run, `${c.label === "Void invoice" ? "Invoice voided" : "Draft deleted"}`, `Failed to ${c.label.toLowerCase()}`)
-      }}
-    />
+    <>
+      {dialog?.kind === "mark_paid" && target?.invoice ? (
+        <MarkPaidDialog
+          invoiceId={target.invoice.id}
+          name={target.invoice.number ?? "invoice"}
+          amount={formatMinor(target.invoice.totalMinor, target.currency)}
+          onClose={close}
+        />
+      ) : null}
+      {dialog?.kind === "set_rate" && target ? (
+        <SetRateDialog projectId={target.projectId} projectName={target.projectName} currency={target.currency} onClose={close} />
+      ) : null}
+      <ConfirmDialog
+        open={dialog?.kind === "delete_draft"}
+        onOpenChange={(open) => !open && close()}
+        title="Delete this draft?"
+        description={`The draft is removed. ${again}`}
+        confirmLabel="Delete draft"
+        variant="destructive"
+        onConfirm={() => target && void release(target, "delete_draft")}
+      />
+      <ConfirmDialog
+        open={dialog?.kind === "void_invoice"}
+        onOpenChange={(open) => !open && close()}
+        title={`Void ${target?.invoice?.number ?? "this invoice"}?`}
+        description={`The number stays used and the invoice is marked void. This can't be undone. ${again}`}
+        confirmLabel="Void invoice"
+        variant="destructive"
+        onConfirm={() => target && void release(target, "void_invoice")}
+      />
+    </>
   )
 
-  return { primary, undo, pending, dialogs }
+  return { open: (kind: "mark_paid" | "set_rate", t: ActionTarget) => setDialog({ kind, target: t }), undo, dialogs }
 }
 
-// ─── Buttons and menus ───────────────────────────────────────────────────────
+export type PeriodActions = ReturnType<typeof usePeriodActions>
 
-/**
- * The one action button. A blocked period renders it disabled with the
- * reason on hover (B3); the caller shows the reason line and link.
- */
-export function PeriodActionButton({
+/** The one button a row or panel offers: a link when it opens a page, a button when it opens a dialog. */
+export function ActionButton({
   action,
-  onRun,
-  pending = false,
+  target,
+  actions,
+  from,
+  variant = "outline",
   size = "sm",
   className,
 }: {
   action: PrimaryAction
-  onRun: () => void
-  pending?: boolean
-  size?: "sm" | "default"
+  target: ActionTarget
+  actions: PeriodActions
+  from: string
+  variant?: "default" | "outline"
+  size?: "xs" | "sm" | "default"
   className?: string
 }) {
-  const button = (
-    <Button
-      type="button"
-      size={size}
-      variant={action.emphasis === "primary" ? "default" : "outline"}
-      disabled={Boolean(action.blocked) || pending}
-      // The one filled button per view is the dark primary of the approved mockup.
-      className={cn(action.emphasis === "primary" && "bg-foreground text-background hover:bg-foreground/85", className)}
-      onClick={(e) => {
-        e.stopPropagation()
-        onRun()
-      }}
-    >
-      {pending ? <Loader2Icon data-icon="inline-start" className="animate-spin" /> : null}
-      {action.label}
+  if (action.kind === "mark_paid" || action.kind === "set_rate") {
+    const kind = action.kind
+    return (
+      <Button
+        type="button"
+        size={size}
+        variant={variant}
+        className={className}
+        onClick={(e) => {
+          e.stopPropagation()
+          actions.open(kind, target)
+        }}
+      >
+        {action.label}
+      </Button>
+    )
+  }
+  const href =
+    action.kind === "open_draft"
+      ? target.invoice && invoiceHref(target.invoice.id, from)
+      : target.period && closeWorkspaceHref(target.projectId, action.blocked?.by.key ?? target.period.key)
+  if (!href) return null
+  return (
+    <Button asChild size={size} variant={variant} className={className}>
+      <Link href={href} onClick={(e) => e.stopPropagation()}>
+        {action.label}
+      </Link>
     </Button>
   )
-  if (!action.blocked) return button
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        {/* A disabled button swallows hover; the wrapper carries the tooltip. */}
-        <span className={cn("inline-flex", className?.includes("w-full") && "w-full")} tabIndex={0}>
-          {button}
-        </span>
-      </TooltipTrigger>
-      <TooltipContent>{action.blocked.reason}</TooltipContent>
-    </Tooltip>
-  )
 }
 
-const UNDO_ICON: Record<UndoAction["kind"], ReactNode> = {
-  reopen_period: <ArchiveRestoreIcon />,
-  delete_draft: <XIcon />,
-  revert_to_draft: <Undo2Icon />,
-  void_invoice: <XIcon />,
-  mark_unpaid: <Undo2Icon />,
-}
-
-/**
- * The period ⋯ menu (§5.4): View entries · Download worksheet, then the
- * state's undo items.
- */
+/** The ⋯ menu: files and entries first, then what can be undone. An item that has to wait says why. */
 export function PeriodMenu({
-  projectId,
-  row,
-  undoItems,
+  label,
+  worksheet,
   onViewEntries,
+  onMarkPaid,
+  undoItems,
   onUndo,
-  triggerClassName,
-  align = "end",
 }: {
-  projectId: Id<"projects">
-  /** The period; absent for an invoice without one (fixed fee): undo items only. */
-  row?: Pick<PeriodRow, "key" | "start" | "end" | "label" | "closeId">
-  undoItems: UndoAction[]
+  /** Accessible name: "April 2026 actions". */
+  label: string
+  worksheet?: { projectId: Id<"projects">; row: WorksheetPeriod }
   onViewEntries?: () => void
+  onMarkPaid?: () => void
+  undoItems: UndoAction[]
   onUndo: (item: UndoAction) => void
-  triggerClassName?: string
-  align?: "start" | "end"
 }) {
-  const exportWorksheet = useWorksheetExport(projectId)
+  const exportWorksheet = useWorksheetExport()
+  const top = Boolean(worksheet || onViewEntries || onMarkPaid)
+  if (!top && undoItems.length === 0) return null
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={row ? `${row.label} actions` : "Invoice actions"}
-          className={triggerClassName}
-          onClick={(e) => e.stopPropagation()}
-        >
+        <Button variant="ghost" size="icon-sm" aria-label={label} onClick={(e) => e.stopPropagation()}>
           <MoreHorizontalIcon />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align={align} className="min-w-48" onClick={(e) => e.stopPropagation()}>
-        {row ? (
-          <>
-            <DropdownMenuItem onSelect={onViewEntries}>
-              <EyeIcon /> View entries
-            </DropdownMenuItem>
-            <WorksheetMenuItem
-              label="Download worksheet"
-              icon={<FileSpreadsheetIcon className="size-3.5" aria-hidden />}
-              run={() => exportWorksheet(row)}
-            />
-          </>
+      <DropdownMenuContent align="end" className="min-w-48" onClick={(e) => e.stopPropagation()}>
+        {top ? (
+          <DropdownMenuGroup>
+            {onMarkPaid ? <DropdownMenuItem onSelect={onMarkPaid}>Mark as paid</DropdownMenuItem> : null}
+            {onViewEntries ? <DropdownMenuItem onSelect={onViewEntries}>View entries</DropdownMenuItem> : null}
+            {worksheet ? (
+              <WorksheetMenuItem label="Download worksheet" run={() => exportWorksheet(worksheet.projectId, worksheet.row)} />
+            ) : null}
+          </DropdownMenuGroup>
         ) : null}
-        {row && undoItems.length > 0 ? <DropdownMenuSeparator /> : null}
-        {undoItems.map((item) =>
-          item.disabledReason ? (
-            <Tooltip key={item.kind}>
-              <TooltipTrigger asChild>
-                <div>
-                  <DropdownMenuItem disabled>
-                    {UNDO_ICON[item.kind]} {item.label}
-                  </DropdownMenuItem>
-                </div>
-              </TooltipTrigger>
-              <TooltipContent side="left">{item.disabledReason}</TooltipContent>
-            </Tooltip>
-          ) : (
-            <DropdownMenuItem
-              key={item.kind}
-              variant={item.kind === "void_invoice" || item.kind === "delete_draft" ? "destructive" : "default"}
-              onSelect={() => onUndo(item)}
-            >
-              {UNDO_ICON[item.kind]} {item.label}
-            </DropdownMenuItem>
-          ),
-        )}
+        {top && undoItems.length > 0 ? <DropdownMenuSeparator /> : null}
+        {undoItems.length > 0 ? (
+          <DropdownMenuGroup>
+            {undoItems.map((item) => (
+              <DropdownMenuItem
+                key={item.kind}
+                disabled={item.disabledReason !== undefined}
+                variant={item.kind === "void_invoice" || item.kind === "delete_draft" ? "destructive" : "default"}
+                onSelect={() => onUndo(item)}
+              >
+                {item.disabledReason ?? item.label}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuGroup>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   )
 }
 
-// ─── Documents ───────────────────────────────────────────────────────────────
+export type WorksheetPeriod = Pick<PeriodRow, "key" | "start" | "end" | "label" | "closeId">
 
-/** The period's worksheet: the close's snapshot when closed, else its date range (§6.5). */
-export function useWorksheetExport(projectId: Id<"projects">) {
+/** The period's worksheet: the close's snapshot when closed, else its date range. */
+export function useWorksheetExport() {
   const exportClose = useAction(api.worksheets.exportClose)
   const exportRange = useAction(api.worksheets.exportRange)
   return useCallback(
-    (row: Pick<PeriodRow, "key" | "start" | "end" | "label" | "closeId">) =>
+    (projectId: Id<"projects">, row: WorksheetPeriod) =>
       row.closeId
         ? exportClose({ closeId: row.closeId })
         : exportRange({
@@ -354,56 +290,6 @@ export function useWorksheetExport(projectId: Id<"projects">) {
             periodSlug: row.key,
             periodLabel: row.label,
           }),
-    [exportClose, exportRange, projectId],
-  )
-}
-
-/** An icon button that downloads the period's worksheet. */
-export function WorksheetIconButton({
-  projectId,
-  row,
-  label = "Download worksheet",
-  icon,
-}: {
-  projectId: Id<"projects">
-  row: Pick<PeriodRow, "key" | "start" | "end" | "label" | "closeId">
-  label?: string
-  icon?: ReactNode
-}) {
-  const exportWorksheet = useWorksheetExport(projectId)
-  const [pending, setPending] = useState(false)
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon-xs"
-      aria-label={label}
-      title={label}
-      disabled={pending}
-      onClick={async (e) => {
-        e.stopPropagation()
-        setPending(true)
-        try {
-          await runExportWithToast({ run: () => exportWorksheet(row), onResult: ({ csv, filename }) => downloadCsv(csv, filename) })
-        } catch {
-          // runExportWithToast surfaced the error.
-        } finally {
-          setPending(false)
-        }
-      }}
-    >
-      {pending ? <Loader2Icon className="animate-spin" /> : (icon ?? <FileSpreadsheetIcon />)}
-    </Button>
-  )
-}
-
-/** An icon link (report, invoice). */
-export function DocumentIconLink({ href, label, icon }: { href: string; label: string; icon: ReactNode }) {
-  return (
-    <Button asChild variant="ghost" size="icon-xs" aria-label={label} title={label}>
-      <Link href={href} onClick={(e) => e.stopPropagation()}>
-        {icon}
-      </Link>
-    </Button>
+    [exportClose, exportRange],
   )
 }

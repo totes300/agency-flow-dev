@@ -1,7 +1,8 @@
 "use client"
 
-import { formatCurrency, formatMinutes } from "@/lib/format"
+import { formatCurrency, formatHoursShort } from "@/lib/format"
 import { cn } from "@/lib/utils"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 
 export type RetainerUsageRow = {
   label: string
@@ -47,81 +48,77 @@ export function RetainerUsageTable({
   return (
     <section>
       <div className="mb-3 flex items-baseline justify-between gap-4">
-        <h2 className="text-sm font-semibold">{title}</h2>
+        <h2 className="text-ui font-medium">{title}</h2>
         {subtitle ? (
           <p className="text-xs text-muted-foreground">{subtitle}</p>
         ) : null}
       </div>
 
-      <table className="w-full text-sm">
-        <thead className="border-b text-xs uppercase tracking-wider text-muted-foreground">
-          <tr>
-            <th className="py-2 pr-3 text-left font-semibold">Month</th>
-            <th className="px-3 py-2 text-right font-semibold">Available</th>
-            <th className="px-3 py-2 text-right font-semibold">Used</th>
-            <th className="py-2 pl-3 text-right font-semibold">{balanceLabel}</th>
-          </tr>
-        </thead>
-        <tbody>
+      <Table className="w-full text-ui">
+        <TableHeader className="border-b text-xs text-muted-foreground">
+          <TableRow>
+            <TableHead className="py-2 pr-3 text-left font-normal">Month</TableHead>
+            <TableHead className="px-3 py-2 text-right font-normal">Available</TableHead>
+            <TableHead className="px-3 py-2 text-right font-normal">Used</TableHead>
+            <TableHead className="py-2 pl-3 text-right font-normal">{balanceLabel}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {rows.map((row, index) => (
-            <tr
+            <TableRow
               key={row.label}
               className={cn(index < rows.length - 1 && "border-b")}
             >
-              <td className="py-3 pr-3 font-medium">{row.label}</td>
-              <td className="px-3 py-3 text-right tabular-nums">
-                {formatMinutes(row.availableMinutes)}
-              </td>
-              <td className="px-3 py-3 text-right tabular-nums">
-                {formatMinutes(row.usedMinutes)}
-              </td>
-              <td
+              <TableCell className="py-2 pr-3">{row.label}</TableCell>
+              <TableCell className="px-3 py-2 text-right tabular-nums">
+                {formatHoursShort(row.availableMinutes).replace("-", "−")}
+              </TableCell>
+              <TableCell className="px-3 py-2 text-right tabular-nums">
+                {formatHoursShort(row.usedMinutes)}
+              </TableCell>
+              <TableCell
                 className={cn(
-                  "py-3 pl-3 text-right font-semibold tabular-nums",
-                  row.balanceMinutes < 0
-                    ? "text-destructive"
-                    : "text-emerald-700 dark:text-emerald-400",
+                  "py-2 pl-3 text-right tabular-nums",
+                  row.balanceMinutes < 0 && "text-destructive",
                 )}
               >
                 {formatSignedMinutes(row.balanceMinutes)}
-              </td>
-            </tr>
+              </TableCell>
+            </TableRow>
           ))}
 
-          <tr className="bg-muted/70">
-            <td className="px-3 py-3 font-semibold">
+          <TableRow className="border-t font-medium">
+            <TableCell className="py-2 pr-3">
               {totalLabel}
-            </td>
-            <td className="px-3 py-3 text-right font-semibold tabular-nums">
-              {formatMinutes(total.availableMinutes)}
-            </td>
-            <td className="px-3 py-3 text-right font-semibold tabular-nums">
-              {formatMinutes(total.usedMinutes)}
-            </td>
-            <td
+            </TableCell>
+            <TableCell className="px-3 py-2 text-right tabular-nums">
+              {formatHoursShort(total.availableMinutes)}
+            </TableCell>
+            <TableCell className="px-3 py-2 text-right tabular-nums">
+              {formatHoursShort(total.usedMinutes)}
+            </TableCell>
+            <TableCell
               className={cn(
-                "px-3 py-3 text-right font-semibold tabular-nums",
-                isOverBudget
-                  ? "text-destructive"
-                  : "text-emerald-700 dark:text-emerald-400",
+                "py-2 pl-3 text-right tabular-nums",
+                isOverBudget && "text-destructive",
               )}
             >
               {isOverBudget
                 ? showPayment
-                  ? `${formatMinutes(Math.abs(total.balanceMinutes))} over budget · ${formatCurrency(amountDue, currency)} to pay`
-                  : `${formatMinutes(Math.abs(total.balanceMinutes))} over budget`
+                  ? `${formatHoursShort(Math.abs(total.balanceMinutes))} over · ${formatCurrency(amountDue, currency)} to pay`
+                  : `${formatHoursShort(Math.abs(total.balanceMinutes))} over`
                 : showPayment
-                  ? `${formatMinutes(total.balanceMinutes)} left · ${formatCurrency(0, currency)} to pay`
-                  : `${formatMinutes(total.balanceMinutes)} left`}
-            </td>
-          </tr>
-        </tbody>
-      </table>
+                  ? `${formatHoursShort(total.balanceMinutes)} left · ${formatCurrency(0, currency)} to pay`
+                  : `${formatHoursShort(total.balanceMinutes)} left`}
+            </TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
     </section>
   )
 }
 
 function formatSignedMinutes(minutes: number): string {
-  if (minutes === 0) return formatMinutes(0)
-  return `${minutes > 0 ? "+" : "-"}${formatMinutes(Math.abs(minutes))}`
+  if (minutes === 0) return formatHoursShort(0)
+  return `${minutes > 0 ? "+" : "−"}${formatHoursShort(Math.abs(minutes))}`
 }

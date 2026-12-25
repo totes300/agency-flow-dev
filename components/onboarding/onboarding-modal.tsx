@@ -141,7 +141,7 @@ export function OnboardingModal() {
               key={i}
               className={cn(
                 "h-1 flex-1 rounded-full",
-                i <= step ? "bg-foreground/80" : "bg-muted"
+                i <= step ? "bg-foreground" : "bg-muted"
               )}
             />
           ))}
@@ -169,7 +169,7 @@ export function OnboardingModal() {
           )}
         </div>
 
-        <DialogFooter className="flex-row gap-2">
+        <DialogFooter className="flex-row">
           {error && (
             <p className="mr-auto text-sm text-destructive">{error}</p>
           )}
@@ -184,7 +184,7 @@ export function OnboardingModal() {
             </Button>
           ) : (
             <Button onClick={handleSubmit} disabled={!canNext || isSubmitting} className="flex-1">
-              {isSubmitting ? "Setting up..." : "Complete Setup"}
+              {isSubmitting ? "Setting up..." : "Complete setup"}
             </Button>
           )}
         </DialogFooter>

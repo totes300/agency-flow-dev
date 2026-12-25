@@ -3,7 +3,7 @@ import { query, mutation } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { loadTaskForReadOrNull } from "./tasks/access";
-import { getAuthContext, type AuthContext } from "./lib/auth";
+import { asPerson, getAuthContext, type AuthContext } from "./lib/auth";
 import {
   computeElapsedMs,
   msToMinutes,
@@ -75,7 +75,7 @@ export async function startTimerForAuth(
   auth: AuthContext,
   taskId: Id<"tasks">,
 ): Promise<void> {
-  const { userId, orgId, user } = auth;
+  const { userId, orgId, user } = asPerson(auth);
 
   // Reject if a timer is already running (client must stop first)
   if (user.timerTaskId && user.timerStatus) {
@@ -162,7 +162,8 @@ export const previewRateForTask = query({
       });
       return {
         ok: true as const,
-        billableRate: snapshot.billableRate,
+        // The rate itself is money: admins only (lib/moneyVisibility.ts).
+        billableRate: auth.isAdmin ? snapshot.billableRate : undefined,
         rateCurrency: snapshot.rateCurrency,
       };
     } catch (err) {
@@ -197,7 +198,7 @@ export async function stopTimerForAuth(
   auth: AuthContext,
   args: { overrideMinutes?: number; note?: string },
 ) {
-  const { userId, orgId, user } = auth;
+  const { userId, orgId, user } = asPerson(auth);
 
   if (!user.timerTaskId || !user.timerStatus) {
     throw new ConvexError("No active timer");
@@ -265,7 +266,7 @@ export async function stopTimerForAuth(
     await insertTimerEntry(ctx, {
       orgId,
       ownerId: userId,
-      createdBy: userId,
+      createdBy: auth.userId,
       via: auth.via,
       task,
       project,

@@ -4,7 +4,7 @@
  *
  * Sections: ISO week of createdAt in the ORG timezone ("This week",
  * "Last week", then "Apr 13–19, 2026" style). Within a section, rows
- * collapse by (taskId, typeClass) into one group row.
+ * collapse by (task, typeClass) into one group row, comments on a page by thread.
  */
 
 import {
@@ -13,6 +13,7 @@ import {
   mondayOfWeek,
   todayInTimezone,
 } from "@/lib/date-buckets"
+import { docLabel } from "@/lib/docs/places"
 
 export type NotificationType =
   | "mention_comment"
@@ -20,9 +21,12 @@ export type NotificationType =
   | "assigned"
   | "comment"
   | "comment_reply"
+  | "agent_question"
+  | "agent_done"
+  | "agent_failed"
 
 /** Grouping class: the three comment-family types collapse into "comment". */
-export type TypeClass = "comment" | "assigned" | "mention_description"
+export type TypeClass = "comment" | "assigned" | "mention_description" | "agent"
 
 export function typeClass(type: NotificationType): TypeClass {
   switch (type) {
@@ -34,6 +38,10 @@ export function typeClass(type: NotificationType): TypeClass {
       return "assigned"
     case "mention_description":
       return "mention_description"
+    case "agent_question":
+    case "agent_done":
+    case "agent_failed":
+      return "agent"
   }
 }
 
@@ -44,24 +52,31 @@ export type InboxRowBase = {
   inboxState: "unread" | "read" | "archived" | "snoozed"
   createdAt: number
   previewText: string
-  taskId: string
+  /** Null when it is about a comment on a page. */
+  taskId: string | null
   commentId?: string | null
   taskTitle: string
+  /** Thread and comment are null on a row about an agent's work asked for in the text. */
+  page?: { docId: string; title: string; kind: "page" | "brief"; threadId: string | null; commentId: string | null } | null
+  parentTitle?: string | null
   actorId: string
   actorName: string
   actorImageUrl?: string | null
+  actorIsAgent?: boolean
 }
 
 export type InboxActor = {
   actorId: string
   actorName: string
   actorImageUrl?: string | null
+  actorIsAgent?: boolean
 }
 
 export type InboxGroup<R extends InboxRowBase> = {
-  key: string // `${taskId}:${typeClass}` — unique within a section
+  key: string // `${taskId, threadId or docId}:${typeClass}`, and per state and agent for an agent's work — unique within a section
   taskId: R["taskId"]
-  taskTitle: string
+  /** The task's or the page's. */
+  title: string
   typeClass: TypeClass
   /** The newest row — drives sentence type, preview, timestamp, deep-link. */
   latest: R
@@ -81,7 +96,8 @@ export type WeekSection<R extends InboxRowBase> = {
 
 /**
  * Group rows (already sorted desc by createdAt) into week sections of
- * (taskId, typeClass) groups. `now` is injected for testability.
+ * (task or thread, typeClass) groups; an agent's work also by agent and state.
+ * `now` is injected for testability.
  */
 export function groupInbox<R extends InboxRowBase>(
   rows: R[],
@@ -116,13 +132,16 @@ export function groupInbox<R extends InboxRowBase>(
       sections.push(section)
     }
 
-    const groupKey = `${weekKey}:${row.taskId}:${typeClass(row.type)}`
+    const about = `${row.page ? (row.page.threadId ?? row.page.docId) : row.taskId}:${typeClass(row.type)}`
+    // A sentence about an agent's work is true of one agent and one state. A person's own apps share its id, not their name.
+    const key = typeClass(row.type) === "agent" ? `${about}:${row.type}:${row.actorId}:${row.actorName}` : about
+    const groupKey = `${weekKey}:${key}`
     let group = groupByKey.get(groupKey)
     if (!group) {
       group = {
-        key: `${row.taskId}:${typeClass(row.type)}`,
+        key,
         taskId: row.taskId,
-        taskTitle: row.taskTitle,
+        title: row.page ? docLabel(row.page) : row.taskTitle,
         typeClass: typeClass(row.type),
         latest: row, // rows arrive desc — first seen is the newest
         actors: [],
@@ -144,6 +163,7 @@ export function groupInbox<R extends InboxRowBase>(
         actorId: row.actorId,
         actorName: row.actorName,
         actorImageUrl: row.actorImageUrl,
+        actorIsAgent: row.actorIsAgent,
       })
     }
   }
@@ -152,7 +172,7 @@ export function groupInbox<R extends InboxRowBase>(
 }
 
 /**
- * Row sentence: verb phrase between the actor names and the task title.
+ * Row sentence: verb phrase between the actor names and the task or page title.
  * The comment class narrows by the group's LATEST row type.
  */
 export function groupVerb<R extends InboxRowBase>(group: InboxGroup<R>): string {
@@ -161,25 +181,32 @@ export function groupVerb<R extends InboxRowBase>(group: InboxGroup<R>): string 
       return "assigned you to"
     case "mention_description":
       return "mentioned you in"
+    case "agent":
+      switch (group.latest.type) {
+        case "agent_question":
+          return "asked you in"
+        case "agent_done":
+          return "finished"
+        default:
+          return "did not respond on"
+      }
     case "comment":
       switch (group.latest.type) {
         case "mention_comment":
           return "mentioned you in"
         case "comment_reply":
-          return "replied to your comment in"
+          // On a page everyone in the thread gets the answers, not only its author.
+          return group.latest.page ? "replied in" : "replied to your comment in"
         default:
           return "commented in"
       }
   }
 }
 
-/** "Maddie" / "Maddie, Frances" / "Maddie, Frances and 2 others". */
-export function formatActorNames(actors: InboxActor[]): string {
-  const names = actors.map((a) => a.actorName)
-  if (names.length <= 2) return names.join(", ")
-  return `${names[0]}, ${names[1]} and ${names.length - 2} ${
-    names.length - 2 === 1 ? "other" : "others"
-  }`
+/** After the two names a row has room for: " and 2 others". */
+export function otherActors(count: number): string {
+  const others = count - 2
+  return others <= 0 ? "" : ` and ${others} ${others === 1 ? "other" : "others"}`
 }
 
 function addDaysYmd(date: string, days: number): string {

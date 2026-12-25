@@ -24,7 +24,7 @@ import {
 } from "lucide-react"
 
 function ToolbarDivider() {
-  return <div className="mx-1 h-4 w-px bg-border/40" />
+  return <div className="mx-1 h-4 w-px bg-border-subtle" />
 }
 
 export function DescriptionToolbar() {
@@ -33,7 +33,7 @@ export function DescriptionToolbar() {
   if (!editor) return null
 
   return (
-    <div className="flex flex-wrap items-center gap-0.5 border-b border-border/40 bg-muted/80 px-2 py-1">
+    <div className="flex flex-wrap items-center gap-0.5 border-b border-border-subtle bg-muted px-2 py-1">
       <ToolbarButton active={editor.isActive("bold")} onClick={() => editor.chain().focus().toggleBold().run()} aria-label="Bold">
         <BoldIcon className="size-3.5" />
       </ToolbarButton>
@@ -142,7 +142,7 @@ export function CommentToolbar() {
   if (!editor) return null
 
   return (
-    <div className="flex items-center gap-0.5 bg-black/[0.06] dark:bg-white/[0.08] px-2.5 py-1.5">
+    <div className="flex items-center gap-0.5 bg-muted px-2.5 py-1.5">
       <ToolbarButton active={editor.isActive("bold")} onClick={() => editor.chain().focus().toggleBold().run()} aria-label="Bold">
         <BoldIcon className="size-3.5" />
       </ToolbarButton>

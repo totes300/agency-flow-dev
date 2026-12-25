@@ -162,6 +162,8 @@ export type CommentEvent = {
   userName?: string
   /** The external agent the user wrote through (MCP "via <client>", D15). */
   viaName?: string
+  /** Written by a coworker agent. */
+  isAgent?: boolean
   userImageUrl?: string
   content: unknown // Tiptap JSON
   parentCommentId?: string

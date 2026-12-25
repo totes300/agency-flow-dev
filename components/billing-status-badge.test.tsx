@@ -40,13 +40,6 @@ describe("BillingStatusBadge — labels", () => {
     expect(getByText("Non-billable")).toBeInTheDocument()
   })
 
-  it("maps the legacy `uninvoiced` to `Open` for backwards compatibility", () => {
-    // Slice 1 renamed `billable_uninvoiced` → `open` in the filter
-    // enum; the badge tolerates the legacy string so any straggler
-    // caller renders correctly while the codebase finishes the rename.
-    const { getByText } = render(<BillingStatusBadge state="uninvoiced" />)
-    expect(getByText("Open")).toBeInTheDocument()
-  })
 })
 
 describe("BillingStatusBadge — locked treatment", () => {

@@ -17,15 +17,18 @@ import schema from "../schema";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { DEFAULT_STATUS_SEED, SYSTEM_VIEWS, type TaskCategory } from "../tasks/model";
+import { countingCtx } from "./helpers/countingCtx";
 import { taskRow } from "./helpers/taskFixtures";
 import {
   OPEN_ROW_CAP,
   loadAssignedTo,
   loadByCategories,
   loadCreatedBy,
+  loadParentRefs,
   loadProjectTasks,
   loadRecentlyClosed,
   loadSubtasksOf,
+  loadView,
   planListLoad,
 } from "../tasks/read";
 import { recomputeUserStates } from "../tasks/userState";
@@ -143,7 +146,7 @@ async function setup(t: T): Promise<Fixture> {
   const P = await admin.mutation(api.tasks.create, {
     title: "Parent P", projectId: base.arlo, assigneeIds: [base.carol], workCategoryId: base.design,
   });
-  const S = await admin.mutation(api.tasks.createSubtask, { parentTaskId: P, title: "Sub S", assigneeIds: [base.alice] });
+  const S = await admin.mutation(api.tasks.create, { parentTaskId: P, title: "Sub S", assigneeIds: [base.alice] });
   const A = await admin.mutation(api.tasks.create, {
     title: "Alpha A", projectId: base.arlo, assigneeIds: [base.alice], statusId: base.status["In progress"],
   });
@@ -235,6 +238,46 @@ describe("T7: every loader is capped and reports truncation", () => {
     expect(active.truncated).toBe(true);
     expect(active.rows).toHaveLength(OPEN_ROW_CAP);
   });
+
+  it("parents of listed sub-tasks cost one get each, never an edge lookup per parent (Convex allows 4,096 ranges)", async () => {
+    const t = createT();
+    const f = await setup(t);
+    const STEPS = 300;
+    // Alice has a step in each of 300 tasks; every third task is hers as well.
+    await t.run(async (ctx) => {
+      const base = { orgId: ORG, statusId: f.status["In progress"], statusCategory: "started" as const, createdBy: f.admin, createdAt: Date.now() };
+      const assign = (taskId: Id<"tasks">) =>
+        ctx.db.insert("taskAssignees", { orgId: ORG, taskId, userId: f.alice, assignedAt: 1, assignedBy: f.admin });
+      for (let i = 0; i < STEPS; i++) {
+        const parent = await ctx.db.insert("tasks", taskRow({ ...base, title: `Parent ${i}`, subtaskCount: 1 }));
+        await assign(await ctx.db.insert("tasks", taskRow({ ...base, title: `Step ${i}`, parentTaskId: parent, assigneeIds: [f.alice] })));
+        // Archived, so not listed itself: a context parent Alice can open.
+        if (i % 3 === 0) {
+          await ctx.db.patch(parent, { archivedAt: 1 });
+          await assign(parent);
+        }
+      }
+    });
+    const r = await t.run(async (raw) => {
+      const auth = { userId: f.alice, orgId: ORG, orgRole: "member" as const, isAdmin: false, user: (await raw.db.get(f.alice))! };
+      const { ctx, ranges, rangesOf } = countingCtx(raw);
+      const filters = SYSTEM_VIEWS.tasks.active.spec.filters;
+      const loaded = await loadView(ctx, auth, { filters, showSubtasks: true, closedLimit: 200 });
+      const listed = { ranges: ranges(), edges: rangesOf("taskAssignees") };
+      const parents = await loadParentRefs(ctx, auth, loaded.tasks, loaded.ownEdges);
+      const own = { ranges: ranges(), edges: rangesOf("taskAssignees") };
+      // Without the loader's edges (Today): one range for all of them.
+      await loadParentRefs(ctx, auth, loaded.tasks);
+      return { rows: loaded.tasks.length, parents, listed, own, fallbackEdges: rangesOf("taskAssignees") };
+    });
+    expect(r.rows).toBe(STEPS + 1); // + Alpha A
+    expect(r.parents).toHaveLength(STEPS);
+    expect(r.parents.filter((p) => p.canOpen)).toHaveLength(STEPS / 3);
+    expect(r.listed.edges).toBe(1);
+    expect(r.own).toEqual({ ranges: r.listed.ranges + STEPS, edges: 1 });
+    expect(r.fallbackEdges).toBe(2);
+    expect(r.own.ranges).toBeLessThan(1_100); // 1 + 402 gets + 100 checklists + 300 parents
+  });
 });
 
 // ─── §5.4: index selection ───────────────────────────────────────────────────
@@ -299,7 +342,7 @@ describe("§5.4 index selection", () => {
     // A member reads their edges only.
     const alice = await as(t, "assigned").query(api.tasks.queries.listView, { surface: "tasks", viewKey: "all" });
     expect(alice.truncated).toBe(false);
-    expect(ids(alice.rows)).toEqual([f.A]);
+    expect(ids(alice.rows)).toEqual(sorted([f.A, f.S]));
   });
 
   it("closed rows: newest closed first, capped by closedLimit with hasMoreClosed", async () => {
@@ -355,9 +398,47 @@ describe("T1: access matrix over the new read queries", () => {
       const res = await as(t, caller).query(api.tasks.queries.listView, { surface: "tasks", spec: withSubs });
       expect(ids(res.rows), caller).toEqual(sorted(expected[caller]));
     }
-    // Default system views hide sub-tasks.
+    // Default system views show sub-tasks; the planner panel stays top-level.
     const alice = await as(t, "assigned").query(api.tasks.queries.listView, { surface: "tasks", viewKey: "all" });
-    expect(ids(alice.rows)).toEqual([f.A]);
+    expect(ids(alice.rows)).toEqual(sorted([f.S, f.A]));
+    const hidden = await as(t, "assigned").query(api.tasks.queries.listView, {
+      surface: "tasks", spec: { ...withSubs, showSubtasks: false },
+    });
+    expect(ids(hidden.rows)).toEqual([f.A]);
+    for (const [surface, views] of Object.entries(SYSTEM_VIEWS)) {
+      for (const [key, view] of Object.entries(views)) {
+        expect(view.spec.showSubtasks, `${surface}.${key}`).toBe(surface !== "planner");
+      }
+    }
+  });
+
+  it("listView parents: context for sub-tasks whose parent is not listed", async () => {
+    const t = createT();
+    const f = await setup(t);
+    const view = (caller: Caller, args: { surface: "tasks" | "myTasks"; viewKey: string }) =>
+      as(t, caller).query(api.tasks.queries.listView, args);
+    // The parent is listed: nothing to add.
+    expect((await view("admin", { surface: "tasks", viewKey: "all" })).parents).toEqual([]);
+    expect((await view("viaParent", { surface: "tasks", viewKey: "all" })).parents).toEqual([]);
+
+    // Only the step: key, title and project, but not the state of a task Alice cannot open.
+    const identifier = (await t.run(async (ctx) => (await ctx.db.get(f.P))!.identifier))!;
+    const context = {
+      _id: f.P, identifier, title: "Parent P", canOpen: false, projectId: f.arlo,
+      statusId: null, subtaskCount: null, subtaskDoneCount: null,
+    };
+    expect((await view("assigned", { surface: "tasks", viewKey: "all" })).parents).toEqual([context]);
+    expect((await view("assigned", { surface: "myTasks", viewKey: "assigned" })).parents).toEqual([context]);
+
+    // The step moves to Active, its Backlog parent does not: openable for those who can read it.
+    await as(t, "admin").mutation(api.tasks.update, { id: f.S, statusId: f.status["In progress"] });
+    for (const caller of ["admin", "viaParent"] as const) {
+      const active = await view(caller, { surface: "tasks", viewKey: "active" });
+      expect(ids(active.rows), caller).toContain(f.S);
+      expect(active.parents, caller).toEqual([
+        { ...context, canOpen: true, statusId: f.status.Inbox, subtaskCount: 1, subtaskDoneCount: 0 },
+      ]);
+    }
   });
 
   it("getDetail / getByIdentifier / subtasks per caller", async () => {
@@ -382,8 +463,17 @@ describe("T1: access matrix over the new read queries", () => {
     }
     const viaParent = await as(t, "viaParent").query(api.tasks.queries.getDetail, { taskId: f.S });
     expect(viaParent?.permissions).toMatchObject({ isAssignee: false, viaParent: true, canDelete: false });
-    expect(viaParent?.permissions.editable).toMatchObject({ title: true, status: true, project: false, billable: false });
-    expect(viaParent?.parent).toMatchObject({ _id: f.P, title: "Parent P" });
+    expect(viaParent?.permissions.editable).toMatchObject({
+      title: true, status: true, parent: true, project: false, billable: false,
+    });
+    expect(viaParent?.parent).toMatchObject({
+      _id: f.P, title: "Parent P", canOpen: true, statusId: f.status.Inbox, subtaskCount: 1, subtaskDoneCount: 0,
+    });
+    // Assigned to the step only: the parent is named, not openable.
+    const stepOnly = await as(t, "assigned").query(api.tasks.queries.getDetail, { taskId: f.S });
+    expect(stepOnly?.parent).toMatchObject({
+      _id: f.P, title: "Parent P", canOpen: false, statusId: null, subtaskCount: null, subtaskDoneCount: null,
+    });
   });
 
   it("pickerCandidates per caller", async () => {
@@ -410,6 +500,28 @@ describe("T1: access matrix over the new read queries", () => {
     // Project candidates (admin) and the default top-level rule.
     const arlo = await as(t, "admin").query(api.tasks.queries.pickerCandidates, { projectId: f.arlo });
     expect(ids(arlo)).toEqual(sorted([f.P, f.A]));
+  });
+
+  it("pickerCandidates assignedToMe: other people's sub-tasks never take the caller's places", async () => {
+    const t = createT();
+    const f = await setup(t);
+    // Six dated steps of Carol's parent, all Alice's, sort before Carol's own undated work.
+    for (let i = 0; i < 6; i++) {
+      await as(t, "admin").mutation(api.tasks.create, {
+        parentTaskId: f.P, title: `Dated step ${i}`, assigneeIds: [f.alice], dueDate: "2026-01-01",
+      });
+    }
+    const own = await as(t, "admin").mutation(api.tasks.create, {
+      parentTaskId: f.P, title: "Step of my own", assigneeIds: [f.carol],
+    });
+    const pick = (caller: Caller, more: { search?: string } = {}) =>
+      as(t, caller).query(api.tasks.queries.pickerCandidates, {
+        includeSubtasks: true, assignedToMe: true, limit: 3, ...more,
+      });
+    expect(ids(await pick("viaParent"))).toEqual(sorted([f.P, own]));
+    // A search finds the same people's tasks, for an admin too.
+    expect(ids(await pick("viaParent", { search: "step" }))).toEqual([own]);
+    expect(await pick("admin", { search: "step" })).toEqual([]);
   });
 
   it("markViewed: readers only", async () => {
@@ -442,6 +554,24 @@ describe("T1: access matrix over the new read queries", () => {
 });
 
 describe("T1: task-scoped reads go through access.ts", () => {
+  it("comments say which authors are agents", async () => {
+    const t = createT();
+    const f = await setup(t);
+    const say = (text: string) =>
+      as(t, "admin").mutation(api.comments.create, {
+        taskId: f.S,
+        content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] },
+      });
+    await say("from a person");
+    const fromAgent = await say("from an agent");
+    await t.run(async (ctx) => {
+      const bot = await ctx.db.insert("users", { externalId: "agent:bot", name: "Bot", isAgent: true, createdAt: 1, updatedAt: 1 });
+      await ctx.db.patch(fromAgent, { userId: bot });
+    });
+    const list = await as(t, "assigned").query(api.comments.byTask, { taskId: f.S });
+    expect(list.map((c) => [c.userName, c.isAgent])).toEqual([[expect.any(String), false], ["Bot", true]]);
+  });
+
   it("task-scoped reads on a sub-task: assigned and via-parent allowed, others denied", async () => {
     const t = createT();
     const f = await setup(t);
@@ -501,11 +631,11 @@ describe("T1: task-scoped reads go through access.ts", () => {
     await expect(
       as(t, "admin").query(api.tasks.queries.listView, { surface: "project", viewKey: "active" }),
     ).rejects.toThrow(/projectId is required/);
-    // Only this project's rows, top-level by default (the Active view).
+    // Only this project's rows, sub-tasks included by default.
     const active = await as(t, "admin").query(api.tasks.queries.listView, {
       surface: "project", projectId: f.arlo, viewKey: "all",
     });
-    expect(ids(active.rows)).toEqual(sorted([f.P, f.A]));
+    expect(ids(active.rows)).toEqual(sorted([f.P, f.S, f.A]));
   });
 });
 

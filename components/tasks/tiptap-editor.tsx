@@ -60,54 +60,12 @@ function removeLastMentionOf(editor: Editor | null, userId: string): void {
   }
 }
 
-type TiptapEditorProps = {
-  content: unknown
-  onUpdate: (content: unknown) => void
-  placeholder?: string
-  editable?: boolean
-  autoFocus?: boolean
-  variant?: "default" | "document"
-  /** Current task assignees — enables the mention no-access hint. */
-  taskAssigneeIds?: string[]
-  /**
-   * Existing task context. Enables the selection-time access dialog: picking
-   * a no-access member opens "add as assignee / remove mention" — a saved
-   * description mention must always notify.
-   */
-  taskId?: Id<"tasks">
-  /**
-   * Custom no-access handling (create-task form: auto-add the member to the
-   * form's assignee selection). Takes precedence over the taskId dialog.
-   */
-  onNoAccessMention?: (user: { id: string; label: string }) => void
-}
-
-export function TiptapEditor({
-  content,
-  onUpdate,
-  placeholder = "Add a description...",
-  editable = true,
-  autoFocus = false,
-  variant = "default",
-  taskAssigneeIds,
-  taskId,
-  onNoAccessMention,
-}: TiptapEditorProps) {
-  const { slashExtension, renderSlashDropdown } = useSlashCommand()
-  const { guardMentionInsert, renderMentionAccessDialog } = useMentionAccessGuard(taskId)
-  const editorForGuardRef = useRef<Editor | null>(null)
-  const { mentionExtension, renderMentionDropdown } = useMentionSuggestion({
-    taskAssigneeIds,
-    onNoAccessSelect:
-      onNoAccessMention ??
-      (taskId
-        ? (user) =>
-            guardMentionInsert(
-              { _id: user.id as Id<"users">, name: user.label },
-              () => removeLastMentionOf(editorForGuardRef.current, user.id),
-            )
-        : undefined),
-  })
+/**
+ * The one upload path for images in rich text (task descriptions and Docs): the
+ * upload itself, and the extension that brings pasted external images into our
+ * own storage. Both are stable, so an editor can be created with them once.
+ */
+export function useImageUpload() {
   const generateUploadUrl = useMutation(api.attachments.generateUploadUrl)
   const reuploadFromUrl = useAction(api.attachments.reuploadFromUrl)
   const convexSiteUrl = process.env.NEXT_PUBLIC_CONVEX_URL!.replace(".cloud", ".site")
@@ -254,6 +212,66 @@ export function TiptapEditor({
     })
   }, [])
 
+  return { uploadHandlerRef, imageReuploadExtension }
+}
+
+type TiptapEditorProps = {
+  content: unknown
+  onUpdate: (content: unknown) => void
+  placeholder?: string
+  editable?: boolean
+  autoFocus?: boolean
+  variant?: "default" | "document"
+  /** Layout only, e.g. a taller writing area. */
+  className?: string
+  /** Current task assignees — enables the mention no-access hint. */
+  taskAssigneeIds?: string[]
+  /**
+   * Existing task context. Enables the selection-time access dialog: picking
+   * a no-access member opens "add as assignee / remove mention" — a saved
+   * description mention must always notify.
+   */
+  taskId?: Id<"tasks">
+  /**
+   * Custom no-access handling (create-task form: auto-add the member to the
+   * form's assignee selection). Takes precedence over the taskId dialog.
+   */
+  onNoAccessMention?: (user: { id: string; label: string }) => void
+  /** The `@` menu offers no agents: a mention here wakes nobody. */
+  mentionPeopleOnly?: boolean
+}
+
+export function TiptapEditor({
+  content,
+  onUpdate,
+  placeholder = "Add a description...",
+  editable = true,
+  autoFocus = false,
+  variant = "default",
+  className,
+  taskAssigneeIds,
+  taskId,
+  onNoAccessMention,
+  mentionPeopleOnly,
+}: TiptapEditorProps) {
+  const { slashExtension, renderSlashDropdown } = useSlashCommand()
+  const { guardMentionInsert, renderMentionAccessDialog } = useMentionAccessGuard(taskId)
+  const editorForGuardRef = useRef<Editor | null>(null)
+  const { mentionExtension, renderMentionDropdown } = useMentionSuggestion({
+    taskAssigneeIds,
+    peopleOnly: mentionPeopleOnly,
+    onNoAccessSelect:
+      onNoAccessMention ??
+      (taskId
+        ? (user) =>
+            guardMentionInsert(
+              { _id: user.id as Id<"users">, name: user.label },
+              () => removeLastMentionOf(editorForGuardRef.current, user.id),
+            )
+        : undefined),
+  })
+  const { uploadHandlerRef, imageReuploadExtension } = useImageUpload()
+
   // ─── Extensions ──────────────────────────────────────────────────────────
   const extensions = useMemo(
     () => [
@@ -355,7 +373,7 @@ export function TiptapEditor({
       attributes: {
         class: cn(
           "tiptap-content focus:outline-none",
-          variant === "document" ? "min-h-[220px] py-3" : "min-h-[80px] px-4 py-3",
+          variant === "document" ? "min-h-16 py-3" : "min-h-20 px-4 py-3",
         ),
       },
     },
@@ -458,8 +476,9 @@ export function TiptapEditor({
         className={cn(
           "tiptap-editor overflow-hidden",
           variant === "document"
-            ? "bg-background min-h-[180px] cursor-text"
-            : "rounded-lg border border-border/40",
+            ? "bg-background min-h-16 cursor-text"
+            : "rounded-lg border border-border-subtle",
+          className,
         )}
       >
         {variant !== "document" && <DescriptionToolbar />}

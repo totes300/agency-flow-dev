@@ -1,6 +1,6 @@
 import { BillableNavIcon, ClientsNavIcon } from "@/components/icons/nav-icons"
 import type { FacetFilterField } from "@/components/filters/facet-filter"
-import type { BillingType } from "@/components/billing-type-badge"
+import type { BillingType } from "@/lib/billing/type-labels"
 
 export type ProjectFilterKey = "client" | "billingType"
 

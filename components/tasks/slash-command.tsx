@@ -65,7 +65,7 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     },
   },
   {
-    title: "Bullet List",
+    title: "Bullet list",
     description: "Unordered list of items",
     icon: ListIcon,
     command: (editor, range) => {
@@ -73,7 +73,7 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     },
   },
   {
-    title: "Numbered List",
+    title: "Numbered list",
     description: "Ordered list of items",
     icon: ListOrderedIcon,
     command: (editor, range) => {
@@ -81,7 +81,7 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     },
   },
   {
-    title: "Task List",
+    title: "Task list",
     description: "Checklist with checkboxes",
     icon: ListChecksIcon,
     command: (editor, range) => {
@@ -105,7 +105,7 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     },
   },
   {
-    title: "Code Block",
+    title: "Code block",
     description: "Fenced code snippet",
     icon: CodeIcon,
     command: (editor, range) => {
@@ -152,7 +152,7 @@ function SlashCommandItemContent({ item }: { item: SlashCommandItem }) {
   const Icon = item.icon
   return (
     <>
-      <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border/60 bg-background">
+      <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-background">
         <Icon className="size-4 text-muted-foreground" />
       </div>
       <div className="min-w-0">
@@ -170,6 +170,11 @@ export function useSlashCommand() {
   const keyDownRef = useRef<((e: SuggestionKeyDownProps) => boolean) | null>(null)
 
   const extension = useMemo(() => {
+    const show = (props: { query: string; command: (item: SlashCommandItem) => void; clientRect?: (() => DOMRect | null) | null }) => {
+      const q = props.query.toLowerCase()
+      const items = SLASH_COMMANDS.filter((item) => item.title.toLowerCase().includes(q) || item.description.toLowerCase().includes(q))
+      setState({ items, command: props.command, clientRect: props.clientRect ?? null })
+    }
     return Extension.create({
       name: "slashCommand",
 
@@ -178,24 +183,14 @@ export function useSlashCommand() {
           suggestion: {
             char: "/",
             startOfLine: false,
-            items: ({ query }: { query: string }) => {
-              const q = query.toLowerCase()
-              return SLASH_COMMANDS.filter(
-                (item) =>
-                  item.title.toLowerCase().includes(q) ||
-                  item.description.toLowerCase().includes(q),
-              )
-            },
+            // Read in `show`: `props.items` arrive a moment after each letter.
+            items: () => [],
             command: ({ editor, range, props: item }: { editor: Editor; range: Range; props: SlashCommandItem }) => {
               item.command(editor, range)
             },
             render: () => ({
-              onStart: (props: { items: SlashCommandItem[]; command: (item: SlashCommandItem) => void; clientRect?: (() => DOMRect | null) | null }) => {
-                setState({ items: props.items, command: props.command, clientRect: props.clientRect ?? null })
-              },
-              onUpdate: (props: { items: SlashCommandItem[]; command: (item: SlashCommandItem) => void; clientRect?: (() => DOMRect | null) | null }) => {
-                setState({ items: props.items, command: props.command, clientRect: props.clientRect ?? null })
-              },
+              onStart: show,
+              onUpdate: show,
               onKeyDown: (props: SuggestionKeyDownProps) => keyDownRef.current?.(props) ?? false,
               onExit: () => setState(null),
             }),

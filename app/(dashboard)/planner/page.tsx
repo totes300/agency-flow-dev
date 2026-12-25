@@ -241,11 +241,11 @@ export default function PlannerPage() {
     el.scrollTo({ left: Math.max(0, target), behavior: "smooth" })
   }
 
-  // Fullscreen board (Toggl Plan mold): reclaim the dashboard layout's
-  // padding and fill the remaining viewport height; the grid scrolls
+  // Fullscreen board (Toggl Plan mold): a full-bleed fill page — edge to
+  // edge in the shell panel at exactly its height; the grid scrolls
   // internally on both axes.
   return (
-    <div className="-mx-4 -mb-6 -mt-6 flex min-h-0 min-w-0 flex-1 flex-col md:-mx-12">
+    <div data-full-bleed data-fill className="flex min-h-0 min-w-0 flex-1 flex-col">
       <PlannerToolbar
         rangeLabel={rangeLabel}
         zoom={zoom}
@@ -317,7 +317,7 @@ export default function PlannerPage() {
       {engine.panelDrag ? (
         <div
           ref={engine.registerFlyEl}
-          className="pointer-events-none fixed left-0 top-0 z-[60] w-[230px]"
+          className="pointer-events-none fixed left-0 top-0 z-60 w-57.5"
         >
           <PlannerTaskCard
             title={engine.panelDrag.task.title}

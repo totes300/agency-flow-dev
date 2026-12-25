@@ -83,11 +83,11 @@ export function InvoiceMessageBlock({
   // Read-only view (Invoiced / Paid money-due / Void with message).
   if (!editable) {
     return (
-      <section aria-label="Message to client" className="border-t border-border pt-4">
-        <h3 className="mb-2 text-xs font-medium uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+      <section aria-label="Message to client" className="border-t border-border-subtle pt-4">
+        <h3 className="mb-1 text-xs text-muted-foreground">
           Message to client
         </h3>
-        <p className="whitespace-pre-wrap rounded-md border border-emerald-200/40 bg-emerald-50/50 p-3 text-sm italic leading-relaxed text-foreground dark:border-emerald-900/40 dark:bg-emerald-950/30">
+        <p className="text-ui whitespace-pre-wrap">
           {persistedMessage}
         </p>
       </section>
@@ -97,15 +97,14 @@ export function InvoiceMessageBlock({
   // Empty editable state → affordance only.
   if (!isEditing && !persistedMessage) {
     return (
-      <div className="border-t border-border pt-4">
+      <div className="border-t border-border-subtle pt-3 print:hidden">
         <Button
           type="button"
-          variant="ghost"
+          variant="quiet"
           size="sm"
-          onClick={handleAddClick}
-          className="self-start gap-1.5 px-2 text-muted-foreground hover:text-foreground"
+          onClick={handleAddClick} className="-ml-2"
         >
-          <PencilIcon className="size-3.5" />
+          <PencilIcon data-icon="inline-start" />
           Add a message to client
         </Button>
       </div>
@@ -116,10 +115,10 @@ export function InvoiceMessageBlock({
   // the "+ Add" affordance — won't yank focus on initial render of an existing
   // message (isEditing false → component re-renders only on user interaction).
   return (
-    <section aria-label="Message to client" className="border-t border-border pt-4">
+    <section aria-label="Message to client" className="border-t border-border-subtle pt-4">
       <label
         htmlFor={`invoice-message-${invoice._id}`}
-        className="mb-2 block text-xs font-medium uppercase tracking-wider text-emerald-700 dark:text-emerald-400"
+        className="mb-1.5 block text-xs text-muted-foreground"
       >
         Message to client
       </label>
@@ -136,7 +135,8 @@ export function InvoiceMessageBlock({
         onBlur={handleBlur}
         rows={3}
         placeholder="Write a short message to your client…"
-        className="resize-none border-emerald-200/60 bg-emerald-50/30 text-sm italic leading-relaxed dark:border-emerald-900/40 dark:bg-emerald-950/20"
+        inputSize="sm"
+        className="resize-none"
       />
     </section>
   )

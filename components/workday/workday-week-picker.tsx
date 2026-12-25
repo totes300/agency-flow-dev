@@ -49,11 +49,10 @@ export function WorkdayWeekPicker({
       <Button
         variant="ghost"
         size="icon"
-        className="size-8"
         aria-label="Previous week"
         onClick={() => onShiftWeek(-1)}
       >
-        <ChevronLeftIcon className="size-4" />
+        <ChevronLeftIcon />
       </Button>
 
       <Popover
@@ -68,16 +67,13 @@ export function WorkdayWeekPicker({
         }}
       >
         <PopoverTrigger asChild>
-          <Button
-            variant="ghost"
-            className="h-8 px-2.5 text-[13px] font-medium tabular-nums"
-          >
+          <Button size="sm" variant="ghost" className="tabular-nums">
             {label}
           </Button>
         </PopoverTrigger>
         <PopoverContent
           align="end"
-          className="w-[320px] p-3"
+          className="w-80 p-3"
         >
           <CalendarHeader
             label={grid.monthLabel}
@@ -93,7 +89,7 @@ export function WorkdayWeekPicker({
             }
           />
 
-          <div className="mt-2 grid grid-cols-7 gap-y-0.5 px-1 text-[11px] text-muted-foreground/70">
+          <div className="mt-2 grid grid-cols-7 gap-y-0.5 px-1 text-2xs text-muted-foreground">
             {WEEKDAY_LABELS.map((d) => (
               <div key={d} className="text-center">
                 {d}
@@ -108,8 +104,8 @@ export function WorkdayWeekPicker({
                 type="button"
                 onClick={() => selectWeek(row.weekStart)}
                 className={cn(
-                  "group grid grid-cols-7 rounded-md py-0.5 transition-colors",
-                  "hover:bg-muted/60",
+                  "group grid grid-cols-7 rounded-md py-0.5 transition-colors focus-ring",
+                  "hover:bg-muted-subtle",
                   row.isSelectedWeek && "bg-primary/10 hover:bg-primary/15",
                 )}
               >
@@ -117,14 +113,14 @@ export function WorkdayWeekPicker({
                   <span
                     key={cell.date.getTime()}
                     className={cn(
-                      "relative flex h-8 items-center justify-center text-[12.5px] tabular-nums",
-                      cell.inMonth ? "text-foreground" : "text-muted-foreground/55",
+                      "relative flex h-8 items-center justify-center text-ui tabular-nums",
+                      cell.inMonth ? "text-foreground" : "text-subtle-foreground",
                       cell.isToday && "font-semibold text-primary",
                     )}
                   >
                     {cell.date.getDate()}
                     {cell.isToday ? (
-                      <span className="absolute bottom-0.5 size-[3px] rounded-full bg-primary" />
+                      <span className="absolute bottom-0.5 size-1 rounded-full bg-primary" />
                     ) : null}
                   </span>
                 ))}
@@ -133,13 +129,15 @@ export function WorkdayWeekPicker({
           </div>
 
           <div className="mt-2 flex justify-end border-t border-border pt-2">
-            <button
+            <Button
               type="button"
               onClick={jumpToThisWeek}
-              className="text-[12px] font-medium text-primary hover:underline"
+              variant="link"
+              size="inline"
+              className="text-xs"
             >
               Jump to this week
-            </button>
+            </Button>
           </div>
         </PopoverContent>
       </Popover>
@@ -147,11 +145,10 @@ export function WorkdayWeekPicker({
       <Button
         variant="ghost"
         size="icon"
-        className="size-8"
         aria-label="Next week"
         onClick={() => onShiftWeek(1)}
       >
-        <ChevronRightIcon className="size-4" />
+        <ChevronRightIcon />
       </Button>
     </div>
   )
@@ -170,22 +167,20 @@ function CalendarHeader({
     <div className="flex items-center justify-between">
       <Button
         variant="ghost"
-        size="icon"
-        className="size-7"
+        size="icon-sm"
         aria-label="Previous month"
         onClick={onPrev}
       >
-        <ChevronLeftIcon className="size-4" />
+        <ChevronLeftIcon />
       </Button>
-      <span className="text-[13px] font-semibold tracking-tight">{label}</span>
+      <span className="text-ui font-semibold tracking-tight">{label}</span>
       <Button
         variant="ghost"
-        size="icon"
-        className="size-7"
+        size="icon-sm"
         aria-label="Next month"
         onClick={onNext}
       >
-        <ChevronRightIcon className="size-4" />
+        <ChevronRightIcon />
       </Button>
     </div>
   )

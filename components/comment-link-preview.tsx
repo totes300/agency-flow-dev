@@ -5,6 +5,7 @@ import { useQuery, useMutation } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { ExternalLinkIcon } from "lucide-react"
 import { getDomainConfig } from "@/lib/brand-icons"
+import { Skeleton } from "@/components/ui/skeleton"
 
 // ─── TipTap content link extractor ──────────────────────────────────────────────
 
@@ -83,27 +84,27 @@ export function CommentLinkPreview({ content }: { content: unknown }) {
         return (
           <div
             key={link.href}
-            className="flex items-center gap-2 rounded-md bg-muted/50 px-3 py-2 transition-colors hover:bg-muted/80"
+            className="flex items-center gap-2 rounded-md bg-muted-subtle px-3 py-2 transition-colors hover:bg-muted"
           >
             {/* Service icon */}
             <div className="flex size-5 shrink-0 items-center justify-center">
               {Icon ? (
                 <Icon className="size-4" />
               ) : (
-                <ExternalLinkIcon className="size-3.5 text-muted-foreground/60" />
+                <ExternalLinkIcon className="size-3.5 text-subtle-foreground" />
               )}
             </div>
 
             {/* Title + domain */}
             <div className="min-w-0 flex-1">
               {isPending ? (
-                <div className="h-3.5 w-32 animate-pulse rounded bg-muted" />
+                <Skeleton className="h-3.5 w-32" />
               ) : (
-                <span className="truncate text-[13px] font-medium text-foreground">
+                <span className="truncate text-ui font-medium text-foreground">
                   {title}
                 </span>
               )}
-              <span className="ml-2 text-[11px] text-muted-foreground/60">
+              <span className="ml-2 text-2xs text-muted-foreground">
                 {link.domain}
               </span>
             </div>
@@ -113,7 +114,7 @@ export function CommentLinkPreview({ content }: { content: unknown }) {
               href={link.href}
               target="_blank"
               rel="noopener noreferrer"
-              className="shrink-0 rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+              className="shrink-0 rounded-md px-2 py-1 text-2xs font-medium text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
             >
               Open
             </a>

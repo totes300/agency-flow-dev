@@ -18,13 +18,13 @@ export function TypingIndicator({ typingUsers }: { typingUsers: TypingUser[] }) 
     <div
       role="status"
       aria-live="polite"
-      className="flex h-5 items-center gap-1 text-xs text-muted-foreground/60"
+      className="flex h-5 items-center gap-1 text-xs text-muted-foreground"
     >
       <span>{text}</span>
       <span className="flex items-center gap-0.5" aria-hidden="true">
-        <span className="inline-block size-1 animate-bounce rounded-full bg-muted-foreground/40" style={{ animationDelay: "0ms" }} />
-        <span className="inline-block size-1 animate-bounce rounded-full bg-muted-foreground/40" style={{ animationDelay: "150ms" }} />
-        <span className="inline-block size-1 animate-bounce rounded-full bg-muted-foreground/40" style={{ animationDelay: "300ms" }} />
+        <span className="inline-block size-1 animate-bounce rounded-full bg-subtle-foreground" style={{ animationDelay: "0ms" }} />
+        <span className="inline-block size-1 animate-bounce rounded-full bg-subtle-foreground" style={{ animationDelay: "150ms" }} />
+        <span className="inline-block size-1 animate-bounce rounded-full bg-subtle-foreground" style={{ animationDelay: "300ms" }} />
       </span>
     </div>
   )

@@ -1,0 +1,92 @@
+"use client"
+
+import { useEffect, useRef, useState } from "react"
+import { useMutation } from "convex/react"
+import { api } from "@/convex/_generated/api"
+import type { Id } from "@/convex/_generated/dataModel"
+import { UNTITLED } from "@/lib/docs/places"
+import { toastError } from "@/lib/toast-helpers"
+
+const SAVE_AFTER_MS = 600
+
+/** The page's name, typed straight onto the page. */
+export function DocTitle({
+  docId,
+  title,
+  autoFocus,
+  onEnter,
+  catchKey,
+  onLeaveText,
+}: {
+  docId: Id<"docs">
+  title: string
+  autoFocus?: boolean
+  onEnter: () => void
+  /** True when the key belongs to the text, which is not there yet. */
+  catchKey: (key: string) => boolean
+  /** A click back into the title. */
+  onLeaveText: () => void
+}) {
+  const rename = useMutation(api.docs.pages.rename)
+  // What is typed but not yet the page's name; null while there is nothing to save.
+  const [draft, setDraft] = useState<string | null>(null)
+  const pending = useRef<string | null>(null)
+  const field = useRef<HTMLTextAreaElement>(null)
+
+  const save = async () => {
+    const value = pending.current
+    if (value === null) return
+    pending.current = null
+    try {
+      await rename({ docId, title: value })
+      // Typing on in the meantime started a newer draft.
+      if (pending.current === null) setDraft(null)
+    } catch (error) {
+      toastError(error, "The name could not be saved")
+    }
+  }
+  const latest = useRef(save)
+  useEffect(() => {
+    latest.current = save
+  })
+
+  useEffect(() => {
+    if (draft === null) return
+    const timer = setTimeout(() => void latest.current(), SAVE_AFTER_MS)
+    return () => clearTimeout(timer)
+  }, [draft])
+
+  // Leaving the page within the pause still saves.
+  useEffect(() => () => void latest.current(), [])
+
+  useEffect(() => {
+    if (autoFocus) field.current?.focus()
+  }, [autoFocus])
+
+  return (
+    <textarea
+      ref={field}
+      rows={1}
+      aria-label="Title"
+      placeholder={UNTITLED}
+      maxLength={300}
+      value={draft ?? title}
+      onChange={(event) => {
+        const value = event.target.value.replace(/\n/g, " ")
+        pending.current = value
+        setDraft(value)
+      }}
+      onBlur={() => void save()}
+      onPointerDown={onLeaveText}
+      onKeyDown={(event) => {
+        if (!event.metaKey && !event.ctrlKey && !event.nativeEvent.isComposing && catchKey(event.key)) return event.preventDefault()
+        if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+          event.preventDefault()
+          void save()
+          onEnter()
+        }
+      }}
+      className="block field-sizing-content w-full resize-none bg-transparent text-2xl font-semibold tracking-tight outline-none placeholder:text-subtle-foreground md:text-3xl"
+    />
+  )
+}

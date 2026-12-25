@@ -12,7 +12,7 @@ describe("deliveryOutcome", () => {
     expect(deliveryOutcome({ ...base, status: "pending", attempt: 4 })).toBe("Pending · attempt 4 of 4")
     expect(deliveryOutcome({ ...base, status: "failed", error: "Network error" })).toBe("Network error")
     const retry = new Date(2026, 9, 25, 16, 58).getTime()
-    expect(deliveryOutcome({ ...base, status: "failed", httpStatus: 503, nextAttemptAt: retry })).toMatch(/^503 · retry at .*16:58$/)
+    expect(deliveryOutcome({ ...base, status: "failed", httpStatus: 503, nextAttemptAt: retry })).toMatch(/^503 · retry at .*4:58 pm$/)
   })
 })
 

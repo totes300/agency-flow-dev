@@ -19,8 +19,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "SaaS Starter",
-  description: "Next.js + Convex + Clerk B2B SaaS Starter",
+  title: { default: "Agency Flow", template: "%s · Agency Flow" },
+  description: "Tasks, time and billing for agencies",
 };
 
 export default function RootLayout({
@@ -31,7 +31,7 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${inter.variable} ${geistMono.variable} antialiased`}>
       <body>
-        <ClerkProvider>
+        <ClerkProvider appearance={{ cssLayerName: "clerk", variables: { colorPrimary: "var(--primary)" } }}>
           <ConvexClientProvider>
             <NuqsAdapter>
               <TooltipProvider>

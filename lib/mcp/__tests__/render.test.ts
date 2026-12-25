@@ -10,6 +10,7 @@ import {
   renderProjectSection,
   renderRecord,
   renderRefError,
+  renderSaveComments,
   renderSaveTasks,
   renderTaskRecord,
   renderTaskSection,
@@ -40,8 +41,8 @@ const WORKSPACE: WorkspaceData = {
   ],
   workCategories: [{ name: "Design", archived: false }],
   members: [
-    { name: "Ada Admin", email: "ada@x.test", role: "admin" },
-    { name: "Mel Member", email: null, role: "member" },
+    { name: "Ada Admin", email: "ada@x.test", role: "admin", agentId: null },
+    { name: "Mel Member", email: null, role: "member", agentId: null },
   ],
   projects: [
     { code: "ARLO", name: "Arlo website", client: "Arlo", archived: false },
@@ -51,6 +52,7 @@ const WORKSPACE: WorkspaceData = {
     { id: "k1" as Id<"clients">, name: "Arlo", prefix: "ARL", archived: false },
     { id: "k2" as Id<"clients">, name: "No Prefix Ltd", prefix: null, archived: false },
   ],
+  agentPages: { rows: [{ id: "d1" as Id<"docs">, title: "How we write" }], more: false },
 };
 
 describe("renderMe", () => {
@@ -104,6 +106,19 @@ describe("renderMe", () => {
       /- Timer: Your timer is running in another workspace; stop it there\.$/,
     );
   });
+
+  it("tells a coworker agent whose things \"me\" means, and marks agents among the members", () => {
+    const agentId = "u_bot" as Id<"users">;
+    expect(
+      renderMe(
+        { user: { name: "Grok Bot", email: null }, worksFor: { name: "Ada", email: "ada@x.test" }, org: { id: "org_1", name: null }, role: "admin", ...clock, timer: { state: "idle" } },
+        CTX,
+      ),
+    ).toContain("- User: Grok Bot\n- Works for: Ada <ada@x.test> (");
+    expect(renderWorkspace({ ...WORKSPACE, members: [{ name: "Grok Bot", email: null, role: "admin", agentId }] })).toContain(
+      "- Grok Bot · agent, ref u_bot · admin",
+    );
+  });
 });
 
 describe("renderWorkspace", () => {
@@ -118,6 +133,7 @@ describe("renderWorkspace", () => {
         "### Members (name · email · role)\n- Ada Admin · ada@x.test · admin\n- Mel Member · no email · member",
         "### Projects (code · name · client) (+1 archived)\n- ARLO · Arlo website · Arlo",
         "### Clients (client:prefix or id · name)\n- client:ARL · Arlo\n- k2 · No Prefix Ltd",
+        '### Pages under "For agents" (title · ref): how people here want agents to work\n- How we write · d1',
       ].join("\n\n"),
     );
   });
@@ -186,7 +202,7 @@ const TASK: TaskRecord = {
   externalRefs: { refs: ["gmail:18c2f0a1"], truncated: false },
   description: "## Brief\n\nRebuild the **hero**",
   subtasks: {
-    rows: [{ identifier: "ARLO-22", title: "Copy", status: "Next up", statusCategory: "unstarted", assignees: [] }],
+    rows: [{ identifier: "ARLO-22", title: "Copy", status: "Next up", statusCategory: "unstarted", assignees: [], dueDate: "2026-10-20", overdue: true }],
     truncated: false,
   },
   comments: { rows: [comment(1, "Line one\nLine two")], total: 40, truncated: false },
@@ -280,7 +296,7 @@ describe("renderTaskRecord", () => {
           "- Created: 2026-10-24 14:00 · Last activity: 2026-10-24 14:00",
         ].join("\n"),
         `### Description\n${FENCE}user-content\n## Brief\n\nRebuild the **hero**\n${FENCE}`,
-        "### Sub-tasks (1)\n- [ARLO-22](https://localhost:3001/tasks/ARLO-22) · Copy · Next up · unassigned",
+        "### Sub-tasks (1)\n- [ARLO-22](https://localhost:3001/tasks/ARLO-22) · Copy · Next up · due 2026-10-20 (overdue) · unassigned",
         [
           "### Comments (latest 1 of 40)",
           'For all comments: search {"types": ["comment"], "task": "ARLO-21"}.',
@@ -439,12 +455,39 @@ describe("search sections", () => {
   it("marks a task found through an attached file (full-text search, S2)", () => {
     const row = {
       identifier: "ARLO-21", title: "Fix hero", status: "In progress", statusCategory: "started" as const,
-      priority: "No priority", assignees: ["Ada"], dueDate: null, overdue: false, parent: null,
+      priority: "No priority", assignees: ["Ada"], dueDate: null, overdue: false, parent: null, subtasks: null,
     };
-    expect(renderTaskSection({ ...page, today: "2026-10-25", rows: [{ ...row, matchedIn: "brief\nv2.pdf" }] }, CTX)).toContain(
+    expect(renderTaskSection({ ...page, today: "2026-10-25", nextStepsCut: false, rows: [{ ...row, matchedIn: "brief\nv2.pdf" }] }, CTX)).toContain(
       '- [ARLO-21](https://localhost:3001/tasks/ARLO-21) · Fix hero · In progress · Ada · matched in file "brief v2.pdf"',
     );
-    expect(renderTaskSection({ ...page, today: "2026-10-25", rows: [row] }, CTX)).not.toContain("matched in file");
+    expect(renderTaskSection({ ...page, today: "2026-10-25", nextStepsCut: false, rows: [row] }, CTX)).not.toContain("matched in file");
+  });
+
+  it("parents show progress and next step, sub-tasks their parent; a cut is said once, at the end", () => {
+    const row = {
+      identifier: "ARLO-21", title: "Launch", status: "In progress", statusCategory: "started" as const,
+      priority: "No priority", assignees: ["Ada"], dueDate: null, overdue: false, parent: null, subtasks: null,
+    };
+    const next = { identifier: "ARLO-25", title: "Send quote", assignees: ["Csaba"] };
+    const rows = [
+      { ...row, subtasks: { done: 2, total: 6, next } },
+      { ...row, identifier: "ARLO-22", subtasks: { done: 0, total: 1, next: { ...next, assignees: [] } } },
+      { ...row, identifier: "ARLO-23", subtasks: { done: 2, total: 2, next: null } },
+      { ...row, identifier: "ARLO-25", title: "Send quote", parent: "ARLO-21" },
+    ];
+    const at = (key: string) => `[${key}](https://localhost:3001/tasks/${key})`;
+    const text = renderTaskSection({ ...page, total: 4, today: "2026-10-25", nextStepsCut: true, rows }, CTX);
+    expect(text).toBe(
+      [
+        "### Tasks · 1–4 of 4",
+        `- ${at("ARLO-21")} · Launch · In progress · Ada · 2/6 done · next ARLO-25 Send quote (Csaba)`,
+        `- ${at("ARLO-22")} · Launch · In progress · Ada · 0/1 done · next ARLO-25 Send quote (unassigned)`,
+        `- ${at("ARLO-23")} · Launch · In progress · Ada · 2/2 done`,
+        `- ${at("ARLO-25")} · Send quote · In progress · Ada · sub-task of ARLO-21`,
+        "Next step shown for the first 25 parents; fetch the others.",
+      ].join("\n"),
+    );
+    expect(renderTaskSection({ ...page, today: "2026-10-25", nextStepsCut: false, rows }, CTX)).not.toContain("Next step shown");
   });
 
   it("one line per row with ref, title, key fields and link", () => {
@@ -461,7 +504,7 @@ describe("search sections", () => {
       renderClientSection({ ...page, rows: [{ id: "c1" as Id<"clients">, name: "Konverted", prefix: "KONV", archived: false }] }, CTX),
     ).toBe("### Clients · 1–1 of 1\n- [client:KONV](https://localhost:3001/clients/c1) · Konverted");
     expect(
-      renderMemberSection({ ...page, rows: [{ id: "u1" as Id<"users">, name: "Ada", email: "ada@x.test", role: "admin" }] }, CTX),
+      renderMemberSection({ ...page, rows: [{ id: "u1" as Id<"users">, name: "Ada", email: "ada@x.test", role: "admin", isAgent: false }] }, CTX),
     ).toBe("### Members · 1–1 of 1\n- [ada@x.test](https://localhost:3001/my-tasks?user=u1) · Ada · admin");
     expect(
       renderCommentSection(
@@ -500,7 +543,7 @@ describe("search sections", () => {
       "Total of all 1 matching entry: 1h 30m",
     );
     expect(renderMemberSection({ ...page, total: 0, rows: [], incomplete: true }, CTX)).toContain("Narrow it with query for");
-    expect(renderTaskSection({ ...page, total: 0, rows: [], today: "2026-10-24" }, CTX)).toBe("### Tasks · no matches");
+    expect(renderTaskSection({ ...page, total: 0, rows: [], today: "2026-10-24", nextStepsCut: false }, CTX)).toBe("### Tasks · no matches");
   });
 
   it("formats timestamps in the org's timezone", () => {
@@ -542,7 +585,12 @@ describe("task detail wording (DESIGN-6)", () => {
     expect(withoutList).toContain("- Next step: ARLO-22 · Copy · unassigned");
     const withList = renderTaskRecord(TASK, CTX);
     expect(withList).toContain("- Next step: ARLO-22 (first open sub-task, see Sub-tasks)");
-    expect(withList).toContain("### Sub-tasks (1)\n- [ARLO-22](https://localhost:3001/tasks/ARLO-22) · Copy · Next up · unassigned");
+    expect(withList).toContain("### Sub-tasks (1)\n- [ARLO-22](https://localhost:3001/tasks/ARLO-22) · Copy · Next up · due 2026-10-20 (overdue) · unassigned");
+  });
+
+  it("a sub-task names its parent", () => {
+    const text = renderTaskRecord({ ...TASK, parent: { identifier: "ARLO-9", title: "Launch" } }, CTX);
+    expect(text).toContain("- Sub-task of: ARLO-9 · Launch");
   });
 });
 
@@ -565,7 +613,7 @@ describe("renderChanges (DESIGN-1)", () => {
     expect(renderChanges(data, CTX)).toBe(
       [
         "## Changes · 4 (oldest first, times in UTC)",
-        '- 2026-10-24 12:00 · [ARLO-21](https://localhost:3001/tasks/ARLO-21) · Checklist · Csaba · checklist "szűrők" ✓',
+        '- 2026-10-24 12:00 · [ARLO-21](https://localhost:3001/tasks/ARLO-21) · Checklist · Csaba · sub-task "szűrők" ✓',
         "- 2026-10-24 12:01 · ARLO-21 · Csaba · changed status Next up → In progress",
         "- 2026-10-24 12:02 · [ARLO-9](https://localhost:3001/tasks/ARLO-9) · Other · Csaba · assigned Adam",
         "- 2026-10-24 12:03 · ARLO-21 · Csaba · commented",
@@ -589,10 +637,40 @@ describe("renderChanges (DESIGN-1)", () => {
     );
   });
 
-  it("shortens checklist titles like task titles", () => {
+  it("shortens sub-task titles like task titles", () => {
     const long = "x".repeat(100);
     const text = renderChanges({ ...data, changes: [change(AT, "ARLO-21", "Checklist", "subtask_created", { title: long })] }, CTX);
-    expect(text).toContain(`checklist + "${"x".repeat(79)}…"`);
+    expect(text).toContain(`sub-task "${"x".repeat(79)}…" added`);
+  });
+
+  it("the rows of one sub-task change point at each other; a move names both parents", () => {
+    const linked = { ...change(AT, "ARLO-21", "Launch", "subtask_completed", { title: "Book call" }), subtask: { identifier: "ARLO-24", done: 2, total: 6 } };
+    const step = { ...change(AT, "ARLO-24", "Book call", "status_changed", { from: "Next up", to: "Done" }), parent: "ARLO-21" };
+    const moved = { ...change(AT, "ARLO-24", "Book call", "parent_changed", { from: "ARLO-9", to: "ARLO-21" }), parent: "ARLO-21" };
+    const lines = renderChanges(
+      {
+        ...data,
+        changes: [
+          linked,
+          step,
+          moved,
+          change(AT, "ARLO-24", "Book call", "parent_changed", { from: "ARLO-21", to: null }),
+          change(AT, "ARLO-24", "Book call", "parent_changed", { from: null, to: "ARLO-21" }),
+          change(AT, "ARLO-21", "Launch", "subtask_moved", { title: "Book call", direction: "out" }),
+          change(AT, "ARLO-21", "Launch", "subtask_deleted", { title: "Book call" }),
+        ] as ChangesData["changes"],
+      },
+      CTX,
+    ).split("\n");
+    expect(lines.slice(1, 8)).toEqual([
+      '- 2026-10-24 12:00 · [ARLO-21](https://localhost:3001/tasks/ARLO-21) · Launch · Csaba · sub-task ARLO-24 "Book call" ✓ · now 2/6 done',
+      "- 2026-10-24 12:00 · [ARLO-24](https://localhost:3001/tasks/ARLO-24) (sub-task of ARLO-21) · Book call · Csaba · changed status Next up → Done",
+      "- 2026-10-24 12:00 · ARLO-24 · Csaba · moved it under ARLO-21 (was under ARLO-9)",
+      "- 2026-10-24 12:00 · ARLO-24 · Csaba · made it its own task (was under ARLO-21)",
+      "- 2026-10-24 12:00 · ARLO-24 · Csaba · moved it under ARLO-21",
+      '- 2026-10-24 12:00 · ARLO-21 · Csaba · sub-task "Book call" moved out',
+      '- 2026-10-24 12:00 · ARLO-21 · Csaba · sub-task "Book call" deleted',
+    ]);
   });
 });
 
@@ -615,10 +693,80 @@ describe("renderSaveTasks (DOG-8)", () => {
       [
         "## Saved 4 tasks",
         "- [ARLO-21](https://localhost:3001/tasks/ARLO-21) · Reply · updated (matched gmail:18f2a9c0e4; changed title, description)",
-        "- [ARLO-22](https://localhost:3001/tasks/ARLO-22) · Same · no change (matched granola:n1)",
+        "- [ARLO-22](https://localhost:3001/tasks/ARLO-22) · Same · unchanged (matched granola:n1)",
         "- [ARLO-23](https://localhost:3001/tasks/ARLO-23) · By ref · updated",
+        // A result stored before created items carried status and assignees, and without parents.
         "- [ARLO-24](https://localhost:3001/tasks/ARLO-24) · New · created",
       ].join("\n"),
     );
+  });
+
+  it("says what a sub-task write did, and once per parent where it stands (docs/prd-subtasks.md §2)", () => {
+    const at = (key: string) => `[${key}](https://localhost:3001/tasks/${key})`;
+    const base = { title: "Step", action: "updated" as const };
+    const parent = { identifier: "ARLO-21", title: "Launch site", status: "In progress", closed: false };
+    const text = renderSaveTasks(
+      {
+        tool: "save_tasks",
+        replayed: false,
+        items: [
+          { identifier: "ARLO-22", title: "Collect logos", action: "created", status: "Next up", assignees: ["Adam", "Csaba"] },
+          { identifier: "ARLO-23", title: "Quiet", action: "created", status: "Backlog", assignees: [] },
+          { ...base, identifier: "ARLO-30", parentChange: { from: null, to: "ARLO-21" } },
+          { ...base, identifier: "ARLO-31", parentChange: { from: null, to: "ARLO-21", was: "BETA-7" } },
+          { ...base, identifier: "ARLO-32", parentChange: { from: "ARLO-21", to: null } },
+          { ...base, identifier: "ARLO-33", action: "unchanged", matchedRef: "gmail:T#1", changed: [], parentKept: "ARLO-30" },
+          { ...base, identifier: "ARLO-34", matchedRef: "gmail:T#2", changed: ["title"], parentKept: null },
+          { ...base, identifier: "ARLO-35", action: "unchanged", matchedRef: "gmail:T#3", changed: [], orderKept: true },
+          { ...base, identifier: "BETA-2", matchedRef: "gmail:M", changed: ["title"], projectKept: "BETA" },
+          { ...base, identifier: "ARLO-36", action: "created", status: "Next up", assignees: [], orderKept: true },
+          { ...base, identifier: "ARLO-37", parentChange: { from: null, to: "ARLO-21" }, archived: true },
+          { ...base, identifier: "ARLO-38", archivedSubtasks: { total: 6, open: 5 }, archived: true },
+          { ...base, identifier: "ARLO-39", archivedSubtasks: { total: 1, open: 0 }, archived: true },
+          { ...base, identifier: "ARLO-21", activatedSubtasks: 2 },
+        ],
+        parents: [
+          { ...parent, done: 1, total: 2, next: { identifier: "ARLO-23", title: "Book call", assignees: ["Csaba"] } },
+          { ...parent, done: 2, total: 2 },
+          { ...parent, status: "Done", closed: true, done: 1, total: 2 },
+          { ...parent, status: "Done", closed: true, done: 2, total: 2 },
+          { ...parent, done: 0, total: 0 },
+          { ...parent, status: "Done", closed: true, archived: true, done: 0, total: 0 },
+        ],
+      },
+      CTX,
+    );
+    expect(text.split("\n").slice(1)).toEqual([
+      `- ${at("ARLO-22")} · Collect logos · created · Next up · Adam, Csaba`,
+      `- ${at("ARLO-23")} · Quiet · created · Backlog · unassigned`,
+      `- ${at("ARLO-30")} · Step · updated (moved under ARLO-21)`,
+      `- ${at("ARLO-31")} · Step · updated (moved under ARLO-21, was BETA-7)`,
+      `- ${at("ARLO-32")} · Step · updated (now its own task, was under ARLO-21)`,
+      `- ${at("ARLO-33")} · Step · unchanged (matched gmail:T#1; kept under ARLO-30)`,
+      `- ${at("ARLO-34")} · Step · updated (matched gmail:T#2; changed title; kept as its own task)`,
+      `- ${at("ARLO-35")} · Step · unchanged (matched gmail:T#3; order kept)`,
+      `- ${at("BETA-2")} · Step · updated (matched gmail:M; changed title; kept in BETA, its parent's project)`,
+      `- ${at("ARLO-36")} · Step · created (placed last, the sibling it names is not an active sub-task here) · Next up · unassigned`,
+      `- ${at("ARLO-37")} · Step · updated (moved under ARLO-21) · archived`,
+      `- ${at("ARLO-38")} · Step · updated (6 sub-tasks archived with it, 5 still open) · archived`,
+      `- ${at("ARLO-39")} · Step · updated (1 sub-task archived with it) · archived`,
+      `- ${at("ARLO-21")} · Step · updated (2 sub-tasks left Backlog with it)`,
+      "Parent ARLO-21 · Launch site · In progress · 1/2 done · next ARLO-23 Book call (Csaba)",
+      "Parent ARLO-21 · Launch site · In progress · 2/2 done · all sub-tasks closed, the parent is still open",
+      "Parent ARLO-21 · Launch site · Done · 1/2 done · 1 sub-task still open",
+      "Parent ARLO-21 · Launch site · Done · 2/2 done",
+      "Parent ARLO-21 · Launch site · In progress · no active sub-tasks",
+      "Parent ARLO-21 · Launch site · Done · archived",
+    ]);
+  });
+});
+
+describe("agents that did not wake", () => {
+  it("are named with the reason, in tasks and comments", () => {
+    const notWoken = [{ name: "Grok\nBot", why: "paused" as const }, { name: "Codex", why: "loop" as const }];
+    const task = renderSaveTasks({ tool: "save_tasks", replayed: false, items: [{ identifier: "ARLO-1", title: "Hero", action: "updated", changed: ["assignees"], notWoken }] } as never, CTX);
+    const comment = renderSaveComments({ tool: "save_comments", replayed: false, items: [{ commentId: "c1", task: "ARLO-1", action: "created", notWoken: [{ name: "Codex", why: "no_access" }] }] } as never, CTX);
+    expect(task).toContain("agent not woken: Grok Bot (paused), Codex (agents woke each other too often in a row, a person has to write in the app where it was last woken, or ask it themselves)");
+    expect(comment).toContain("agent not woken: Codex (cannot open it)");
   });
 });

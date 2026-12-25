@@ -14,12 +14,12 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Dot } from "@/components/ui/dot"
 import {
   formatCurrency,
   formatInvoiceNumber,
   formatMinutes,
 } from "@/lib/format"
-import { cn } from "@/lib/utils"
 
 /**
  * Phase 8 Slice 4 — period drill-down (Principle #5: progressive
@@ -143,7 +143,7 @@ type EntryShape = {
   durationMinutes: number
   isBillable: boolean
   /** Server-computed ledger value of the entry. */
-  amount: number
+  amount?: number
   invoiceId: Id<"invoices"> | undefined
   invoicePrefix: string | undefined
   invoiceNumber: number | undefined
@@ -217,7 +217,7 @@ export function groupByCloseState(
   }
 
   for (const e of entries) {
-    const amount = e.amount
+    const amount = e.amount ?? 0
     out.total.minutes += e.durationMinutes
     out.total.entryCount += 1
     if (e.isBillable) out.total.amount += amount
@@ -269,9 +269,9 @@ function TotalsRow({
   currency: string
 }) {
   return (
-    <div className="grid grid-cols-2 gap-4 rounded-lg border bg-muted/30 p-4 text-sm">
+    <div className="grid grid-cols-2 gap-4 rounded-lg border bg-muted-subtle p-4 text-sm">
       <div className="flex flex-col gap-1">
-        <span className="text-xs uppercase tracking-wide text-muted-foreground">
+        <span className="text-xs font-medium text-muted-foreground">
           Total hours
         </span>
         <span className="text-base font-semibold tabular-nums">
@@ -279,7 +279,7 @@ function TotalsRow({
         </span>
       </div>
       <div className="flex flex-col gap-1 text-right">
-        <span className="text-xs uppercase tracking-wide text-muted-foreground">
+        <span className="text-xs font-medium text-muted-foreground">
           Billed
         </span>
         <span className="text-base font-semibold tabular-nums">
@@ -310,16 +310,15 @@ function SectionCard({
 }) {
   return (
     <section
-      className={cn(
-        "rounded-lg border bg-card p-4",
-        tone === "green" && "border-green-200 dark:border-green-900",
-        tone === "amber" && "border-amber-200 dark:border-amber-900",
-      )}
+      className="rounded-lg border bg-card p-4"
       data-tone={tone}
     >
       <header className="flex items-baseline justify-between gap-3">
         <div className="flex flex-col gap-0.5">
-          <h3 className="text-sm font-medium text-foreground">{title}</h3>
+          <h3 className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+            {tone === "neutral" ? null : <Dot size="sm" tone={tone === "green" ? "success" : "warning"} />}
+            {title}
+          </h3>
           <p className="text-xs text-muted-foreground">{description}</p>
         </div>
         <div className="flex flex-col items-end gap-0.5 text-right">
@@ -342,7 +341,7 @@ function SectionCard({
               <Link
                 key={inv.id.toString()}
                 href={`/invoices/${label}`}
-                className="inline-flex items-center gap-1 rounded border px-2 py-0.5 font-mono text-xs text-foreground/80 hover:text-foreground hover:underline"
+                className="inline-flex items-center gap-1 rounded-xs border px-2 py-0.5 font-mono text-xs text-foreground hover:underline"
               >
                 {label}
                 <ArrowUpRightIcon className="size-3" aria-hidden />
@@ -360,7 +359,7 @@ function DrillDownSkeleton() {
   // common output shape (retainer + invoiced).
   return (
     <div className="flex flex-col gap-6">
-      <div className="grid grid-cols-2 gap-4 rounded-lg border bg-muted/30 p-4">
+      <div className="grid grid-cols-2 gap-4 rounded-lg border bg-muted-subtle p-4">
         <div className="flex flex-col gap-1">
           <Skeleton className="h-3 w-20" />
           <Skeleton className="h-5 w-16" />

@@ -18,8 +18,9 @@
  * - a client prefix written `client:KONV`, case-insensitive (`project:ARLO`
  *   qualifies a project code the same way);
  * - an external source ref `<source>:<id>` (docs/prd-mcp.md D21), e.g.
- *   `gmail:18c2f0a1b2c3d4e5`: the task that carries it. `client` and
+ *   `gmail:18c2f0a1b2c3d4e5`: the task or page that carries it. `client` and
  *   `project` are qualifiers, never sources;
+ * - a page as its markdown names it, `doc:<record ID>`;
  * - a member email;
  * - an invoice number as the app writes it (`INV-007`, `INV/2026/007`,
  *   `#12`; admins only, checked in Convex). A number shaped like a task key
@@ -35,7 +36,7 @@ export const SPECIAL_REFS = ["me", "workspace", "changes", "inbox"] as const;
 export type SpecialRefName = (typeof SPECIAL_REFS)[number];
 
 /** Tables an ID or link can point at in this slice. */
-export const REF_TABLES = ["tasks", "comments", "projects", "clients", "users", "timeEntries", "invoices", "dailyNotes", "planSegments"] as const;
+export const REF_TABLES = ["tasks", "comments", "projects", "clients", "users", "timeEntries", "invoices", "dailyNotes", "planSegments", "docs", "docComments"] as const;
 export type RefTable = (typeof REF_TABLES)[number];
 
 export type ParsedRef =
@@ -88,6 +89,8 @@ export function normalizeExternalRef(raw: string): { ok: true; ref: string } | {
 const KEY_PATTERN = CLIENT_PREFIX_PATTERN;
 const CLIENT_QUALIFIER = /^client:(.*)$/i;
 const PROJECT_QUALIFIER = /^project:(.*)$/i;
+/** A page link in markdown: `[Title](doc:<id>)`. */
+const DOC_LINK = /^doc:([A-Za-z0-9]{20,64})$/;
 /** Convex IDs are long alphanumeric strings; never confused with a short key. */
 const ID_PATTERN = /^[A-Za-z0-9]{20,64}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -139,7 +142,8 @@ function parseUrl(input: string, appOrigin: string | undefined): ParsedRef | str
   const params = url.searchParams;
   const comment = params.get(COMMENT_PARAM)?.trim();
   if (comment) {
-    return isRecordId(comment) ? { kind: "id", id: comment, table: "comments" } : `Invalid comment link "${input}".`;
+    const table = url.pathname.startsWith("/docs/") ? "docComments" : "comments";
+    return isRecordId(comment) ? { kind: "id", id: comment, table } : `Invalid comment link "${input}".`;
   }
   // The task drawer opens on any route: `?task=ARLO-21` (or legacy `?detail=<id>`).
   const drawerTask = params.get(TASK_PARAM)?.trim();
@@ -165,6 +169,9 @@ function parseUrl(input: string, appOrigin: string | undefined): ParsedRef | str
     case "clients":
       if (id && isRecordId(id)) return { kind: "id", id, table: "clients" };
       break;
+    case "docs":
+      if (id && isRecordId(id)) return { kind: "id", id, table: "docs" };
+      break;
     case "invoices":
       // The invoice page: /invoices/INV-007 (or a pre-2026-05 /invoices/<id>).
       if (id && isRecordId(id)) return { kind: "id", id, table: "invoices" };
@@ -176,7 +183,7 @@ function parseUrl(input: string, appOrigin: string | undefined): ParsedRef | str
       break;
     }
   }
-  return `Unsupported Agency Flow link "${input}". Links to tasks, comments, projects, clients, invoices and members (/my-tasks?user=…) are supported.`;
+  return `Unsupported Agency Flow link "${input}". Links to tasks, comments, projects, clients, pages, invoices and members (/my-tasks?user=…) are supported.`;
 }
 
 /**
@@ -215,12 +222,14 @@ export function parseRef(raw: string, options: { appOrigin?: string } = {}): Ref
       ? { ok: true, input, ref: { kind: "key", key } }
       : { ok: false, input, error: `Invalid project reference "${input}". Project codes are 1–10 letters or digits (project:ARLO).` };
   }
+  const page = DOC_LINK.exec(input);
+  if (page) return { ok: true, input, ref: { kind: "id", id: page[1], table: "docs" } };
   if (input.includes(":")) {
     // Any other `x:y` is an external source ref (D21) — or a mistyped one.
     const external = normalizeExternalRef(input);
     return external.ok
       ? { ok: true, input, ref: { kind: "external", ref: external.ref } }
-      : { ok: false, input, error: `${external.error} External refs name the task that carries them (see save_tasks externalRefs).` };
+      : { ok: false, input, error: `${external.error} External refs name the task or page that carries them (see save_tasks externalRefs).` };
   }
   if (EMAIL_PATTERN.test(input)) {
     return { ok: true, input, ref: { kind: "email", email: input.toLowerCase() } };

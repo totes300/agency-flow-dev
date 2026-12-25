@@ -18,16 +18,16 @@ describe("formatActivityTimestamp", () => {
     expect(formatActivityTimestamp(NOW, NOW)).toBe("Just now")
   })
 
-  it("returns '1 min' for exactly 1 minute ago", () => {
-    expect(formatActivityTimestamp(minutesAgo(1), NOW)).toBe("1 min")
+  it("returns '1 min ago' for exactly 1 minute ago", () => {
+    expect(formatActivityTimestamp(minutesAgo(1), NOW)).toBe("1 min ago")
   })
 
-  it("returns '5 mins' for 5 minutes ago", () => {
-    expect(formatActivityTimestamp(minutesAgo(5), NOW)).toBe("5 mins")
+  it("returns '5 mins ago' for 5 minutes ago", () => {
+    expect(formatActivityTimestamp(minutesAgo(5), NOW)).toBe("5 mins ago")
   })
 
-  it("returns '59 mins' for 59 minutes ago", () => {
-    expect(formatActivityTimestamp(minutesAgo(59), NOW)).toBe("59 mins")
+  it("returns '59 mins ago' for 59 minutes ago", () => {
+    expect(formatActivityTimestamp(minutesAgo(59), NOW)).toBe("59 mins ago")
   })
 
   // ─── Today ────────────────────────────────────────────────────────────────

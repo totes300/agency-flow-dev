@@ -598,78 +598,71 @@ export function renderRetainerHealth(data: RetainerHealthReport, ctx: RenderCont
   return [{ text: `${head}\n\n${table}` }];
 }
 
-/** The hub's group names and hints (components/billing/needs-action-list.tsx), in month-end order. */
-const NEEDS_ACTION_GROUP: Record<string, { name: string; hint: string }> = {
-  needs_rate: { name: "Needs rate", hint: "Set the overage rate before this period can be billed." },
-  ready_to_invoice: { name: "Ready to invoice", hint: "Ended periods with billable work. Review creates the draft invoice." },
-  ready_to_close: { name: "Ready to close", hint: "Ended, within budget. Closing freezes the month and its report." },
-  draft: { name: "Drafts", hint: "Draft invoices waiting to be finalized." },
-  past_due: { name: "Past due", hint: "Invoiced, past the due date." },
+/** The hub's groups (convex/lib/billing/hub.ts), in the page's order. */
+const HUB_GROUP: Record<string, { name: string; hint: string }> = {
+  past_due: { name: "Past due", hint: "Issued invoices past the due date." },
+  needs_rate: { name: "Missing rate", hint: "Over the retainer, but the project has no overage rate. Set it before invoicing." },
+  ready_to_invoice: { name: "Ready to invoice", hint: "Ended periods with money to invoice. Review creates the draft invoice." },
+  ready_to_close: { name: "Nothing to invoice", hint: "Ended periods that wait for a person to close them." },
+  draft: { name: "Drafts", hint: "Draft invoices waiting to be issued." },
 };
 
 function minorList(rows: ReadonlyArray<{ currency: string; minor: number }>): string {
   return rows.length > 0 ? rows.map((r) => money(fromMinor(r.minor, r.currency), r.currency)).join(" · ") : "none";
 }
 
+const usedOf = (used: number | null, included: number | null) =>
+  used === null ? "" : included === null ? minutes(used) : `${minutes(used)} / ${minutes(included)}`;
+
 export function renderCloseQueue(data: CloseQueueReport, ctx: RenderContext): ReportPart[] {
-  const t = data.tiles;
+  const t = data.totals;
   const head = lines(
-    `## Billing hub · Needs action · ${data.needsActionCount} ${data.needsActionCount === 1 ? "period needs" : "periods need"} action · ${data.pastDueCount} past due`,
+    `## Billing hub · To do · ${data.rows.length}`,
     `- Link: ${billingLink(ctx.appOrigin)}`,
-    `- Today: ${withWeekday(data.today)} (org timezone). Only the oldest ended open period of a project can be closed; later ones wait ("Close … first").`,
-    `- Unbilled: ${minorList(t.unbilled.byCurrency)} (${t.unbilled.readyCount} ready · ${t.unbilled.draftCount} draft)`,
-    `- Outstanding: ${minorList(t.outstanding.byCurrency)} (${t.outstanding.pastDueCount} past due · ${t.outstanding.invoicedCount} invoiced)`,
-    `- Paid this month: ${minorList(t.paidThisMonth.byCurrency)} (${t.paidThisMonth.count} ${t.paidThisMonth.count === 1 ? "invoice" : "invoices"})`,
-    `- Months to close: ${t.monthsToClose.count}${t.monthsToClose.waitingCount > 0 ? ` (${t.monthsToClose.waitingCount} waiting on an earlier month)` : ""}`,
+    `- Today: ${withWeekday(data.today)} (org timezone). A project's periods close oldest first; retainer periods with nothing to invoice close by themselves on the 5th of the next month.`,
+    `- Unbilled: ${minorList(t.unbilled)} (${minorList(t.readyNow)} ready now; retainer fees not included)${t.missingRateCount > 0 ? ` · ${t.missingRateCount} without a rate not included` : ""}`,
+    `- Drafts: ${minorList(t.drafts)} (${t.draftCount} to issue)`,
+    `- Unpaid invoices: ${minorList(t.unpaid)} (${t.unpaidCount}, ${t.pastDueCount} past due)`,
   );
-  if (data.rows.length === 0) return [{ text: `${head}\n\nAll caught up: nothing needs action.` }];
-  const groups = Object.keys(NEEDS_ACTION_GROUP)
+  const groups = Object.keys(HUB_GROUP)
     .map((group) => ({ group, rows: data.rows.filter((r) => r.group === group) }))
     .filter((g) => g.rows.length > 0);
-  // A project recurs across periods and groups: named and linked once, rows carry its code.
+  // A project recurs across groups: named and linked once, rows carry its code.
   const legend = new Map<string, LegendProject>();
-  for (const { rows } of groups) {
-    for (const r of rows) {
-      if (!legend.has(r.projectId)) {
-        legend.set(r.projectId, { code: r.projectCode, name: r.projectName, client: r.clientName, link: projectLink(ctx.appOrigin, r.projectId) });
-      }
-    }
+  for (const r of [...groups.flatMap((g) => g.rows), ...data.retainers]) {
+    if (legend.has(r.projectId)) continue;
+    legend.set(r.projectId, { code: r.projectCode, name: r.projectName, client: r.clientName, link: projectLink(ctx.appOrigin, r.projectId) });
   }
   const sections = groups.map(({ group, rows }) => {
-    const copy = NEEDS_ACTION_GROUP[group];
+    const copy = HUB_GROUP[group];
     const table = markdownTable(
-      ["Period", "Project", "Client", "Type", "Hours", "Amount", "Invoice", "Action", "Open"],
+      ["Period", "Project", "Client", "Type", "Used / retainer", "Amount", "Invoice", "Action", "Open"],
       rows.map((r) => {
-        const p = r.period;
         const inv = r.invoice;
-        const hours = p
-          ? p.includedMinutes !== null
-            ? `${minutes(p.usageMinutes)} / ${minutes(p.includedMinutes)}`
-            : minutes(p.usageMinutes)
-          : "";
         const invoice = inv
           ? [
               inv.number ?? "Draft",
-              inv.dueDate && inv.status !== "draft" ? `due ${inv.dueDate}` : null,
-              inv.daysOverdue !== null ? `${inv.daysOverdue} ${inv.daysOverdue === 1 ? "day" : "days"} overdue` : null,
+              inv.daysOverdue !== null ? `due ${inv.dueDate}` : null,
+              inv.daysOverdue !== null ? `${inv.daysOverdue} ${inv.daysOverdue === 1 ? "day" : "days"} late` : null,
             ]
               .filter((v): v is string => v !== null)
               .join(" · ")
           : "";
         const open = inv
           ? `[invoice](${invoiceLink(ctx.appOrigin, inv.number ?? inv.id)})`
-          : p
-            ? `[workspace](${closeWorkspaceLink(ctx.appOrigin, r.projectId, p.key)})`
+          : r.period
+            ? `[review](${closeWorkspaceLink(ctx.appOrigin, r.projectId, r.period.key)})`
             : "";
+        const waiting = r.waitingCount > 0 ? ` (+${r.waitingCount} ${r.waitingCount === 1 ? "period" : "periods"})` : "";
         return [
-          p ? tableCell(p.label) : "Fixed fee",
+          r.period ? `${tableCell(r.period.label)}${waiting}` : "",
           tableCell(r.projectCode ?? r.projectName),
           tableCell(r.clientName),
-          BILLING_TYPE[r.billingType] ?? r.billingType,
-          hours,
-          r.group === "needs_rate" ? "—" : money(fromMinor(r.amountMinor, r.currency), r.currency),
+          r.typeLabel,
+          usedOf(r.usedMinutes, r.includedMinutes),
+          r.amountMinor === null ? "No rate" : money(fromMinor(r.amountMinor, r.currency), r.currency),
           invoice,
-          r.action ? (r.action.blockedReason ? `${r.action.label} (blocked: ${r.action.blockedReason})` : r.action.label) : "",
+          r.action,
           open,
         ];
       }),
@@ -677,7 +670,28 @@ export function renderCloseQueue(data: CloseQueueReport, ctx: RenderContext): Re
     );
     return `### ${copy.name} · ${rows.length}\n${copy.hint}\n\n${table}`;
   });
-  return [{ text: [head, `### Projects\n${projectLegend([...legend.values()])}`, ...sections].join("\n\n") }];
+  if (data.retainers.length > 0) {
+    const table = markdownTable(
+      ["Project", "Client", "Type", "Current period", "Ends", "Used / retainer", "Remaining"],
+      data.retainers.map((r) => {
+        const left = r.includedMinutes - r.usedMinutes;
+        return [
+          tableCell(r.projectCode ?? r.projectName),
+          tableCell(r.clientName),
+          r.typeLabel,
+          r.periodLabel,
+          r.periodEnd,
+          usedOf(r.usedMinutes, r.includedMinutes),
+          left < 0 ? `${minutes(-left)} over` : `${minutes(left)} left`,
+        ];
+      }),
+      [5, 6],
+    );
+    sections.push(`### Retainers now · ${data.retainers.length}\nThe period running today, least time left first.\n\n${table}`);
+  }
+  if (data.rows.length === 0) sections.unshift("All caught up: nothing needs a person.");
+  const legendRows = [...legend.values()];
+  return [{ text: [head, ...(legendRows.length > 0 ? [`### Projects\n${projectLegend(legendRows)}`] : []), ...sections].join("\n\n") }];
 }
 
 const BUCKET_LABEL: Record<string, string> = {

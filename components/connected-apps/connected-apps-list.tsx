@@ -33,7 +33,7 @@ export function ConnectedAppsList({
 
   if (connections.length === 0) {
     return (
-      <p className="border-y border-border/60 py-6 text-sm text-muted-foreground">
+      <p className="border-y border-border-subtle py-6 text-sm text-muted-foreground">
         No apps connected yet. An app appears here after its first request to Agency Flow.
       </p>
     )
@@ -49,18 +49,25 @@ export function ConnectedAppsList({
 
   return (
     <>
-      <ul className="border-t border-border/60">
+      <ul className="border-t border-border-subtle">
         {connections.map((row, index) => {
           const revoked = row.revokedAt !== null
           const detail = details[index]
           return (
-            <li key={row.id} className="flex items-center gap-4 border-b border-border/60 py-3">
+            <li key={row.id} className="flex items-center gap-4 border-b border-border-subtle py-3">
               <div className="min-w-0 flex-1">
                 <p className={cn("truncate text-sm font-medium", revoked && "text-muted-foreground")}>
                   {row.clientName}
                   {detail ? <span className="font-normal text-muted-foreground"> · {detail}</span> : null}
                 </p>
-                <p className="truncate text-xs text-muted-foreground">{connectionMeta(row, now)}</p>
+                <p className="truncate text-xs text-muted-foreground">{connectionMeta(row, now)}{row.coworker ? ` · works as ${row.coworker}` : null}</p>
+                {row.removed && (
+                  <p className="text-xs text-muted-foreground">
+                    {revoked
+                      ? "It was a coworker and was removed. Allow it again first; then an admin can add it again."
+                      : "It was a coworker and was removed, so it has no access. An admin can add it again unless you revoke it."}
+                  </p>
+                )}
               </div>
               <Button
                 variant="ghost"
@@ -81,9 +88,11 @@ export function ConnectedAppsList({
         }}
         title={pending?.kind === "allow" ? `Allow ${pending.row.clientName} again?` : `Revoke ${pending?.row.clientName ?? ""}?`}
         description={
-          pending?.kind === "allow"
-            ? "It can use Agency Flow as you again in this workspace, with the connection it already has. If you disconnected it in the app, connect it there again."
-            : "It is blocked in Agency Flow from its next request, in this workspace. The app still keeps its stored connection: to remove that too, disconnect Agency Flow in the app (Claude: Settings → Connectors; Codex: codex mcp logout agency-flow)."
+          pending?.kind === "allow" && pending.row.removed
+            ? "It was a coworker and was removed. After this an admin can add it again; until then it has no access."
+            : pending?.kind === "allow"
+              ? "It can use Agency Flow again in this workspace, with the connection it already has. If you disconnected it in the app, connect it there again."
+              : "It is blocked in Agency Flow from its next request, in this workspace. The app still keeps its stored connection: to remove that too, disconnect Agency Flow in the app (Claude: Settings → Connectors; Codex: codex mcp logout agency-flow)."
         }
         confirmLabel={pending?.kind === "allow" ? "Allow again" : "Revoke"}
         variant={pending?.kind === "allow" ? "default" : "destructive"}

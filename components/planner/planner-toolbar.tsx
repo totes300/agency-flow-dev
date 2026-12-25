@@ -4,10 +4,11 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   PanelRightIcon,
+  PlusIcon,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { MemberFilter, type Member } from "@/components/member-filter"
-import { cn } from "@/lib/utils"
+import { Segmented, SegmentedItem } from "@/components/ui/segmented"
 import type { PlannerZoom } from "@/lib/hooks/use-planner-query-args"
 import type { Id } from "@/convex/_generated/dataModel"
 
@@ -51,63 +52,41 @@ export function PlannerToolbar({
   const shiftUnit = zoom === "1m" ? "month" : "week"
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border px-4 py-2 md:px-6">
-      <h1 className="text-[15px] font-semibold tracking-[-0.01em] text-foreground">
-        Planner
-      </h1>
+      <h1 className="sr-only">Planner</h1>
 
       <div className="flex items-center gap-0.5">
         <Button
           variant="ghost"
-          size="icon"
-          className="size-7"
+          size="icon-sm"
           aria-label={`Previous ${shiftUnit}`}
           onClick={() => onShiftRange(-1)}
         >
-          <ChevronLeftIcon className="size-4" />
+          <ChevronLeftIcon />
         </Button>
-        <Button
-          variant="ghost"
-          className="h-7 px-2.5 text-[12.5px] font-medium"
-          onClick={onToday}
-        >
+        <Button size="sm" variant="ghost" onClick={onToday}>
           Today
         </Button>
         <Button
           variant="ghost"
-          size="icon"
-          className="size-7"
+          size="icon-sm"
           aria-label={`Next ${shiftUnit}`}
           onClick={() => onShiftRange(1)}
         >
-          <ChevronRightIcon className="size-4" />
+          <ChevronRightIcon />
         </Button>
       </div>
 
-      <span className="text-[13px] tabular-nums text-muted-foreground">
+      <span className="text-ui tabular-nums text-muted-foreground">
         {rangeLabel}
       </span>
 
-      <div
-        role="group"
-        aria-label="Zoom"
-        className="flex overflow-hidden rounded-lg border border-border"
-      >
+      <Segmented value={zoom} size="sm" onValueChange={onSetZoom} aria-label="Zoom">
         {ZOOM_OPTIONS.map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            onClick={() => onSetZoom(value)}
-            className={cn(
-              "px-3 py-[5px] text-[12.5px] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary",
-              zoom === value
-                ? "bg-muted font-semibold text-foreground"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
+          <SegmentedItem key={value} value={value}>
             {label}
-          </button>
+          </SegmentedItem>
         ))}
-      </div>
+      </Segmented>
 
       <div className="ml-auto flex items-center gap-2">
         <MemberFilter
@@ -115,31 +94,24 @@ export function PlannerToolbar({
           selectedIds={selectedUserIds}
           onChange={onSelectUserIds}
         />
-        {/* Quiet toolbar toggle (matches MemberFilter's ghost language):
-            icon + label, count as plain muted text — no border, no pill. */}
         <Button
-          variant="ghost"
+          variant="quiet"
+          size="sm"
           aria-pressed={panelOpen}
           onClick={onTogglePanel}
-          className={cn(
-            "h-8 gap-1.5 px-2.5 text-[13px] font-medium",
-            panelOpen && "bg-muted hover:bg-muted",
-          )}
         >
-          <PanelRightIcon className="size-3.5 text-muted-foreground" />
+          <PanelRightIcon />
           Tasks
           {unscheduledCount ? (
-            <span className="text-[11.5px] tabular-nums text-muted-foreground">
+            <span className="text-xs tabular-nums text-muted-foreground">
               {unscheduledCount}
             </span>
           ) : null}
         </Button>
         {onNewTask ? (
-          <Button
-            onClick={onNewTask}
-            className="h-8 px-3 text-[13px] font-medium"
-          >
-            + New task
+          <Button size="sm" onClick={onNewTask}>
+            <PlusIcon data-icon="inline-start" />
+            New task
           </Button>
         ) : null}
       </div>

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { isEmptyTiptapDoc, markdownMentionEmails, markdownToTiptap, MarkdownTooDeepError } from "../markdown-tiptap";
+import { isEmptyTiptapDoc, markdownMentions, markdownToTiptap, MarkdownTooDeepError } from "../markdown-tiptap";
 import { tiptapToMarkdown, unrepresentableFormatting } from "../tiptap-markdown";
 import { extractPlainText } from "../../tiptap-utils";
 
@@ -111,7 +111,19 @@ describe("markdownToTiptap", () => {
       ),
     );
     expect(seen).toEqual(["ada@x.test", "nobody@x.test"]);
-    expect(markdownMentionEmails("@a@x.test @A@x.test ```\n@b@x.test\n``` \\@c@x.test")).toEqual(["a@x.test"]);
+    expect(markdownMentions("@a@x.test @A@x.test ```\n@b@x.test\n``` \\@c@x.test")).toEqual(["a@x.test"]);
+  });
+
+  it("reads an agent by its id only, and keeps the same words typed as text", () => {
+    const id = "k17abcdefghijklmnopqrstuv0123456";
+    const mention = (handle: string) => (handle === `agent:${id}` ? { id, label: "Grok" } : null);
+    const mentionHandle = () => `agent:${id}`;
+    expect(markdownMentions(`@agent:${id}, @agent:short x@agent:${id} \\@agent:${id}`)).toEqual([`agent:${id}`]);
+    const doc = markdownToTiptap(`Hi @agent:${id}!`, { mention });
+    expect(doc.content[0].content![1]).toEqual({ type: "mention", attrs: { id, label: "Grok" } });
+    expect(tiptapToMarkdown(doc, { mentionHandle })).toBe(`Hi @agent:${id}!`);
+    const typed = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: `@agent:${id}` }] }] };
+    expect(markdownToTiptap(tiptapToMarkdown(typed), { mention })).toEqual(typed);
   });
 
   it("handles empty input and empty list items", () => {
@@ -174,7 +186,7 @@ describe("round-trip fidelity (fetch → edit → save keeps content)", () => {
 
   it("renders mentions as @email when the email is known, so they parse back into mention nodes", () => {
     const doc = { type: "doc", content: [p(text("Hi "), { type: "mention", attrs: { id: "u1", label: "Ada" } })] };
-    const md = tiptapToMarkdown(doc, { mentionEmail: (id) => (id === "u1" ? "ada@x.test" : undefined) });
+    const md = tiptapToMarkdown(doc, { mentionHandle: (id) => (id === "u1" ? "ada@x.test" : undefined) });
     expect(md).toBe("Hi @ada@x.test");
     expect(markdownToTiptap(md, { mention: (e) => (e === "ada@x.test" ? { id: "u1", label: "Ada" } : null) })).toEqual(doc);
     expect(tiptapToMarkdown(doc)).toBe("Hi @Ada");

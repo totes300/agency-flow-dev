@@ -29,7 +29,7 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command"
-import { Badge } from "@/components/ui/badge"
+import { Tag } from "@/components/ui/tag"
 import { CheckIcon, ChevronsUpDownIcon, XIcon } from "lucide-react"
 // CURRENCIES import removed — currency is now derived from client
 import { cn } from "@/lib/utils"
@@ -66,10 +66,10 @@ type StepBasicProps = {
 }
 
 const BILLING_TYPE_OPTIONS: { value: BillingType; label: string }[] = [
-  { value: "fixed", label: "Fixed Fee" },
-  { value: "t_and_m", label: "Time & Materials" },
+  { value: "fixed", label: "Fixed fee" },
+  { value: "t_and_m", label: "Time & materials" },
   { value: "retainer", label: "Retainer" },
-  { value: "non_billable", label: "Non-Billable" },
+  { value: "non_billable", label: "Non-billable" },
 ]
 
 export function ProjectFormStepBasic({
@@ -145,7 +145,7 @@ export function ProjectFormStepBasic({
             <SelectContent>
               <SelectGroup>
                 <SelectItem value={NEW_CLIENT_VALUE} className="font-medium">
-                  + New Client
+                  + New client
                 </SelectItem>
                 {clients?.map((c) => (
                   <SelectItem key={c._id} value={c._id}>{c.name}</SelectItem>
@@ -159,23 +159,23 @@ export function ProjectFormStepBasic({
         {isNewClient && (
           <div className="flex flex-col gap-4 border-l-2 border-primary/30 pl-4">
             <Field>
-              <FieldLabel htmlFor="new-client-name">Company Name</FieldLabel>
+              <FieldLabel htmlFor="new-client-name">Company name</FieldLabel>
               <Input
                 id="new-client-name"
                 value={newClientName}
                 onChange={(e) => setNewClientName(e.target.value)}
-                placeholder="Company Name"
+                placeholder="Company name"
                 maxLength={200}
               />
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
-                <FieldLabel htmlFor="new-client-contact">Contact Name</FieldLabel>
+                <FieldLabel htmlFor="new-client-contact">Contact name</FieldLabel>
                 <Input
                   id="new-client-contact"
                   value={newClientContactName}
                   onChange={(e) => setNewClientContactName(e.target.value)}
-                  placeholder="Contact Name"
+                  placeholder="Contact name"
                 />
               </Field>
               <Field>
@@ -194,7 +194,7 @@ export function ProjectFormStepBasic({
 
         {/* Project Title */}
         <Field>
-          <FieldLabel htmlFor="project-name">Project Title</FieldLabel>
+          <FieldLabel htmlFor="project-name">Project title</FieldLabel>
           <Input
             id="project-name"
             value={name}
@@ -207,7 +207,7 @@ export function ProjectFormStepBasic({
 
         {/* Project Code */}
         <Field>
-          <FieldLabel htmlFor="project-code">Project Code</FieldLabel>
+          <FieldLabel htmlFor="project-code">Project code</FieldLabel>
           <Input
             id="project-code"
             value={code}
@@ -219,7 +219,7 @@ export function ProjectFormStepBasic({
 
         {/* Billing Type */}
         <Field>
-          <FieldLabel>Billing Type</FieldLabel>
+          <FieldLabel>Billing type</FieldLabel>
           <ToggleGroup
             type="single"
             value={billingType}
@@ -227,7 +227,7 @@ export function ProjectFormStepBasic({
             variant="pill"
             spacing={2}
             className="flex-wrap"
-            aria-label="Billing Type"
+            aria-label="Billing type"
           >
             {BILLING_TYPE_OPTIONS.map((opt) => (
               <ToggleGroupItem
@@ -239,39 +239,31 @@ export function ProjectFormStepBasic({
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
-          <FieldDescription className="text-xs text-muted-foreground">
+          <FieldDescription>
             Cannot be changed after creation.
           </FieldDescription>
         </Field>
 
         <Field>
           <FieldLabel htmlFor="project-currency">Currency</FieldLabel>
-          <Select value={displayedCurrency} disabled>
-            <SelectTrigger id="project-currency">
-              <SelectValue placeholder="Set by org default" />
-            </SelectTrigger>
-            <SelectContent>
-              {displayedCurrency && (
-                <SelectItem value={displayedCurrency}>{displayedCurrency}</SelectItem>
-              )}
-            </SelectContent>
-          </Select>
-          <FieldDescription className="text-xs text-muted-foreground">
+          <Input id="project-currency" value={displayedCurrency} placeholder="Set by org default" disabled />
+          <FieldDescription>
             Inherited from the client. Cannot be changed.
           </FieldDescription>
         </Field>
 
         {/* Project Team */}
         <Field>
-          <FieldLabel>Project Team</FieldLabel>
+          <FieldLabel>Project team</FieldLabel>
           <Popover open={teamPickerOpen} onOpenChange={setTeamPickerOpen}>
             <PopoverTrigger asChild>
               <Button
                 type="button"
-                variant="outline"
+                variant="field"
+                size="lg"
                 role="combobox"
                 aria-expanded={teamPickerOpen}
-                className="h-auto min-h-10 w-full justify-between px-3 font-normal"
+                className="h-auto min-h-10 w-full justify-between"
               >
                 <div className="flex flex-wrap gap-1">
                   {teamMembers.length === 0 && (
@@ -281,23 +273,23 @@ export function ProjectFormStepBasic({
                     const member = orgMembers?.find((m) => m._id === id)
                     if (!member) return null
                     return (
-                      <Badge
+                      <Tag
                         key={id}
-                        variant="secondary"
-                        className="gap-1"
                         onPointerDown={(e) => {
                           e.preventDefault()
                           e.stopPropagation()
                           handleRemoveMember(id)
                         }}
                       >
-                        {member.name}
-                        <XIcon className="size-3 opacity-70" aria-hidden />
-                      </Badge>
+                        <span className="inline-flex items-center gap-1">
+                          {member.name}
+                          <XIcon className="opacity-60" aria-hidden />
+                        </span>
+                      </Tag>
                     )
                   })}
                 </div>
-                <ChevronsUpDownIcon className="ml-2 size-4 shrink-0 opacity-50" />
+                <ChevronsUpDownIcon className="ml-2 opacity-50" />
               </Button>
             </PopoverTrigger>
             <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
@@ -334,23 +326,19 @@ export function ProjectFormStepBasic({
       </FormModalBody>
 
       <FormModalFooter>
-        <Button type="submit" disabled={!canProceed} size="lg" className="h-11 w-full text-base">
+        <DialogClose asChild>
+          <Button type="button" variant="outline" disabled={submitting}>
+            Cancel
+          </Button>
+        </DialogClose>
+        <Button type="submit" disabled={!canProceed}>
           {submitting
             ? "Creating..."
             : billingType === "non_billable"
-              ? "Create Project"
+              ? "Create project"
               : "Continue"
           }
         </Button>
-        <DialogClose asChild>
-          <button
-            type="button"
-            disabled={submitting}
-            className="text-sm text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
-          >
-            Cancel
-          </button>
-        </DialogClose>
       </FormModalFooter>
     </form>
   )

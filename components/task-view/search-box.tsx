@@ -53,9 +53,9 @@ export const SearchBox = forwardRef<SearchBoxHandle, SearchBoxProps>(
     if (!open) {
       return (
         <Button
+          shape="pill"
           variant="outline"
           size="icon-sm"
-          className="rounded-full"
           aria-label={label}
           title={shortcut ? `${label} (${shortcut})` : label}
           onClick={() => {
@@ -77,7 +77,8 @@ export const SearchBox = forwardRef<SearchBoxHandle, SearchBoxProps>(
           value={draft}
           placeholder={label}
           aria-label={label}
-          className="h-7 pr-7 pl-8 text-[13px]"
+          inputSize="sm"
+          className="pr-7 pl-8"
           onChange={(e) => setDraft(e.target.value)}
           onBlur={() => { if (draft === "") setOpen(false) }}
           onKeyDown={(e) => {
@@ -92,9 +93,9 @@ export const SearchBox = forwardRef<SearchBoxHandle, SearchBoxProps>(
         />
         {draft ? (
           <Button
-            variant="ghost"
+            variant="quiet"
             size="icon-xs"
-            className="absolute right-1 text-muted-foreground"
+            className="absolute right-1"
             aria-label="Clear search"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {

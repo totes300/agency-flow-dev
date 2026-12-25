@@ -3,7 +3,9 @@ import { query, mutation, internalMutation, MutationCtx, QueryCtx } from "./_gen
 import { internal } from "./_generated/api";
 import { Doc, Id } from "./_generated/dataModel";
 import { getAuthContext, type AuthContext } from "./lib/auth";
-import { loadTaskForRead, userCanReadTask } from "./tasks/access";
+import { docReader, type DocSubject } from "./docs/access";
+import { threadRule } from "./docs/threads";
+import { filterReadableTasks, loadTaskForRead, userCanReadTask } from "./tasks/access";
 import { getUserState, setTaskMuted } from "./tasks/userState";
 
 export type NotificationType =
@@ -11,12 +13,16 @@ export type NotificationType =
   | "mention_description"
   | "assigned"
   | "comment"
-  | "comment_reply";
+  | "comment_reply"
+  | "agent_question"
+  | "agent_done"
+  | "agent_failed";
 
 // Hot queries read bounded slices of the recipient's index; the badge shows
 // "99+" when the unread slice is capped.
 const SLICE_LIMIT = 100;
 const MUTATION_IDS_CAP = 50;
+const DROP_BATCH = 2000;
 
 // ─── Fan-out helper (called from other mutations, like logActivity) ─────────────
 
@@ -26,24 +32,31 @@ const MUTATION_IDS_CAP = 50;
  * a validation ladder; ANY failure skips that event silently — a bad mention
  * must never fail the comment/task mutation that triggered the fan-out.
  *
- * Takes the task doc (not just the id): every call site has already loaded
- * and access-validated the task, so no extra read.
+ * Takes the task or page itself (not just the id): every call site has already
+ * loaded and access-validated it, so no extra read. Answers with the people
+ * who were notified.
  */
 export async function createNotifications(
   ctx: MutationCtx,
   args: {
     orgId: string;
     actorId: Id<"users">;
-    task: Doc<"tasks">;
     events: Array<{
       recipientId: string; // unvalidated
       type: NotificationType;
       commentId?: Id<"comments">;
       previewText: string;
     }>;
-  }
-): Promise<void> {
-  const { orgId, actorId, task } = args;
+  } & (
+    | { task: Doc<"tasks">; page?: undefined }
+    | { task?: undefined; page: { doc: Doc<"docs">; threadId: Id<"docThreads">; commentId: Id<"docComments"> } }
+  )
+): Promise<Id<"users">[]> {
+  const { orgId, actorId, task, page } = args;
+  const notified: Id<"users">[] = [];
+  // Read here: a reply has just reopened its thread.
+  const thread = page ? await ctx.db.get(page.threadId) : null;
+  const seesThread = page ? threadRule(ctx, page.doc) : null;
 
   for (const event of args.events) {
     try {
@@ -52,7 +65,8 @@ export async function createNotifications(
       if (!recipientId) continue;
       if (recipientId === actorId) continue;
       const recipient = await ctx.db.get(recipientId);
-      if (!recipient || recipient.deletedAt) continue;
+      // An agent has no Inbox; what wakes it is decided in agents/.
+      if (!recipient || recipient.deletedAt || recipient.isAgent) continue;
 
       // 2. Org membership (one indexed point-read also yields the role)
       const membership = await ctx.db
@@ -63,26 +77,32 @@ export async function createNotifications(
         .unique();
       if (!membership) continue;
 
-      // 3. Task access via tasks/access.ts (defense in depth — a mention
-      // must never leak a notification to someone who can't open the task;
-      // a parent's assignee can open its sub-tasks, §11.5)
-      const hasAccess = await userCanReadTask(ctx, task, {
-        userId: recipientId,
-        isAdmin: membership.role === "admin",
-      });
+      // 3. Access via tasks/access.ts or docs/access.ts (defense in depth — a
+      // mention must never leak a notification to someone who can't open the
+      // task or page; a parent's assignee can open its sub-tasks, §11.5)
+      const isAdmin = membership.role === "admin";
+      const subject = { orgId, userId: recipientId, isAdmin };
+      const hasAccess = task
+        ? await userCanReadTask(ctx, task, subject)
+        : thread !== null && (await docReader(ctx, subject).canRead(page.doc)) && (await seesThread!(subject, thread));
       if (!hasAccess) continue;
 
-      // 4. Mute check (`taskUserState.muted`, §4.3) — only comment/comment_reply
+      // 4. Mute check (`taskUserState.muted`, §4.3; per thread on a page) — only comment/comment_reply
       // respect mutes; mentions and assignments break through (Notion behavior)
       if (event.type === "comment" || event.type === "comment_reply") {
-        const state = await getUserState(ctx, task._id, recipientId);
+        const state = task
+          ? await getUserState(ctx, task._id, recipientId)
+          : await ctx.db
+              .query("docThreadPeople")
+              .withIndex("by_threadId_userId", (q) => q.eq("threadId", page.threadId).eq("userId", recipientId))
+              .unique();
         if (state?.muted) continue;
       }
 
       // 5. Unread dedupe — absorbs remove→re-add assignment cycles and
       // description autosave churn. Comment-family events are never deduped:
       // each comment is a distinct event.
-      if (event.type === "assigned" || event.type === "mention_description") {
+      if (task && (event.type === "assigned" || event.type === "mention_description")) {
         const unread = await ctx.db
           .query("notifications")
           .withIndex("by_recipient_org_state", (q) =>
@@ -100,50 +120,87 @@ export async function createNotifications(
         recipientId,
         actorId,
         type: event.type,
-        taskId: task._id,
-        commentId: event.commentId,
+        ...(task
+          ? { taskId: task._id, commentId: event.commentId }
+          : { docId: page.doc._id, docThreadId: page.threadId, docCommentId: page.commentId }),
         previewText: event.previewText,
         inboxState: "unread",
         createdAt: now,
         updatedAt: now,
       });
+      notified.push(recipientId);
     } catch {
       // Skip silently — see contract above.
     }
   }
+  return notified;
+}
+
+/**
+ * The page a notification is about, when its recipient may still open it and see
+ * the thread, and the comment still stands; a row about a page they lost shows nowhere and counts nowhere.
+ * A row about an agent's run needs no comment: it can be about work asked for in the text.
+ * Asked for each row with one `docReader`, so a page's access is decided once.
+ */
+export function notifiedPages(ctx: QueryCtx | MutationCtx, auth: DocSubject) {
+  const reader = docReader(ctx, auth);
+  const pages = new Map<Id<"docs">, Promise<{ doc: Doc<"docs">; sees: ReturnType<typeof threadRule> } | null>>();
+  const load = async (docId: Id<"docs">) => {
+    const doc = await ctx.db.get(docId);
+    return doc && (await reader.canRead(doc)) ? { doc, sees: threadRule(ctx, doc) } : null;
+  };
+  return async (row: Doc<"notifications">): Promise<{ doc: Doc<"docs">; comment: Doc<"docComments"> | null } | null> => {
+    if (!row.docId || (!row.docCommentId && !row.runId)) return null;
+    if (!pages.has(row.docId)) pages.set(row.docId, load(row.docId));
+    const page = await pages.get(row.docId);
+    if (!page) return null;
+    const found = row.docCommentId ? await ctx.db.get(row.docCommentId) : null;
+    const comment = found && found.deletedAt === undefined ? found : null;
+    if (!comment && !row.runId) return null;
+    const threadId = comment?.threadId ?? row.docThreadId;
+    if (!threadId) return { doc: page.doc, comment };
+    const thread = await ctx.db.get(threadId);
+    return thread && (await page.sees(auth, thread)) ? { doc: page.doc, comment } : null;
+  };
 }
 
 // ─── Queries ────────────────────────────────────────────────────────────────────
 
 /**
- * Unread badge count. Bounded read: caps at SLICE_LIMIT and reports the cap
- * so the client can render "99+".
+ * Unread badge count, over the same newest rows the Inbox lists. Bounded read:
+ * caps at SLICE_LIMIT and reports the cap so the client can render "99+".
  */
 export const unreadCount = query({
   args: {},
   handler: async (ctx) => {
-    const { orgId, userId } = await getAuthContext(ctx);
+    const auth = await getAuthContext(ctx);
+    const { orgId, userId } = auth;
 
     const unread = await ctx.db
       .query("notifications")
       .withIndex("by_recipient_org_state", (q) =>
         q.eq("recipientId", userId).eq("orgId", orgId).eq("inboxState", "unread")
       )
+      .order("desc")
       .take(SLICE_LIMIT);
 
-    return { count: unread.length, isCapped: unread.length >= SLICE_LIMIT };
+    const pageOf = notifiedPages(ctx, auth);
+    let count = 0;
+    for (const row of unread) if (row.taskId || (await pageOf(row))) count += 1;
+    return { count, isCapped: count >= SLICE_LIMIT };
   },
 });
 
 /**
  * Inbox list: unread + read slices merged desc by createdAt, enriched with
- * task title and actor identity. Rows whose task has been deleted are
+ * task or page title and actor identity. Rows whose task has been deleted are
  * dropped defensively (cascade delete should already have removed them).
  */
 export const listInbox = query({
   args: {},
   handler: async (ctx) => {
-    const { orgId, userId } = await getAuthContext(ctx);
+    const auth = await getAuthContext(ctx);
+    const { orgId, userId } = auth;
 
     const readSlice = async (state: "unread" | "read") =>
       await ctx.db
@@ -158,7 +215,7 @@ export const listInbox = query({
       (a, b) => b.createdAt - a.createdAt
     );
 
-    return await enrichRows(ctx, rows);
+    return await enrichRows(ctx, auth, rows);
   },
 });
 
@@ -166,7 +223,8 @@ export const listInbox = query({
 export const listArchived = query({
   args: {},
   handler: async (ctx) => {
-    const { orgId, userId } = await getAuthContext(ctx);
+    const auth = await getAuthContext(ctx);
+    const { orgId, userId } = auth;
 
     const rows = await ctx.db
       .query("notifications")
@@ -176,31 +234,44 @@ export const listArchived = query({
       .order("desc")
       .take(SLICE_LIMIT);
 
-    return await enrichRows(ctx, rows);
+    return await enrichRows(ctx, auth, rows);
   },
 });
 
 /**
- * Join task title + actor identity onto notification rows. Rows whose task
- * has been deleted are dropped defensively (cascade delete should already
- * have removed them). Departed actors render as "Former member".
+ * Join task or page title + actor identity onto notification rows. Rows whose
+ * task has been deleted are dropped defensively (cascade delete should already
+ * have removed them), and rows of a page the recipient may no longer open. Departed actors render as "Former member".
  */
-async function enrichRows(ctx: QueryCtx, rows: Doc<"notifications">[]) {
+async function enrichRows(ctx: QueryCtx, auth: AuthContext, rows: Doc<"notifications">[]) {
   const taskCache = new Map<Id<"tasks">, Doc<"tasks"> | null>();
   const actorCache = new Map<Id<"users">, Doc<"users"> | null>();
+  const loadTask = async (id: Id<"tasks">) => {
+    if (!taskCache.has(id)) taskCache.set(id, await ctx.db.get(id));
+    return taskCache.get(id);
+  };
 
+  // A sub-task may have moved under a parent its recipient never had access to.
+  const subtasks = new Map<Id<"tasks">, Doc<"tasks">>();
+  for (const row of rows) {
+    const task = row.taskId ? await loadTask(row.taskId) : null;
+    if (task?.parentTaskId) subtasks.set(task._id, task);
+  }
+  const readable = new Set((await filterReadableTasks(ctx, auth, [...subtasks.values()])).map((t) => t._id));
+
+  const pageOf = notifiedPages(ctx, auth);
   const enriched = [];
   for (const row of rows) {
-    if (!taskCache.has(row.taskId)) {
-      taskCache.set(row.taskId, await ctx.db.get(row.taskId));
-    }
-    const task = taskCache.get(row.taskId);
-    if (!task) continue; // task deleted → drop row
+    const task = row.taskId ? await loadTask(row.taskId) : null;
+    const page = task ? null : await pageOf(row);
+    if (!task && !page) continue; // task deleted, or page lost → drop row
+    const parent = task?.parentTaskId && readable.has(task._id) ? await loadTask(task.parentTaskId) : null;
 
     if (!actorCache.has(row.actorId)) {
       actorCache.set(row.actorId, await ctx.db.get(row.actorId));
     }
     const actor = actorCache.get(row.actorId);
+    const own = await ownAgentOf(ctx, row);
 
     enriched.push({
       _id: row._id,
@@ -208,16 +279,35 @@ async function enrichRows(ctx: QueryCtx, rows: Doc<"notifications">[]) {
       inboxState: row.inboxState,
       createdAt: row.createdAt,
       previewText: row.previewText,
-      taskId: row.taskId,
+      taskId: task?._id ?? null,
       commentId: row.commentId,
-      taskTitle: task.title,
+      taskTitle: task?.title ?? "",
+      /** Set instead of the task on a comment on a page. */
+      page: page
+        ? {
+            docId: page.doc._id,
+            title: page.doc.title,
+            kind: page.doc.kind,
+            threadId: page.comment?.threadId ?? row.docThreadId ?? null,
+            commentId: page.comment?._id ?? null,
+          }
+        : null,
+      /** The parent's title when the task is a sub-task the recipient can still open. */
+      parentTitle: parent && parent.orgId === row.orgId ? parent.title : null,
       actorId: row.actorId,
-      actorName: actor?.name ?? "Former member",
-      actorImageUrl: actor?.imageUrl,
+      actorName: own ?? actor?.name ?? "Former member",
+      actorImageUrl: own ? undefined : actor?.imageUrl,
+      actorIsAgent: own !== null || actor?.isAgent === true,
     });
   }
 
   return enriched;
+}
+
+/** The app of a person's own agent, on a row about its run: "Claude" asks them, not they themselves. */
+export async function ownAgentOf(ctx: QueryCtx, row: Doc<"notifications">): Promise<string | null> {
+  const run = row.runId ? await ctx.db.get(row.runId) : null;
+  return run && !run.agentId ? (run.via?.clientName ?? null) : null;
 }
 
 // ─── Mutations ──────────────────────────────────────────────────────────────────
@@ -362,6 +452,32 @@ export async function markTaskNotificationsRead(
     if (row.taskId !== args.taskId) continue;
     await ctx.db.patch(row._id, { inboxState: "read", readAt: now, updatedAt: now });
   }
+}
+
+/** The same for one thread on a page: opening it, or resolving it, reads it. */
+export async function markThreadNotificationsRead(
+  ctx: MutationCtx,
+  args: { userId: Id<"users">; threadId: Id<"docThreads"> }
+): Promise<void> {
+  const rows = await ctx.db
+    .query("notifications")
+    .withIndex("by_docThreadId_recipientId", (q) => q.eq("docThreadId", args.threadId).eq("recipientId", args.userId))
+    .order("desc")
+    .take(SLICE_LIMIT);
+  const now = Date.now();
+  for (const row of rows) {
+    if (row.inboxState === "unread") await ctx.db.patch(row._id, { inboxState: "read", readAt: now, updatedAt: now });
+  }
+}
+
+/** Notifications of a comment, or of a whole thread, that is gone for good. False when there may be more. */
+export async function dropThreadNotifications(ctx: MutationCtx, threadId: Id<"docThreads">, commentId?: Id<"docComments">): Promise<boolean> {
+  const rows = await ctx.db
+    .query("notifications")
+    .withIndex("by_docThreadId_recipientId", (q) => q.eq("docThreadId", threadId))
+    .take(DROP_BATCH);
+  for (const row of rows) if (!commentId || row.docCommentId === commentId) await ctx.db.delete(row._id);
+  return rows.length < DROP_BATCH;
 }
 
 // ─── Snooze ─────────────────────────────────────────────────────────────────────

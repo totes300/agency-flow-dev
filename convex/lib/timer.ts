@@ -97,3 +97,29 @@ export function getDateInTimezone(timestampMs: number, timezone: string): string
   const day = parts.find((p) => p.type === "day")!.value;
   return `${year}-${month}-${day}`;
 }
+
+/** Whether this runtime knows the timezone; every date calculation throws on one it does not. */
+export function isTimezone(timezone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: timezone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The wall-clock hour (0–23) of a timestamp in a given timezone. */
+export function getHourInTimezone(timestampMs: number, timezone: string): number {
+  return Number(
+    new Intl.DateTimeFormat("en-US", { timeZone: timezone, hour: "2-digit", hourCycle: "h23" }).format(
+      new Date(timestampMs),
+    ),
+  );
+}
+
+/** A timestamp that reads as `date` (YYYY-MM-DD) in the given timezone. */
+export function timestampOnDate(date: string, timezone: string): number {
+  const noon = Date.parse(`${date}T12:00:00Z`);
+  // Noon UTC is already the next day east of UTC+12.
+  return getDateInTimezone(noon, timezone) === date ? noon : noon - 12 * 60 * 60 * 1000;
+}

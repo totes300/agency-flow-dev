@@ -1,205 +1,226 @@
 "use client"
 
-import { useCallback, useMemo, useState } from "react"
+import { useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { useMutation } from "convex/react"
 import { DragDropProvider } from "@dnd-kit/react"
-import { move } from "@dnd-kit/helpers"
-import { ArchiveIcon, Trash2Icon } from "lucide-react"
+import { isSortable } from "@dnd-kit/react/sortable"
+import { ChevronRightIcon, PlusIcon } from "lucide-react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import { RowActionMenu } from "@/components/row-action-menu"
-import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu"
+import { InlineSubtaskRing } from "@/components/tasks/activity-indicators"
 import { DeleteTaskDialog } from "@/components/tasks/delete-task-dialog"
-import { toastArchiveSuccess, toastError } from "@/lib/toast-helpers"
-import { columnMeta, type CellContext, type ColumnKey } from "@/components/task-view/columns"
-import { LIST_DRAG_SENSORS, TaskGrid } from "@/components/task-view/task-table"
-import { SortableTaskRow } from "@/components/task-view/task-row"
-import { InlineAddRow } from "@/components/task-view/inline-add-row"
+import { LIST_DRAG_SENSORS } from "@/components/task-view/task-table"
 import type { TaskRowModel } from "@/components/task-view/row-model"
-import type { TaskDetailDTO } from "@/components/task-detail/use-task-detail"
+import { UNDO_MS } from "@/components/task-view/use-set-status"
+import { Button } from "@/components/ui/button"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { formatHoursShort } from "@/lib/format"
+import { toastArchiveSuccess, toastError } from "@/lib/toast-helpers"
+import { ParentPicker } from "@/components/task-detail/parent-picker"
+import { SubtaskComposer } from "@/components/task-detail/subtask-composer"
+import { canLeaveParent, reorderedRows, type MovingTask } from "@/components/task-detail/subtask-model"
+import { SubtaskRow, type SubtaskRowActions } from "@/components/task-detail/subtask-row"
+import { useMoveTask } from "@/components/task-detail/use-move-task"
+import { canAddSubtask, type TaskDetailController, type TaskDetailDTO } from "@/components/task-detail/use-task-detail"
+
+/** A `SubtaskRow` is `h-9`. */
+const ROW_HEIGHT_REM = 2.25
 
 /**
- * Sub-tasks columns: the status as an icon before the title (Linear), then
- * photos-only assignees, due date and the timer; the page adds priority.
- * Compact tracks so the list fits the drawer's content column.
- */
-const SUBTASK_TRACKS: Partial<Record<ColumnKey, string>> = {
-  title: "minmax(0,1fr)",
-  assignee: "44px",
-  due: "72px",
-  time: "76px",
-}
-
-function subtaskColumns(variant: "drawer" | "page"): ColumnKey[] {
-  return variant === "page"
-    ? ["priority", "statusIcon", "title", "assignee", "due", "time"]
-    : ["statusIcon", "title", "assignee", "due", "time"]
-}
-
-const noop = () => {}
-
-/**
- * The task detail's sub-task section (U9): the shared `TaskRow` (compact) for
- * every sub-task — status, assignee and due date edit through the detail's
- * `PropertyMenu`, the timer cell starts/stops — drag to reorder
- * (`tasks.reorderSubtasks`), an always-visible row menu (archive, delete for
- * admins) and the inline add row at the end (`tasks.createSubtask`, title
- * only; the parent's assignees and category carry over as before).
+ * The task detail's sub-task section, the same in the docked panel, the drawer
+ * and on the full page: a header with the progress (it collapses the list), a
+ * row per sub-task in checklist order, and the composer. Without sub-tasks it
+ * is one quiet "Add sub-tasks" line. The counts are the parent's stored ones,
+ * so the header and the list's height are there before the rows load.
  */
 export function TaskSubtasks({
   parent,
-  rows,
-  ctx,
-  variant,
+  controller,
   isAdmin,
+  composing,
+  onComposingChange,
   onOpen,
 }: {
   parent: TaskDetailDTO
-  rows: TaskRowModel[] | undefined
-  ctx: CellContext
-  variant: "drawer" | "page"
+  controller: TaskDetailController
   isAdmin: boolean
+  /** The composer is open. Held by the detail, whose menu and ⌘⇧O open it too. */
+  composing: boolean
+  onComposingChange: (composing: boolean) => void
   onOpen: (taskId: Id<"tasks">) => void
 }) {
-  const reorderSubtasks = useMutation(api.tasks.reorderSubtasks)
-  const createSubtask = useMutation(api.tasks.createSubtask)
+  const { index, subtaskRows: rows, subtasksTruncated, openMenu, today } = controller
+  const reorderSubtasks = useMutation(api.tasks.reorderSubtasks).withOptimisticUpdate((store, { parentTaskId, orderedIds }) => {
+    for (const { args, value } of store.getAllQueries(api.tasks.queries.subtasks)) {
+      if (!value || args.parentTaskId !== parentTaskId) continue
+      store.setQuery(api.tasks.queries.subtasks, args, { ...value, rows: reorderedRows(value.rows, orderedIds) })
+    }
+  })
   const archiveTask = useMutation(api.tasks.archive)
-  const [deleteTargetId, setDeleteTargetId] = useState<Id<"tasks"> | null>(null)
+  const restoreTask = useMutation(api.tasks.restore)
+  const { turnIntoTask } = useMoveTask()
+  const [collapsed, setCollapsed] = useState(false)
+  const [moving, setMoving] = useState<MovingTask | null>(null)
+  const [deletingId, setDeletingId] = useState<Id<"tasks"> | null>(null)
 
-  const columns = useMemo(() => subtaskColumns(variant), [variant])
-  const template = useMemo(() => columns.map((k) => SUBTASK_TRACKS[k] ?? columnMeta(k).track).join(" "), [columns])
-  const titleColumn = columns.indexOf("title") + 1
+  const total = parent.subtaskCount
+  const done = Math.min(parent.subtaskDoneCount, total)
+  const tracked = controller.subtaskMinutes ? formatHoursShort(controller.subtaskMinutes) : null
+  const canEdit = canAddSubtask(parent)
+  const expanded = composing || !collapsed
 
-  const handleArchive = useCallback(
-    async (taskId: Id<"tasks">) => {
-      try {
-        const result = await archiveTask({ id: taskId })
-        // Silent on plain success (row action), loud when a running timer was rescued or lost.
-        if (result.autoSavedTimers.length > 0 || result.timerSaveFailures.length > 0) {
-          toastArchiveSuccess(result, "Subtask archived")
-        }
-      } catch (err) {
-        toastError(err, "Failed to archive subtask")
-      }
-    },
-    [archiveTask],
-  )
+  /** "+", or "Add sub-tasks" while there are none. */
+  const addRef = useRef<HTMLButtonElement>(null)
+  function closeComposer() {
+    // Synchronously: "Add sub-tasks" is only there once the composer is gone.
+    flushSync(() => onComposingChange(false))
+    addRef.current?.focus()
+  }
 
-  const rowCtx: CellContext = useMemo(
-    () => ({
-      ...ctx,
-      compactAssignee: true,
-      titleActions: (row) => (
-        <RowActionMenu>
-          <DropdownMenuItem onClick={() => void handleArchive(row.task._id)}>
-            <ArchiveIcon className="size-4" />
-            Archive
-          </DropdownMenuItem>
-          {isAdmin ? (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                className="text-destructive focus:text-destructive"
-                onClick={() => setDeleteTargetId(row.task._id)}
-              >
-                <Trash2Icon className="size-4" />
-                Delete
-              </DropdownMenuItem>
-            </>
-          ) : null}
-        </RowActionMenu>
-      ),
-    }),
-    [ctx, handleArchive, isAdmin],
-  )
+  async function restore(row: TaskRowModel) {
+    try {
+      await restoreTask({ id: row.task._id })
+    } catch (err) {
+      toastError(err, "Failed to restore the sub-task")
+    }
+  }
 
-  const handleDragEnd = useCallback(
-    // dnd-kit's drag-end event type is not exported in a usable form here.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (event: any) => {
-      if (!rows) return
-      const items = rows.map((r) => ({ id: r.task._id }))
-      const orderedIds = (move(items, event) as typeof items).map((i) => i.id)
-      if (orderedIds.every((id, i) => id === items[i].id)) return
-      reorderSubtasks({ parentTaskId: parent._id, orderedIds }).catch((err) => toastError(err, "Failed to reorder"))
-    },
-    [parent._id, reorderSubtasks, rows],
-  )
+  async function archive(row: TaskRowModel) {
+    try {
+      const result = await archiveTask({ id: row.task._id })
+      toastArchiveSuccess(result, "Sub-task archived", {
+        duration: UNDO_MS,
+        action: { label: "Undo", onClick: () => void restore(row) },
+      })
+    } catch (err) {
+      toastError(err, "Failed to archive the sub-task")
+    }
+  }
 
-  const handleCreate = useCallback(
-    (title: string) => {
-      createSubtask({
-        parentTaskId: parent._id,
-        title,
-        assigneeIds: parent.assigneeIds,
-        workCategoryId: parent.workCategoryId ?? undefined,
-      }).catch((err) => toastError(err, "Failed to create subtask"))
-    },
-    [createSubtask, parent._id, parent.assigneeIds, parent.workCategoryId],
-  )
+  const actions: SubtaskRowActions = {
+    open: onOpen,
+    openMenu,
+    pickParent: (row) => setMoving(row.task),
+    turnIntoTask: (row) => void turnIntoTask(row.task),
+    archive: (row) => void archive(row),
+    remove: isAdmin ? (row) => setDeletingId(row.task._id) : undefined,
+  }
 
-  if (!rows) return null
-  const done = parent.subtaskDoneCount
-  const total = rows.length
-  const percent = total > 0 ? Math.round((Math.min(done, total) / total) * 100) : 0
+  function reorder(from: number, to: number) {
+    if (!rows || from === to) return
+    const orderedIds = rows.map((r) => r.task._id)
+    orderedIds.splice(to, 0, ...orderedIds.splice(from, 1))
+    reorderSubtasks({ parentTaskId: parent._id, orderedIds }).catch((err) => toastError(err, "Failed to reorder"))
+  }
 
+  if (total === 0 && !canEdit) return null
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-2.5">
-        <span className="text-[13px] font-semibold text-muted-foreground">Subtasks</span>
-        {total > 0 ? (
-          <>
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {Math.min(done, total)}/{total} done
-            </span>
-            <div className="h-1 w-10 overflow-hidden rounded-full bg-border/60">
-              <div className="h-full rounded-full bg-success transition-all" style={{ width: `${percent}%` }} />
-            </div>
-          </>
-        ) : null}
-      </div>
-
-      <TaskGrid columns={columns} template={template}>
-        {total > 0 ? (
-          <div className="border-t border-border/60">
-            <DragDropProvider sensors={LIST_DRAG_SENSORS} onDragEnd={handleDragEnd}>
-              {rows.map((row, i) => (
-                <SortableTaskRow
-                  key={row.task._id}
-                  sortableId={row.task._id}
-                  index={i}
-                  row={row}
-                  columns={columns}
-                  ctx={rowCtx}
-                  isSelected={false}
-                  hasSelection={false}
-                  isFocused={false}
-                  isOpen={false}
-                  onToggleSelect={noop}
-                  onOpen={onOpen}
-                  compact
-                />
-              ))}
-            </DragDropProvider>
+    <div className="flex flex-col">
+      {total > 0 ? (
+        <Collapsible
+          open={expanded}
+          onOpenChange={(open) => {
+            setCollapsed(!open)
+            if (!open) onComposingChange(false)
+          }}
+        >
+          <div className="flex h-7 items-center justify-between">
+            <CollapsibleTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="group -ml-2 gap-1.5 px-2 font-semibold aria-expanded:not-hover:bg-transparent"
+                aria-label={`Sub-tasks, ${done} of ${total} done${tracked ? `, ${tracked} tracked` : ""}`}
+              >
+                <ChevronRightIcon className="text-subtle-foreground group-data-[state=open]:rotate-90" />
+                Sub-tasks
+                <InlineSubtaskRing done={done} total={total} />
+                <span className="text-xs font-normal text-muted-foreground tabular-nums">
+                  {done}/{total}
+                  {tracked ? ` · ${tracked}` : null}
+                </span>
+              </Button>
+            </CollapsibleTrigger>
+            {canEdit ? (
+              <Button
+                ref={addRef}
+                variant="quiet"
+                size="icon-xs"
+                onClick={() => onComposingChange(true)}
+                aria-label="Add sub-task"
+                title="Add sub-task (⌘⇧O)"
+              >
+                <PlusIcon />
+              </Button>
+            ) : null}
           </div>
-        ) : null}
-        <InlineAddRow
-          compact
-          titleColumn={titleColumn}
-          groupLabel={parent.title}
-          onCreate={handleCreate}
-          placeholder="Subtask name…"
-          addLabel="Add subtask"
-        />
-      </TaskGrid>
+          <CollapsibleContent>
+            <ul
+              className="@container flex flex-col pt-1"
+              aria-label="Sub-tasks"
+              aria-busy={!rows}
+              style={rows ? undefined : { minHeight: `${total * ROW_HEIGHT_REM}rem` }}
+            >
+              {rows ? (
+                <DragDropProvider
+                  sensors={LIST_DRAG_SENSORS}
+                  onDragEnd={(event) => {
+                    const { source } = event.operation
+                    if (!event.canceled && isSortable(source)) reorder(source.initialIndex, source.index)
+                  }}
+                >
+                  {rows.map((row, i) => (
+                    <SubtaskRow
+                      key={row.task._id}
+                      row={row}
+                      position={i}
+                      today={today}
+                      canEdit={canEdit}
+                      canLeaveParent={canLeaveParent(row.task.assigneeIds, index?.refs.me ?? null, isAdmin)}
+                      actions={actions}
+                    />
+                  ))}
+                </DragDropProvider>
+              ) : null}
+            </ul>
+            {rows && subtasksTruncated ? (
+              <p className="py-1 text-xs text-muted-foreground">Showing the first {rows.length} sub-tasks.</p>
+            ) : null}
+          </CollapsibleContent>
+        </Collapsible>
+      ) : null}
 
+      {canEdit && composing && index ? (
+        <SubtaskComposer
+          parent={parent}
+          index={index}
+          rowCount={rows?.length ?? 0}
+          isAdmin={isAdmin}
+          onClose={closeComposer}
+          onClickAway={() => onComposingChange(false)}
+        />
+      ) : total === 0 ? (
+        <Button
+          ref={addRef}
+          variant="quiet"
+          size="sm"
+          className="-ml-2 self-start px-2 font-normal"
+          onClick={() => onComposingChange(true)}
+        >
+          <PlusIcon />
+          Add sub-tasks
+        </Button>
+      ) : null}
+
+      {index ? <ParentPicker task={moving} index={index} isAdmin={isAdmin} onClose={() => setMoving(null)} /> : null}
       <DeleteTaskDialog
-        taskId={deleteTargetId}
-        open={deleteTargetId !== null}
+        taskId={deletingId}
+        open={deletingId !== null}
         onOpenChange={(open) => {
-          if (!open) setDeleteTargetId(null)
+          if (!open) setDeletingId(null)
         }}
-        entityLabel="subtask"
+        entityLabel="sub-task"
       />
     </div>
   )

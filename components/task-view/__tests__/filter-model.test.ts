@@ -112,6 +112,12 @@ describe("facets", () => {
     expect(counts(facetOptions(rows, [], "label", index, "u1"))).toEqual({ Bug: 2, "Client feedback": 1, "No label": 2 })
     expect(counts(facetOptions(rows, [], "assignee", index, "u1"))).toEqual({ "Ádám Tóth (you)": 2, "Bence Kovács": 2, "No assignee": 1 })
 
+    // Agents come under the people, before "No assignee".
+    const bot = { ...refs.members[0], _id: id<"users">("bot"), name: "Aardvark Bot", isAgent: true }
+    const withBot = indexRefs({ ...refs, members: [bot, ...refs.members] })
+    const helped = [...rows, ...buildRowModels([dto({ _id: "t5", assigneeIds: [id("u1"), bot._id] })], {}, withBot)]
+    expect(facetOptions(helped, [], "assignee", withBot, "u1").map((o) => o.label)).toEqual(["Ádám Tóth (you)", "Bence Kovács", "Aardvark Bot", "No assignee"])
+
     // Picking a client narrows the project facet to that client's projects.
     const byClient: ListFilter[] = [{ property: "client", operator: "is", values: ["cArlo"] }]
     expect(counts(facetOptions(rows, byClient, "project", index, "u1"))).toEqual({ "Arlo Coffee › Webshop": 2 })
@@ -153,6 +159,23 @@ describe("board moves", () => {
     expect(boardMoveFor("assignee", task, "u2", "u1")).toEqual({ kind: "assignees", assigneeIds: ["u1"] })
     expect(boardMoveFor("assignee", task, "u1", "none")).toEqual({ kind: "assignees", assigneeIds: [] })
     expect(boardMoveFor("label", rows[3].task, "none", "lBug")).toEqual({ kind: "labels", labelIds: ["lBug"] })
+  })
+
+  it("adds an agent beside the people and never puts it in their place", () => {
+    const drop = (on: string[], from: string, to: string) => {
+      const move = boardMoveFor("assignee", { ...task, assigneeIds: on.map((u) => id<"users">(u)) }, from, to, (u) => u.startsWith("bot"))
+      return move?.kind === "assignees" ? move.assigneeIds : move
+    }
+    expect(drop(["u2", "u1"], "u2", "bot")).toEqual(["u2", "u1", "bot"])
+    expect(drop(["u1"], "u1", "bot")).toEqual(["u1", "bot"])
+    expect(drop([], "none", "bot")).toEqual(["bot"])
+    // Between two agents, or two people, the card moves as before.
+    expect(drop(["u1", "bot"], "bot", "bot2")).toEqual(["u1", "bot2"])
+    expect(drop(["u1", "bot"], "u1", "u2")).toEqual(["bot", "u2"])
+    expect(drop(["u1", "bot"], "bot", "u2")).toEqual(["u1", "u2"])
+    expect(drop(["u1", "bot"], "bot", "none")).toEqual([])
+    // The agent is already there.
+    expect(drop(["u1", "bot"], "u1", "bot")).toBeNull()
   })
 
   it("follows the member field policy", () => {

@@ -100,7 +100,7 @@ async function setup(t: T): Promise<Fixture> {
   const aliceTask = await admin.mutation(api.tasks.create, { title: "Alice's", assigneeIds: [base.alice] });
   const bobTask = await admin.mutation(api.tasks.create, { title: "Bob's", assigneeIds: [base.bob] });
   const orphan = await admin.mutation(api.tasks.create, { title: "Nobody's", assigneeIds: [] });
-  const sub = await admin.mutation(api.tasks.createSubtask, { parentTaskId: aliceTask, title: "Sub", assigneeIds: [base.alice] });
+  const sub = await admin.mutation(api.tasks.create, { parentTaskId: aliceTask, title: "Sub", assigneeIds: [base.alice] });
   const foreign = await as(t, "other").mutation(api.tasks.create, { title: "Elsewhere" });
   return { ...base, shared, aliceTask, bobTask, orphan, sub, foreign };
 }
@@ -224,11 +224,21 @@ describe("addToToday — assignee targeting (D9)", () => {
     expect(await segments(t, f.orphan)).toEqual([]);
   });
 
-  it("rejects sub-tasks, archived and closed tasks", async () => {
+  it("a sub-task is planned on its own; its parent's plan is untouched", async () => {
     const t = createT();
     const f = await setup(t);
+    const r = await as(t, "alice").mutation(api.tasks.today.addToToday, { taskId: f.sub, today: TODAY });
+    expect(r).toEqual({ added: [f.alice], alreadyPlanned: [] });
+    expect(await segments(t, f.sub)).toEqual([{ userId: f.alice, startDate: TODAY, endDate: TODAY }]);
+    expect(await segments(t, f.aliceTask)).toEqual([]);
+  });
+
+  it("rejects archived and closed tasks, sub-tasks included", async () => {
+    const t = createT();
+    const f = await setup(t);
+    await as(t, "admin").mutation(api.tasks.update, { id: f.sub, statusId: f.status["Done"] });
     await expect(as(t, "alice").mutation(api.tasks.today.addToToday, { taskId: f.sub, today: TODAY })).rejects.toThrow(
-      "Sub-tasks are planned with their parent task",
+      "Closed tasks cannot be planned",
     );
     await as(t, "admin").mutation(api.tasks.update, { id: f.bobTask, statusId: f.status["Done"] });
     await expect(as(t, "bob").mutation(api.tasks.today.addToToday, { taskId: f.bobTask, today: TODAY })).rejects.toThrow(
@@ -286,7 +296,7 @@ describe("bulkAddToToday", () => {
       taskIds: [f.shared, f.aliceTask, f.bobTask, f.orphan, f.sub, f.foreign],
       today: TODAY,
     });
-    expect(r).toEqual({ added: 2, alreadyPlanned: 1, skippedNoAssignee: 1, skipped: 2 });
+    expect(r).toEqual({ added: 3, alreadyPlanned: 1, skippedNoAssignee: 1, skipped: 1 }); // the sub-task is added, the foreign task skipped
   });
 
   it("a member's bulk plans only their own day and skips tasks they cannot read", async () => {
@@ -428,14 +438,42 @@ describe("listToday", () => {
     expect(await alice.query(api.tasks.today.badgeCount, { today: TODAY })).toBe(0);
   });
 
-  it("drops plans on tasks the member can no longer read (T1) and sub-tasks", async () => {
+  it("drops plans on tasks the member can no longer read (T1)", async () => {
     const t = createT();
     const f = await setup(t);
     await insertSegment(t, f.bobTask, f.alice, TODAY, TODAY); // Alice is not assigned to Bob's task
-    await insertSegment(t, f.sub, f.alice, TODAY, TODAY);
     const list = await as(t, "alice").query(api.tasks.today.listToday, { today: TODAY });
     expect(list.today).toEqual([]);
     expect(list.rows).toEqual([]);
+  });
+
+  it("lists planned, carried and done sub-tasks with their parents as context", async () => {
+    const t = createT();
+    const f = await setup(t);
+    const admin = as(t, "admin");
+    const alice = as(t, "alice");
+    // A step of Bob's task: Alice sees which task it belongs to, not its state.
+    const step = await admin.mutation(api.tasks.create, { parentTaskId: f.bobTask, title: "Alice's step", assigneeIds: [f.alice] });
+    await alice.mutation(api.tasks.today.addToToday, { taskId: step, today: TODAY });
+    await insertSegment(t, f.sub, f.alice, YESTERDAY, YESTERDAY);
+    let list = await alice.query(api.tasks.today.listToday, { today: TODAY });
+    expect(list.today.map((e) => e.taskId)).toEqual([step]);
+    expect(list.carried.map((e) => e.taskId)).toEqual([f.sub]);
+    const parents = new Map(list.parents.map((p) => [p._id, p]));
+    expect(parents.size).toBe(2);
+    expect(parents.get(f.aliceTask)).toMatchObject({ title: "Alice's", canOpen: true, subtaskCount: 1, subtaskDoneCount: 0 });
+    expect(parents.get(f.bobTask)).toMatchObject({
+      title: "Bob's", canOpen: false, statusId: null, subtaskCount: null, subtaskDoneCount: null,
+    });
+
+    await alice.mutation(api.tasks.update, { id: step, statusId: f.status["Done"] });
+    list = await alice.query(api.tasks.today.listToday, { today: TODAY });
+    expect(list.doneToday).toEqual([step]);
+
+    // A parent that is listed itself is not repeated.
+    await alice.mutation(api.tasks.today.addToToday, { taskId: f.aliceTask, today: TODAY });
+    list = await alice.query(api.tasks.today.listToday, { today: TODAY });
+    expect(list.parents.map((p) => p._id)).toEqual([f.bobTask]);
   });
 
   it("other org sees none of this org's plans", async () => {
@@ -469,7 +507,6 @@ describe("reorderToday / badgeCount / plannedToday", () => {
 
     // A new arrival (no key) appends below the ordered rows; a drag gives it a key.
     await alice.mutation(api.tasks.today.keepCarried, { taskIds: [f.orphan], today: TODAY }); // skipped: no claim
-    await insertSegment(t, f.sub, f.alice, TODAY, TODAY); // sub-tasks never list
     await as(t, "admin").mutation(api.tasks.update, { id: f.orphan, assigneeIds: [f.alice] });
     await alice.mutation(api.tasks.today.addToToday, { taskId: f.orphan, today: TODAY });
     list = await alice.query(api.tasks.today.listToday, { today: TODAY });
@@ -521,14 +558,14 @@ describe("tabCounts", () => {
     created: r.created.count,
   });
 
-  it("counts open top-level work: Today = open plan, Assigned = my open tasks, Created = my readable open tasks", async () => {
+  it("counts open work: Today = open plan, Assigned = my open tasks, Created = my readable open tasks", async () => {
     const t = createT();
     const f = await setup(t);
     const admin = as(t, "admin");
     const alice = as(t, "alice");
-    // Alice: assigned Shared + Alice's (+ the sub-task, not counted); created nothing.
+    // Alice: assigned Shared + Alice's (the sub-task sits under a counted parent); created nothing.
     expect(counts(await alice.query(api.tasks.today.tabCounts, { today: TODAY }))).toEqual({ today: 0, assigned: 2, created: 0 });
-    // Admin created the four top-level tasks (the sub-task is not counted).
+    // Admin created the four top-level tasks and the sub-task under one of them.
     expect(counts(await admin.query(api.tasks.today.tabCounts, { today: TODAY }))).toEqual({ today: 0, assigned: 0, created: 4 });
 
     await alice.mutation(api.tasks.today.addToToday, { taskId: f.aliceTask, today: TODAY });
@@ -536,8 +573,11 @@ describe("tabCounts", () => {
     expect(counts(await alice.query(api.tasks.today.tabCounts, { today: TODAY }))).toEqual({ today: 1, assigned: 3, created: 1 });
 
     // Closed and archived tasks drop out; a plan on a closed task leaves Today.
+    // The step left open under the closed parent is work of its own now.
     await admin.mutation(api.tasks.update, { id: f.aliceTask, statusId: f.status.Done });
     await admin.mutation(api.tasks.archive, { id: f.shared });
+    expect(counts(await alice.query(api.tasks.today.tabCounts, { today: TODAY }))).toEqual({ today: 0, assigned: 2, created: 1 });
+    await admin.mutation(api.tasks.update, { id: f.sub, statusId: f.status.Done });
     expect(counts(await alice.query(api.tasks.today.tabCounts, { today: TODAY }))).toEqual({ today: 0, assigned: 1, created: 1 });
 
     // A task Alice created but can no longer read (reassigned) is not counted (T1).
@@ -545,6 +585,21 @@ describe("tabCounts", () => {
     const after = await alice.query(api.tasks.today.tabCounts, { today: TODAY });
     expect(counts(after)).toEqual({ today: 0, assigned: 0, created: 0 });
     expect(after.assigned.truncated || after.created.truncated || after.today.truncated).toBe(false);
+  });
+
+  it("counts a sub-task once: on its own only when its parent is not counted", async () => {
+    const t = createT();
+    const f = await setup(t);
+    const admin = as(t, "admin");
+    const alice = as(t, "alice");
+    // Assigned to the step only.
+    const step = await admin.mutation(api.tasks.create, { parentTaskId: f.bobTask, title: "Step", assigneeIds: [f.alice] });
+    expect(counts(await alice.query(api.tasks.today.tabCounts, { today: TODAY }))).toEqual({ today: 0, assigned: 3, created: 0 });
+    await alice.mutation(api.tasks.today.addToToday, { taskId: step, today: TODAY });
+    expect(counts(await alice.query(api.tasks.today.tabCounts, { today: TODAY }))).toEqual({ today: 1, assigned: 3, created: 0 });
+    // Assigned to the parent too: counted with it.
+    await admin.mutation(api.tasks.update, { id: f.bobTask, assigneeIds: [f.alice, f.bob] });
+    expect(counts(await alice.query(api.tasks.today.tabCounts, { today: TODAY }))).toEqual({ today: 1, assigned: 3, created: 0 });
   });
 
   it("another org only counts its own tasks", async () => {

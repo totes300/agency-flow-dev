@@ -42,7 +42,13 @@ export function WebhookSecretDialog({ secret, onClose }: { secret: string | null
         }
       }}
     >
-      <DialogContent className="sm:max-w-[520px]">
+      {/* Shown once: only its button closes it, not a stray Escape or click. */}
+      <DialogContent
+        className="sm:max-w-130"
+        showCloseButton={false}
+        onEscapeKeyDown={(e) => e.preventDefault()}
+        onInteractOutside={(e) => e.preventDefault()}
+      >
         <DialogHeader>
           <DialogTitle>Save your signing secret</DialogTitle>
           <DialogDescription>
@@ -51,7 +57,7 @@ export function WebhookSecretDialog({ secret, onClose }: { secret: string | null
         </DialogHeader>
 
         <InputGroup className="bg-muted">
-          <InputGroupInput readOnly value={secret ?? ""} className="font-mono text-xs" onFocus={(e) => e.target.select()} />
+          <InputGroupInput readOnly aria-label="Signing secret" value={secret ?? ""} className="font-mono" onFocus={(e) => e.target.select()} />
           <InputGroupAddon align="inline-end">
             <InputGroupButton size="icon-xs" onClick={handleCopy} aria-label="Copy secret">
               {copied ? <CheckIcon /> : <CopyIcon />}

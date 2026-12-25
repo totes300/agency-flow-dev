@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { mutation } from "../_generated/server";
 import { getMcpAuthContext } from "../lib/mcpAuth";
-import { assertBatch, mcpActor, recordIdempotent, replayIdempotent, requestFingerprint } from "../lib/mcpWrites";
+import { assertBatch, mcpActor, recordWrite, replayIdempotent, requestFingerprint } from "../lib/mcpWrites";
 import { inviteCheck as checkInvites } from "../lib/mcpMembers";
 
 /**
@@ -32,7 +32,7 @@ export const inviteCheck = mutation({
     if (replay) return { ...replay, replayed: true };
     assertBatch(args.items.length, "item");
     const result = await checkInvites(ctx, auth, args.items);
-    await recordIdempotent(ctx, auth, "invite_members", args.idempotencyKey, fingerprint, result, now);
+    await recordWrite(ctx, auth, "invite_members", args.idempotencyKey, fingerprint, result, now);
     return { ...result, replayed: false };
   },
 });

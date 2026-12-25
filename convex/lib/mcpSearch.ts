@@ -1,25 +1,29 @@
 import { ConvexError } from "convex/values";
 import type { QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { AuthContext } from "./auth";
+import { personIdOf, type AuthContext } from "./auth";
 import { assertValidDateString } from "./dateValidation";
 import { referenceClientPrefix } from "./helpers";
 import { getDateInTimezone } from "./timer";
 import { addDaysToDateString } from "./todayPlan";
 import { createRefResolver, daysPastDue, INVOICES_ADMIN_ONLY, invoiceKey, type RefResolver } from "./mcpRefs";
-import { categoryNames, commentPreview, isOverdue, orgClock, timeEntryRow, userNames, type OrgClock } from "./mcpRecords";
+import { categoryNames, commentPreview, isOverdue, nextStepOf, orgClock, timeEntryRow, userNames, type OrgClock } from "./mcpRecords";
 import { TASK_COMMENT_CAP } from "../comments";
 import { externalRefOwner, normalizeExternalRef } from "./mcpExternalRefs";
-import { filterReadableTasks } from "../tasks/access";
+import { agentTaskCheck, filterReadableTasks, isRestrictedAgent } from "../tasks/access";
 import { findTaskDocsForAuth, toAgentTaskRows, type FindTasksInput } from "../tasks/lookup";
-import { compareBySortKey, isClosedCategory, isTaskCategory, type TaskCategory } from "../tasks/model";
-import { loadAssignedTo, loadSubtasksOf, type Loaded } from "../tasks/read";
+import { isClosedCategory, isTaskCategory, type TaskCategory } from "../tasks/model";
+import { loadAssignedTo, type Loaded } from "../tasks/read";
 import { visibleTimeEntries } from "../timeEntries";
 import { REF_CAP } from "../workspaceRefs";
+import { docReader } from "../docs/access";
+import { searchPages, type DocHit } from "../docs/search";
+import { placeOf } from "../docs/write";
+import { docPlace, docTitle } from "./mcpDocs";
 import { extractPlainText } from "../../lib/tiptap-utils";
 import { capText, tiptapToMarkdown } from "../../lib/mcp/tiptap-markdown";
 import { safeParseDoc } from "./notificationEvents";
-import { INVOICE_SEARCH_STATUSES, SEARCH_LIMIT_MAX, type InvoiceSearchStatus } from "../../lib/mcp/limits";
+import { INVOICE_SEARCH_STATUSES, NEXT_STEP_SHOWN_CAP, SEARCH_LIMIT_MAX, type InvoiceSearchStatus } from "../../lib/mcp/limits";
 import { invoiceMatchesSearch } from "../invoices";
 import { invoiceDisplayStatus, type InvoiceDisplayStatus } from "./billing/periodState";
 import { periodRangeLabel } from "./billing/projectPeriods";
@@ -38,8 +42,10 @@ import { periodRangeLabel } from "./billing/projectPeriods";
  *   admins; for members one range per assigned task (edge cap 2,000) plus
  *   their access checks — then up to ~6 per row on the page. Each
  *   `external_ref` (≤ 25) is one range plus one task read; `next_assignee` reads the member's
- *   assigned tasks (≤ 1,000) and the checklists of at most 100 parents
- *   (≤ 201 sub-tasks each): ~1,200 ranges and ~21,000 documents at most;
+ *   assigned tasks (≤ 1,000) and the sub-tasks of at most 100 parents
+ *   (≤ 201 each): ~1,200 ranges and ~21,000 documents at most. The next
+ *   step of the page's first 25 parents adds one range each (≤ 201
+ *   documents) and its assignees' names;
  * - projects / clients: one range (≤ 2,001 docs) plus one per page row;
  *   members: one range plus one per org member;
  * - time entries: one range (≤ 2,001 docs) plus one per distinct project
@@ -49,6 +55,9 @@ import { periodRangeLabel } from "./billing/projectPeriods";
  *   ~2,000 ranges; with a task filter, the task's comments in one range.
  * - invoices (admins only): one range (≤ 2,001 docs, newest first) plus up
  *   to three per page row (project, client, close).
+ * - pages: two or three full-text ranges (≤ DOC_TEXT_HITS each, whole search
+ *   texts) and one title range, then one get per distinct page and one read per
+ *   distinct project or client; without a query one range (≤ DOC_SCAN_CAP);
  * - daily notes: one member's `by_orgId_userId_date` range in this org
  *   (≤ 121 notes, each at most 100 KB) plus the member's name.
  * Filters by member email add one range per org member (mcpRefs.ts).
@@ -140,7 +149,7 @@ async function personFilter(
   if (args.mine && args.assignee !== undefined) {
     throw new ConvexError('Use either mine or assignee, not both. assignee: "me" equals mine.');
   }
-  if (args.mine) return auth.userId;
+  if (args.mine) return personIdOf(auth);
   if (args.assignee === undefined) return undefined;
   const member = await resolver.require(args.assignee, "member");
   if (member.type !== "member") throw new Error(`Expected a member, resolved a ${member.type}`);
@@ -243,13 +252,13 @@ async function labelFilter(ctx: QueryCtx, orgId: string, label: string | undefin
 
 /** Assigned tasks read for a `next_assignee` filter. */
 export const NEXT_STEP_EDGE_CAP = 1000;
-/** Parents whose checklists a `next_assignee` filter reads. */
+/** Parents whose sub-tasks a `next_assignee` filter reads. */
 export const NEXT_STEP_PARENT_CAP = 100;
 
 /**
  * Parents whose next step (D24: the first open, non-archived sub-task in
  * sort order) is assigned to `userId`. Starts from the member's own
- * assigned open sub-tasks, then reads each parent's checklist (bounded).
+ * assigned open sub-tasks, then reads each parent's sub-tasks (bounded).
  */
 async function nextStepParents(ctx: QueryCtx, orgId: string, userId: Id<"users">): Promise<Loaded> {
   const assigned = await loadAssignedTo(ctx, orgId, userId, NEXT_STEP_EDGE_CAP);
@@ -263,12 +272,9 @@ async function nextStepParents(ctx: QueryCtx, orgId: string, userId: Id<"users">
   let truncated = assigned.truncated || parentIds.length > NEXT_STEP_PARENT_CAP;
   const parents: Doc<"tasks">[] = [];
   for (const parentId of parentIds.slice(0, NEXT_STEP_PARENT_CAP)) {
-    const subs = await loadSubtasksOf(ctx, orgId, parentId);
-    truncated ||= subs.truncated;
-    const first = subs.tasks
-      .filter((t) => !t.archivedAt && t.statusCategory && !isClosedCategory(t.statusCategory))
-      .sort(compareBySortKey)[0];
-    if (!first || !first.assigneeIds.includes(userId)) continue;
+    const step = await nextStepOf(ctx, orgId, parentId);
+    truncated ||= step.truncated;
+    if (!step.next?.assigneeIds.includes(userId)) continue;
     const parent = await ctx.db.get(parentId);
     if (parent && parent.orgId === orgId) parents.push(parent);
   }
@@ -374,8 +380,28 @@ export async function searchTasks(ctx: QueryCtx, auth: AuthContext, args: TaskSe
   }
 
   const shown = page(matched, args);
-  const base = await toAgentTaskRows(ctx, auth.orgId, shown);
+  // Next steps of the page's open parents: capped, and the rest is said (`nextStepsCut`).
+  const openParents = shown.filter(
+    (t) => !isClosedCategory(t.statusCategory) && (t.subtaskCount ?? 0) > (t.subtaskDoneCount ?? 0),
+  );
+  const nextSteps = new Map<Id<"tasks">, Doc<"tasks">>();
+  for (const parent of openParents.slice(0, NEXT_STEP_SHOWN_CAP)) {
+    const { next } = await nextStepOf(ctx, auth.orgId, parent._id);
+    if (next) nextSteps.set(parent._id, next);
+  }
+  const named = await toAgentTaskRows(ctx, auth.orgId, [...shown, ...nextSteps.values()]);
+  const base = named.slice(0, shown.length);
+  const nextOf = new Map([...nextSteps.keys()].map((parentId, i) => [parentId, named[shown.length + i]] as const));
   // The identifier's key already is the project code: no project column.
+  const progressOf = (task: Doc<"tasks">) => {
+    if (!task.subtaskCount) return null;
+    const next = nextOf.get(task._id);
+    return {
+      done: task.subtaskDoneCount ?? 0,
+      total: task.subtaskCount,
+      next: next ? { identifier: next.identifier, title: next.title, assignees: next.assignees } : null,
+    };
+  };
   const rows = shown.map((task, i) => ({
     identifier: task.identifier,
     title: task.title,
@@ -386,15 +412,17 @@ export async function searchTasks(ctx: QueryCtx, auth: AuthContext, args: TaskSe
     dueDate: base[i].dueDate,
     overdue: isOverdue(task, clock.today),
     parent: base[i].parent,
+    subtasks: progressOf(task),
     ...(matchedIn.has(task._id) ? { matchedIn: matchedIn.get(task._id) } : {}),
   }));
-  const result: SearchPage<(typeof rows)[number]> & { today: string } = {
+  const result: SearchPage<(typeof rows)[number]> & { today: string; nextStepsCut: boolean } = {
     rows,
     total: matched.length,
     offset: args.offset,
     incomplete,
     notes: [],
     today: clock.today,
+    nextStepsCut: openParents.length > NEXT_STEP_SHOWN_CAP,
   };
   return result;
 }
@@ -508,7 +536,7 @@ export async function searchMembers(ctx: QueryCtx, auth: AuthContext, args: Page
   const members = [];
   for (const m of loaded.rows) {
     const user = m.userId ? await ctx.db.get(m.userId) : null;
-    if (user && !user.deletedAt) members.push({ id: user._id, name: user.name, email: user.email ?? null, role: m.role });
+    if (user && !user.deletedAt) members.push({ id: user._id, name: user.name, email: user.email ?? null, role: m.role, isAgent: user.isAgent === true });
   }
   const matched = members
     .filter((m) => textMatch(args.query, m.name, m.email))
@@ -558,10 +586,10 @@ export async function searchTimeEntries(ctx: QueryCtx, auth: AuthContext, args: 
   const notes: string[] = [];
 
   // Members see only their own entries (visibleTimeEntries).
-  if (!auth.isAdmin && person !== undefined && person !== auth.userId) {
+  if (!auth.isAdmin && person !== undefined && person !== personIdOf(auth)) {
     notes.push("Members see only their own time entries, so entries logged by others are not shown.");
   }
-  const userId = auth.isAdmin ? person : auth.userId;
+  const userId = auth.isAdmin ? person : personIdOf(auth);
   const { from, to } = args.tracked;
   const hasDates = from !== undefined || to !== undefined;
 
@@ -617,6 +645,11 @@ export async function searchTimeEntries(ctx: QueryCtx, auth: AuthContext, args: 
     auth,
     loaded.slice(0, TIME_SEARCH_CAP).filter((e) => e.orgId === auth.orgId),
   );
+  // A coworker agent gets its person's minutes on tasks it cannot open, but a
+  // text, client or project filter would tell what those are about.
+  const mayOpen = agentTaskCheck(ctx, auth);
+  const telling = isRestrictedAgent(auth) && (!!args.query?.trim() || client !== undefined || project !== undefined);
+  if (telling) notes.push("Entries on tasks you cannot open are left out when filtering by text, client or project.");
   const matched: Doc<"timeEntries">[] = [];
   for (const e of visible) {
     if (person !== undefined && e.userId !== person) continue;
@@ -626,6 +659,7 @@ export async function searchTimeEntries(ctx: QueryCtx, auth: AuthContext, args: 
     if (!updatedMatch(e.updatedAt, args, clock)) continue;
     if (!textMatch(args.query, e.note)) continue;
     if (client !== undefined && (await clientOf(e.projectId)) !== client._id) continue;
+    if (telling && !(await mayOpen(e.taskId))) continue;
     matched.push(e);
   }
   matched.sort((a, b) => b.date.localeCompare(a.date) || b.startedAt - a.startedAt || a._id.localeCompare(b._id));
@@ -633,7 +667,7 @@ export async function searchTimeEntries(ctx: QueryCtx, auth: AuthContext, args: 
   const nameOf = userNames(ctx);
   const categoryOf = categoryNames(ctx, auth.orgId);
   const rows = [];
-  for (const e of page(matched, args)) rows.push(await timeEntryRow(ctx, auth.orgId, e, nameOf, categoryOf));
+  for (const e of page(matched, args)) rows.push(await timeEntryRow(ctx, auth.orgId, e, nameOf, categoryOf, await mayOpen(e.taskId)));
   const result: SearchPage<(typeof rows)[number]> & { totalMinutes: number } = {
     rows,
     total: matched.length,
@@ -984,8 +1018,8 @@ export async function searchDailyNotes(ctx: QueryCtx, auth: AuthContext, args: D
   assertRange(args.date, "date");
   assertRange(args.updated, "updated");
   const clock = await orgClock(ctx, auth.orgId, args.now);
-  const member = (await personFilter(createRefResolver(ctx, auth), auth, args)) ?? auth.userId;
-  if (member !== auth.userId && !auth.isAdmin) throw new ConvexError(DAILY_NOTES_OWN_ONLY);
+  const member = (await personFilter(createRefResolver(ctx, auth), auth, args)) ?? personIdOf(auth);
+  if (member !== personIdOf(auth) && !auth.isAdmin) throw new ConvexError(DAILY_NOTES_OWN_ONLY);
 
   const { from, to } = args.date;
   const loaded = await ctx.db
@@ -1010,7 +1044,7 @@ export async function searchDailyNotes(ctx: QueryCtx, auth: AuthContext, args: D
       id: n._id,
       date: n.date,
       member: { id: member, name },
-      own: member === auth.userId,
+      own: member === personIdOf(auth),
       updatedAt: n.updatedAt,
       preview: preview.text,
       previewTruncated: preview.truncated,
@@ -1032,4 +1066,60 @@ function dailyNoteText(content: string | undefined): string {
   if (!content) return "";
   const doc = safeParseDoc(content);
   return doc ? tiptapToMarkdown(doc) : content;
+}
+
+// ─── Pages ───────────────────────────────────────────────────────────────────
+
+const DOC_HITS = 40;
+/** Pages read, latest first, when there is no query. */
+const DOC_SCAN_CAP = 500;
+
+const PASSAGE_IN = { page: null, synced: "summary", transcript: "transcript" } as const;
+
+/** Pages, checked one by one with docs/access.ts; the full-text part is docs/search.ts, shared with the app. */
+export async function searchDocs(ctx: QueryCtx, auth: AuthContext, args: PageArgs & { query?: string; client?: string; project?: string }) {
+  assertPage(args);
+  const resolver = createRefResolver(ctx, auth);
+  const client = await clientFilter(resolver, args.client);
+  const project = await projectFilter(resolver, args.project);
+  const reader = docReader(ctx, auth);
+  const search = args.query?.trim();
+
+  const inPlace = async (doc: Doc<"docs">) => {
+    const place = placeOf(doc);
+    if (project && !(place.kind === "project" && place.projectId === project._id)) return false;
+    if (!client) return true;
+    if (place.kind === "client") return place.clientId === client._id;
+    return place.kind === "project" && (await ctx.db.get(place.projectId))?.clientId === client._id;
+  };
+  let matched: DocHit[] = [];
+  let incomplete = false;
+  if (search) ({ hits: matched, incomplete } = await searchPages(ctx, auth, reader, { search, limit: DOC_HITS, keep: inPlace }));
+  else {
+    const latest = await ctx.db
+      .query("docs")
+      .withIndex("by_orgId_archivedAt_updatedAt", (q) => q.eq("orgId", auth.orgId).eq("archivedAt", undefined))
+      .order("desc")
+      .take(DOC_SCAN_CAP + 1);
+    incomplete = latest.length > DOC_SCAN_CAP;
+    for (const doc of latest.slice(0, DOC_SCAN_CAP)) {
+      if ((await reader.canRead(doc)) && (await inPlace(doc))) matched.push({ doc, passage: null, part: null, line: null, hasAll: true });
+    }
+  }
+
+  const rows = [];
+  for (const { doc, passage, part } of page(matched, args)) {
+    rows.push({
+      id: doc._id,
+      kind: doc.kind,
+      title: docTitle(doc),
+      path: (await docPlace(ctx, doc, reader)).path,
+      call: doc.call ? { source: doc.call.source, at: doc.call.at } : null,
+      updatedAt: doc.updatedAt,
+      passage,
+      passageIn: part ? PASSAGE_IN[part] : null,
+    });
+  }
+  const result: SearchPage<(typeof rows)[number]> = { rows, total: matched.length, offset: args.offset, incomplete, notes: [] };
+  return result;
 }

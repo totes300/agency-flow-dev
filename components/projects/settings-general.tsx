@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from "@/components/ui/card"
 import { Field, FieldLabel, FieldDescription } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { BillingTypeBadge, type BillingType } from "@/components/billing-type-badge"
+import { BILLING_TYPE_LABELS, type BillingType } from "@/lib/billing/type-labels"
 import { toast } from "sonner"
 import { toastError } from "@/lib/toast-helpers"
 import { Spinner } from "@/components/ui/spinner"
@@ -79,15 +79,13 @@ export function SettingsGeneral({
             <Input id="s-code" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} className="font-mono" />
           </Field>
           <Field>
-            <FieldLabel>Currency</FieldLabel>
-            <div className="flex h-9 items-center rounded-md border bg-muted/50 px-3 text-sm text-muted-foreground">
-              {currency}
-            </div>
-            <span className="text-xs text-muted-foreground">Inherited from client</span>
+            <FieldLabel htmlFor="s-currency">Currency</FieldLabel>
+            <Input id="s-currency" value={currency} disabled />
+            <FieldDescription>Inherited from the client.</FieldDescription>
           </Field>
           {project.billingType === "fixed" && (
             <Field>
-              <FieldLabel htmlFor="s-fixed-price">Fixed Fee</FieldLabel>
+              <FieldLabel htmlFor="s-fixed-price">Fixed fee</FieldLabel>
               <div className="flex items-center gap-2">
                 <Input
                   id="s-fixed-price"
@@ -109,7 +107,7 @@ export function SettingsGeneral({
         </div>
         <div className="mt-3 flex items-center gap-2 text-sm">
           <span className="text-muted-foreground">Billing type:</span>
-          <BillingTypeBadge type={project.billingType} />
+          <span>{BILLING_TYPE_LABELS[project.billingType]}</span>
           <span className="text-xs text-muted-foreground">
             {project.canChangeBillingType
               ? "(changeable until the first close or invoice; through the MCP for now)"

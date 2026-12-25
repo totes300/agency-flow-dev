@@ -31,7 +31,12 @@ export async function logActivity(
   const { at, ...event } = args;
   const createdAt = at ?? Date.now();
   const activityId = await ctx.db.insert("activityLog", { ...event, createdAt });
-  await onActivity(ctx, args.taskId, { kind: args.type, actorId: args.userId, at: createdAt });
+  await onActivity(ctx, args.taskId, {
+    kind: args.type,
+    actorId: args.userId,
+    at: createdAt,
+    viaAgent: args.via !== undefined,
+  });
   await scheduleWebhookDeliveries(ctx, { orgId: args.orgId, activityId, type: args.type, via: args.via });
 }
 

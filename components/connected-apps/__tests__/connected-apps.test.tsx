@@ -100,6 +100,17 @@ describe("ConnectedAppsList", () => {
     expect(screen.getByText("· mcp")).toBeInTheDocument()
   })
 
+  it("says that a removed coworker has no access, and what brings it back", async () => {
+    const removed = { ...claude, removed: true }
+    const { rerender } = render(<ConnectedAppsList connections={[removed]} now={NOW} onRevoke={vi.fn()} onAllowAgain={vi.fn()} />)
+    expect(screen.getByText(/was removed, so it has no access. An admin can add it again/)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Revoke" })).toBeInTheDocument()
+    rerender(<ConnectedAppsList connections={[{ ...codex, removed: true }]} now={NOW} onRevoke={vi.fn()} onAllowAgain={vi.fn()} />)
+    expect(screen.getByText(/Allow it again first/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Allow again" }))
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("until then it has no access")
+  })
+
   it("says plainly when nothing is connected", () => {
     render(<ConnectedAppsList connections={[]} now={NOW} onRevoke={vi.fn()} onAllowAgain={vi.fn()} />)
     expect(screen.getByText(/No apps connected yet/)).toBeInTheDocument()

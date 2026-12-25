@@ -12,6 +12,7 @@ import {
   TableCell,
 } from "@/components/ui/table"
 import { ClientColorAvatar } from "@/components/clients/client-color-avatar"
+import { GroupHeaderTableRow } from "@/components/task-view/group-header"
 import { RowActionMenu } from "@/components/row-action-menu"
 import { ArchivedBadge } from "@/components/archived-badge"
 import {
@@ -61,7 +62,7 @@ export function ClientsTable({
     return (
       <TableRow
         key={client._id}
-        className="cursor-pointer transition-colors hover:bg-muted/50"
+        className="cursor-pointer"
         onClick={() => router.push(`/clients/${client._id}`)}
       >
         <TableCell>
@@ -76,7 +77,7 @@ export function ClientsTable({
                 <Link
                   href={`/clients/${client._id}`}
                   onClick={(event) => event.stopPropagation()}
-                  className="truncate rounded-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="truncate rounded-sm text-sm font-medium text-foreground hover:underline focus-ring"
                 >
                   {client.name}
                 </Link>
@@ -89,77 +90,71 @@ export function ClientsTable({
         <TableCell>
           {client.primaryContact ? (
             <div className="min-w-0">
-              <p className="truncate text-sm">{client.primaryContact.name}</p>
-              <p className="truncate text-xs text-muted-foreground">
+              <p className="truncate">{client.primaryContact.name}</p>
+              <p className="truncate text-xs">
                 {client.primaryContact.email}
               </p>
             </div>
-          ) : (
-            <span className="text-sm text-muted-foreground">&mdash;</span>
-          )}
+          ) : null}
         </TableCell>
 
         <TableCell>
           {client.billingName ? (
             <div className="min-w-0">
-              <p className="truncate text-sm">{client.billingName}</p>
+              <p className="truncate">{client.billingName}</p>
               {client.billingCity || client.billingCountry ? (
-                <p className="truncate text-xs text-muted-foreground">
+                <p className="truncate text-xs">
                   {[client.billingCity, client.billingCountry]
                     .filter(Boolean)
                     .join(", ")}
                 </p>
               ) : null}
             </div>
-          ) : (
-            <span className="text-sm text-muted-foreground">&mdash;</span>
-          )}
+          ) : null}
         </TableCell>
 
         <TableCell>
-          <span className="tabular-nums text-muted-foreground">
+          <span className="tabular-nums">
             {client.activeProjectCount}
           </span>
         </TableCell>
 
         <TableCell>
-          <span className="text-muted-foreground">{client.currency}</span>
+          {client.currency}
         </TableCell>
 
         <TableCell>
           {client.notes ? (
-            <p className="max-w-[200px] truncate text-sm text-muted-foreground">
+            <p className="max-w-50 truncate">
               {client.notes}
             </p>
-          ) : (
-            <span className="text-sm text-muted-foreground">&mdash;</span>
-          )}
+          ) : null}
         </TableCell>
 
         <TableCell>
           <RowActionMenu>
             <DropdownMenuGroup>
               <DropdownMenuItem onClick={() => onEdit(client)}>
-                <PencilIcon className="size-4" />
+                <PencilIcon />
                 Edit
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               {client.archivedAt ? (
                 <DropdownMenuItem onClick={() => onRestore(client)}>
-                  <ArchiveRestoreIcon className="size-4" />
+                  <ArchiveRestoreIcon />
                   Restore
                 </DropdownMenuItem>
               ) : (
                 <DropdownMenuItem onClick={() => onArchive(client)}>
-                  <ArchiveIcon className="size-4" />
+                  <ArchiveIcon />
                   Archive
                 </DropdownMenuItem>
               )}
               <DropdownMenuItem
-                className="text-destructive focus:text-destructive"
+                variant="destructive"
                 onClick={() => onDelete(client)}
               >
-                <Trash2Icon className="size-4" />
+                <Trash2Icon />
                 Delete
               </DropdownMenuItem>
             </DropdownMenuGroup>
@@ -170,26 +165,26 @@ export function ClientsTable({
   }
 
   return (
-    <DirectoryTable aria-label="Clients" className="min-w-[1000px]">
+    <DirectoryTable aria-label="Clients" className="min-w-250">
       <TableHeader>
-        <TableRow className="hover:bg-transparent">
+        <TableRow>
           <TableHead className="w-[26%]">Client</TableHead>
           <TableHead className="w-[22%]">Primary contact</TableHead>
           <TableHead className="w-[20%]">Billing</TableHead>
           <TableHead
-            className="w-24"
+            className="w-28"
             aria-sort={sortBy === "projects" ? "descending" : "none"}
           >
             <button
               type="button"
-              className="inline-flex items-center gap-1"
+              className="flex items-center gap-1 hover:text-foreground focus-ring"
               onClick={onSortToggle}
             >
               Projects
               {sortBy === "projects" && <ChevronDownIcon className="size-3" />}
             </button>
           </TableHead>
-          <TableHead className="w-24">Currency</TableHead>
+          <TableHead className="w-28">Currency</TableHead>
           <TableHead>Notes</TableHead>
           <TableHead className="w-10" />
         </TableRow>
@@ -198,17 +193,7 @@ export function ClientsTable({
         {groupedClients
           ? Array.from(groupedClients.entries()).map(([currency, group]) => (
               <Fragment key={currency}>
-                <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={7} className="bg-muted/40 py-2">
-                    <div className="flex items-center gap-3">
-                      <span className="font-medium">{currency}</span>
-                      <span className="text-xs text-muted-foreground">
-                        {group.length}{" "}
-                        {group.length === 1 ? "client" : "clients"}
-                      </span>
-                    </div>
-                  </TableCell>
-                </TableRow>
+                <GroupHeaderTableRow label={currency} count={group.length} colSpan={7} />
                 {group.map(renderRow)}
               </Fragment>
             ))

@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from "react"
 import { useQuery, useMutation } from "convex/react"
 import { api } from "@/convex/_generated/api"
+import { SettingsSection } from "@/components/settings/settings-section"
 import { Button } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -135,14 +136,10 @@ function SettingsInvoicingForm({
   const selectValue = isCustomTerms || !isStandardTerm ? "custom" : String(parsedTerms)
 
   return (
-    <div className="flex flex-col gap-8">
-      <div>
-        <h2 className="text-sm font-semibold">Invoicing</h2>
-        <p className="text-[13px] text-muted-foreground">
-          Configure invoice numbering and default payment terms.
-        </p>
-      </div>
-
+    <SettingsSection
+      title="Invoicing"
+      description="Configure invoice numbering and default payment terms."
+    >
       <FieldGroup className="gap-6">
         <Field orientation="horizontal">
           <FieldLabel htmlFor="settings-invoice-prefix">Invoice prefix</FieldLabel>
@@ -202,6 +199,7 @@ function SettingsInvoicingForm({
                   type="number"
                   min={1}
                   max={365}
+                  aria-label="Payment terms in days"
                   value={paymentTermsDays}
                   onChange={(e) => setPaymentTermsDays(e.target.value)}
                   className="w-20"
@@ -225,7 +223,7 @@ function SettingsInvoicingForm({
           <span className="text-sm text-muted-foreground">Saved</span>
         )}
       </div>
-    </div>
+    </SettingsSection>
   )
 }
 

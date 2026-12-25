@@ -3,16 +3,17 @@
 import { MessageCircleIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 
-/** Comment pill — gray when seen, red when unseen. */
-export function CommentPill({ count, unreadCount, hasUnseen }: { count: number; unreadCount: number; hasUnseen: boolean }) {
+/** Comment pill — gray when seen, red when unseen. `quiet` drops the gray fill (dense lists). */
+export function CommentPill({ count, unreadCount, hasUnseen, quiet = false }: { count: number; unreadCount: number; hasUnseen: boolean; quiet?: boolean }) {
   const displayCount = hasUnseen ? unreadCount : count
 
   return (
     <span className={cn(
-      "inline-flex items-center gap-1 rounded-full px-2 h-[22px] text-[11px] tabular-nums font-medium",
+      "inline-flex items-center gap-1 rounded-full text-2xs tabular-nums font-medium",
+      quiet ? (hasUnseen ? "h-4.5 px-1.5" : "px-0.5 text-xs font-normal") : "h-5.5 px-2",
       hasUnseen
-        ? "bg-red-100 text-red-600 dark:bg-red-950 dark:text-red-400"
-        : "bg-muted text-muted-foreground",
+        ? "tint tint-destructive"
+        : quiet ? "text-muted-foreground" : "bg-muted text-muted-foreground",
     )}>
       <MessageCircleIcon className="size-3" strokeWidth={hasUnseen ? 2.5 : 2.25} />
       {displayCount}
@@ -20,33 +21,25 @@ export function CommentPill({ count, unreadCount, hasUnseen }: { count: number; 
   )
 }
 
-/** Inline 13px progress ring — sits next to the task title, same visual weight as FileTextIcon. */
-export function InlineSubtaskRing({ done, total, isUnseen }: { done: number; total: number; isUnseen: boolean }) {
+/** Inline 13px sub-task progress ring: muted while running, green once every sub-task is done. */
+export function InlineSubtaskRing({ done, total }: { done: number; total: number }) {
   if (total === 0) return null
   const circumference = 2 * Math.PI * 6
-  const progress = done / total
-  const offset = circumference * (1 - progress)
-  const isComplete = done === total
+  const isComplete = done >= total
 
   return (
-    <svg width={13} height={13} viewBox="0 0 16 16" className="block">
-      <circle
-        cx={8} cy={8} r={6}
-        fill="none"
-        stroke={isComplete && isUnseen ? "none" : "var(--border)"}
-        strokeWidth={1.75}
-      />
-      {progress > 0 ? (
+    <svg width={13} height={13} viewBox="0 0 16 16" className="block shrink-0" aria-hidden="true">
+      <circle cx={8} cy={8} r={6} fill="none" className="stroke-subtle-foreground" strokeWidth={1} />
+      {done > 0 ? (
         <circle
           cx={8} cy={8} r={6}
           fill="none"
-          className={isComplete && isUnseen ? "stroke-emerald-500" : isUnseen ? "stroke-foreground" : "stroke-muted-foreground"}
-          strokeWidth={isUnseen ? 2 : 1.75}
+          className={isComplete ? "stroke-success" : "stroke-muted-foreground"}
+          strokeWidth={1.75}
           strokeDasharray={circumference}
-          strokeDashoffset={offset}
+          strokeDashoffset={isComplete ? 0 : circumference * (1 - done / total)}
           strokeLinecap="round"
           transform="rotate(-90 8 8)"
-          style={isComplete && isUnseen ? { opacity: 1 } : isUnseen ? { opacity: 0.7 } : { opacity: 0.45 }}
         />
       ) : null}
     </svg>

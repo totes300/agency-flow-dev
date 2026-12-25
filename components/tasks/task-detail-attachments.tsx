@@ -6,7 +6,6 @@ import { useConvexAuth } from "convex/react"
 import { useOrganization } from "@clerk/nextjs"
 import { api } from "@/convex/_generated/api"
 import { Button } from "@/components/ui/button"
-import { UserAvatar } from "@/components/user-avatar"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { validateFile, isImageType, formatFileSize } from "@/lib/attachment"
 import { formatRelativeTime } from "@/lib/format"
@@ -117,11 +116,11 @@ export function TaskDetailAttachments({
         className={`flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-6 transition-colors ${
           dragOver
             ? "border-primary/50 bg-primary/5"
-            : "border-border/40 hover:border-border/80"
+            : "border-border-subtle hover:border-border"
         }`}
       >
-        <UploadIcon className="size-5 text-muted-foreground/50" />
-        <p className="text-sm text-muted-foreground/60">
+        <UploadIcon className="size-5 text-subtle-foreground" />
+        <p className="text-sm text-muted-foreground">
           {uploading ? "Uploading..." : "Drop files here or"}
         </p>
         <Button
@@ -141,12 +140,12 @@ export function TaskDetailAttachments({
             if (e.target.files) handleFiles(e.target.files)
           }}
         />
-        <p className="text-[11px] text-muted-foreground/40">Max 10MB per file, 20 files per task</p>
+        <p className="text-2xs text-muted-foreground">Max 10MB per file, 20 files per task</p>
       </div>
 
       {/* File list */}
       {attachments && attachments.length > 0 && (
-        <div className="flex flex-col gap-0 overflow-hidden rounded-lg border border-border/40">
+        <div className="flex flex-col gap-0 overflow-hidden rounded-lg border border-border-subtle">
           {attachments.map((att) => {
             const isImage = isImageType(att.mimeType)
             const canDelete = isAdmin || (currentUser && att.userId === currentUser._id)
@@ -154,7 +153,7 @@ export function TaskDetailAttachments({
             return (
               <div
                 key={att._id}
-                className="group/att flex items-center gap-3 border-b border-border/30 px-3 py-2 last:border-b-0 hover:bg-muted/20"
+                className="group/att flex items-center gap-3 border-b border-border-subtle px-3 py-2 last:border-b-0 hover:bg-muted-subtle"
               >
                 {/* Thumbnail or icon */}
                 {isImage && att.url ? (
@@ -166,7 +165,7 @@ export function TaskDetailAttachments({
                     />
                   </a>
                 ) : (
-                  <div className="flex size-10 shrink-0 items-center justify-center rounded-md bg-muted/50">
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-md bg-muted-subtle">
                     <FileIcon className="size-4 text-muted-foreground" />
                   </div>
                 )}
@@ -181,7 +180,7 @@ export function TaskDetailAttachments({
                   >
                     {att.fileName}
                   </a>
-                  <span className="text-[11px] text-muted-foreground">
+                  <span className="text-2xs text-muted-foreground">
                     {formatFileSize(att.fileSize)} · {att.userName} · {formatRelativeTime(att.createdAt)}
                   </span>
                 </div>
@@ -193,9 +192,9 @@ export function TaskDetailAttachments({
                     size="icon-xs"
                     aria-label="Delete attachment"
                     onClick={() => setDeleteTarget(att._id)}
-                    className="shrink-0 opacity-0 transition-opacity group-hover/att:opacity-60 hover:!opacity-100"
+                    className="reveal shrink-0 group-hover/att:opacity-100"
                   >
-                    <Trash2Icon className="size-3.5 text-muted-foreground" />
+                    <Trash2Icon className="text-muted-foreground" />
                   </Button>
                 )}
               </div>

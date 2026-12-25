@@ -2,10 +2,11 @@
 
 import { useTimer } from "@/lib/hooks/use-timer"
 import { useUser } from "@clerk/nextjs"
-import { formatDuration } from "@/lib/duration"
-import { getInitials } from "@/lib/format"
-import { ClockIcon } from "lucide-react"
+import { formatHoursShort } from "@/lib/format"
+import { CircleDotIcon, ClockIcon } from "lucide-react"
 import { EmptyState } from "@/components/empty-state"
+import { UserAvatar } from "@/components/user-avatar"
+import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert"
 
 type TodayEntry = {
   _id: string
@@ -20,16 +21,14 @@ export function ActiveTimerBanner() {
   if (!timerState) return null
 
   return (
-    <div className="flex items-center justify-between rounded-lg border border-red-200 bg-red-50 px-5 py-3">
-      <div className="flex items-center gap-2.5">
-        <span className="size-2 animate-pulse rounded-full bg-red-500" />
-        <span className="text-sm font-medium text-red-600">Recording</span>
-        <span className="text-sm text-foreground">{timerState.taskName}</span>
-      </div>
-      <span className="font-mono text-sm font-normal text-red-500">
-        {formattedTime}
-      </span>
-    </div>
+    <Alert variant="destructive" role="status">
+      <CircleDotIcon aria-hidden />
+      <AlertDescription>
+        <span className="mr-2 font-medium text-destructive">Recording</span>
+        {timerState.taskName}
+      </AlertDescription>
+      <AlertAction className="tabular-nums">{formattedTime}</AlertAction>
+    </Alert>
   )
 }
 
@@ -46,36 +45,24 @@ export function TodayEntries({ entries }: { entries: TodayEntry[] }) {
     )
   }
 
-  const initials = getInitials(user?.fullName ?? user?.firstName)
+  const userName = user?.fullName ?? user?.firstName ?? ""
 
   return (
     <div className="flex flex-col">
       {entries.map((entry) => (
         <div
           key={entry._id}
-          className="flex items-center gap-3 border-b border-border/40 px-1 py-3 last:border-b-0"
+          className="flex items-center gap-3 rounded-lg px-2 py-2.5"
         >
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted">
-            <span className="text-[11px] font-semibold text-muted-foreground">{initials}</span>
-          </div>
+          <UserAvatar name={userName} imageUrl={user?.imageUrl} />
           <div className="flex flex-1 flex-col gap-0.5">
             <span className="text-sm font-medium text-foreground">{entry.taskName}</span>
             {entry.note && (
               <span className="text-xs text-muted-foreground">{entry.note}</span>
             )}
           </div>
-          <div className="flex items-center gap-1.5">
-            {entry.isBillable && (
-              <span
-                className="size-1.5 rounded-full bg-green-500"
-                title="Billable"
-                aria-label="Billable"
-              />
-            )}
-            <span className="font-mono text-sm text-muted-foreground">
-              {formatDuration(entry.durationMinutes)}
-            </span>
-          </div>
+          {entry.isBillable ? null : <span className="text-xs text-muted-foreground">Non-billable</span>}
+          <span className="text-sm tabular-nums">{formatHoursShort(entry.durationMinutes)}</span>
         </div>
       ))}
     </div>

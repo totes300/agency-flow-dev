@@ -3,7 +3,7 @@
 import { useMemo } from "react"
 import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
-import { formatCurrencyPrecise, formatHoursCompact } from "@/lib/format"
+import { formatCurrencyPrecise, formatHoursShort } from "@/lib/format"
 import type { TimeEntryRow } from "@/components/projects/project-time-table"
 import { entryStatus } from "@/convex/lib/entryStatus"
 
@@ -41,24 +41,24 @@ function computeStats(
     // return.
     if (entryStatus(e) === "open") {
       openMinutes += e.durationMinutes
-      unbilledAmount += e.amount
+      unbilledAmount += e.amount ?? 0
     }
   }
 
   if (billingType === "t_and_m") {
     return [
-      { label: "Total Hours", value: formatHoursCompact(total) },
-      { label: "Billable Hours", value: formatHoursCompact(billable) },
-      { label: "Open Hours", value: formatHoursCompact(openMinutes) },
-      { label: "Open Amount", value: formatCurrencyPrecise(unbilledAmount, currency) },
+      { label: "Total hours", value: formatHoursShort(total) },
+      { label: "Billable hours", value: formatHoursShort(billable) },
+      { label: "Open hours", value: formatHoursShort(openMinutes) },
+      { label: "Open amount", value: formatCurrencyPrecise(unbilledAmount, currency) },
     ]
   }
 
   return [
-    { label: "Total Hours", value: formatHoursCompact(total) },
-    { label: "Billable Hours", value: formatHoursCompact(billable) },
-    { label: "Non-billable", value: formatHoursCompact(total - billable) },
-    { label: "Open", value: formatHoursCompact(openMinutes) },
+    { label: "Total hours", value: formatHoursShort(total) },
+    { label: "Billable hours", value: formatHoursShort(billable) },
+    { label: "Non-billable", value: formatHoursShort(total - billable) },
+    { label: "Open", value: formatHoursShort(openMinutes) },
   ]
 }
 

@@ -1,3 +1,5 @@
+/* Clerk's styles sit under our own, so its `appearance` classes win. */
+@layer theme, base, clerk, components, utilities;
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
@@ -17,17 +19,19 @@
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
   --color-success: var(--success);
   --color-warning: var(--warning);
+  --color-info: var(--info);
+  --color-today: var(--today);
+  --color-overlay: var(--overlay);
+  --color-subtle-foreground: var(--subtle-foreground);
+  /* The one quieter step of a line and of a fill. Never write `border-border/40` or `bg-muted/60`. */
+  --color-border-subtle: color-mix(in oklab, var(--border) 60%, transparent);
+  --color-muted-subtle: color-mix(in oklab, var(--muted) 50%, transparent);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -40,6 +44,15 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+  /* Type scale below Tailwind's: xs is 12, sm is 14. `ui` is the app's default
+     control and row size. Registered for tailwind-merge in lib/utils.ts. */
+  --text-3xs: 0.625rem;
+  --text-3xs--line-height: 0.875rem;
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+  --text-ui: 0.8125rem;
+  --text-ui--line-height: 1.25rem;
+  --radius-xs: calc(var(--radius) * 0.4);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -50,41 +63,64 @@
 }
 
 :root {
-  --background: oklch(1 0 0);
+  /* Three surfaces, one step of grey apart, so areas read without divider lines:
+     --sidebar     the canvas the app sits on
+     --background  the page sheet on it
+     --card        white, raised above the sheet: panels, cards, fields, menus
+     --muted is the fill ON a surface (group bars, hover), so it is a step
+     darker than the sheet. See the `surface-raised` utility below. */
+  --background: oklch(0.982 0 0);
   --foreground: oklch(0.248 0.002 90);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.248 0.002 90);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.604 0.161 252.33);
+  --primary: oklch(0.565 0.161 252.33);
   --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.97 0 0);
+  --secondary: oklch(0.955 0 0);
   --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.98 0.002 247.84);
-  --muted-foreground: oklch(0.5806 0.0084 80.71);
-  --accent: oklch(0.97 0 0);
+  --muted: oklch(0.953 0 0);
+  --muted-foreground: oklch(0.52 0.0084 80.71);
+  /* Placeholders, idle icons, empty-state hints. Not for information: 3:1, not 4.5:1. */
+  --subtle-foreground: oklch(0.65 0.008 80);
+  /* Selected and pressed, and hover on something already --muted: one step past it. */
+  --accent: oklch(0.93 0 0);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);
   --success: oklch(0.517 0.174 142.495);
-  --warning: oklch(0.681 0.162 75.834);
+  --warning: oklch(0.555 0.13 62);
+  --info: oklch(0.565 0.161 252.33);
+  /* The sun: a task planned for today. */
+  --today: oklch(0.681 0.162 75.834);
+  /* The scrim under dialogs and sheets. */
+  --overlay: oklch(0 0 0 / 50%);
+  /* Behind a full-screen photo. */
+  --overlay-strong: oklch(0.17 0 0 / 92%);
+  /* The palette people pick from for statuses, labels and categories (lib/hues.ts).
+     Only for user-chosen colour: meaning uses success / warning / destructive / info. */
+  --hue-gray: oklch(0.714 0.019 261.3);
+  --hue-blue: oklch(0.604 0.161 252.3);
+  --hue-orange: oklch(0.679 0.134 56.7);
+  --hue-purple: oklch(0.606 0.219 292.7);
+  --hue-brown: oklch(0.647 0.033 40.8);
+  --hue-red: oklch(0.637 0.208 25.3);
+  --hue-green: oklch(0.603 0.125 158.4);
+  --hue-teal: oklch(0.704 0.123 182.5);
+  --hue-pink: oklch(0.656 0.212 354.3);
+  --hue-indigo: oklch(0.585 0.204 277.1);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
-  --ring: oklch(0.604 0.161 252.33);
-  --chart-1: oklch(0.809 0.105 251.813);
-  --chart-2: oklch(0.623 0.214 259.815);
-  --chart-3: oklch(0.546 0.245 262.881);
-  --chart-4: oklch(0.488 0.243 264.376);
-  --chart-5: oklch(0.424 0.199 265.638);
+  --ring: oklch(0.565 0.161 252.33);
   --radius: 0.625rem;
   /* U1 app shell (docs/prd-tasks-refactor.md §11.6): the sidebar IS the grey
-     canvas; pages sit in one inset white panel. Accent = hover/active rows. */
-  --sidebar: oklch(0.967 0.001 286.375);
+     canvas; pages sit in one inset sheet. Accent = hover/active rows. */
+  --sidebar: oklch(0.953 0 0);
   --sidebar-foreground: oklch(0.248 0.002 90);
   --sidebar-primary: oklch(0.205 0 0);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.928 0.003 286.3);
+  --sidebar-accent: oklch(0.913 0 0);
   --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.9 0.004 286.3);
+  --sidebar-border: oklch(0.9 0 0);
   --sidebar-ring: oklch(0.708 0 0);
 }
 
@@ -95,25 +131,23 @@
   --card-foreground: oklch(0.985 0 0);
   --popover: oklch(0.205 0 0);
   --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
+  --primary: oklch(0.707 0.143 254.6);
   --primary-foreground: oklch(0.205 0 0);
   --secondary: oklch(0.269 0 0);
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.269 0 0);
   --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
+  --subtle-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.32 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
   --success: oklch(0.648 0.2 142.495);
   --warning: oklch(0.75 0.183 75.834);
+  --info: oklch(0.707 0.143 254.6);
+  --today: oklch(0.795 0.162 75.834);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.809 0.105 251.813);
-  --chart-2: oklch(0.623 0.214 259.815);
-  --chart-3: oklch(0.546 0.245 262.881);
-  --chart-4: oklch(0.488 0.243 264.376);
-  --chart-5: oklch(0.424 0.199 265.638);
+  --ring: oklch(0.707 0.143 254.6);
   --sidebar: oklch(0.205 0 0);
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-primary: oklch(0.488 0.243 264.376);
@@ -128,36 +162,60 @@
   to { transform: rotate(360deg); }
 }
 
-/* Completion checkbox animations */
-@keyframes check-bounce {
-  0% { transform: scale(1); }
-  30% { transform: scale(1.2); }
-  60% { transform: scale(0.95); }
-  100% { transform: scale(1); }
+/* A soft fill with readable text of the same hue, both derived from --tint.
+   Set the colour with `tint-<token>` (tint-success) or, for a hue a person
+   picked, with style={tintStyle(name)} from lib/hues.ts. */
+@utility tint {
+  background-color: color-mix(in oklab, var(--tint) 15%, transparent);
+  color: color-mix(in oklab, var(--tint) 55%, var(--foreground));
 }
 
-@keyframes check-fill {
-  0% { fill: transparent; stroke: oklch(92.3% .003 48.717); }
-  40% { fill: oklch(70.4% .14 182.503); stroke: oklch(70.4% .14 182.503); }
-  100% { fill: oklch(70.4% .14 182.503); stroke: oklch(70.4% .14 182.503); }
+@utility tint-* {
+  --tint: --value(--color-*);
 }
 
-@keyframes check-draw {
-  0% { stroke-dashoffset: 14; }
-  40% { stroke-dashoffset: 14; }
-  100% { stroke-dashoffset: 0; }
+/* A white surface above the page sheet. It re-points --background, so the
+   element and everything in it that paints with `bg-background` (sticky bars,
+   avatar rings, fields) matches the surface it is on. Pair with `bg-background`. */
+@utility surface-raised {
+  --background: var(--card);
 }
 
-@utility animate-check-bounce {
-  animation: check-bounce 300ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+/* The one keyboard focus ring, for controls that are not a `Button` or `Input`
+   (rows, cards, tabs, calendar bars). */
+@utility focus-ring {
+  outline: none;
+  &:focus-visible {
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 40%, transparent);
+  }
 }
 
-@utility animate-check-fill {
-  animation: check-fill 300ms ease-out forwards;
+/* Row actions that stay out of the way until needed. Pair it with the row's own
+   `group-hover/…:opacity-100`; keyboard focus, an open menu and touch screens
+   show it without that. */
+@utility reveal {
+  @media (pointer: fine) {
+    &:where(:not(:focus-within, [aria-expanded="true"])) {
+      opacity: 0;
+    }
+  }
 }
 
-@utility animate-check-draw {
-  animation: check-draw 300ms ease-out forwards;
+/* The floating panels on the sheet (docked task panel, daily notes) and the open row's lift. */
+@utility surface-float {
+  --background: var(--card);
+  background-color: var(--card);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 1px 3px oklch(0 0 0 / 4%);
+}
+
+/* A strip that scrolls without showing a bar (tabs on a phone). */
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 /* Notion-style overlay scrollbar.
@@ -170,20 +228,20 @@
     background: transparent;
   }
   &::-webkit-scrollbar-thumb {
-    background: oklch(0 0 0 / 0%);
+    background: transparent;
     border-radius: 9999px;
   }
   &:hover::-webkit-scrollbar-thumb {
-    background: oklch(0 0 0 / 8%);
+    background: color-mix(in oklab, var(--foreground) 10%, transparent);
   }
   &:hover::-webkit-scrollbar-thumb:hover {
-    background: oklch(0 0 0 / 14%);
+    background: color-mix(in oklab, var(--foreground) 18%, transparent);
   }
   /* Firefox */
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
   &:hover {
-    scrollbar-color: oklch(0 0 0 / 8%) transparent;
+    scrollbar-color: color-mix(in oklab, var(--foreground) 10%, transparent) transparent;
   }
 }
 

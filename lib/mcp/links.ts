@@ -21,6 +21,7 @@ import { taskPagePath } from "@/lib/task-detail";
  *   its member's row)
  * - daily note: the My Tasks notes panel (/my-tasks; another member's:
  *   /my-tasks?user=<userId>, admins)
+ * - page (docs): /docs/<id> (comment: /docs/<id>?comment=<id>)
  * Time entries have no page of their own; they link to their task.
  * Projects, clients, billing, invoices and other members' My Tasks are admin pages in the app.
  */
@@ -40,6 +41,10 @@ export function projectLink(origin: string, projectId: string): string {
 
 export function clientLink(origin: string, clientId: string): string {
   return `${origin}/clients/${encodeURIComponent(clientId)}`;
+}
+
+export function docLink(origin: string, docId: string, commentId?: string | null): string {
+  return `${origin}/docs/${encodeURIComponent(docId)}${commentId ? `?comment=${encodeURIComponent(commentId)}` : ""}`;
 }
 
 export function memberLink(origin: string, userId: string): string {

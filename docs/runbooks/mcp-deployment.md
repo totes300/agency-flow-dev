@@ -105,25 +105,28 @@ The Vercel build deploys Convex itself (`vercel.json`: `npx convex deploy --cmd
    `mcpIdempotency`, `mcpFileUploads`, `mcpBillingPreviews`, `attachmentContents`
    `mcpConnections` (Connected apps stamps and revokes) and `fileUploads` (the app
    UI's own upload announcements, `4dd2b0b`), and the cron jobs below.
-   If the Vercel build fails **after** `npx convex deploy` ran, Convex is already on
-   the new version. That is safe: the change is additive (new tables, optional
-   fields, crons) and the old Next.js deployment keeps working against it. Fix
-   forward and redeploy; do not roll Convex back.
+   The order inside the build is `next build`, then the Convex push, then Vercel
+   serves the new app. If either of the first two fails, both sides stay old. If
+   Vercel fails **after** the Convex push, Convex is already on the new version. Fix
+   forward and redeploy; do not roll Convex back. Whether the old app works against
+   the new Convex meanwhile depends on the release: see its section below.
 3. Apply the Clerk production steps (section 2).
 4. Run the attachment extraction backfill (section 5).
 5. Verify (section 6).
 
 ## 4. Cron jobs
 
-Defined in `convex/crons.ts`; they deploy with the functions. Each runs hourly:
+Defined in `convex/crons.ts`; they deploy with the functions. Each runs hourly, the last one every 6 hours:
 
-| Job | What it removes |
+| Job | What it does |
 |---|---|
 | `mcp idempotency cleanup` | Idempotency keys older than 24 h (D23). |
 | `mcp billing preview cleanup` | Billing previews older than 24 h (tokens commit within 10 minutes, §9). |
 | `mcp upload cleanup` | Upload announcements after 25 h, and the blobs of uploads that were never attached (§10). |
 | `app upload cleanup` | The same for the app UI's `fileUploads` rows (`convex/fileUploads.ts`). |
-| `webhook delivery cleanup` | Webhook delivery attempts older than 7 days (W6, section "Webhooks"). |
+| `webhook delivery cleanup` | Webhook delivery attempts older than 7 days (W6, section "Webhooks"); first it closes attempts interrupted mid-delivery. |
+| `billing automatic close` | At 3 AM in each workspace's timezone it closes ended retainer periods with nothing to invoice (`convex/lib/billing/autoClose.ts`). It leaves periods that ended before the project was made to a person. **Its first night catches up on every other old period.** It makes no invoice and tells nobody; Reopen undoes one period. |
+| `page edits cleanup` | Old editing steps of pages (`docSteps`). |
 
 After the deploy, confirm all of them are listed in the Convex dashboard (Schedules →
 Cron jobs) and that their first runs succeed.
@@ -227,11 +230,23 @@ supplies the app origin for task links and for the "not the app itself" URL chec
 - **Flow:** `logActivity` queues every activity row for the org's enabled endpoint
   (type filter, excluded OAuth clients); `webhooks:deliver` POSTs it signed, with a
   10 s timeout, and retries after 30 s, 5 min and 30 min before leaving it failed.
-  A failing endpoint never blocks or fails the write.
+  A failing endpoint never blocks or fails the write. Outcomes are written only to
+  `webhookDeliveries`; the endpoint row is never stamped (every activity write reads
+  it, so stamping it per attempt made concurrent writes retry). Its "last delivery"
+  is the newest finished attempt, by when it ran (`startedAt`). The
+  `lastDelivery*` fields on `webhookEndpoints` are legacy and no longer written.
+- **Interrupted attempts:** an attempt whose action died after it started (action
+  timeout, a deploy) stays `pending` with a `startedAt`. The hourly `webhook delivery
+  cleanup` closes such rows older than 5 minutes as failed, `Attempt interrupted`,
+  and queues the next attempt when retries remain (event deliveries only; a test
+  event is not retried). So a row can sit `pending` for up to about an hour before
+  it is closed; a late outcome from the dead attempt is ignored.
 - **Reading failures:** filter the Convex logs on `[webhook]`; each attempt logs one
   line, `[webhook] delivery <id> attempt <n> ok|failed`, never the URL, secret or
   response. The row's `error` is short (`HTTP 503`, `Network error`, `Timed out after
-  10 s`, `Endpoint removed or disabled`); the endpoint shows the last outcome.
+  10 s`, `Endpoint removed or disabled`, `Event not found` when the task and its
+  activity were deleted before delivery, `Attempt interrupted`); the endpoint shows
+  the last outcome.
 - **Authorization key (optional):** receivers that require a bearer key (e.g. Cursor
   automation webhooks answer 401 without one) get it from the endpoint's
   "Authorization key" field as `Authorization: Bearer <key>` on every POST, next to the
@@ -276,6 +291,30 @@ supplies the app origin for task links and for the "not the app itself" URL chec
   Clerk webhook must deliver `organizationMembership.created/updated/deleted`
   events; check its delivery log after the release.
 
+## Release of billing redesign, Docs and agent coworkers
+
+One merge brings all three. Every production command needs the owner's yes.
+
+Before the merge:
+
+1. Tell the owner about the first automatic close (above): a retainer month that must stay open has to be reopened or finished first.
+2. Back up outside the repository: `npx convex export --prod --path <file>`.
+3. `npx convex env list --prod | cut -d= -f1` lists `MCP_RESOURCE_URL`, `CLERK_JWT_ISSUER_DOMAIN` and `CLERK_WEBHOOK_SECRET` (without the last one every Clerk webhook is refused: new members do not appear, removed ones keep access).
+4. Record the billing state (read only): `npx convex run --prod billingReconcile:run '{}'`.
+5. Merge at a quiet hour, not between 3 and 4 AM. Convex switches before Vercel does. An open sidebar keeps working (`billingViews.getNavSignals` answers with zeros for one release); an open Billing page shows an error until it is reloaded.
+
+The old app does not work against the new Convex: `billingViews.getNeedsAction`, `invoices.markInvoicesPaid`, `invoices.undoMarkInvoicesPaid` and `tasks.createSubtask` are gone. Billing would be an error for every admin, also after a reload, and nobody could add a sub-task. So do not use Vercel Instant Rollback for this release, and if Vercel fails after the Convex push, redeploy at once.
+
+After it:
+
+1. Everybody reloads the app. In a tab from before the merge Billing shows an error, a new sub-task is refused and its title is lost, and a page comment in the Inbox opens nothing.
+2. Search text backfill (section 5b), if it never ran. Safe to repeat.
+3. Look at sign-in, Billing, a task, a page, the app as a member, and Send test of the webhook.
+4. Grok Bot: connect it again so it sees the new tools, then follow "Going live with Grok Bot" in `docs/build-status.md`.
+5. The next morning run `billingReconcile:run` again and look at what closed by itself.
+
+There is no way back to the old version once a period closed automatically or a page exists: the old schema refuses the new rows. Fix forward.
+
 ## Rollback
 
 - **Global stop (preferred):** `npx convex env set --prod MCP_DISABLED true` (owner's
@@ -283,7 +322,8 @@ supplies the app origin for task links and for the "not the app itself" URL chec
   already issued; the app is unaffected. `npx convex env remove --prod MCP_DISABLED`
   turns MCP back on. No deploy is needed.
 - **Vercel Instant Rollback does not roll back Convex.** It only switches the
-  Next.js deployment; Convex keeps the newer functions and schema.
+  Next.js deployment; Convex keeps the newer functions and schema. The old app may
+  call functions that are gone: check the section of the release first.
 - **Convex is forward-only once MCP writes exist.** MCP writes add optional `via`
   fields on `activityLog`, `comments` and `billingEvents` rows (and rows in the new
   tables, e.g. `mcpFileUploads.clientId`). Deploying

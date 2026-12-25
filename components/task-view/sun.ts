@@ -7,9 +7,10 @@ import type { MemberRef, TaskRowModel } from "@/components/task-view/row-model"
  * (docs/prd-tasks-refactor.md §5.6, D9). Pure, so the rules are unit-tested.
  *
  * - Targets: a member plans their own day; an admin plans every assignee's.
+ * - Only people have a day: an agent on the task is not planned.
  * - No assignee → the sun is shown disabled ("Assign first").
- * - Sub-tasks and closed tasks have no sun (they are planned with the parent /
- *   are finished); the server refuses them too.
+ * - Closed tasks have no sun; the server refuses them too. A sub-task is
+ *   planned like any other task.
  * - "On" means every target already has the task today (`tasks.today.plannedToday`).
  */
 
@@ -45,11 +46,11 @@ export function sunStateFor(
   row: Pick<TaskRowModel, "task" | "isClosed" | "perUser">,
   viewer: SunViewer,
   planned: Readonly<Record<string, readonly Id<"users">[]>> | undefined,
-  memberById: ReadonlyMap<Id<"users">, Pick<MemberRef, "name">>,
+  memberById: ReadonlyMap<Id<"users">, Pick<MemberRef, "name"> & Partial<Pick<MemberRef, "isAgent">>>,
 ): SunState {
   const { task } = row
-  if (task.parentTaskId || row.isClosed || task.archivedAt) return { kind: "hidden" }
-  const targets = sunTargets(task.assigneeIds, viewer)
+  if (row.isClosed || task.archivedAt) return { kind: "hidden" }
+  const targets = sunTargets(task.assigneeIds.filter((id) => !memberById.get(id)?.isAgent), viewer)
   if (targets.length === 0) return { kind: "disabled", label: ASSIGN_FIRST_LABEL }
   // Before the plan map loads, the caller's own state is known from the row.
   const plannedFor = planned?.[task._id] ?? (row.perUser.inMyToday ? [viewer.me] : [])

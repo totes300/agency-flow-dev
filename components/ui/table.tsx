@@ -1,18 +1,44 @@
 "use client"
 
 import * as React from "react"
+import { cva, type VariantProps } from "class-variance-authority"
 
 import { cn } from "@/lib/utils"
 
-function Table({ className, ...props }: React.ComponentProps<"table">) {
+/**
+ * `default` divides rows with hairlines (documents, breakdowns). `list` is the
+ * app's list look, the same as the task list's: no lines, rows inset from the
+ * edge, a rounded fill on hover. A `<tr>` can't be rounded, so the fill sits on
+ * its cells. Mark a group header row with `data-group` to leave it alone.
+ */
+const tableVariants = cva("w-full caption-bottom text-sm", {
+  variants: {
+    variant: {
+      default: "",
+      list: [
+        "[&_thead>tr]:border-0 [&_tbody>tr]:border-0 [&_tr:hover]:bg-transparent",
+        "[&_tbody>tr>td]:transition-colors [&_tbody>tr>td:first-child]:rounded-l-lg [&_tbody>tr>td:last-child]:rounded-r-lg",
+        "[&_tbody>tr:not([data-group]):hover>td]:bg-muted-subtle [&_tbody>tr[data-active]>td]:bg-muted",
+      ],
+    },
+  },
+  defaultVariants: { variant: "default" },
+})
+
+function Table({
+  className,
+  variant = "default",
+  ...props
+}: React.ComponentProps<"table"> & VariantProps<typeof tableVariants>) {
   return (
     <div
       data-slot="table-container"
-      className="relative w-full overflow-x-auto"
+      className={cn("relative w-full overflow-x-auto", variant === "list" && "px-2")}
     >
       <table
         data-slot="table"
-        className={cn("w-full caption-bottom text-sm", className)}
+        data-variant={variant}
+        className={cn(tableVariants({ variant }), className)}
         {...props}
       />
     </div>
@@ -44,7 +70,7 @@ function TableFooter({ className, ...props }: React.ComponentProps<"tfoot">) {
     <tfoot
       data-slot="table-footer"
       className={cn(
-        "border-t bg-muted/50 font-medium [&>tr]:last:border-b-0",
+        "border-t bg-muted-subtle font-medium [&>tr]:last:border-b-0",
         className
       )}
       {...props}
@@ -57,7 +83,7 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
     <tr
       data-slot="table-row"
       className={cn(
-        "border-b transition-colors hover:bg-muted/50 data-[state=selected]:bg-muted",
+        "border-b border-border-subtle transition-colors hover:bg-muted-subtle data-[state=selected]:bg-muted",
         className
       )}
       {...props}
@@ -70,7 +96,7 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
     <th
       data-slot="table-head"
       className={cn(
-        "h-10 px-2 text-left align-middle font-normal whitespace-nowrap text-muted-foreground [&:has([role=checkbox])]:pr-0",
+        "h-9 truncate px-2 text-left align-middle text-xs font-normal text-muted-foreground [&:has([role=checkbox])]:pr-0",
         className
       )}
       {...props}

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { EXAMPLE_PROMPTS, MCP_SERVER_NAME, isLocalMcpUrl } from "@/lib/connected-apps"
 
-const CODE_CLASS = "rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground/80"
+const CODE_CLASS = "rounded-xs bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground"
 
 /** One copyable shell command on its own line. */
 function Command({ children }: { children: string }) {
@@ -45,7 +45,7 @@ export function ConnectHelp({ mcpUrl }: { mcpUrl: string | null }) {
           access you have here.
         </p>
         <div className="flex items-center gap-2">
-          <Input readOnly value={mcpUrl} aria-label="MCP URL" className="font-mono text-xs" onFocus={(e) => e.currentTarget.select()} />
+          <Input readOnly value={mcpUrl} aria-label="MCP URL" className="font-mono" onFocus={(e) => e.currentTarget.select()} />
           <Button variant="outline" size="sm" onClick={() => void copy()}>
             Copy
           </Button>

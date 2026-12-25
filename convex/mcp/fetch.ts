@@ -3,12 +3,17 @@ import { query } from "../_generated/server";
 import { getMcpAuthContext } from "../lib/mcpAuth";
 import { createRefResolver, type RefCandidate } from "../lib/mcpRefs";
 import { buildRecord, orgClock } from "../lib/mcpRecords";
+import { agentPages } from "../lib/mcpDocs";
 import { listChanges } from "../lib/mcpChanges";
 import { listInbox } from "../lib/mcpInbox";
 import { timerState } from "../lib/mcpTimer";
 import { isValidClientPrefix } from "../lib/clientPrefix";
 import { FETCH_INCLUDES, MAX_REFS, type FetchInclude } from "../../lib/mcp/limits";
+import { runsToTell, type RunItem } from "../agents/runs";
+import type { Id } from "../_generated/dataModel";
+import { mcpActor } from "../lib/mcpWrites";
 import { getOrgSettings } from "../lib/orgHelpers";
+import type { Resolved } from "../lib/mcpRefs";
 import { REF_CAP, getWorkspaceRefsForAuth, type WorkspaceRefTable } from "../workspaceRefs";
 
 const WORKSPACE_TABLE_LABELS: Record<WorkspaceRefTable, string> = {
@@ -40,6 +45,8 @@ export const me = query({
     const clock = await orgClock(ctx, auth.orgId, args.now);
     return {
       user: { name: auth.user.name, email: auth.user.email ?? null },
+      /** Set for a coworker agent: the person "me" means, whose Inbox, time and notes these are. */
+      ...(auth.agent ? { worksFor: { name: auth.agent.person.name, email: auth.agent.person.email ?? null } } : {}),
       org: { id: auth.orgId, name: settings?.brandName ?? null },
       role: auth.orgRole,
       today: clock.today,
@@ -79,7 +86,7 @@ export const workspace = query({
       })),
       labels: refs.labels.map((l) => ({ name: l.name, archived: l.archived })),
       workCategories: refs.workCategories.map((c) => ({ name: c.name, archived: c.archived })),
-      members: refs.members.map((m) => ({ name: m.name, email: m.email, role: m.role })),
+      members: refs.members.map((m) => ({ name: m.name, email: m.email, role: m.role, agentId: m.isAgent ? m._id : null })),
       projects: refs.projects.map((p) => ({
         code: p.code,
         name: p.name,
@@ -94,9 +101,17 @@ export const workspace = query({
         prefix: c.prefix !== null && isValidClientPrefix(c.prefix) ? c.prefix : null,
         archived: c.archived,
       })),
+      /** What people wrote for agents: the pages under "For agents". */
+      agentPages: await agentPages(ctx, auth),
     };
   },
 });
+
+/** The task or page a ref leads to, if any. */
+function itemOfRef(resolved: Resolved): RunItem | null {
+  if (resolved.type === "task" || resolved.type === "comment") return { taskId: resolved.access.task._id };
+  return resolved.type === "doc" || resolved.type === "doc_comment" ? { docId: resolved.doc._id } : null;
+}
 
 /**
  * `fetch(refs[])` for records: tasks, comments, time entries, projects,
@@ -106,10 +121,12 @@ export const workspace = query({
  * foreign or unreadable record is "not found", an ambiguous short key or
  * email returns its candidates. Results keep the input order, one per ref.
  * `now` is the caller's clock (queries never read it) for "overdue".
- * `file` (one task ref only) reads a single attachment's text from an
+ * `file` (one task or page ref only) reads a single attachment's text from an
  * offset — the page-through for long files. The
  * route calls this once per ref, so one heavy task stays within Convex's
  * per-call read limits on its own (budget: convex/lib/mcpRecords.ts).
+ * `seen`: runs of the calling agent on what it read. A query cannot write, so
+ * the route tells them with `mcp/runs:seen`.
  */
 export const records = query({
   args: {
@@ -124,12 +141,14 @@ export const records = query({
       throw new ConvexError(`Fetch at most ${MAX_REFS} refs per call.`);
     }
     if (args.file !== undefined && args.refs.length !== 1) {
-      throw new ConvexError("file reads one attachment of one task: pass exactly one task ref.");
+      throw new ConvexError("file reads one attachment of one task, or on in one page: pass exactly one task ref (or page ref).");
     }
     const clock = await orgClock(ctx, auth.orgId, args.now);
     const include = new Set<FetchInclude>(args.include);
     const resolver = createRefResolver(ctx, auth);
     const results = [];
+    const actor = mcpActor(auth, undefined);
+    const seen: Id<"coworkerRuns">[] = [];
     for (const input of args.refs) {
       const resolution = await resolver.resolve(input);
       if (!resolution.ok) {
@@ -141,6 +160,8 @@ export const records = query({
         });
         continue;
       }
+      const item = itemOfRef(resolution.resolved);
+      if (item) seen.push(...(await runsToTell(ctx, actor, item, args.now)));
       const record = await buildRecord(ctx, auth, resolution.resolved, include, clock, args.file);
       results.push(
         record
@@ -148,7 +169,7 @@ export const records = query({
           : { input, ok: false as const, message: `${input} not found.`, candidates: [] as RefCandidate[] },
       );
     }
-    return { timezone: clock.timezone, today: clock.today, results };
+    return { timezone: clock.timezone, today: clock.today, results, ...(seen.length > 0 ? { seen: [...new Set(seen)] } : {}) };
   },
 });
 

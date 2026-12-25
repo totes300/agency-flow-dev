@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { useTimer } from "@/lib/hooks/use-timer"
-import { formatDuration } from "@/lib/duration"
+import { formatHoursShort } from "@/lib/format"
 import { TimerDisplay } from "@/components/timer/timer-display"
 import { TimerCommitForm } from "@/components/timer/timer-commit-form"
 import { TimerTodaySection } from "@/components/timer/timer-today-section"
@@ -133,19 +133,19 @@ export function FloatingTimerWidget() {
           <div className="flex items-center justify-between">
             <TimerDisplay time={formattedTime} status={isRunning ? "running" : "paused"} />
             <Button
+              shape="pill"
               variant="secondary"
               size="sm"
               onClick={handlePauseResume}
-              className="rounded-full"
             >
               {isRunning ? (
                 <>
-                  <PauseIcon className="size-3" fill="currentColor" strokeWidth={0} />
+                  <PauseIcon fill="currentColor" strokeWidth={0} />
                   Pause
                 </>
               ) : (
                 <>
-                  <PlayIcon className="size-3" fill="currentColor" strokeWidth={0} />
+                  <PlayIcon fill="currentColor" strokeWidth={0} />
                   Resume
                 </>
               )}
@@ -185,7 +185,7 @@ export function FloatingTimerWidget() {
           <AlertDialogHeader>
             <AlertDialogTitle>Discard timer?</AlertDialogTitle>
             <AlertDialogDescription>
-              {formatDuration(Math.floor(elapsedMs / 60000) || 1)} of tracked time on &ldquo;{timerState?.taskName}&rdquo; will be permanently lost.
+              {formatHoursShort(Math.floor(elapsedMs / 60000) || 1)} of tracked time on &ldquo;{timerState?.taskName}&rdquo; will be permanently lost.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -204,7 +204,7 @@ function WidgetShell({ children }: { children: React.ReactNode }) {
   return (
     <div
       className={cn(
-        "fixed bottom-20 right-6 z-50 w-80 overflow-hidden rounded-2xl border border-border bg-background shadow-lg md:bottom-6",
+        "fixed bottom-20 right-6 z-50 w-80 overflow-hidden rounded-2xl border border-border surface-raised bg-background shadow-lg md:bottom-6",
         "animate-in slide-in-from-bottom-4 fade-in duration-300",
       )}
     >

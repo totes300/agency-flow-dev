@@ -19,8 +19,6 @@ export type TimeEntryGroup<T extends GroupableEntry> = {
   key: string
   /** Human-readable header label ("Today", "Apr 13–19, 2026", member/task name). */
   label: string
-  /** `calendar` for date groupings; `null` for member/task (no icon). */
-  icon: "calendar" | null
   entries: T[]
   totalMinutes: number
 }
@@ -82,7 +80,6 @@ export function groupTimeEntries<T extends GroupableEntry>(
     groups.push({
       key,
       label,
-      icon: isDateGrouping(grouping) ? "calendar" : null,
       entries: sorted,
       totalMinutes,
     })

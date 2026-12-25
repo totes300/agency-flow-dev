@@ -1,7 +1,7 @@
 import { ConvexError } from "convex/values";
 import type { QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { AuthContext } from "./auth";
+import { personIdOf, type AuthContext } from "./auth";
 import { referenceClientPrefix } from "./helpers";
 import { getOrgSettings } from "./orgHelpers";
 import { getDateInTimezone, ORG_TIMEZONE_FALLBACK } from "./timer";
@@ -9,13 +9,17 @@ import { listTaskCommentsForAuth } from "../comments";
 import { listTaskActivityForAuth } from "../activityLog";
 import { listTaskAttachmentsForAuth } from "../attachments";
 import { listCommentAttachmentsForAuth } from "../commentAttachments";
+import { agentTaskCheck } from "../tasks/access";
 import { getTaskDetailForAuth } from "../tasks/lookup";
-import { isClosedCategory } from "../tasks/model";
+import { compareBySortKey, isClosedCategory } from "../tasks/model";
+import { loadSubtasksOf } from "../tasks/read";
 import { rankTaskSegments } from "./plannerMath";
 import { visibleTimeEntries } from "../timeEntries";
 import type { Resolved } from "./mcpRefs";
 import { listTaskExternalRefs } from "./mcpExternalRefs";
 import { projectTermsForAuth } from "./mcpProjectTerms";
+import { placeContext, taskContext } from "./mcpDocContext";
+import { docCommentRecord, docRecord } from "./mcpDocs";
 import { capText, mentionedUserIds, tiptapToMarkdown } from "../../lib/mcp/tiptap-markdown";
 import { loadContent } from "../attachmentContents";
 import { ATTACHMENT_TEXT_FETCH_MAX, contentMessage, pageStoredText } from "../../lib/attachments/contents";
@@ -96,29 +100,29 @@ export function categoryNames(ctx: QueryCtx, orgId: string) {
 }
 
 /**
- * Rich text → markdown with mentions as `@email` (org members only, memoized
- * per call), so a fetched body edited and saved back keeps its mentions.
+ * Rich text → markdown with mentions as `@email`, or `@agent:<id>` for a
+ * coworker agent (org members only, memoized per call), so a fetched body edited and saved back keeps its mentions.
  * Two reads per distinct mentioned user.
  */
 export function richTextMarkdown(ctx: QueryCtx, orgId: string) {
-  const emails = new Map<string, string | null>();
+  const handles = new Map<string, string | null>();
   async function load(content: unknown) {
     for (const id of mentionedUserIds(content)) {
-      if (emails.has(id)) continue;
+      if (handles.has(id)) continue;
       const userId = ctx.db.normalizeId("users", id);
       const user = userId ? await ctx.db.get(userId) : null;
       const memberships = userId
         ? await ctx.db.query("orgMembers").withIndex("by_userId", (q) => q.eq("userId", userId)).take(100)
         : [];
       const member = user && !user.deletedAt && memberships.some((m) => m.orgId === orgId);
-      emails.set(id, member ? (user.email ?? null) : null);
+      handles.set(id, member ? (user.isAgent ? `agent:${user._id}` : (user.email ?? null)) : null);
     }
   }
-  const mentionEmail = (id: string) => emails.get(id) ?? undefined;
+  const mentionHandle = (id: string) => handles.get(id) ?? undefined;
   return {
     async content(content: unknown): Promise<string> {
       await load(content);
-      return tiptapToMarkdown(content, { mentionEmail });
+      return tiptapToMarkdown(content, { mentionHandle });
     },
     /** A stored description (Tiptap JSON string; legacy plain text passes through); null when empty. */
     async description(description: string | undefined): Promise<string | null> {
@@ -154,6 +158,17 @@ export function isOverdue(task: Pick<Doc<"tasks">, "dueDate" | "statusCategory">
   return task.dueDate !== undefined && task.dueDate < today && !isClosedCategory(task.statusCategory);
 }
 
+/**
+ * A parent's next step (D24): its first open, non-archived sub-task in sort
+ * order, or null. One range; `truncated` = the parent has more sub-tasks
+ * than are read.
+ */
+export async function nextStepOf(ctx: QueryCtx, orgId: string, parentId: Id<"tasks">) {
+  const { tasks, truncated } = await loadSubtasksOf(ctx, orgId, parentId);
+  const open = tasks.filter((t) => !t.archivedAt && t.statusCategory && !isClosedCategory(t.statusCategory));
+  return { next: open.sort(compareBySortKey).at(0) ?? null, truncated };
+}
+
 async function taskRecord(
   ctx: QueryCtx,
   auth: AuthContext,
@@ -168,7 +183,7 @@ async function taskRecord(
   const { task } = access;
   const markdown = richTextMarkdown(ctx, auth.orgId);
   const description = await markdown.description(task.description);
-  // The checklist's next step (D24): the first open sub-task in sort order.
+  // As nextStepOf, from the rows already loaded.
   const next = detail.subtasks.find((s) => s.statusCategory !== null && !isClosedCategory(s.statusCategory));
 
   const record = {
@@ -208,6 +223,10 @@ async function taskRecord(
             status: s.status,
             statusCategory: s.statusCategory,
             assignees: s.assignees,
+            dueDate: s.dueDate,
+            overdue:
+              s.statusCategory !== null &&
+              isOverdue({ dueDate: s.dueDate ?? undefined, statusCategory: s.statusCategory }, clock.today),
           })),
           truncated: detail.subtasksTruncated,
         }
@@ -222,6 +241,7 @@ async function taskRecord(
       include.has("files") || include.has("attachment_text") || file !== undefined
         ? await taskFiles(ctx, auth, task, include.has("attachment_text"), file)
         : null,
+    ...(include.has("context") ? { context: await taskContext(ctx, auth, task, clock.timezone) } : {}),
   };
   return record;
 }
@@ -282,7 +302,7 @@ async function taskTime(ctx: QueryCtx, auth: AuthContext, taskId: Id<"tasks">) {
   const nameOf = userNames(ctx);
   const categoryOf = categoryNames(ctx, auth.orgId);
   const recent = [];
-  for (const e of visible.slice(0, RECENT_ROWS)) recent.push(await timeEntryRow(ctx, auth.orgId, e, nameOf, categoryOf));
+  for (const e of visible.slice(0, RECENT_ROWS)) recent.push(await timeEntryRow(ctx, auth.orgId, e, nameOf, categoryOf, true));
   return {
     rows: recent,
     total: visible.length,
@@ -311,7 +331,7 @@ async function taskPlan(ctx: QueryCtx, auth: AuthContext, taskId: Id<"tasks">) {
     rows.push({
       id: s._id,
       member: await nameOf(s.userId),
-      mine: s.userId === auth.userId,
+      mine: s.userId === personIdOf(auth),
       startDate: s.startDate,
       endDate: s.endDate,
       partIndex: rank.get(s._id)?.partIndex ?? 1,
@@ -436,16 +456,17 @@ async function taskFiles(
   };
 }
 
-/** One time entry as a row (no rates or amounts). */
+/** One time entry as a row (no rates or amounts). `mayOpen` false (`agentTaskCheck`): its minutes, without task and note. */
 export async function timeEntryRow(
   ctx: QueryCtx,
   orgId: string,
   entry: Doc<"timeEntries">,
   nameOf: (id: Id<"users">) => Promise<string>,
   categoryOf: (id: Id<"workCategories"> | undefined) => Promise<string | null>,
+  mayOpen: boolean,
 ) {
-  const task = await ctx.db.get(entry.taskId);
-  const note = entry.note ? capText(entry.note.replace(/\s+/g, " ").trim(), NOTE_MAX_CHARS) : null;
+  const task = mayOpen ? await ctx.db.get(entry.taskId) : null;
+  const note = entry.note && mayOpen ? capText(entry.note.replace(/\s+/g, " ").trim(), NOTE_MAX_CHARS) : null;
   return {
     id: entry._id,
     date: entry.date,
@@ -473,7 +494,8 @@ async function projectTeam(ctx: QueryCtx, ids: readonly Id<"users">[] | undefine
 /**
  * The record for a resolved reference. Null only for a task that became
  * unreadable between resolution and load (treated as not found). `include`
- * names task sections; another record says when it was passed
+ * names task sections, plus "transcript" for pages and "context" for projects
+ * and clients; another record says when it was passed
  * (`includeIgnored`) instead of dropping it silently.
  */
 export async function buildRecord(
@@ -486,7 +508,9 @@ export async function buildRecord(
 ) {
   const record = await recordFor(ctx, auth, resolved, include, clock, file);
   if (!record || record.type === "task") return record;
-  return { ...record, includeIgnored: include.size > 0 };
+  // Pages take "transcript", projects and clients "context"; the rest names task sections.
+  const own = record.type === "doc" ? "transcript" : record.type === "project" || record.type === "client" ? "context" : null;
+  return { ...record, includeIgnored: [...include].some((i) => i !== own) };
 }
 
 async function recordFor(
@@ -498,12 +522,24 @@ async function recordFor(
   file: FileSelection | undefined,
 ) {
   const { orgId } = auth;
+  if (file !== undefined && resolved.type === "doc" && file.id === undefined && file.name === undefined) {
+    return await docRecord(ctx, auth, resolved.doc, include.has("transcript"), file.offset ?? 0);
+  }
+  if (file !== undefined && file.id === undefined && file.name === undefined) {
+    throw new ConvexError("file needs id (from the task's Files list) or name; offset alone reads on in a page (docs).");
+  }
   if (file !== undefined && resolved.type !== "task") {
     throw new ConvexError("file selects an attachment of a task: pass a task ref.");
   }
   switch (resolved.type) {
     case "task":
       return await taskRecord(ctx, auth, resolved.access.task._id, include, clock, file);
+
+    case "doc":
+      return await docRecord(ctx, auth, resolved.doc, include.has("transcript"), 0);
+
+    case "doc_comment":
+      return await docCommentRecord(ctx, auth, resolved);
 
     case "comment": {
       const { comment, access } = resolved;
@@ -521,8 +557,9 @@ async function recordFor(
     }
 
     case "time_entry": {
-      const row = await timeEntryRow(ctx, orgId, resolved.entry, userNames(ctx), categoryNames(ctx, orgId));
-      const project = await projectSummary(ctx, orgId, resolved.entry.projectId);
+      const mayOpen = await agentTaskCheck(ctx, auth)(resolved.entry.taskId);
+      const row = await timeEntryRow(ctx, orgId, resolved.entry, userNames(ctx), categoryNames(ctx, orgId), mayOpen);
+      const project = mayOpen ? await projectSummary(ctx, orgId, resolved.entry.projectId) : null;
       return { type: "time_entry" as const, ...row, project };
     }
 
@@ -538,6 +575,7 @@ async function recordFor(
         archived: project.archivedAt !== undefined,
         /** Billing type and terms: admins only (the Settings tab); null for members — no billing data. */
         terms: await projectTermsForAuth(ctx, auth, project._id),
+        ...(include.has("context") ? { context: await placeContext(ctx, auth, { project }, clock.timezone) } : {}),
       };
     }
 
@@ -561,6 +599,7 @@ async function recordFor(
           archived: p.archivedAt !== undefined,
         })),
         projectsTruncated: projects.length > CLIENT_PROJECTS_MAX,
+        ...(include.has("context") ? { context: await placeContext(ctx, auth, { client }, clock.timezone) } : {}),
       };
     }
 
@@ -615,7 +654,7 @@ async function recordFor(
 
     case "plan_segment": {
       const { segment } = resolved;
-      const task = await ctx.db.get(segment.taskId);
+      const task = (await agentTaskCheck(ctx, auth)(segment.taskId)) ? await ctx.db.get(segment.taskId) : null;
       const rank = rankTaskSegments(
         await ctx.db
           .query("planSegments")
@@ -627,7 +666,7 @@ async function recordFor(
         id: segment._id,
         task: task && task.orgId === orgId ? { identifier: task.identifier ?? task._id, title: task.title } : null,
         member: { id: segment.userId, name: await userNames(ctx)(segment.userId) },
-        mine: segment.userId === auth.userId,
+        mine: segment.userId === personIdOf(auth),
         startDate: segment.startDate,
         endDate: segment.endDate,
         partIndex: rank?.partIndex ?? 1,
@@ -644,7 +683,7 @@ async function recordFor(
         id: note._id,
         date: note.date,
         member: { id: note.userId, name: await userNames(ctx)(note.userId) },
-        own: note.userId === auth.userId,
+        own: note.userId === personIdOf(auth),
         updatedAt: note.updatedAt,
         text: doc ? await richTextMarkdown(ctx, orgId).content(doc) : (note.content ?? "").trim(),
       };

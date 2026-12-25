@@ -1,6 +1,15 @@
+import { withPerson } from "@/components/tasks/assignees"
 import type { Id } from "@/convex/_generated/dataModel"
 import { TASK_CATEGORIES, type TaskPriority, type TaskViewSpec } from "@/convex/tasks/model"
-import { scopeCategories, type StatusRef, type TaskGroup } from "@/components/task-view/row-model"
+import type { ListFilter } from "@/convex/tasks/filters"
+import { applyChips } from "@/components/task-view/filter-model"
+import {
+  DEFAULT_PER_USER_STATE,
+  scopeCategories,
+  type StatusRef,
+  type TaskGroup,
+  type TaskRowModel,
+} from "@/components/task-view/row-model"
 
 /**
  * Row editing rules for the list (docs/prd-tasks-refactor.md §11.7, slice 4b):
@@ -29,8 +38,9 @@ export function canReorderList(spec: Pick<TaskViewSpec, "layout" | "orderBy">): 
 export type ReorderNeighbours = { beforeKey?: string; afterKey?: string }
 
 /**
- * Sort keys to place a row between after moving it from `from` to `to` in a
- * group whose rows have `keys` (in display order, the row at `from`
+ * What moves is a block: a top-level task with its sub-tasks (`blockSortKey`).
+ * Sort keys to place it between after moving it from `from` to `to` in a
+ * group whose blocks have `keys` (in display order, the one at `from`
  * included). `undefined` neighbour = start / end of the order. Returns null
  * when nothing moves or no key fits: a neighbour above without a key (rows
  * without a key sort last), or neighbours whose keys are not strictly
@@ -99,7 +109,7 @@ export function scopeDefaultStatusId(
  */
 export function inlineAddPrefill(
   group: TaskGroup,
-  opts: { defaultStatusId: Id<"statuses"> | undefined; isAdmin: boolean },
+  opts: { defaultStatusId: Id<"statuses"> | undefined; isAdmin: boolean; me?: Id<"users"> },
 ): InlineAddPrefill | null {
   const status = opts.defaultStatusId ? { statusId: opts.defaultStatusId } : {}
   const h = group.header
@@ -111,7 +121,7 @@ export function inlineAddPrefill(
     case "priority":
       return { ...status, priority: h.priority }
     case "assignee":
-      if (h.member) return { ...status, assigneeIds: [h.member._id] }
+      if (h.member) return { ...status, assigneeIds: withPerson([h.member._id], opts.me, () => h.member!.isAgent) }
       return opts.isAdmin ? { ...status, assigneeIds: [] } : null
     case "project":
       return h.project ? { ...status, projectId: h.project._id } : status
@@ -125,4 +135,40 @@ export function inlineAddPrefill(
     case "today":
       return null
   }
+}
+
+/**
+ * Whether a sub-task added under `parent` would show up right there, so a
+ * row's "+" is only offered where it does. It takes over most of the parent's
+ * values, but starts without labels and dates, in its own status, and with a
+ * title no search has matched yet.
+ */
+export function newSubtaskShows(
+  parent: TaskRowModel,
+  view: {
+    groupBy: TaskViewSpec["groupBy"]
+    /** The view's scope and the chips. */
+    filters: readonly ListFilter[]
+    search: string
+    /** The status it will get. */
+    status: StatusRef | null
+    me: Id<"users">
+  },
+): boolean {
+  if (view.search.trim() !== "") return false
+  if (view.groupBy === "label" && parent.task.labelIds.length > 0) return false
+  const subtask: TaskRowModel = {
+    ...parent,
+    perUser: DEFAULT_PER_USER_STATE,
+    task: {
+      ...parent.task,
+      statusId: view.status?._id ?? parent.task.statusId,
+      statusCategory: view.status?.category ?? parent.task.statusCategory,
+      labelIds: [],
+      startDate: null,
+      dueDate: null,
+      createdBy: view.me,
+    },
+  }
+  return applyChips([subtask], view.filters, view.me).length > 0
 }

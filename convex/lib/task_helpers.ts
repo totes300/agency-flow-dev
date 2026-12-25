@@ -11,23 +11,39 @@ import { deleteContentForStorage } from "../attachmentContents";
 
 // ─── Validation helpers ──────────────────────────────────────────────────────────
 
+/**
+ * The users who are still members of the org, in input order. For assignees
+ * taken over from another task: someone who left stays on their old tasks.
+ */
+export async function onlyOrgMembers(
+  ctx: QueryCtx | MutationCtx,
+  orgId: string,
+  userIds: readonly Id<"users">[],
+): Promise<Id<"users">[]> {
+  if (userIds.length === 0) return [];
+  const members = await ctx.db
+    .query("orgMembers")
+    .withIndex("by_orgId", (q) => q.eq("orgId", orgId))
+    .collect();
+  const memberUserIds = new Set(members.map((m) => m.userId));
+  return userIds.filter((id) => memberUserIds.has(id));
+}
+
 /** Validate that all user IDs belong to the given org via orgMembers table. */
 export async function validateAssignees(
   ctx: QueryCtx | MutationCtx,
   orgId: string,
   assigneeIds: Id<"users">[],
 ) {
-  if (assigneeIds.length === 0) return;
-  const members = await ctx.db
-    .query("orgMembers")
-    .withIndex("by_orgId", (q) => q.eq("orgId", orgId))
-    .collect();
-  const memberUserIds = new Set(members.map((m) => m.userId?.toString()).filter(Boolean));
-  for (const uid of assigneeIds) {
-    if (!memberUserIds.has(uid.toString())) {
-      throw new ConvexError("One or more assignees are not members of this organization");
-    }
+  if ((await onlyOrgMembers(ctx, orgId, assigneeIds)).length < assigneeIds.length) {
+    throw new ConvexError("One or more assignees are not members of this organization");
   }
+}
+
+/** Time, plan, notes and rates belong to people: an agent has none. */
+export async function assertPerson(ctx: QueryCtx | MutationCtx, userId: Id<"users">): Promise<void> {
+  const user = await ctx.db.get(userId);
+  if (user?.isAgent) throw new ConvexError(`${user.name} is an agent. Choose a person.`);
 }
 
 /** Validate that a work category belongs to the given org. */

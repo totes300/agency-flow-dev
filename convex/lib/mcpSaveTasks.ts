@@ -3,7 +3,7 @@ import type { MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { McpAuthContext } from "./mcpAuth";
 import { createRefResolver, type RefResolver } from "./mcpRefs";
-import { markdownToRichText, richTextOptions, runItem } from "./mcpWrites";
+import { markdownToRichText, notWoken, richTextOptions, runItem } from "./mcpWrites";
 import type { SaveTasksResult } from "./mcpWriteResults";
 import {
   addExternalRefs,
@@ -11,19 +11,23 @@ import {
   normalizeExternalRefs,
   ownerLabel,
 } from "./mcpExternalRefs";
+import { nextStepOf } from "./mcpRecords";
 import { loadTaskForReadOrNull, loadTaskForWrite } from "../tasks/access";
+import { toAgentTaskRows } from "../tasks/lookup";
 import { isClosedCategory, PRIORITY, type TaskPriority } from "../tasks/model";
 import {
   archiveTask,
-  createTask,
   defaultStatusFor,
   placeSubtask,
+  postTask,
   restoreTask,
   updateTask,
   type CreateTaskInput,
   type TaskPatch,
 } from "../tasks/write";
 import { REF_CAP } from "../workspaceRefs";
+import { linkTask } from "../docs/write";
+import { lineBecomesTask } from "../docs/taskLines";
 import type { PriorityName } from "../../lib/mcp/limits";
 import { unrepresentableFormatting } from "../../lib/mcp/tiptap-markdown";
 import { safeParseDoc as descriptionDoc } from "./notificationEvents";
@@ -31,7 +35,7 @@ import { safeParseDoc as descriptionDoc } from "./notificationEvents";
 /**
  * MCP `save_tasks` (docs/prd-mcp.md §6, D21, D24, D27, D28): a batch of task
  * creates and patches in ONE mutation, all-or-nothing (I5). Every item runs
- * the app's write path (tasks/write.ts `createTask` / `updateTask` /
+ * the app's write path (tasks/write.ts `postTask` / `updateTask` /
  * `placeSubtask`) as the caller, so access rules (§5.3: members only touch
  * tasks they are assigned to, billing fields are admin-only) and
  * notifications (D16) are exactly the app's.
@@ -43,22 +47,37 @@ import { safeParseDoc as descriptionDoc } from "./notificationEvents";
  * - Otherwise the item creates a task. No project = the org's task key and
  *   no client (D28). `assignees: []` creates it unassigned (no default
  *   assignee, no notification — D27).
+ * - `parent` creates a sub-task or moves the task (`null` = its own task).
+ *   `#n` names item n of the same call, there only. Only an explicit `ref`
+ *   moves or reorders: an item matched by its external refs keeps the parent
+ *   (with the parent's project) and the order a person may have changed
+ *   since, and the result says so. A nightly re-run must not undo a move,
+ *   nor fail on it.
  * - `done: true` = the org's default completed status (D24); `after` /
- *   `before` order a sub-task among its siblings (fractional sort keys).
+ *   `before` order a sub-task among its siblings (fractional sort keys). A
+ *   new one whose sibling is no longer there goes last, and the result says so.
  * - `externalRefs` are add-only; a ref another task owns fails, naming it.
  *   An external ref is also a task reference anywhere (`ref`, `parent`,
  *   `after` / `before`): items run in order, so a later item can point at a
  *   task an earlier item of the same call created. A ref that finds an
  *   archived task is refused unless the item restores it.
+ * - `source` names the page the task came from (docs/write.ts `linkTask`),
+ *   which the caller must be able to read; it is only added.
  * - `archived: true | false` archives / restores through the app's paths
  *   (members may archive what they can open, as in the app).
+ * - Within an item a restore comes first, so a restored parent that starts
+ *   takes its Backlog sub-tasks along. Only a move goes before it: a
+ *   sub-task of an archived parent can be moved and restored in one item.
+ * - The result ends with one line per parent touched (`parents`): progress
+ *   and next step after the last item, so the caller needs no second read.
  *
  * Read budget per item (Convex: 4,096 index ranges per call; at most
  * MCP_BATCH_MAX = 25 items): ref resolution ~5, reference names one read
  * per table per call (≤ REF_CAP rows each), external refs one range each,
  * then the write path — identifier allocation, edges, activity and the
  * notification checks (~6 per recipient). Typically 40–80 ranges an item,
- * ~2,000 for a 25-item batch. Member emails (assignees, @mentions) add one
+ * ~2,000 for a 25-item batch. The result adds ~3 ranges per parent touched
+ * and one per distinct name. Member emails (assignees, @mentions) add one
  * range per org member, once per call (mcpRefs.ts, ≤ REF_CAP).
  */
 
@@ -67,7 +86,7 @@ export type SaveTaskItem = {
   title?: string;
   description?: string;
   project?: string | null;
-  parent?: string;
+  parent?: string | null;
   status?: string;
   done?: boolean;
   after?: string;
@@ -80,6 +99,8 @@ export type SaveTaskItem = {
   estimateMinutes?: number | null;
   category?: string | null;
   externalRefs?: string[];
+  /** The page the task was made from, and the words. */
+  source?: { ref: string; quote?: string };
   archived?: boolean;
 };
 
@@ -159,8 +180,23 @@ export async function requireMember(resolver: RefResolver, ref: string): Promise
   return resolved.user._id;
 }
 
-/** The item's property values resolved to ids (`undefined` = not given, `null` = clear). */
-async function resolveProperties(names: ReferenceNames, resolver: RefResolver, item: SaveTaskItem) {
+/** A page to point a task at: readable and not archived. */
+async function requireLiveDoc(resolver: RefResolver, ref: string): Promise<Id<"docs">> {
+  const resolved = await resolver.require(ref, "doc");
+  if (resolved.type !== "doc") throw new Error(`Expected a page, resolved a ${resolved.type}`);
+  if (resolved.doc.archivedAt !== undefined) throw new ConvexError(`source: the page ${ref} is archived.`);
+  return resolved.doc._id;
+}
+
+/** The task names its page, and the checkbox it was made from becomes the task. False when it named the page already. */
+async function linkSource(ctx: MutationCtx, auth: McpAuthContext, docId: Id<"docs">, taskId: Id<"tasks">, item: SaveTaskItem): Promise<boolean> {
+  if (!(await linkTask(ctx, auth, docId, taskId, item.source?.quote))) return false;
+  await lineBecomesTask(ctx, auth, docId, taskId, item.source?.quote ?? item.title ?? "");
+  return true;
+}
+
+/** The item's property values resolved to ids (`undefined` = not given, `null` = clear). `stored`: the description it replaces. */
+async function resolveProperties(names: ReferenceNames, resolver: RefResolver, item: SaveTaskItem, stored?: string) {
   let project: Doc<"projects"> | null | undefined;
   if (item.project === null) project = null;
   else if (item.project !== undefined) {
@@ -182,7 +218,7 @@ async function resolveProperties(names: ReferenceNames, resolver: RefResolver, i
 
   let description: string | undefined;
   if (item.description !== undefined) {
-    const doc = await markdownToRichText(resolver, item.description);
+    const doc = await markdownToRichText(resolver, item.description, descriptionDoc(stored));
     description = doc ? JSON.stringify(doc) : "";
   }
 
@@ -225,35 +261,105 @@ async function taskByExternalRefs(
   return { taskId, ref };
 }
 
-/** Applies `after` / `before` to a sub-task; returns whether its position changed. */
+/** What the items of one call share. */
+type SaveCall = {
+  names: ReferenceNames;
+  resolver: RefResolver;
+  itemCount: number;
+  now: number;
+  /** The task of every finished item, in item order. */
+  saved: Id<"tasks">[];
+  /** Parents whose progress the result reports, in the order touched. */
+  parents: Set<Id<"tasks">>;
+};
+
+/** `#n`: item n of the same call, valid in `parent` only. */
+const ITEM_REF = /^#\d+$/;
+
+const keyOf = (task: Doc<"tasks">): string => task.identifier ?? task._id;
+
+/** The task `parent` names: `#n` = the task item n of this call saved, anything else a task ref. */
+async function requireParent(ctx: MutationCtx, call: SaveCall, ref: string): Promise<Doc<"tasks">> {
+  if (!ITEM_REF.test(ref)) return await requireTask(call.resolver, ref);
+  const n = Number(ref.slice(1));
+  const taskId = call.saved.at(n - 1);
+  if (n >= 1 && taskId) return (await ctx.db.get(taskId))!;
+  throw new ConvexError(
+    n >= 1 && n <= call.itemCount
+      ? `parent ${ref} must name an earlier item of this call. Put the parent before its sub-tasks`
+      : `parent ${ref} names no item: this call has ${call.itemCount}. For an existing task use its key (ARLO-21)`,
+  );
+}
+
+/** Refusals of a new parent that name the way out; every other rule is the write path's. */
+async function assertParentFits(ctx: MutationCtx, auth: McpAuthContext, parent: Doc<"tasks">, moved?: Doc<"tasks">) {
+  if (moved?._id === parent._id) return;
+  if (parent.parentTaskId) {
+    const top = (await loadTaskForReadOrNull(ctx, parent.parentTaskId, auth))?.task;
+    throw new ConvexError(
+      top
+        ? `${keyOf(parent)} is itself a sub-task of ${keyOf(top)}. Use ${keyOf(top)} as the parent`
+        : `${keyOf(parent)} is itself a sub-task and sub-tasks are one level deep. Use a top-level task as the parent`,
+    );
+  }
+  const count = moved?.subtaskCount ?? 0;
+  if (moved && count > 0) {
+    throw new ConvexError(
+      `${keyOf(moved)} has ${count} ${count === 1 ? "sub-task" : "sub-tasks"} and sub-tasks are one level deep. Move them out first`,
+    );
+  }
+}
+
+/** `#n` outside `parent` would resolve as an invoice number: say what to write instead. */
+function assertNoItemRef(item: SaveTaskItem) {
+  if (item.ref !== undefined && ITEM_REF.test(item.ref)) {
+    throw new ConvexError(`${item.ref} works in parent only. To update a task, pass its key (ARLO-21) or external ref as ref`);
+  }
+  const anchor = item.after ?? item.before;
+  if (anchor !== undefined && ITEM_REF.test(anchor)) {
+    throw new ConvexError(
+      `${anchor} works in parent only. New sub-tasks are placed in item order; to place one next to another, give that one an externalRef and use it here`,
+    );
+  }
+}
+
+/**
+ * Applies `after` / `before` to a sub-task. `isNew`: a sibling someone has
+ * moved away or archived leaves the new sub-task last instead of failing
+ * the whole call ("kept").
+ */
 async function position(
   ctx: MutationCtx,
   auth: McpAuthContext,
   resolver: RefResolver,
   task: Doc<"tasks">,
   item: SaveTaskItem,
-): Promise<boolean> {
+  isNew: boolean,
+): Promise<"moved" | "same" | "kept"> {
   const anchorRef = item.after ?? item.before;
-  if (anchorRef === undefined) return false;
+  if (anchorRef === undefined) return "same";
   if (!task.parentTaskId) throw new ConvexError("after / before order sub-tasks only; this task has no parent.");
   const anchor = await requireTask(resolver, anchorRef);
+  if (isNew && (anchor.parentTaskId !== task.parentTaskId || anchor.archivedAt !== undefined)) return "kept";
   const parentAccess = await loadTaskForWrite(ctx, task.parentTaskId, auth);
-  return await placeSubtask(
+  const placed = await placeSubtask(
     ctx,
     parentAccess,
     task._id,
     item.after !== undefined ? { after: anchor._id } : { before: anchor._id },
   );
+  return placed ? "moved" : "same";
 }
+
+type SavedItem = SaveTasksResult["items"][number];
 
 async function saveItem(
   ctx: MutationCtx,
   auth: McpAuthContext,
-  names: ReferenceNames,
-  resolver: RefResolver,
+  call: SaveCall,
   item: SaveTaskItem,
-  now: number,
-): Promise<SaveTasksResult["items"][number]> {
+): Promise<{ taskId: Id<"tasks">; result: SavedItem }> {
+  const { names, resolver, now } = call;
   if (item.status !== undefined && item.done !== undefined) {
     throw new ConvexError("Use status or done, not both.");
   }
@@ -263,6 +369,8 @@ async function saveItem(
   if (item.after !== undefined && item.before !== undefined) {
     throw new ConvexError("Use after or before, not both.");
   }
+  assertNoItemRef(item);
+  const sourceDocId = item.source ? await requireLiveDoc(resolver, item.source.ref) : null;
   const externalRefs = normalizeExternalRefs(item.externalRefs ?? []);
 
   let targetId: Id<"tasks"> | null = null;
@@ -277,28 +385,38 @@ async function saveItem(
       // Never update a card nobody sees without saying so.
       if (task.archivedAt !== undefined && item.archived !== false) {
         throw new ConvexError(
-          `${found.ref} is on archived ${task.identifier ?? task._id}; set archived: false on it to restore it.`,
+          `${found.ref} is on archived ${keyOf(task)}. Leave this item out, or set archived: false on it to restore it.`,
         );
       }
       targetId = found.taskId;
       matchedRef = found.ref;
     }
   }
-  const props = await resolveProperties(names, resolver, item);
+  const props = await resolveProperties(names, resolver, item, targetId ? (await ctx.db.get(targetId))?.description : undefined);
+  const parent = typeof item.parent === "string" ? await requireParent(ctx, call, item.parent) : item.parent;
 
   if (targetId !== null) {
     let access = await loadTaskForWrite(ctx, targetId, auth);
-    if (item.parent !== undefined && (await requireTask(resolver, item.parent))._id !== access.task.parentTaskId) {
-      throw new ConvexError("A task's parent cannot change. Create a new sub-task under the other parent instead.");
-    }
-    // Restore first, so the rest of the item applies to the live task (the app's restore path).
-    let restored = false;
-    if (item.archived === false && access.task.archivedAt !== undefined) {
+    /** The task before this item. */
+    const { task } = access;
+    const otherParent = parent !== undefined && parent?._id !== task.parentTaskId;
+    const parentKept = otherParent && matchedRef !== undefined;
+    const move = otherParent && !parentKept;
+    if (move && parent) await assertParentFits(ctx, auth, parent, task);
+    const currentParent = otherParent && task.parentTaskId ? await ctx.db.get(task.parentTaskId) : null;
+    // A sub-task's project is its parent's: with the parent kept, the project is too.
+    const projectKept =
+      matchedRef !== undefined &&
+      task.parentTaskId !== undefined &&
+      props.project !== undefined &&
+      props.project?._id !== task.projectId;
+    const keptProject = projectKept && task.projectId ? await ctx.db.get(task.projectId) : null;
+
+    const restored = item.archived === false && task.archivedAt !== undefined;
+    if (restored && !move) {
       await restoreTask(ctx, access);
       access = await loadTaskForWrite(ctx, targetId, auth);
-      restored = true;
     }
-    const { task } = access;
     let statusId = props.statusId;
     // done: true on a task that is already closed (completed or canceled) keeps its status.
     if (item.done && !isClosedCategory(task.statusCategory)) {
@@ -308,7 +426,7 @@ async function saveItem(
       title: item.title,
       description: props.description,
       statusId,
-      projectId: props.project === undefined ? undefined : (props.project?._id ?? null),
+      projectId: props.project === undefined || projectKept ? undefined : (props.project?._id ?? null),
       assigneeIds: props.assigneeIds,
       workCategoryId: props.workCategoryId,
       estimateMinutes: item.estimateMinutes,
@@ -316,15 +434,22 @@ async function saveItem(
       startDate: item.startDate,
       priority: props.priority,
       labelIds: props.labelIds,
+      parentTaskId: move ? (parent?._id ?? null) : undefined,
     };
-    const { changed, assigneesChanged } = await updateTask(ctx, access, patch);
+    const { changed, assigneesChanged, activatedSubtasks, wakes } = await updateTask(ctx, access, patch);
     const formattingRemoved = changed.includes("description")
       ? unrepresentableFormatting(descriptionDoc(task.description), richTextOptions())
       : [];
+    if (restored && move) await restoreTask(ctx, await loadTaskForWrite(ctx, targetId, auth));
     let updated = (await ctx.db.get(targetId))!;
     const added = await addExternalRefs(ctx, auth, updated, externalRefs, now);
-    const moved = await position(ctx, auth, resolver, updated, item);
+    const linked = sourceDocId !== null && (await linkSource(ctx, auth, sourceDocId, targetId, item));
+    const order = matchedRef !== undefined ? "same" : await position(ctx, auth, resolver, updated, item, false);
+    const orderKept = matchedRef !== undefined && !parentKept && (item.after ?? item.before) !== undefined;
     let archived = false;
+    /** Read before the archive: its cascade empties the counters. */
+    const subtasks = updated.subtaskCount ?? 0;
+    const openSubtasks = subtasks - (updated.subtaskDoneCount ?? 0);
     if (item.archived === true && updated.archivedAt === undefined) {
       // The app's archive path: sub-tasks cascade, running timers are saved.
       await archiveTask(ctx, await loadTaskForWrite(ctx, targetId, auth));
@@ -336,18 +461,41 @@ async function saveItem(
       ...changed,
       assigneesChanged && "assignees",
       added > 0 && "externalRefs",
-      moved && "position",
+      linked && "source",
+      order === "moved" && "position",
       restored && "restored",
       archived && "archived",
     ].filter((f): f is string => typeof f === "string");
-    return {
-      identifier: updated.identifier ?? updated._id,
+    if (changedFields.length > 0) {
+      if (move && task.parentTaskId) call.parents.add(task.parentTaskId);
+      if (updated.parentTaskId) call.parents.add(updated.parentTaskId);
+      if (changed.includes("status") && (updated.subtaskCount ?? 0) > 0) call.parents.add(targetId);
+    }
+    const result: SavedItem = {
+      identifier: keyOf(updated),
       title: updated.title,
       action: changedFields.length > 0 ? "updated" : "unchanged",
       ...(formattingRemoved.length > 0 ? { formattingRemoved } : {}),
       // Matched through an external ref (no `ref`): say which, and what changed.
       ...(matchedRef !== undefined ? { matchedRef, changed: changedFields } : {}),
+      ...(move
+        ? {
+            parentChange: {
+              from: currentParent ? keyOf(currentParent) : null,
+              to: parent ? keyOf(parent) : null,
+              ...(keyOf(updated) !== keyOf(task) ? { was: keyOf(task) } : {}),
+            },
+          }
+        : {}),
+      ...(parentKept ? { parentKept: currentParent ? keyOf(currentParent) : null } : {}),
+      ...(projectKept ? { projectKept: keptProject?.code ?? null } : {}),
+      ...(orderKept ? { orderKept } : {}),
+      ...(activatedSubtasks.length > 0 ? { activatedSubtasks: activatedSubtasks.length } : {}),
+      ...(archived && subtasks > 0 ? { archivedSubtasks: { total: subtasks, open: openSubtasks } } : {}),
+      ...(updated.archivedAt !== undefined ? { archived: true } : {}),
+      ...notWoken(wakes),
     };
+    return { taskId: targetId, result };
   }
 
   if (item.archived === true) {
@@ -358,7 +506,7 @@ async function saveItem(
       "title is required to create a task. To update one, pass its ref (or an external ref it already has).",
     );
   }
-  const parent = item.parent !== undefined ? await requireTask(resolver, item.parent) : undefined;
+  if (parent) await assertParentFits(ctx, auth, parent);
   const input: CreateTaskInput = {
     title: item.title,
     description: props.description,
@@ -374,11 +522,72 @@ async function saveItem(
     labelIds: props.labelIds,
   };
   // As in the app: the project's default assignee only when no assignees were given.
-  const taskId = await createTask(ctx, auth, input, { defaultAssignee: item.assignees === undefined });
+  const { taskId, wakes } = await postTask(ctx, auth, input, { defaultAssignee: item.assignees === undefined });
   const created = (await ctx.db.get(taskId))!;
   await addExternalRefs(ctx, auth, created, externalRefs, now);
-  await position(ctx, auth, resolver, created, item);
-  return { identifier: created.identifier ?? created._id, title: created.title, action: "created" };
+  if (sourceDocId) await linkSource(ctx, auth, sourceDocId, taskId, item);
+  const order = await position(ctx, auth, resolver, created, item, true);
+  if (parent) call.parents.add(parent._id);
+  return {
+    taskId,
+    result: {
+      identifier: keyOf(created),
+      title: created.title,
+      action: "created",
+      ...(order === "kept" ? { orderKept: true } : {}),
+      ...notWoken(wakes),
+    },
+  };
+}
+
+/**
+ * The result as the workspace stands after the last item: created items get
+ * their status and assignees, every touched parent the caller can read its
+ * progress and next step. Names are read once per call.
+ */
+async function saveTasksResult(
+  ctx: MutationCtx,
+  auth: McpAuthContext,
+  call: SaveCall,
+  items: SavedItem[],
+): Promise<SaveTasksResult> {
+  const created: Doc<"tasks">[] = [];
+  for (const [i, item] of items.entries()) {
+    if (item.action === "created") created.push((await ctx.db.get(call.saved[i]))!);
+  }
+  const parents: Array<{ task: Doc<"tasks">; next: Doc<"tasks"> | null }> = [];
+  for (const parentId of call.parents) {
+    const task = (await loadTaskForReadOrNull(ctx, parentId, auth))?.task;
+    if (!task) continue;
+    const next = isClosedCategory(task.statusCategory) ? null : (await nextStepOf(ctx, auth.orgId, parentId)).next;
+    parents.push({ task, next });
+  }
+
+  const docs = [...created, ...parents.flatMap((p) => (p.next ? [p.task, p.next] : [p.task]))];
+  const named = new Map((await toAgentTaskRows(ctx, auth.orgId, docs)).map((row) => [row.id, row] as const));
+  return {
+    tool: "save_tasks",
+    items: items.map((item, i) => {
+      const row = item.action === "created" ? named.get(call.saved[i]) : undefined;
+      return row ? { ...item, status: row.status ?? "unknown", assignees: row.assignees } : item;
+    }),
+    ...(parents.length > 0
+      ? {
+          parents: parents.map(({ task, next }) => ({
+            identifier: keyOf(task),
+            title: task.title,
+            status: named.get(task._id)?.status ?? "unknown",
+            closed: isClosedCategory(task.statusCategory),
+            ...(task.archivedAt !== undefined ? { archived: true } : {}),
+            done: task.subtaskDoneCount ?? 0,
+            total: task.subtaskCount ?? 0,
+            ...(next
+              ? { next: { identifier: keyOf(next), title: next.title, assignees: named.get(next._id)?.assignees ?? [] } }
+              : {}),
+          })),
+        }
+      : {}),
+  };
 }
 
 /** Runs every item in order; the first failing item aborts the whole call (I5). */
@@ -388,12 +597,20 @@ export async function saveTasks(
   items: readonly SaveTaskItem[],
   now: number,
 ): Promise<SaveTasksResult> {
-  const names = referenceNames(ctx, auth.orgId);
-  const resolver = createRefResolver(ctx, auth);
-  const results: SaveTasksResult["items"] = [];
+  const call: SaveCall = {
+    names: referenceNames(ctx, auth.orgId),
+    resolver: createRefResolver(ctx, auth),
+    itemCount: items.length,
+    now,
+    saved: [],
+    parents: new Set(),
+  };
+  const results: SavedItem[] = [];
   for (const [index, item] of items.entries()) {
     const label = item.ref ?? (item.title ? item.title.slice(0, 40) : null);
-    results.push(await runItem(index, label, () => saveItem(ctx, auth, names, resolver, item, now)));
+    const { taskId, result } = await runItem(index, label, () => saveItem(ctx, auth, call, item));
+    call.saved.push(taskId);
+    results.push(result);
   }
-  return { tool: "save_tasks", items: results };
+  return await saveTasksResult(ctx, auth, call, results);
 }

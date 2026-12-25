@@ -10,9 +10,11 @@ export const MAX_REFS = 25;
 /** Search rows per type (docs/prd-mcp.md §7: default 25, max 100). */
 export const SEARCH_LIMIT_DEFAULT = 25;
 export const SEARCH_LIMIT_MAX = 100;
+/** Open parents per task search page whose next step is shown. */
+export const NEXT_STEP_SHOWN_CAP = 25;
 
 /** `fetch` include[] sections (docs/prd-mcp.md §6). */
-export const FETCH_INCLUDES = ["subtasks", "comments", "activity", "time", "plan", "files", "attachment_text"] as const;
+export const FETCH_INCLUDES = ["subtasks", "comments", "activity", "time", "plan", "files", "attachment_text", "context", "transcript"] as const;
 export type FetchInclude = (typeof FETCH_INCLUDES)[number];
 
 /**
@@ -26,6 +28,8 @@ export const CHANGE_TYPES = [
   "subtask_created",
   "subtask_completed",
   "subtask_deleted",
+  "subtask_moved",
+  "parent_changed",
   "status_changed",
   "assignee_added",
   "assignee_removed",
@@ -94,6 +98,15 @@ export const INVITE_EMAIL_MAX_LENGTH = 254;
 
 /** Markdown accepted per description or comment body (route schema and Convex). */
 export const MARKDOWN_MAX_LENGTH = 50_000;
+
+/** A call's transcript (`save_docs`), in characters. */
+export const TRANSCRIPT_MAX_LENGTH = 400_000;
+/** One page of a page's own text or of a transcript (`fetch` offset). */
+export const DOC_TEXT_PAGE = 30_000;
+/** A call summary or email shown in full up to this many characters. */
+export const DOC_SUMMARY_SHOWN = 20_000;
+/** `fetch` include "context": 8,000 tokens at 4 characters each. */
+export const CONTEXT_MAX_CHARS = 32_000;
 
 /**
  * Minutes per `save_time_entries` entry: whole minutes, at most one day (an
@@ -169,3 +182,11 @@ export type InvoiceSearchStatus = (typeof INVOICE_SEARCH_STATUSES)[number];
  * convex/lib/mcpConnections.ts across instances; the page rounds to it.
  */
 export const CONNECTION_LAST_USED_INTERVAL_MS = 60 * 60 * 1000;
+
+/** `update_run` (docs/agents-build.md): a short list of steps, a question with a few answers, one link. */
+export const RUN_STEPS_MAX = 20;
+export const RUN_STEP_MAX = 200;
+export const RUN_OPTIONS_MAX = 4;
+export const RUN_OPTION_MAX = 80;
+export const RUN_LINK_URL_MAX = 2000;
+export const RUN_LINK_TITLE_MAX = 200;

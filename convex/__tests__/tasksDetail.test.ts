@@ -126,6 +126,29 @@ describe("users.updateTaskDetailMode", () => {
   });
 });
 
+describe("users.updateLayout", () => {
+  it("stores the caller's own choice, keeps the keys a patch leaves out, and touches nobody else", async () => {
+    const t = createT();
+    const f = await setup(t);
+    expect((await userDoc(t, f.alice))?.layout).toBeUndefined();
+
+    await as(t, "alice").mutation(api.users.updateLayout, { patch: { taskProperties: "sidebar" } });
+    await as(t, "alice").mutation(api.users.updateLayout, { patch: {} });
+    expect((await as(t, "alice").query(api.users.current, {}))?.layout).toEqual({ taskProperties: "sidebar" });
+    expect((await userDoc(t, f.bob))?.layout).toBeUndefined();
+  });
+
+  it("rejects unauthenticated callers and unknown choices", async () => {
+    const t = createT();
+    await setup(t);
+    await expect(t.mutation(api.users.updateLayout, { patch: { taskProperties: "inline" } })).rejects.toThrow();
+    await expect(
+      // @ts-expect-error — not an option.
+      as(t, "alice").mutation(api.users.updateLayout, { patch: { taskProperties: "floating" } }),
+    ).rejects.toThrow();
+  });
+});
+
 describe("tasks.userState.markViewed (task detail open)", () => {
   it("resets unread state and clears the viewer's inbox notifications for that task only", async () => {
     const t = createT();

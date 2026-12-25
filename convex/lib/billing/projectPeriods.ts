@@ -22,7 +22,9 @@ import {
   toPricingProject,
   toScopeProject,
   type BillingEntry,
+  type CloseContext,
 } from "./closeData";
+import { autoCloseDate, closesAutomatically } from "./autoClose";
 import { formatInvoiceNumber, monthLabel } from "./labels";
 import { toMinor } from "./money";
 import {
@@ -34,10 +36,8 @@ import {
   type Period,
 } from "./periods";
 import {
-  countPeriods,
   derivePeriodState,
   invoiceDisplayStatus,
-  isNeedsAction,
   periodPrimaryAction,
   periodUndoActions,
   type InvoiceDisplayStatus,
@@ -95,6 +95,10 @@ export type PeriodRow = {
   closeStatus: "draft" | "final" | null;
   /** When the close was committed (epoch ms) — "Closed Oct 2". */
   closedAt: number | null;
+  /** The system closed it, not a person — "Auto-closed Oct 5". */
+  closedAutomatically: boolean;
+  /** The day an ended open period closes by itself (behind older open ones); null when it needs a person. */
+  autoClosesOn: string | null;
   invoice: PeriodInvoice | null;
   documents: { monthlyReport: "final" | "preview" | null; worksheet: "close" | "range" };
 };
@@ -131,10 +135,22 @@ export type ProjectBillingPeriods = {
   periods: PeriodRow[];
   /** Key of the period containing today, when the project has one. */
   currentKey: string | null;
-  needsActionCount: number;
-  pastDueCount: number;
+  /** Rows this project has in the hub's To do list: a period to review, drafts, past-due invoices. */
+  toDoCount: number;
   latestInvoice: PeriodInvoice | null;
-  totals: { unbilledMinor: number; outstandingMinor: number };
+  totals: {
+    /** Every ended open period's price (drafts excluded). */
+    unbilledMinor: number;
+    /** The part of `unbilledMinor` that can be reviewed right now. */
+    readyNowMinor: number;
+    missingRateCount: number;
+    draftMinor: number;
+    draftCount: number;
+    /** Issued and not paid, past due included. */
+    unpaidMinor: number;
+    unpaidCount: number;
+    pastDueCount: number;
+  };
   /** The project's invoices, newest first (void included). */
   invoices: PeriodInvoice[];
   fixed: FixedBilling | null;
@@ -161,7 +177,7 @@ export function periodRef(p: Period): PeriodRef {
   return { key: p.start.slice(0, 7), label: periodRangeLabel(p.start, p.end) };
 }
 
-function toPeriodInvoice(inv: Doc<"invoices">, todayStr: string): PeriodInvoice {
+export function toPeriodInvoice(inv: Doc<"invoices">, todayStr: string): PeriodInvoice {
   return {
     id: inv._id,
     number: inv.number != null ? formatInvoiceNumber(inv.prefix, inv.number) : null,
@@ -198,7 +214,7 @@ function splitMinutes(entries: { minutes: number; isBillable: boolean }[]) {
 
 // ─── Builder ─────────────────────────────────────────────────────────────────
 
-export type BillingSettings = { todayStr: string; roundingMinutes: number };
+export type BillingSettings = { todayStr: string; roundingMinutes: number; timezone: string };
 
 /** Every invoice of the project, newest first. */
 async function projectInvoices(ctx: Reader, orgId: string, projectId: Id<"projects">) {
@@ -220,16 +236,17 @@ export async function buildProjectBillingPeriods(
   project: Doc<"projects">,
   currency: string,
   settings: BillingSettings,
+  /** The project's full close context, when the caller already loaded it. */
+  preloaded?: CloseContext,
 ): Promise<ProjectBillingPeriods> {
   const { todayStr } = settings;
   const invoiceDocs = await projectInvoices(ctx, orgId, project._id);
   const invoices = invoiceDocs.map((inv) => toPeriodInvoice(inv, todayStr));
   const live = invoices.filter((inv) => inv.status !== "void");
   const pastDueCount = live.filter((inv) => inv.status === "past_due").length;
-  const outstandingMinor = live
-    .filter((inv) => inv.status === "invoiced" || inv.status === "past_due")
-    .reduce((sum, inv) => sum + inv.totalMinor, 0);
-  const draftTotalMinor = live.filter((inv) => inv.status === "draft").reduce((sum, inv) => sum + inv.totalMinor, 0);
+  const drafts = live.filter((inv) => inv.status === "draft");
+  const unpaid = live.filter((inv) => inv.status === "invoiced" || inv.status === "past_due");
+  const sumMinor = (list: PeriodInvoice[]) => list.reduce((sum, inv) => sum + inv.totalMinor, 0);
 
   const base: ProjectBillingPeriods = {
     projectId: project._id,
@@ -248,21 +265,29 @@ export async function buildProjectBillingPeriods(
     },
     periods: [],
     currentKey: null,
-    needsActionCount: 0,
-    pastDueCount,
+    toDoCount: drafts.length + pastDueCount,
     latestInvoice: live[0] ?? null,
-    totals: { unbilledMinor: draftTotalMinor, outstandingMinor },
+    totals: {
+      unbilledMinor: 0,
+      readyNowMinor: 0,
+      missingRateCount: 0,
+      draftMinor: sumMinor(drafts),
+      draftCount: drafts.length,
+      unpaidMinor: sumMinor(unpaid),
+      unpaidCount: unpaid.length,
+      pastDueCount,
+    },
     invoices,
     fixed: null,
   };
 
   if (project.billingType === "fixed") {
     const fixed = await fixedBilling(ctx, orgId, project, currency, invoiceDocs);
-    return { ...base, fixed, needsActionCount: live.filter((inv) => inv.status === "draft").length };
+    return { ...base, fixed };
   }
   if (!isClosableProject(project)) return base;
 
-  const c = await loadCloseContext(ctx, orgId, project._id);
+  const c = preloaded ?? (await loadCloseContext(ctx, orgId, project._id));
   const grid = toScopeProject(c.project);
   const pricing = toPricingProject(c.project, currency);
   const roundingMinutes = project.billingType === "retainer" ? 1 : settings.roundingMinutes;
@@ -297,6 +322,7 @@ export async function buildProjectBillingPeriods(
     let overageMinutes: number;
     let amountMinor: number;
     let missingRate = false;
+    let automatic = false;
     if (close) {
       const locked = lockedByClose.get(close._id) ?? [];
       minutes = splitMinutes(locked);
@@ -316,6 +342,7 @@ export async function buildProjectBillingPeriods(
       overageMinutes = price.overageMinutes;
       amountMinor = price.amountMinor;
       missingRate = price.issues.includes("missing-overage-rate");
+      automatic = ended && closesAutomatically(c, span, price, members, settings.timezone);
     }
 
     const state = derivePeriodState({
@@ -359,6 +386,8 @@ export async function buildProjectBillingPeriods(
       closeId: close?._id ?? null,
       closeStatus: close ? (close.status === "draft" ? "draft" : "final") : null,
       closedAt: close?.committedAt ?? null,
+      closedAutomatically: close !== null && close.committedBy === undefined,
+      autoClosesOn: automatic ? autoCloseDate(span) : null,
       invoice: invoiceDoc ? toPeriodInvoice(invoiceDoc, todayStr) : null,
       documents: {
         monthlyReport: project.billingType === "retainer" ? (close?.status === "final" ? "final" : "preview") : null,
@@ -368,19 +397,18 @@ export async function buildProjectBillingPeriods(
   });
 
   const periods = rows.reverse();
-  const counts = countPeriods(periods.map((p) => p.state));
-  const readyMinor = periods
-    .filter((p) => p.state === "ready_to_invoice")
-    .reduce((sum, p) => sum + p.amountMinor, 0);
-  // Drafts not tied to a period row (none today) still count, once.
-  const periodDrafts = new Set(periods.filter((p) => p.state === "draft").map((p) => p.invoice?.id));
-  const strayDrafts = live.filter((inv) => inv.status === "draft" && !periodDrafts.has(inv.id)).length;
+  const due = periods.filter((p) => p.closeId === null && p.state !== "in_progress");
   return {
     ...base,
     periods,
     currentKey: current ? current.start.slice(0, 7) : null,
-    needsActionCount: counts.needsActionCount + strayDrafts,
-    totals: { unbilledMinor: readyMinor + draftTotalMinor, outstandingMinor },
+    toDoCount: base.toDoCount + (due.some((p) => p.autoClosesOn === null) ? 1 : 0),
+    totals: {
+      ...base.totals,
+      unbilledMinor: due.reduce((sum, p) => sum + p.amountMinor, 0),
+      readyNowMinor: due.find((p) => p.isCommittable)?.amountMinor ?? 0,
+      missingRateCount: due.filter((p) => p.missingRate).length,
+    },
   };
 }
 
@@ -488,9 +516,4 @@ async function fixedBilling(
           ? "fully_invoiced"
           : "partly_invoiced",
   };
-}
-
-/** Needs-action period rows of a project (§5.5), oldest first — the hub's rows. */
-export function needsActionPeriods(model: ProjectBillingPeriods): PeriodRow[] {
-  return model.periods.filter((p) => isNeedsAction(p.state)).reverse();
 }

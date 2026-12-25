@@ -1,18 +1,21 @@
 import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import type { McpAuthContext } from "./mcpAuth";
+import { asPerson, personIdOf, type McpAuthContext } from "./mcpAuth";
 import { createRefResolver } from "./mcpRefs";
 import { orgClock } from "./mcpRecords";
 import { requireTask } from "./mcpSaveTasks";
 import type { TimerResult } from "./mcpWriteResults";
 import { msToMinutes, timerElapsedMs, TIMER_MIN_SAVE_MS, TIMER_STALE_MS } from "./timer";
 import { roundMinutes } from "./rounding";
+import { agentTaskCheck } from "../tasks/access";
 import { startTimerForAuth, stopTimerForAuth } from "../timer";
 import { TIME_ENTRY_NOTE_MAX } from "../../lib/mcp/limits";
 
 /**
  * MCP `timer` (docs/prd-mcp.md §6): the caller's own timer through the
  * app's timer paths (timer.ts), so the app's timer bar shows it at once.
+ *
+ * A coworker agent runs its person's timer; the entry's activity row is the agent's.
  *
  * - start: `startTimerForAuth` — one timer per user (a running or paused
  *   timer must be stopped first), members only on tasks they can work on,
@@ -41,16 +44,18 @@ export function minutesToSave(elapsedMs: number): number {
 
 /** The caller's timer as seen from this org. */
 export async function timerState(ctx: QueryCtx, auth: McpAuthContext, now: number) {
-  const { user } = auth;
+  const { user } = asPerson(auth);
   if (!user.timerTaskId || !user.timerStatus) return { state: "idle" as const };
   const task = await ctx.db.get(user.timerTaskId);
   // Deleted: stop clears it (the app's dangling-timer branch).
   if (!task) return { state: "orphaned" as const };
   if (task.orgId !== auth.orgId) return { state: "elsewhere" as const };
   const elapsedMs = timerElapsedMs(user, now);
+  const mayOpen = await agentTaskCheck(ctx, auth)(task._id);
   return {
     state: user.timerStatus,
-    task: { identifier: task.identifier ?? task._id, title: task.title },
+    /** Null when a coworker agent cannot open its person's task. */
+    task: mayOpen ? { identifier: task.identifier ?? task._id, title: task.title } : null,
     /** Start of the current running segment (null while paused). */
     currentRunSince: user.timerStatus === "running" ? (user.timerStartedAt ?? null) : null,
     /** The session was paused before: time before `currentRunSince` counts too. */
@@ -63,7 +68,7 @@ export async function timerState(ctx: QueryCtx, auth: McpAuthContext, now: numbe
 export async function startTimer(ctx: MutationCtx, auth: McpAuthContext, taskRef: string): Promise<TimerResult> {
   const task = await requireTask(createRefResolver(ctx, auth), taskRef);
   await startTimerForAuth(ctx, auth, task._id);
-  const user = (await ctx.db.get(auth.userId))!;
+  const user = (await ctx.db.get(personIdOf(auth)))!;
   return {
     tool: "timer",
     action: "started",
@@ -79,7 +84,7 @@ export async function stopTimer(ctx: MutationCtx, auth: McpAuthContext, note: st
   }
   const stopped = await stopTimerForAuth(ctx, auth, { note });
   // The core refuses another org's task, so a task read here is this org's (or gone).
-  const task = await ctx.db.get(stopped.taskId);
+  const task = (await agentTaskCheck(ctx, auth)(stopped.taskId)) ? await ctx.db.get(stopped.taskId) : null;
   const taskRef = task ? { identifier: task.identifier ?? task._id, title: task.title } : undefined;
   if (stopped.discarded) {
     return { tool: "timer", action: "discarded", task: taskRef, discardReason: stopped.discardReason };

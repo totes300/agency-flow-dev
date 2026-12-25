@@ -1,5 +1,7 @@
 import { ConvexError } from "convex/values";
 import type { MutationCtx } from "../_generated/server";
+import { signsOfWrite } from "../agents/runs";
+import type { WakeResult } from "../agents/wake";
 import type { McpAuthContext } from "./mcpAuth";
 import type { RefResolver } from "./mcpRefs";
 import type { McpWriteResult, McpWriteTool } from "./mcpWriteResults";
@@ -9,12 +11,13 @@ import { IDEMPOTENCY_KEY_MAX_LENGTH, MARKDOWN_MAX_LENGTH, MCP_BATCH_MAX } from "
 import { sha256Hex } from "../../lib/mcp/sha256";
 import {
   isEmptyTiptapDoc,
-  markdownMentionEmails,
+  markdownMentions,
   markdownToTiptap,
   MarkdownTooDeepError,
   type MentionTarget,
   type TiptapDoc,
 } from "../../lib/mcp/markdown-tiptap";
+import { markMentions } from "../../lib/mention-marks";
 
 /**
  * Shared plumbing of the MCP write tools (docs/prd-mcp.md §6): the acting
@@ -99,8 +102,12 @@ export async function replayIdempotent<Tool extends McpWriteTool>(
   return row.result as Extract<McpWriteResult, { tool: Tool }>;
 }
 
-/** Records the first result for `key` (replacing an expired row the cleanup has not removed yet). */
-export async function recordIdempotent(
+/**
+ * The end of every MCP write. What it touched is a sign of life for the
+ * caller's runs there (agents/runs.ts), and with a `key` the result is recorded
+ * as the first one (replacing an expired row the cleanup has not removed yet).
+ */
+export async function recordWrite(
   ctx: MutationCtx,
   auth: McpAuthContext,
   tool: McpWriteTool,
@@ -109,6 +116,7 @@ export async function recordIdempotent(
   result: McpWriteResult,
   now: number,
 ): Promise<void> {
+  await signsOfWrite(ctx, auth.via ? auth : mcpActor(auth, undefined), result);
   if (key === undefined) return;
   const stale = await findKey(ctx, auth, key);
   if (stale) await ctx.db.delete(stale._id);
@@ -145,6 +153,12 @@ export async function runItem<T>(index: number, label: string | null, run: () =>
   }
 }
 
+/** The `notWoken` of a result item. Nobody asked for an agent that only wrote in the thread before. */
+export function notWoken({ skipped }: WakeResult): { notWoken?: { name: string; why: WakeResult["skipped"][number]["why"] }[] } {
+  const asked = skipped.filter((agent) => agent.reason !== "reply").map(({ name, why }) => ({ name, why }));
+  return asked.length > 0 ? { notWoken: asked } : {};
+}
+
 /**
  * Where the editor's uploaded images live: `<site>/image?id=…` (the upload
  * handler in tiptap-editor.tsx) or a storage URL of this deployment. Only
@@ -159,31 +173,40 @@ export function richTextOptions(): { imageSrcPrefixes: string[] } {
 
 /**
  * Markdown → the app's rich text (lib/mcp/markdown-tiptap.ts). Every
- * `@email` outside code must be a member of the org; it becomes the app's
+ * `@email` outside code must be a member of the org, and every `@agent:<id>` a
+ * coworker agent there: a name alone never mentions one. It becomes the app's
  * mention node, so the existing notification fan-out (createTask /
  * updateTask / createCommentForAuth) fires exactly as for a mention typed
- * in the app (D16). Null for blank text.
+ * in the app (D16). Null for blank text. The mentions are marked as not typed
+ * (lib/mention-marks.ts), except those `stored`, the text this replaces, has.
  */
-export async function markdownToRichText(resolver: RefResolver, markdown: string): Promise<TiptapDoc | null> {
+export async function markdownToRichText(resolver: RefResolver, markdown: string, stored?: unknown): Promise<TiptapDoc | null> {
   if (markdown.length > MARKDOWN_MAX_LENGTH) {
     throw new ConvexError(`Text is ${markdown.length} characters; at most ${MARKDOWN_MAX_LENGTH} are accepted.`);
   }
   try {
     const mentions = new Map<string, MentionTarget>();
-    for (const email of markdownMentionEmails(markdown)) {
-      const resolved = await resolver.resolve(email, "member");
-      if (!resolved.ok || resolved.resolved.type !== "member") {
+    for (const handle of markdownMentions(markdown)) {
+      const agentId = handle.startsWith("agent:") ? handle.slice("agent:".length) : null;
+      const resolved = await resolver.resolve(agentId ?? handle, "member");
+      const user = resolved.ok && resolved.resolved.type === "member" ? resolved.resolved.user : null;
+      if (agentId !== null && !user?.isAgent) {
         throw new ConvexError(
-          `@${email} is not a member of this workspace. Mention members by the email listed in fetch("workspace"), or write \\@ to keep the text as written. Admins can invite them with invite_members.`,
+          `@${handle} is not an agent of this workspace. fetch("workspace") lists agents with their ref; for an ending right after it write @<agent:id>ending, or \\@ to keep the text as written.`,
         );
       }
-      mentions.set(email, { id: resolved.resolved.user._id, label: resolved.resolved.user.name });
+      if (!user) {
+        throw new ConvexError(
+          `@${handle} is not a member of this workspace. Mention members by the email listed in fetch("workspace"); for an ending right after it write @<email>ending, or \\@ to keep the text as written. Admins can invite them with invite_members.`,
+        );
+      }
+      mentions.set(handle, { id: user._id, label: user.name });
     }
     const doc = markdownToTiptap(markdown, {
       ...richTextOptions(),
-      mention: (email) => mentions.get(email) ?? null,
+      mention: (handle) => mentions.get(handle) ?? null,
     });
-    return isEmptyTiptapDoc(doc) ? null : doc;
+    return isEmptyTiptapDoc(doc) ? null : markMentions(doc, stored);
   } catch (error) {
     if (error instanceof MarkdownTooDeepError) throw new ConvexError(error.message);
     throw error;

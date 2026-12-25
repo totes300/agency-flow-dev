@@ -29,14 +29,13 @@ const PICKER_LIMIT = 50
  * "Add tasks to today" (U8, prototype v4): search your tasks, pick several,
  * add them to your own day. Without a search it lists your open assigned
  * tasks (`pickerCandidates`), Suggested first — due soon, started, or carried
- * over — then everything else. With a search it searches titles and keeps
- * the tasks assigned to you. Rows click or Enter to select.
+ * over — then everything else. With a search it searches titles among the
+ * tasks assigned to you. Rows click or Enter to select.
  */
 export function TodayPicker({
   open,
   onOpenChange,
   today,
-  me,
   index,
   todayIds,
   carried,
@@ -45,7 +44,6 @@ export function TodayPicker({
   open: boolean
   onOpenChange: (open: boolean) => void
   today: string
-  me: Id<"users"> | null
   index: RefIndex
   todayIds: ReadonlySet<Id<"tasks">>
   carried: ReadonlyMap<Id<"tasks">, string>
@@ -64,14 +62,14 @@ export function TodayPicker({
   const candidates = useQuery(
     api.tasks.queries.pickerCandidates,
     isAuthenticated && open
-      ? { search: search || undefined, excludeIds: [...todayIds], limit: PICKER_LIMIT }
+      ? { search: search || undefined, includeSubtasks: true, assignedToMe: true, excludeIds: [...todayIds], limit: PICKER_LIMIT }
       : "skip",
   )
-  const groups = useMemo(() => {
-    // A title search covers what the caller can read; keep their own tasks.
-    const mine = (candidates ?? []).filter((t) => !search || (me !== null && t.assigneeIds.includes(me)))
-    return pickerGroups(mine, { today, todayIds, carriedIds: new Set(carried.keys()) })
-  }, [candidates, carried, me, search, today, todayIds])
+  const groups = useMemo(
+    () => pickerGroups(candidates ?? [], { today, todayIds, carriedIds: new Set(carried.keys()) }),
+    [candidates, carried, today, todayIds],
+  )
+  const titleById = useMemo(() => new Map((candidates ?? []).map((t) => [t._id, t.title])), [candidates])
 
   const close = (next: boolean) => {
     onOpenChange(next)
@@ -92,7 +90,9 @@ export function TodayPicker({
     const status = index.statusById.get(task.statusId)
     const project = task.projectId ? index.projectById.get(task.projectId) : undefined
     const clientId = task.clientId ?? project?.clientId
-    const client = clientId ? index.clientById.get(clientId) : undefined
+    // A sub-task names its parent instead of the client, when the parent is among the candidates.
+    const parentTitle = task.parentTaskId ? titleById.get(task.parentTaskId) : undefined
+    const place = parentTitle ?? (clientId ? index.clientById.get(clientId)?.name : undefined)
     const plannedOn = carried.get(task._id)
     const checked = selected.has(task._id)
     const overdue = !!task.dueDate && task.dueDate < today
@@ -102,10 +102,11 @@ export function TodayPicker({
         <PriorityIcon priority={task.priority} label={false} />
         {status ? <StatusIcon icon={status.icon} color={status.color} className="size-3.5" /> : null}
         <span className="min-w-0 flex-1 truncate">{task.title}</span>
+        {checked ? <span className="sr-only">Selected</span> : null}
         {plannedOn ? (
           <span className="shrink-0 text-xs text-muted-foreground">Planned {plannedOnLabel(plannedOn, today)}</span>
         ) : null}
-        {client ? <span className="w-28 shrink-0 truncate text-xs text-muted-foreground">{client.name}</span> : null}
+        {place ? <span className="w-28 shrink-0 truncate text-xs text-muted-foreground">{place}</span> : null}
         <span className={cn("w-14 shrink-0 text-right text-xs tabular-nums", overdue ? "text-destructive" : "text-muted-foreground")}>
           {task.dueDate ? formatDue(task.dueDate, today) : "—"}
         </span>
@@ -135,7 +136,7 @@ export function TodayPicker({
           ) : null}
         </CommandList>
         <div className="flex items-center gap-2 border-t px-3 py-2.5">
-          <span className="text-[13px] text-muted-foreground tabular-nums">
+          <span role="status" className="text-ui text-muted-foreground tabular-nums">
             {selected.size > 0 ? `${selected.size} selected` : "Click rows to select"}
           </span>
           <span className="flex-1" />

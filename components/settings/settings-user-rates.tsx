@@ -7,6 +7,7 @@ import type { Id } from "@/convex/_generated/dataModel"
 import type { Currency } from "@/convex/lib/constants"
 import { CURRENCIES } from "@/convex/lib/constants"
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table"
+import { SettingsSection } from "@/components/settings/settings-section"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -24,7 +25,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { UserAvatar } from "@/components/user-avatar"
 import { PlusIcon } from "lucide-react"
 import { toastError } from "@/lib/toast-helpers"
 import { RateBadge, NoRatesPlaceholder } from "@/components/rate-badge"
@@ -114,24 +115,16 @@ export function SettingsUserRates() {
   if (!members || !userRates) return null
 
   return (
-    <div className="flex flex-col gap-4">
-      <div>
-        <h2 className="text-base font-semibold">User Cost Rates</h2>
-        <p className="text-sm text-muted-foreground">
-          Set the internal hourly cost rate per team member per currency.
-        </p>
-        <p className="mt-1 text-sm text-muted-foreground">
-          New time entries use the member&apos;s default category; if none is
-          set, the task&apos;s category. The category decides the billable rate.
-        </p>
-      </div>
-
-      <Table>
+    <SettingsSection
+      title="User cost rates"
+      description={<>Set the internal hourly cost rate per team member per currency. New time entries use the member&apos;s default category; if none is set, the task&apos;s category. The category decides the billable rate.</>}
+    >
+      <Table variant="list">
         <TableHeader>
-          <TableRow className="hover:bg-transparent">
-            <TableHead>Team Member</TableHead>
+          <TableRow>
+            <TableHead>Team member</TableHead>
             <TableHead>Default category</TableHead>
-            <TableHead>Cost Rates</TableHead>
+            <TableHead>Cost rates</TableHead>
             <TableHead className="w-16" />
           </TableRow>
         </TableHeader>
@@ -142,12 +135,7 @@ export function SettingsUserRates() {
               <TableRow key={member._id} className="group">
                 <TableCell>
                   <div className="flex items-center gap-2.5">
-                    <Avatar className="size-7">
-                      <AvatarImage src={member.imageUrl} />
-                      <AvatarFallback className="text-xs">
-                        {member.name?.charAt(0) ?? "?"}
-                      </AvatarFallback>
-                    </Avatar>
+                    <UserAvatar name={member.name} imageUrl={member.imageUrl} />
                     <div className="flex flex-col">
                       <span className="text-sm font-medium">{member.name}</span>
                       {member.email && (
@@ -176,7 +164,9 @@ export function SettingsUserRates() {
                       >
                         <SelectTrigger
                           size="sm"
-                          className="w-[168px] border-transparent bg-transparent shadow-none hover:bg-muted/60 data-[state=open]:bg-muted/60"
+                          variant="ghost"
+                          className="w-42"
+                          aria-label={`Default category of ${member.name}`}
                         >
                           <SelectValue>
                             {current ? (
@@ -227,10 +217,10 @@ export function SettingsUserRates() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="h-7 text-xs opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+                    className="reveal group-hover:opacity-100"
                     onClick={() => handleOpenAdd(member._id, member.name)}
                   >
-                    <PlusIcon className="mr-1 size-3" />
+                    <PlusIcon />
                     Add
                   </Button>
                 </TableCell>
@@ -249,9 +239,9 @@ export function SettingsUserRates() {
           </DialogHeader>
           <div className="flex flex-col gap-3 py-2">
             <div className="flex flex-col gap-1.5">
-              <Label>Currency</Label>
+              <Label htmlFor="cost-rate-currency">Currency</Label>
               <Select value={editCurrency} onValueChange={(v) => setEditCurrency(v as Currency)}>
-                <SelectTrigger>
+                <SelectTrigger id="cost-rate-currency">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -262,8 +252,9 @@ export function SettingsUserRates() {
               </Select>
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label>Rate per hour</Label>
+              <Label htmlFor="cost-rate-amount">Rate per hour</Label>
               <Input
+                id="cost-rate-amount"
                 type="number"
                 min={0}
                 step="any"
@@ -287,6 +278,6 @@ export function SettingsUserRates() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </SettingsSection>
   )
 }

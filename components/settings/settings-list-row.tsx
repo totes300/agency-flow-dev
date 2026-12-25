@@ -7,8 +7,8 @@ import { GripVerticalIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { LIST_DRAG_SENSORS } from "@/components/task-view/task-table"
-import { ColorSwatchPicker } from "@/components/settings/color-swatch-picker"
-import type { StatusColorName } from "@/convex/lib/constants"
+import { ColorSwatchPicker } from "@/components/color-swatch-picker"
+import { STATUS_COLOR_NAMES, type StatusColorName } from "@/convex/lib/constants"
 import { cn } from "@/lib/utils"
 
 /**
@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils"
  * the inline create/edit row (colour, name, optional description).
  */
 
-const ROW_CLASS = "relative flex h-10 items-center border-b border-border/60 pl-6 pr-1 text-[13px]"
+const ROW_CLASS = "relative flex h-10 items-center rounded-lg pr-1 pl-6 text-ui"
 
 /** A dnd-kit sortable list; `onReorder(from, to)` fires on a drop that moved a row. */
 export function SortableSettingsList({
@@ -88,7 +88,7 @@ function SortableRow({
       className={cn(
         ROW_CLASS,
         muted && "text-muted-foreground",
-        isDragging && "z-[1] bg-background shadow-sm",
+        isDragging && "z-1 surface-float shadow-md",
         className,
       )}
     >
@@ -96,7 +96,7 @@ function SortableRow({
         ref={handleRef}
         type="button"
         aria-label={`Drag to reorder ${sortable.label}`}
-        className="absolute inset-y-0 left-0 flex w-6 cursor-grab items-center justify-center text-muted-foreground/40 outline-none hover:text-muted-foreground focus-visible:text-foreground active:cursor-grabbing"
+        className="absolute inset-y-0 left-0 flex w-6 cursor-grab items-center justify-center text-subtle-foreground hover:text-muted-foreground focus-visible:text-foreground active:cursor-grabbing focus-ring"
       >
         <GripVerticalIcon className="size-3.5" />
       </button>
@@ -160,8 +160,8 @@ export function InlineEditRow({
   }
 
   return (
-    <div className={cn(ROW_CLASS, "h-12 gap-2 bg-muted/30")}>
-      <ColorSwatchPicker value={color} onChange={setColor}>
+    <div className={cn(ROW_CLASS, "h-12 gap-2 bg-muted")}>
+      <ColorSwatchPicker value={color} onChange={setColor} colors={STATUS_COLOR_NAMES}>
         {renderPreview(color)}
       </ColorSwatchPicker>
       <Input
@@ -171,7 +171,8 @@ export function InlineEditRow({
         placeholder={namePlaceholder}
         aria-label="Name"
         autoFocus
-        className={cn("h-8 text-[13px] md:text-[13px]", withDescription ? "w-48 shrink-0" : "min-w-0 flex-1")}
+        inputSize="sm"
+        className={withDescription ? "w-48 shrink-0" : "min-w-0 flex-1"}
       />
       {withDescription ? (
         <Input
@@ -180,7 +181,8 @@ export function InlineEditRow({
           onKeyDown={onKeyDown}
           placeholder="Description (optional)"
           aria-label="Description"
-          className="h-8 min-w-0 flex-1 text-[13px] md:text-[13px]"
+          inputSize="sm"
+          className="min-w-0 flex-1"
         />
       ) : null}
       <div className="flex shrink-0 items-center gap-1">

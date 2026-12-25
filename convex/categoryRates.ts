@@ -1,9 +1,9 @@
 import { query, mutation, type QueryCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
-import { getAuthContext, requireAdmin, type AuthContext } from "./lib/auth";
+import { requireAdmin, type AuthContext } from "./lib/auth";
 import { currencyValidator } from "./lib/validators";
 
-/** The org's default billable rates per work category and currency (the Rates settings and MCP `fetch`). */
+/** The org's default billable rates per work category and currency; callers check for an admin first (the Rates settings and MCP `fetch`). */
 export async function listCategoryRatesForAuth(ctx: QueryCtx, auth: Pick<AuthContext, "orgId">) {
   return await ctx.db
     .query("categoryRates")
@@ -14,14 +14,14 @@ export async function listCategoryRatesForAuth(ctx: QueryCtx, auth: Pick<AuthCon
 export const list = query({
   args: {},
   handler: async (ctx) => {
-    return await listCategoryRatesForAuth(ctx, await getAuthContext(ctx));
+    return await listCategoryRatesForAuth(ctx, await requireAdmin(ctx));
   },
 });
 
 export const listForCategory = query({
   args: { workCategoryId: v.id("workCategories") },
   handler: async (ctx, args) => {
-    const { orgId } = await getAuthContext(ctx);
+    const { orgId } = await requireAdmin(ctx);
     return await ctx.db
       .query("categoryRates")
       .withIndex("by_orgId_workCategoryId_currency", (q) =>

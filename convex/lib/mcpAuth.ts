@@ -1,8 +1,11 @@
 import { ConvexError } from "convex/values";
 import type { ActionCtx, MutationCtx, QueryCtx } from "../_generated/server";
+import type { Doc, Id } from "../_generated/dataModel";
 import { internal } from "../_generated/api";
 import { findOrgMembership, oauthClientIdOf, type AuthContext } from "./auth";
-import { connectionStatus } from "./mcpConnections";
+import { connectionStatus, findConnection } from "./mcpConnections";
+
+export { asPerson, isOwnWriting, personIdOf } from "./auth";
 
 /**
  * Auth context for `convex/mcp/*`: the same shape as `getAuthContext` plus the
@@ -40,6 +43,32 @@ export const CONNECTION_UNKNOWN =
 export const CONNECTION_REVOKED =
   "Access for this app was revoked in Agency Flow (Connected apps). To use it again, choose Allow again there.";
 
+/** The connection is a coworker's, and an admin removed it or its person left. */
+export const AGENT_REMOVED =
+  "This coworker was removed in Agency Flow. An admin can add it again in Settings, Agents.";
+
+/**
+ * The coworker behind a connection of `person`. Its role is never above its
+ * person's, also in the moment before a changed role reached its own row.
+ */
+async function coworkerOf(
+  ctx: QueryCtx | MutationCtx,
+  agentId: Id<"coworkers">,
+  orgId: string,
+  person: Doc<"users">,
+  personRole: "admin" | "member",
+): Promise<Omit<AuthContext, "via">> {
+  const agent = await ctx.db.get(agentId);
+  const user = agent ? await ctx.db.get(agent.userId) : null;
+  if (!agent || !user || agent.orgId !== orgId || agent.worksFor !== person._id || agent.removedAt !== undefined || user.deletedAt) {
+    throw new ConvexError(AGENT_REMOVED);
+  }
+  const membership = await findOrgMembership(ctx, orgId, user.externalId);
+  if (!membership || membership.userId !== user._id) throw new ConvexError(AGENT_REMOVED);
+  const orgRole = personRole === "admin" ? membership.role : "member";
+  return { userId: user._id, orgId, orgRole, isAdmin: orgRole === "admin", user, agent: { id: agent._id, person } };
+}
+
 /**
  * The only MCP entry point (docs/prd-mcp.md §5.2). Every `convex/mcp/*`
  * function calls it first (I1) and takes no org, user or role arguments (I2).
@@ -64,6 +93,9 @@ export const CONNECTION_REVOKED =
  *    (`touch` included), so a holder of a valid OAuth token can call them
  *    directly, with the access the token's user has in that org. The
  *    controls are the token, steps 1–3 on every call, and Revoke.
+ * 5. When that connection is a coworker's (docs/agents-build.md), the answer is
+ *    the coworker: its user and role, with `agent.person` for whose things
+ *    "me" means. Everything above was still checked for the person.
  *
  * Queries cannot write, so Connected apps "last used" is not stamped here:
  * the /mcp route calls `mcp/connections:touch` (convex/lib/mcpConnections.ts).
@@ -110,12 +142,17 @@ export async function getMcpAuthContext(
     throw new ConvexError("You are not a member of this organization");
   }
 
-  const connection = await connectionStatus(ctx, orgId, user._id, clientId);
+  const row = await findConnection(ctx, orgId, user._id, clientId);
+  const connection = connectionStatus(row);
   if (connection === "revoked") {
     throw new ConvexError(CONNECTION_REVOKED);
   }
   if (connection === "missing" && !options.registering) {
     throw new ConvexError(CONNECTION_UNKNOWN);
+  }
+
+  if (row?.agentId) {
+    return { ...(await coworkerOf(ctx, row.agentId, orgId, user, membership.role)), clientId };
   }
 
   return {

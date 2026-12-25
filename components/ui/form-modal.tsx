@@ -23,46 +23,19 @@ const sizeClasses: Record<FormModalSize, string> = {
   "3xl": "sm:max-w-3xl",
 }
 
-/**
- * Props forwarded to the underlying `DialogContent`. Everything except
- * `className` (merged via `contentClassName`), `showCloseButton` (always
- * `false` inside a form modal — use a Cancel button in the footer instead),
- * and `children` is passthrough — callers typically reach for
- * `onEscapeKeyDown` / `onInteractOutside` to guard dismissal while saving.
- */
-type ForwardedContentProps = Omit<
-  React.ComponentProps<typeof DialogContent>,
-  "className" | "showCloseButton" | "children"
->
+type FormModalProps = React.ComponentProps<typeof Dialog> & { size?: FormModalSize }
 
-type FormModalProps = React.ComponentProps<typeof Dialog> & {
-  size?: FormModalSize
-  contentClassName?: string
-  innerClassName?: string
-  contentProps?: ForwardedContentProps
-}
-
-function FormModal({
-  size = "xl",
-  contentClassName,
-  innerClassName,
-  contentProps,
-  children,
-  ...props
-}: FormModalProps) {
+function FormModal({ size = "xl", children, ...props }: FormModalProps) {
   return (
     <Dialog {...props}>
       <DialogContent
+        // Cancel in the footer closes it.
         showCloseButton={false}
-        // The 85vh cap lives on the outer content; the inner uses `min-h-0`
-        // so `overflow-y-auto` resolves against the bounded grid cell.
-        className={cn("max-h-[85vh] gap-0 p-0", sizeClasses[size], contentClassName)}
-        {...contentProps}
+        // The 85vh cap lives on the outer content; its one row may shrink
+        // below its content, so the inner scrolls and the footer stays put.
+        className={cn("max-h-[85vh] grid-rows-[minmax(0,1fr)] gap-0 p-0", sizeClasses[size])}
       >
-        <div
-          data-slot="form-modal-inner"
-          className={cn("min-h-0 overflow-y-auto p-8", innerClassName)}
-        >
+        <div data-slot="form-modal-inner" className="min-h-0 overflow-y-auto rounded-xl p-6 pb-0">
           {children}
         </div>
       </DialogContent>
@@ -71,17 +44,11 @@ function FormModal({
 }
 
 type FormModalHeaderProps = React.ComponentProps<typeof DialogHeader> & {
-  align?: "center" | "start"
-  /**
-   * Optional element rendered before the title block (e.g. a back button on
-   * multi-step forms). When provided, the header switches to a row layout
-   * and `align` is ignored — the title stack sits to the right of `leading`.
-   */
+  /** Rendered before the title, e.g. the back button of a multi-step form. */
   leading?: React.ReactNode
 }
 
 function FormModalHeader({
-  align = "center",
   leading,
   className,
   children,
@@ -91,7 +58,7 @@ function FormModalHeader({
     return (
       <DialogHeader
         data-slot="form-modal-header"
-        className={cn("mb-8 flex-row items-center gap-3", className)}
+        className={cn("mb-6 flex-row items-start gap-2", className)}
         {...props}
       >
         {leading}
@@ -103,11 +70,7 @@ function FormModalHeader({
   return (
     <DialogHeader
       data-slot="form-modal-header"
-      className={cn(
-        "mb-8",
-        align === "center" && "items-center text-center",
-        className,
-      )}
+      className={cn("mb-6", className)}
       {...props}
     >
       {children}
@@ -115,17 +78,8 @@ function FormModalHeader({
   )
 }
 
-function FormModalTitle({
-  className,
-  ...props
-}: React.ComponentProps<typeof DialogTitle>) {
-  return (
-    <DialogTitle
-      data-slot="form-modal-title"
-      className={cn("text-2xl font-semibold", className)}
-      {...props}
-    />
-  )
+function FormModalTitle(props: React.ComponentProps<typeof DialogTitle>) {
+  return <DialogTitle data-slot="form-modal-title" {...props} />
 }
 
 function FormModalDescription({
@@ -149,24 +103,19 @@ function FormModalBody({
   return (
     <FieldGroup
       data-slot="form-modal-body"
-      className={cn("gap-6 sm:gap-7", className)}
+      className={cn("gap-6", className)}
       {...props}
     />
   )
 }
 
-function FormModalFooter({
-  align = "stack",
-  className,
-  ...props
-}: React.ComponentProps<"div"> & { align?: "stack" | "row" }) {
+/** Cancel, then the one primary action, always in view at the bottom right. */
+function FormModalFooter({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="form-modal-footer"
       className={cn(
-        "mt-8",
-        align === "stack" && "flex flex-col items-center gap-3",
-        align === "row" && "flex items-center justify-end gap-3",
+        "sticky bottom-0 z-10 -mx-6 mt-6 flex items-center justify-end gap-2 border-t bg-background px-6 py-4",
         className,
       )}
       {...props}

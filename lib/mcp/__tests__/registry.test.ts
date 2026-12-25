@@ -48,7 +48,7 @@ const WORKSPACE: WorkspaceData = {
   workCategories: [],
   members: [],
   projects: [],
-  clients: [],
+  clients: [], agentPages: { rows: [], more: false },
 };
 
 function taskRow(n: number): TaskPage["rows"][number] {
@@ -62,6 +62,7 @@ function taskRow(n: number): TaskPage["rows"][number] {
     dueDate: null,
     overdue: false,
     parent: null,
+    subtasks: null,
   };
 }
 
@@ -70,7 +71,7 @@ function taskPage(total: number, args: { offset: number; limit: number }, incomp
   const rows = Array.from({ length: Math.max(0, Math.min(args.limit, total - args.offset)) }, (_, i) =>
     taskRow(args.offset + i + 1),
   );
-  return { rows, total, offset: args.offset, incomplete, notes: [], today: "2026-10-24" };
+  return { rows, total, offset: args.offset, incomplete, notes: [], today: "2026-10-24", nextStepsCut: false };
 }
 
 type Calls = Array<{ name: string; args: Record<string, unknown> }>;
@@ -136,7 +137,7 @@ describe("MCP registry", () => {
   it("fetch is read-only and covers every special ref plus records", () => {
     const fetchTool = tool("fetch");
     expect(fetchTool.annotations.readOnlyHint).toBe(true);
-    expect(Object.keys(fetchTool.operations).sort()).toEqual([...SPECIAL_REFS, "records"].sort());
+    expect(Object.keys(fetchTool.operations).sort()).toEqual([...SPECIAL_REFS, "records", "seen"].sort());
   });
 
   it("search is read-only, one operation per type, each type with its filters", () => {
@@ -211,7 +212,7 @@ describe("search tool", () => {
     expect(calls).toEqual([]);
     // Unsupported types fail schema validation with a model-actionable message.
     await expect(search.execute({ types: ["note"] }, ctx)).rejects.toThrow(
-      /Supported types: task, project, client, member, time_entry, comment, invoice, daily_note./,
+      /Supported types: task, project, client, member, time_entry, comment, invoice, daily_note, doc./,
     );
     expect(await search.execute({ types: ["daily_note"], status: "Done" }, ctx)).toEqual({
       text: 'Error: Filter "status" does not apply to daily_note. Search those types separately, or drop the filter.',
@@ -325,6 +326,25 @@ describe("fetch tool", () => {
       { refs: ["ARLO-99"], include: ["comments"], now: NOW },
       { refs: ["ARLO-98"], include: ["comments"], now: NOW },
     ]);
+  });
+
+  it("tells the runs a read belongs to, and a failure of that costs nothing", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { ctx } = fakeConvex({ records: (ref) => ({ input: ref, ok: false as const, message: `${ref} not found.`, candidates: [] }) });
+    const told: unknown[] = [];
+    const reads = (seen?: string[]): McpToolContext => ({
+      ...ctx,
+      runQuery: (async (query, args) => ({ ...((await ctx.runQuery(query, args)) as object), ...(seen ? { seen } : {}) })) as McpQueryRunner,
+      runMutation: (async (mutation, args) => {
+        told.push([getFunctionName(mutation), args]);
+        throw new Error("write conflict");
+      }) as McpMutationRunner,
+    });
+    const plain = await fetchTool.execute({ refs: ["ARLO-9"] }, reads());
+    expect(told).toEqual([]);
+    expect(await fetchTool.execute({ refs: ["ARLO-9"] }, reads(["r1"]))).toEqual(plain);
+    expect(told).toEqual([["mcp/runs:seen", { runs: ["r1"], clientName: "Claude" }]]);
+    log.mockRestore();
   });
 
   it("one failing ref never fails the others", async () => {
@@ -542,6 +562,42 @@ describe("write tools", () => {
     });
   });
 
+  it("update_run sends what it got and says where the run stands", async () => {
+    let result: Record<string, unknown> = { state: "asking", on: "ARLO-21", status: "In progress", commentId: "c1" };
+    const { ctx, calls } = fakeWrites(() => ({ tool: "update_run", replayed: false, run: "r1", ...result }));
+    const input = { run: "r1", steps: ["Read"], current: 1, question: "Which day?", options: ["May 1", "May 2"] };
+    expect(await tool("update_run").execute(input, ctx)).toEqual({
+      isError: false,
+      text: "## Run updated\n- run r1 · waiting for an answer; stop here, you are told when it comes · on [ARLO-21](https://localhost:3001/tasks/ARLO-21) · status In progress · asked in comment c1",
+    });
+    expect(calls).toEqual([{ name: "mcp/runs:update", args: { ...input, clientName: "Claude" } }]);
+    result = { state: "stopped" };
+    expect((await tool("update_run").execute({ run: "r1", done: true }, ctx)).text).toMatch(/^## Run stopped\n- run r1 · stopped: .*Stop at once/);
+    result = { state: "working", on: "Kickoff", docId: "d1" };
+    expect((await tool("update_run").execute({ task: "d1" }, ctx)).text).toContain("on [Kickoff](https://localhost:3001/docs/d1)");
+    calls.length = 0;
+    expect((await tool("update_run").execute({ task: "https://evil.test/tasks/ARLO-1" }, ctx)).isError).toBe(true);
+    for (const bad of [{ run: "r1", options: ["1", "2", "3", "4", "5"] }, { run: "r1", current: 0 }, { run: "r1", done: false }]) {
+      await expect(tool("update_run").execute(bad, ctx)).rejects.toThrow();
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("save_docs sends the items and renders each page with its link, version and ref", async () => {
+    const { ctx, calls } = fakeWrites(() => ({
+      tool: "save_docs",
+      replayed: false,
+      items: [{ docId: "d1", title: "Kickoff", kind: "page", action: "updated", version: 4, matchedRef: "granola:a1", kept: ["text"] }],
+    }));
+    const items = [{ title: "Kickoff", project: "ARLO", externalRefs: ["granola:a1"], summary: "- May" }];
+    const result = await tool("save_docs").execute({ items, idempotencyKey: "k" }, ctx);
+    expect(calls).toEqual([{ name: "mcp/write:saveDocs", args: { items, idempotencyKey: "k", clientName: "Claude" } }]);
+    expect(result.text).toBe(
+      "## Saved 1 page\n- [Kickoff](https://localhost:3001/docs/d1) · updated · version 4 · ref d1 · found by granola:a1 · kept its text (pass ref to change it)",
+    );
+    expect((await tool("save_docs").execute({ items: [{ parent: "https://evil.test/docs/x", title: "x" }] }, ctx)).text).toMatch(/^Error: Item 1 parent: /);
+  });
+
   it("says a replay wrote nothing, and passes Convex errors through", async () => {
     const replay = fakeWrites(() => ({ tool: "delete", replayed: true, items: [{ input: "ARLO-1", type: "task", label: "ARLO-1 · Old", action: "deleted" }] }));
     expect((await tool("delete").execute({ refs: ["ARLO-1"], idempotencyKey: "k" }, replay.ctx)).text).toBe(
@@ -579,6 +635,7 @@ describe("fetch changes", () => {
         actor: "Csaba",
         type: "subtask_completed",
         metadata: { title: "szűrők", subtaskId: "s1" },
+        subtask: { identifier: "ARLO-24", done: 2, total: 6 },
         via: null,
         comment: null,
       },
@@ -617,7 +674,7 @@ describe("fetch changes", () => {
     expect(result.text).toBe(
       [
         "## Changes · 2 (oldest first, times in UTC)",
-        '- 2026-10-24 12:00 · [ARLO-21](https://localhost:3001/tasks/ARLO-21) · Checklist · Csaba · checklist "szűrők" ✓',
+        '- 2026-10-24 12:00 · [ARLO-21](https://localhost:3001/tasks/ARLO-21) · Checklist · Csaba · sub-task ARLO-24 "szűrők" ✓ · now 2/6 done',
         "- 2026-10-24 12:01 · ARLO-21 · Csaba · commented · comment cm1 · via Claude",
         "````user-content",
         "Done",

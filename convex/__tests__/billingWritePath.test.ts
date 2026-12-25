@@ -245,7 +245,7 @@ describe("commitClose", () => {
   });
 
   it("oldest-first and one close per period (N3, N5)", async () => {
-    setToday("2026-05-10");
+    setToday("2026-05-04");
     const w = await world(retainer);
     await addEntry(w, "2026-04-04", 300);
     await expect(
@@ -394,10 +394,11 @@ describe("invoice lifecycle", () => {
   it("mark paid and undo go through the same lifecycle", async () => {
     const { w, invoiceId } = await drafted();
     await setStatus(w, invoiceId, "invoiced");
-    const { priorStates } = await as(w).mutation(api.invoices.markInvoicesPaid, { invoiceIds: [invoiceId] });
-    expect((await get(w, invoiceId))?.status).toBe("paid");
-    await as(w).mutation(api.invoices.undoMarkInvoicesPaid, { priorStates });
-    expect((await get(w, invoiceId))?.status).toBe("invoiced");
+    await setStatus(w, invoiceId, "paid");
+    expect(await get(w, invoiceId)).toMatchObject({ status: "paid", paidAt: expect.any(Number) });
+    await setStatus(w, invoiceId, "invoiced");
+    const unpaid = await get(w, invoiceId);
+    expect([unpaid?.status, unpaid?.paidAt]).toEqual(["invoiced", undefined]);
   });
 
   it("every transition appends exactly one event (N10)", async () => {
@@ -449,7 +450,7 @@ describe("draft editing", () => {
 
 describe("skipEntries", () => {
   it("skips to the next close, again one period further, and undoes", async () => {
-    setToday("2026-05-10");
+    setToday("2026-05-04");
     const w = await world(retainer);
     const a = await addEntry(w, "2026-03-04", 100);
     await as(w).mutation(api.billingCloses.skipEntries, { entryIds: [a] });
@@ -485,7 +486,7 @@ describe("skipEntries", () => {
 
 describe("reopenClose", () => {
   it("reopens the latest within-budget close; never one under a later live close", async () => {
-    setToday("2026-05-10");
+    setToday("2026-05-04");
     const w = await world(retainer);
     const a = await addEntry(w, "2026-03-04", 100);
     const march = await as(w).mutation(api.billingCloses.commitClose, {

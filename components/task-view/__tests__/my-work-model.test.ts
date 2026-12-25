@@ -28,7 +28,7 @@ const refs: WorkspaceRefs = {
   labels: [],
   projects: [],
   clients: [],
-  members: [{ _id: id("u1"), name: "Ádám Tóth", email: null, imageUrl: null, role: "admin" }],
+  members: [{ _id: id("u1"), name: "Ádám Tóth", email: null, imageUrl: null, role: "admin", isAgent: false }],
   workCategories: [],
 }
 const index = indexRefs(refs)
@@ -139,10 +139,27 @@ describe("my work board — columns", () => {
     expect(done.header.kind === "status" && done.header.status._id).toBe("sDone")
   })
 
-  it("leaves out canceled, closed plans and sub-tasks", () => {
+  it("a parent's card stands for its sub-tasks, but never hides open work", () => {
+    const sub = dto({ _id: "sub", statusId: id("sProg"), statusCategory: "started", parentTaskId: id("parent") })
+    const planned = dto({ _id: "plannedSub", parentTaskId: id("parent") })
+    const alone = buildMyWorkBoard({ listRows: rows(sub), todayRows: rows(planned), statuses, today: TODAY })
+    expect(alone.columns.map(ids)).toEqual([["sub"], ["plannedSub"], []])
+
+    // An open parent stands for its steps, finished ones too; a step planned for today stays in the plan.
+    const finished = dto({ _id: "doneSub", statusId: id("sDone"), statusCategory: "completed", completedAt: at(TODAY), parentTaskId: id("parent") })
+    const open = dto({ _id: "parent", statusId: id("sProg"), statusCategory: "started" })
+    const underOpen = buildMyWorkBoard({ listRows: rows(sub, finished, open), todayRows: rows(planned), statuses, today: TODAY })
+    expect(underOpen.columns.map(ids)).toEqual([["parent"], ["plannedSub"], []])
+
+    // A parent closed with open steps: they are still to do.
+    const done = dto({ _id: "parent", statusId: id("sDone"), statusCategory: "completed", completedAt: at(TODAY) })
+    const underDone = buildMyWorkBoard({ listRows: rows(sub, finished, done), todayRows: rows(planned), statuses, today: TODAY })
+    expect(underDone.columns.map(ids)).toEqual([["sub"], ["plannedSub"], ["parent"]])
+  })
+
+  it("leaves out canceled and closed plans", () => {
     const listRows = rows(
       dto({ _id: "canceled", statusId: id("sCanceled"), statusCategory: "canceled", completedAt: at(TODAY) }),
-      dto({ _id: "sub", statusId: id("sProg"), statusCategory: "started", parentTaskId: id("parent") }),
     )
     const todayRows = rows(dto({ _id: "closedPlan", statusId: id("sDone"), statusCategory: "completed", completedAt: at(TODAY) }))
     const board = buildMyWorkBoard({ listRows, todayRows, statuses, today: TODAY })

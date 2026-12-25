@@ -1,7 +1,7 @@
 import { v, ConvexError, type ObjectType } from "convex/values";
 import { query, mutation, type MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
-import { getAuthContext, type AuthContext } from "./lib/auth";
+import { getAuthContext, personIdOf, type AuthContext } from "./lib/auth";
 import { validateUpsertArgs } from "./lib/dailyNotesHelpers";
 
 // ─── get ─────────────────────────────────────────────────────────────────────
@@ -52,16 +52,16 @@ export async function upsertDailyNoteForAuth(
   { userId, date, content }: UpsertDailyNoteInput,
 ): Promise<Id<"dailyNotes">> {
   // Members can only write their own notes
-  if (!auth.isAdmin && auth.userId !== userId) {
+  if (!auth.isAdmin && personIdOf(auth) !== userId) {
     throw new ConvexError("You can only edit your own daily notes");
   }
 
   // Cross-tenant guard: verify target user belongs to this org
   const targetUser = await ctx.db.get(userId);
-  if (!targetUser) {
+  if (!targetUser || targetUser.isAgent) {
     throw new ConvexError("User not found");
   }
-  if (auth.userId !== userId) {
+  if (personIdOf(auth) !== userId) {
     // Admin writing for another user — verify they're in the same org
     const membership = await ctx.db
       .query("orgMembers")

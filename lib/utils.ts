@@ -1,9 +1,12 @@
 import { clsx, type ClassValue } from "clsx"
-import { twMerge } from "tailwind-merge"
+import { extendTailwindMerge } from "tailwind-merge"
+
+/** `text-ui` is our own size token (app/globals.css); without this tailwind-merge
+ *  takes it for a text colour and drops it next to `text-muted-foreground`. */
+const twMerge = extendTailwindMerge({
+  extend: { theme: { text: ["ui"] } },
+})
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
-
-export const NUMBER_INPUT_CLASS =
-  "pr-8 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"

@@ -19,6 +19,7 @@ import {
   SEARCH_CAP,
   clampClosedLimit,
   loadAssignedTo,
+  loadParentRefs,
   loadPerUser,
   loadProjectTasks,
   loadSubtasksOf,
@@ -46,7 +47,8 @@ const todayArg = v.optional(v.string()); // YYYY-MM-DD in the org timezone (clie
  * (a saved view or the URL's unsaved state). The spec's filters are the
  * view's scope and are applied here; grouping, ordering and facets run
  * client-side over `rows`. Closed rows come newest-closed first, capped at
- * `closedLimit` (default 200; "Load more" raises it).
+ * `closedLimit` (default 200; "Load more" raises it). `parents` are the
+ * parents of listed sub-tasks that are not in `rows` themselves.
  */
 export const listView = query({
   args: {
@@ -98,6 +100,7 @@ export const listView = query({
               showSubtasks,
             })),
             hasMoreClosed: false,
+            ownEdges: undefined,
           }
         : await loadView(ctx, auth, {
             filters: spec.filters,
@@ -121,6 +124,7 @@ export const listView = query({
           );
     return {
       rows: tasks.map(toRowDTO),
+      parents: await loadParentRefs(ctx, auth, tasks, loaded.ownEdges),
       truncated: loaded.truncated,
       hasMoreClosed: loaded.hasMoreClosed,
       perUser,
@@ -216,7 +220,8 @@ function compareSortKeys(a: Doc<"tasks">, b: Doc<"tasks">): number {
  * parent pickers). With `search`: full-text search (title + description), access-filtered. Without:
  * the project's tasks when `projectId` is given, else the caller's assigned
  * tasks. Open tasks only unless `includeClosed`; top-level only unless
- * `includeSubtasks`.
+ * `includeSubtasks`. `assignedToMe` leaves out what the caller only reaches as
+ * an admin or through a parent, before the limit is applied.
  */
 export const pickerCandidates = query({
   args: {
@@ -224,6 +229,7 @@ export const pickerCandidates = query({
     projectId: v.optional(v.id("projects")),
     includeClosed: v.optional(v.boolean()),
     includeSubtasks: v.optional(v.boolean()),
+    assignedToMe: v.optional(v.boolean()),
     excludeIds: v.optional(v.array(v.id("tasks"))),
     limit: v.optional(v.number()),
   },
@@ -251,7 +257,7 @@ export const pickerCandidates = query({
       // A member's candidates are their own edges (filtered by project below),
       // plus the sub-tasks of their assigned parents (§11.5).
       candidates = (await loadAssignedTo(ctx, auth.orgId, auth.userId)).tasks;
-      if (args.includeSubtasks) {
+      if (args.includeSubtasks && !args.assignedToMe) {
         candidates = [...candidates, ...(await loadViaParentSubtasks(ctx, auth.orgId, candidates)).tasks];
       }
     }
@@ -261,6 +267,7 @@ export const pickerCandidates = query({
         !t.archivedAt &&
         !excluded.has(t._id) &&
         (args.includeSubtasks || !t.parentTaskId) &&
+        (!args.assignedToMe || t.assigneeIds.includes(auth.userId)) &&
         (args.projectId === undefined || t.projectId === args.projectId) &&
         (args.includeClosed || !t.statusCategory || !isClosedCategory(t.statusCategory)),
     );

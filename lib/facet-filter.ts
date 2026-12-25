@@ -1,6 +1,6 @@
 /**
  * Generic Notion-style faceted filters (`feedback_notion_filter_pattern`) for
- * lists that are not task rows (the projects directory). Pure. The same rules
+ * lists that are not task rows (projects, time entries). Pure. The same rules
  * as the task view's `filter-model.ts`: a property's value list comes from
  * the items passing every OTHER active filter, with match counts; values with
  * no match are hidden unless selected. Values within one property are OR'd,
@@ -14,6 +14,8 @@ export type FacetField<T, F extends string> = {
   valueOf: (item: T) => string
   /** Display name of the item's value. */
   labelOf: (item: T) => string
+  /** Names for selected values no loaded item has (a filtered URL on another date range). */
+  names?: ReadonlyMap<string, string>
   /** Fixed value order (e.g. billing types); otherwise values sort by label. */
   order?: readonly string[]
 }
@@ -44,6 +46,16 @@ function passes<T, F extends string>(
     if (values.length > 0 && !values.includes(field.valueOf(item))) return false
   }
   return true
+}
+
+/** The display name of one value of `field`. */
+export function facetValueLabel<T, F extends string>(
+  items: readonly T[],
+  field: FacetField<T, F>,
+  key: string,
+): string {
+  const source = items.find((item) => field.valueOf(item) === key)
+  return source ? field.labelOf(source) : (field.names?.get(key) ?? key)
 }
 
 /** Items passing every active filter. */
@@ -79,8 +91,7 @@ export function deriveFacetOptions<T, F extends string>(
   }
   for (const key of selected) {
     if (options.has(key)) continue
-    const source = items.find((item) => field.valueOf(item) === key)
-    options.set(key, { key, label: source ? field.labelOf(source) : key, count: 0, selected: true })
+    options.set(key, { key, label: facetValueLabel(items, field, key), count: 0, selected: true })
   }
   const result = [...options.values()]
   const order = field.order

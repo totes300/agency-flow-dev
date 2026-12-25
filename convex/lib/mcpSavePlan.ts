@@ -1,11 +1,12 @@
 import { ConvexError } from "convex/values";
 import type { MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { McpAuthContext } from "./mcpAuth";
+import { personIdOf, type McpAuthContext } from "./mcpAuth";
 import { createRefResolver, type RefResolver } from "./mcpRefs";
 import { runItem } from "./mcpWrites";
 import { requireMember, requireTask } from "./mcpSaveTasks";
 import type { SavePlanResult } from "./mcpWriteResults";
+import { agentTaskCheck } from "../tasks/access";
 import { createSegmentForAuth, updateSegmentForAuth, type UpdateSegmentInput } from "../planner";
 
 /**
@@ -46,12 +47,13 @@ export type SavePlanItem = {
 
 type Row = SavePlanResult["items"][number];
 
-async function row(ctx: MutationCtx, segment: Doc<"planSegments">, action: Row["action"]): Promise<Row> {
+async function row(ctx: MutationCtx, auth: McpAuthContext, segment: Doc<"planSegments">, action: Row["action"]): Promise<Row> {
+  const mayOpen = await agentTaskCheck(ctx, auth)(segment.taskId);
   const task = await ctx.db.get(segment.taskId);
   const member = await ctx.db.get(segment.userId);
   return {
     segmentId: segment._id,
-    task: { identifier: task?.identifier ?? segment.taskId, title: task?.title ?? "Deleted task" },
+    task: mayOpen ? { identifier: task?.identifier ?? segment.taskId, title: task?.title ?? "Deleted task" } : null,
     member: { id: segment.userId, name: member?.name ?? "Former member" },
     startDate: segment.startDate,
     endDate: segment.endDate,
@@ -79,9 +81,9 @@ async function editItem(
   }
   if (item.startDate !== undefined && item.startDate !== segment.startDate) update.startDate = item.startDate;
   if (item.endDate !== undefined && item.endDate !== segment.endDate) update.endDate = item.endDate;
-  if (Object.keys(update).length === 1) return await row(ctx, segment, "unchanged");
+  if (Object.keys(update).length === 1) return await row(ctx, auth, segment, "unchanged");
   await updateSegmentForAuth(ctx, auth, update);
-  return await row(ctx, (await ctx.db.get(segment._id))!, "updated");
+  return await row(ctx, auth, (await ctx.db.get(segment._id))!, "updated");
 }
 
 async function createItem(ctx: MutationCtx, auth: McpAuthContext, resolver: RefResolver, item: SavePlanItem): Promise<Row> {
@@ -89,14 +91,14 @@ async function createItem(ctx: MutationCtx, auth: McpAuthContext, resolver: RefR
     throw new ConvexError("task and startDate are required to schedule a bar (or pass ref to change one).");
   }
   const task = await requireTask(resolver, item.task);
-  const userId = item.member !== undefined ? await requireMember(resolver, item.member) : auth.userId;
+  const userId = item.member !== undefined ? await requireMember(resolver, item.member) : personIdOf(auth);
   const segmentId = await createSegmentForAuth(ctx, auth, {
     taskId: task._id,
     userId,
     startDate: item.startDate,
     endDate: item.endDate ?? item.startDate,
   });
-  return await row(ctx, (await ctx.db.get(segmentId))!, "created");
+  return await row(ctx, auth, (await ctx.db.get(segmentId))!, "created");
 }
 
 /** Runs every item in order; the first failing item aborts the whole call (I5). */

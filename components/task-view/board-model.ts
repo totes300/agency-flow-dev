@@ -1,6 +1,7 @@
 import type { Id } from "@/convex/_generated/dataModel"
 import { NONE_FILTER_VALUE, type TaskPriority } from "@/convex/tasks/model"
 import type { GroupBy } from "@/components/task-view/view-state"
+import type { IsAgent } from "@/components/tasks/assignees"
 import type { TaskRowDTO } from "@/components/task-view/row-model"
 
 /**
@@ -37,6 +38,17 @@ function swap<T extends string>(current: readonly T[], from: string, to: string)
 }
 
 /**
+ * The same for assignees, except that an agent helps a person and never
+ * replaces one: from a person's column (or "none") to an agent's, the agent
+ * joins and nobody leaves. Null when everyone on the task stays the same.
+ */
+function moveAssignee(current: readonly Id<"users">[], from: string, to: string, isAgent: IsAgent): Id<"users">[] | null {
+  const joins = isAgent(to as Id<"users">) && !isAgent(from as Id<"users">)
+  const next = swap(current, joins ? to : from, to)
+  return next.length === current.length && next.every((id) => current.includes(id)) ? null : next
+}
+
+/**
  * The change a drop from column `fromKey` to `toKey` means, or null when
  * nothing changes. Multi-value properties (assignees, labels) swap the
  * source column's value for the target's and keep the others.
@@ -46,6 +58,7 @@ export function boardMoveFor(
   task: TaskRowDTO,
   fromKey: string,
   toKey: string,
+  isAgent: IsAgent = () => false,
 ): BoardMove | null {
   if (fromKey === toKey) return null
   switch (groupBy) {
@@ -55,8 +68,10 @@ export function boardMoveFor(
       const priority = Number(toKey) as TaskPriority
       return task.priority === priority ? null : { kind: "priority", priority }
     }
-    case "assignee":
-      return { kind: "assignees", assigneeIds: swap(task.assigneeIds, fromKey, toKey) }
+    case "assignee": {
+      const assigneeIds = moveAssignee(task.assigneeIds, fromKey, toKey, isAgent)
+      return assigneeIds && { kind: "assignees", assigneeIds }
+    }
     case "label":
       return { kind: "labels", labelIds: swap(task.labelIds, fromKey, toKey) }
     case "project":

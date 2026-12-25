@@ -300,53 +300,49 @@ describe("report rendering", () => {
 
     const queue: CloseQueueReport = {
       today: "2026-07-10",
-      needsActionCount: 2,
-      pastDueCount: 1,
-      tiles: {
-        unbilled: { byCurrency: [{ currency: "EUR", minor: 8250 }, { currency: "USD", minor: 16000 }], readyCount: 1, draftCount: 1 },
-        outstanding: { byCurrency: [{ currency: "USD", minor: 50000 }], pastDueCount: 1, invoicedCount: 0 },
-        paidThisMonth: { byCurrency: [], count: 0 },
-        monthsToClose: { count: 1, waitingCount: 1 },
+      totals: {
+        unbilled: [{ currency: "EUR", minor: 8250 }, { currency: "USD", minor: 16000 }],
+        readyNow: [{ currency: "EUR", minor: 8250 }],
+        missingRateCount: 1,
+        drafts: [], draftCount: 0,
+        unpaid: [{ currency: "USD", minor: 50000 }], unpaidCount: 1, pastDueCount: 1,
       },
       rows: [
         {
-          group: "ready_to_invoice", projectId: "p1" as Id<"projects">, projectCode: "RETA", projectName: "Care", clientName: "Arlow",
-          billingType: "retainer", currency: "EUR",
-          period: { key: "2026-06", label: "June 2026", state: "Ready to invoice", usageMinutes: 655, includedMinutes: 600, overageMinutes: 55 },
-          invoice: null, amountMinor: 8250, action: { label: "Review & invoice", blockedReason: null },
-        },
-        {
-          group: "ready_to_close", projectId: "p1" as Id<"projects">, projectCode: "RETA", projectName: "Care", clientName: "Arlow",
-          billingType: "retainer", currency: "EUR",
-          period: { key: "2026-07", label: "July 2026", state: "Ready to close", usageMinutes: 0, includedMinutes: 600, overageMinutes: 0 },
-          invoice: null, amountMinor: 0, action: { label: "Review & close", blockedReason: "Close June 2026 first" },
-        },
-        {
           group: "past_due", projectId: "p2" as Id<"projects">, projectCode: "BOLT", projectName: "Bolt", clientName: "Bolt Inc",
-          billingType: "t_and_m", currency: "USD",
-          period: { key: "2026-05", label: "May 2026", state: "Past due", usageMinutes: 300, includedMinutes: null, overageMinutes: 0 },
-          invoice: { id: "i1" as Id<"invoices">, number: "INV-004", status: "past_due", issueDate: "2026-06-01", dueDate: "2026-06-30", daysOverdue: 10 },
-          amountMinor: 50000, action: { label: "Mark as paid", blockedReason: null },
+          typeLabel: "Time & materials", currency: "USD", period: { key: "2026-05", label: "May 2026" }, waitingCount: 0,
+          usedMinutes: 300, includedMinutes: null, amountMinor: 50000,
+          invoice: { id: "i1" as Id<"invoices">, number: "INV-004", dueDate: "2026-06-30", daysOverdue: 10 }, action: "Mark as paid",
+        },
+        {
+          group: "ready_to_invoice", projectId: "p1" as Id<"projects">, projectCode: "RETA", projectName: "Care", clientName: "Arlow",
+          typeLabel: "Monthly retainer", currency: "EUR", period: { key: "2026-05", label: "May 2026" }, waitingCount: 1,
+          usedMinutes: 655, includedMinutes: 600, amountMinor: 8250, invoice: null, action: "Review",
+        },
+      ],
+      retainers: [
+        {
+          projectId: "p1" as Id<"projects">, projectCode: "RETA", projectName: "Care", clientName: "Arlow", billingType: "retainer", typeLabel: "Monthly retainer",
+          periodLabel: "Jul 2026", periodEnd: "2026-07-31", usedMinutes: 630, includedMinutes: 600,
         },
       ],
     };
     const queueText = renderCloseQueue(queue, ctx)[0].text;
-    expect(queueText).toContain("## Billing hub · Needs action · 2 periods need action · 1 past due");
-    expect(queueText).toContain("- Unbilled: €82.50 · $160.00 (1 ready · 1 draft)");
-    expect(queueText).toContain("- Months to close: 1 (1 waiting on an earlier month)");
+    expect(queueText).toContain("## Billing hub · To do · 2");
+    expect(queueText).toContain("- Unbilled: €82.50 · $160.00 (€82.50 ready now; retainer fees not included) · 1 without a rate not included");
+    expect(queueText).toContain("- Unpaid invoices: $500.00 (1, 1 past due)");
     expect(queueText).toContain("- Today: Friday 2026-07-10 (org timezone).");
     // Projects are named and linked once (first appearance, in the groups' order); rows carry the code.
     expect(queueText).toContain(
-      `### Projects\n- RETA · Care · client: Arlow · ${ORIGIN}/projects/p1\n- BOLT · Bolt · client: Bolt Inc · ${ORIGIN}/projects/p2\n\n### Ready to invoice · 1`,
+      `### Projects\n- BOLT · Bolt · client: Bolt Inc · ${ORIGIN}/projects/p2\n- RETA · Care · client: Arlow · ${ORIGIN}/projects/p1\n\n### Past due · 1`,
     );
     expect(queueText.match(/\/projects\/p1/g)).toHaveLength(1);
     expect(queueText).toContain(
-      `| June 2026 | RETA | Arlow | retainer | 10h 55m / 10h | €82.50 |  | Review & invoice | [workspace](${ORIGIN}/billing/close/p1/2026-06) |`,
+      `| May 2026 (+1 period) | RETA | Arlow | Monthly retainer | 10h 55m / 10h | €82.50 |  | Review | [review](${ORIGIN}/billing/close/p1/2026-05) |`,
     );
-    expect(queueText).toContain("| July 2026 | RETA | Arlow | retainer |");
-    expect(queueText).toContain("Review & close (blocked: Close June 2026 first)");
-    expect(queueText).toContain(`| INV-004 · due 2026-06-30 · 10 days overdue | Mark as paid | [invoice](${ORIGIN}/invoices/INV-004) |`);
-    expect(queueText).not.toContain("### Needs rate");
+    expect(queueText).toContain(`| INV-004 · due 2026-06-30 · 10 days late | Mark as paid | [invoice](${ORIGIN}/invoices/INV-004) |`);
+    expect(queueText).toContain("| RETA | Arlow | Monthly retainer | Jul 2026 | 2026-07-31 | 10h 30m / 10h | 30m over |");
+    expect(queueText).not.toContain("### Missing rate");
 
     const metrics = renderInvoiceMetrics(
       { buckets: [{ bucket: "outstanding", count: 2, totals: [{ currency: "EUR", total: 10 }, { currency: "USD", total: 5 }] }] },

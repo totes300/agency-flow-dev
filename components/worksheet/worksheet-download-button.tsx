@@ -12,8 +12,9 @@
  */
 
 import { useState } from "react"
-import { FileSpreadsheetIcon, Loader2Icon } from "lucide-react"
+import { FileSpreadsheetIcon, } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import { downloadCsv } from "@/lib/download"
 import {
   runExportWithToast,
@@ -62,9 +63,9 @@ export function WorksheetDownloadButton({
       onClick={() => void handleClick()}
     >
       {pending ? (
-        <Loader2Icon data-icon="inline-start" className="size-3.5 animate-spin" />
+        <Spinner data-icon="inline-start" />
       ) : (
-        <FileSpreadsheetIcon data-icon="inline-start" className="size-3.5" />
+        <FileSpreadsheetIcon data-icon="inline-start" />
       )}
       {pending ? "Generating…" : label}
     </Button>

@@ -1,7 +1,7 @@
 import type { Id } from "@/convex/_generated/dataModel"
 import { ME_FILTER_VALUE, SYSTEM_VIEWS, type TaskCategory, type TaskViewSpec } from "@/convex/tasks/model"
 import { addDaysToDateString } from "@/convex/lib/todayPlan"
-import { formatDateToYMD } from "@/lib/format"
+import { formatWeekday, formatDateToYMD } from "@/lib/format"
 import { sortRows, type StatusRef, type TaskGroup, type TaskRowModel } from "@/components/task-view/row-model"
 
 /**
@@ -17,6 +17,10 @@ import { sortRows, type StatusRef, type TaskGroup, type TaskRowModel } from "@/c
  *   Done this week — the caller's tasks completed (category `completed`, by
  *                 `completedAt`, §11.3: canceled does not count) since Monday,
  *                 newest first, with a day divider per completion day.
+ *
+ * A sub-task gets no card of its own while its parent's card stands for it.
+ * Two cases keep theirs, or open work would vanish from the board: a sub-task
+ * planned for today, and an open one whose parent is already done.
  *
  * Rows come from `listView` with `MY_WORK_SPEC` (assigned to me, started +
  * completed; closed rows newest-closed first, capped like every view) plus the
@@ -55,14 +59,11 @@ export function weekStartOf(ymd: string): string {
   return addDaysToDateString(ymd, dow === 0 ? -6 : 1 - dow)
 }
 
-const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: "UTC" })
-
 /** "Today", "Yesterday" or the weekday — the Done column's day dividers. */
 export function doneDayLabel(day: string, today: string): string {
   if (day === today) return "Today"
   if (day === addDaysToDateString(today, -1)) return "Yesterday"
-  const [y, m, d] = day.split("-").map(Number)
-  return WEEKDAY.format(new Date(Date.UTC(y, m - 1, d)))
+  return formatWeekday(day)
 }
 
 /** The calendar day (client clock) a task was completed on. */
@@ -94,13 +95,26 @@ export function buildMyWorkBoard({
 }): MyWorkBoardModel {
   const started = new Map<Id<"tasks">, TaskRowModel>()
   for (const row of [...listRows, ...todayRows]) {
-    if (row.category === "started" && !row.task.parentTaskId) started.set(row.task._id, row)
+    if (row.category === "started") started.set(row.task._id, row)
   }
-  const planned = todayRows.filter((r) => r.category !== "started" && !r.isClosed && !r.task.parentTaskId)
+  const plannedRows = todayRows.filter((r) => r.category !== "started" && !r.isClosed)
 
   const weekStart = weekStartOf(today)
-  const done = listRows
-    .filter((r) => r.category === "completed" && !r.task.parentTaskId && (completedDay(r) ?? "") >= weekStart)
+  const doneRows = listRows.filter((r) => r.category === "completed" && (completedDay(r) ?? "") >= weekStart)
+
+  const all = [...started.values(), ...plannedRows, ...doneRows]
+  const byId = new Map(all.map((r) => [r.task._id, r]))
+  const plannedIds = new Set(todayRows.map((r) => r.task._id))
+  const cards = new Set(
+    all.filter((row) => {
+      const parent = row.task.parentTaskId ? byId.get(row.task.parentTaskId) : undefined
+      if (!parent) return true
+      return !row.isClosed && (parent.isClosed || plannedIds.has(row.task._id))
+    }),
+  )
+  const planned = plannedRows.filter((r) => cards.has(r))
+  const done = doneRows
+    .filter((r) => cards.has(r))
     .sort((a, b) => (b.task.completedAt ?? 0) - (a.task.completedAt ?? 0))
   const dividers = new Map<Id<"tasks">, string>()
   let lastDay: string | null = null
@@ -117,7 +131,7 @@ export function buildMyWorkBoard({
       key: "inProgress" satisfies MyWorkColumnKey,
       label: "In progress",
       header: startedStatus ? { kind: "status", status: startedStatus } : { kind: "none" },
-      rows: sortRows([...started.values()], MY_WORK_SPEC.orderBy),
+      rows: sortRows([...started.values()].filter((r) => cards.has(r)), MY_WORK_SPEC.orderBy),
     },
     { key: "today" satisfies MyWorkColumnKey, label: "Today", header: { kind: "today" }, rows: planned },
     {

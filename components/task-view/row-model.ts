@@ -11,7 +11,8 @@ import {
   type TaskPriority,
   type TaskViewSpec,
 } from "@/convex/tasks/model"
-import type { PerUserRowState } from "@/convex/tasks/read"
+import type { ParentRef, PerUserRowState } from "@/convex/tasks/read"
+import { peopleFirst } from "@/components/tasks/assignees"
 
 /**
  * Client-side row model (docs/prd-tasks-refactor.md §5.4): `listView` rows are
@@ -67,10 +68,11 @@ export type TaskRowModel = {
   project: ProjectRef | null
   client: ClientRef | null
   workCategory: WorkCategoryRef | null
+  /** People first, then agents. */
   assignees: MemberRef[]
   labels: LabelRef[]
   perUser: PerUserRowState
-  /** Title of the parent when this row is a sub-task and the parent is loaded. */
+  /** Title of the parent when this row is a sub-task. */
   parentTitle: string | null
 }
 
@@ -78,8 +80,10 @@ export function buildRowModels(
   rows: readonly TaskRowDTO[],
   perUser: Record<string, PerUserRowState>,
   index: RefIndex,
+  /** Parents of `rows` that are not in `rows` themselves (the query's `parents`). */
+  parents: readonly ParentRef[] = [],
 ): TaskRowModel[] {
-  const titleById = new Map(rows.map((r) => [r._id, r.title]))
+  const titleById = new Map([...parents, ...rows].map((r) => [r._id, r.title]))
   return rows.map((task) => {
     const status = index.statusById.get(task.statusId) ?? null
     const category = task.statusCategory ?? status?.category ?? null
@@ -93,7 +97,7 @@ export function buildRowModels(
       project,
       client: clientId ? index.clientById.get(clientId) ?? null : null,
       workCategory: task.workCategoryId ? index.categoryById.get(task.workCategoryId) ?? null : null,
-      assignees: task.assigneeIds.flatMap((id) => index.memberById.get(id) ?? []),
+      assignees: peopleFirst(task.assigneeIds.flatMap((id) => index.memberById.get(id) ?? [])),
       labels: task.labelIds.flatMap((id) => index.labelById.get(id) ?? []),
       perUser: perUser[task._id] ?? DEFAULT_PER_USER_STATE,
       parentTitle: task.parentTaskId ? titleById.get(task.parentTaskId) ?? null : null,
@@ -105,6 +109,7 @@ export function buildRowModels(
 
 type Compare = (a: TaskRowDTO, b: TaskRowDTO) => number
 
+/** The manual order; among one parent's sub-tasks, the checklist order. */
 function bySortKey(a: TaskRowDTO, b: TaskRowDTO): number {
   if (a.sortKey === b.sortKey) return a.createdAt - b.createdAt
   if (a.sortKey === null) return 1
@@ -233,7 +238,7 @@ export function groupRows(
     }
 
     case "assignee": {
-      const members = [...refs.members].sort((a, b) => a.name.localeCompare(b.name))
+      const members = peopleFirst([...refs.members].sort((a, b) => a.name.localeCompare(b.name)))
       const buckets: Bucket[] = [
         ...members.map((m) => ({ key: m._id, label: m.name, header: { kind: "assignee", member: m } as const, archived: false })),
         { key: NONE_KEY, label: "No assignee", header: { kind: "assignee", member: null }, archived: false },
@@ -287,4 +292,129 @@ export function groupRows(
       return collect(rows, buckets, (r) => (r.task.labelIds.length > 0 ? r.task.labelIds : [NONE_KEY]), showEmpty)
     }
   }
+}
+
+// ─── Nesting ─────────────────────────────────────────────────────────────────
+
+export type ParentRefs = ReadonlyMap<Id<"tasks">, ParentRef>
+
+/**
+ * Every parent a loaded sub-task can sit under. Built from ALL loaded rows
+ * plus the query's `parents`, before search and chips: a parent they hide is
+ * still needed as the context line above its matching sub-tasks.
+ */
+export function buildParentRefs(rows: readonly TaskRowModel[], parents: readonly ParentRef[]): ParentRefs {
+  const refs = new Map(parents.map((p) => [p._id, p]))
+  for (const { task } of rows) {
+    if (task.parentTaskId) continue
+    refs.set(task._id, {
+      _id: task._id,
+      identifier: task.identifier,
+      title: task.title,
+      canOpen: true,
+      statusId: task.statusId,
+      projectId: task.projectId,
+      subtaskCount: task.subtaskCount,
+      subtaskDoneCount: task.subtaskDoneCount,
+    })
+  }
+  return refs
+}
+
+/** One top-level line of a list and the sub-tasks under it. It moves as a unit. */
+export type TaskBlock = {
+  id: Id<"tasks">
+  /** The task itself; null when the parent is not in this group and only `context` names it. */
+  row: TaskRowModel | null
+  /** The parent as a quiet line above its sub-tasks: not counted, not selectable. */
+  context: ParentRef | null
+  /** In checklist order, whatever the view's order. */
+  subtasks: TaskRowModel[]
+  collapsed: boolean
+}
+
+/** `rows` holds every row of the group, nested and collapsed ones included. */
+export type NestedGroup = TaskGroup & {
+  blocks: TaskBlock[]
+  /** Top-level tasks, plus sub-tasks whose parent is not here. Collapsing never changes it. */
+  count: number
+}
+
+const byChecklist = (a: TaskRowModel, b: TaskRowModel) => bySortKey(a.task, b.task)
+
+/** The rows a list counts and a board shows: all but the sub-tasks whose parent is among them. */
+export function withoutNested(rows: readonly TaskRowModel[]): TaskRowModel[] {
+  const ids = new Set(rows.map((r) => r.task._id))
+  return rows.filter((r) => !r.task.parentTaskId || !ids.has(r.task.parentTaskId))
+}
+
+/**
+ * Groups already-ordered rows and puts sub-tasks under their parent.
+ *
+ * - Grouped by status (or not at all) a sub-task stays under its parent
+ *   whenever the parent is in the view; its own icon shows the difference.
+ * - In any other grouping the group is the point, so a sub-task shows in its
+ *   own group: under the parent when that is there too, otherwise under a
+ *   context line, placed where its first sub-task sorts.
+ * - Only a real parent collapses. Under a context line there would be no
+ *   control to open it again.
+ */
+export function nestRows(
+  rows: readonly TaskRowModel[],
+  spec: Pick<TaskViewSpec, "groupBy" | "showEmptyGroups" | "filters">,
+  index: RefIndex,
+  parents: ParentRefs,
+  isCollapsed: (groupKey: string, parentId: Id<"tasks">) => boolean = () => false,
+): NestedGroup[] {
+  const staysWithParent = spec.groupBy === "status" || spec.groupBy === "none"
+  const heads = staysWithParent ? withoutNested(rows) : rows
+  const followers = new Map<Id<"tasks">, TaskRowModel[]>()
+  if (staysWithParent) {
+    const headIds = new Set(heads.map((r) => r.task._id))
+    for (const row of rows) {
+      const parentId = row.task.parentTaskId
+      if (!parentId || !headIds.has(parentId)) continue
+      followers.set(parentId, [...(followers.get(parentId) ?? []), row])
+    }
+  }
+
+  return groupRows(heads, spec, index).map((group) => {
+    const blocks = new Map<Id<"tasks">, TaskBlock>()
+    const here = new Set(group.rows.map((r) => r.task._id))
+    for (const row of group.rows) {
+      const { _id, parentTaskId } = row.task
+      const parent = parentTaskId ? parents.get(parentTaskId) : undefined
+      if (!parentTaskId || (!parent && !here.has(parentTaskId))) {
+        const block = blocks.get(_id)
+        // A sub-task that sorts above its parent has opened the block; the parent decides its place.
+        if (block) blocks.delete(_id)
+        blocks.set(_id, { id: _id, row, context: null, subtasks: [...(block?.subtasks ?? []), ...(followers.get(_id) ?? [])], collapsed: false })
+        continue
+      }
+      const block = blocks.get(parentTaskId)
+      if (block) block.subtasks.push(row)
+      else blocks.set(parentTaskId, { id: parentTaskId, row: null, context: parent ?? null, subtasks: [row], collapsed: false })
+    }
+    const list = [...blocks.values()].map((block) => ({
+      ...block,
+      subtasks: [...block.subtasks].sort(byChecklist),
+      collapsed: block.row !== null && block.subtasks.length > 0 && isCollapsed(group.key, block.id),
+    }))
+    return {
+      ...group,
+      rows: list.flatMap((b) => (b.row ? [b.row, ...b.subtasks] : b.subtasks)),
+      blocks: list,
+      count: list.reduce((n, b) => n + (b.row ? 1 : b.subtasks.length), 0),
+    }
+  })
+}
+
+/** The rows of a group in screen order: what J/K, selection and stepping go through. */
+export function visibleRows(group: NestedGroup): TaskRowModel[] {
+  return group.blocks.flatMap((b) => [...(b.row ? [b.row] : []), ...(b.collapsed ? [] : b.subtasks)])
+}
+
+/** Where a block sits in the manual order. A context line has no place of its own: its first sub-task put it there. */
+export function blockSortKey(block: TaskBlock): string | null {
+  return (block.row ?? block.subtasks[0])?.task.sortKey ?? null
 }

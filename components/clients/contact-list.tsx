@@ -4,7 +4,6 @@ import { useState } from "react"
 import { useMutation } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -12,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { ConfirmDialog } from "@/components/confirm-dialog"
+import { Tag } from "@/components/ui/tag"
 import { ContactFormModal } from "./contact-form-modal"
 import { MoreHorizontalIcon, PlusIcon, StarIcon, PencilIcon, Trash2Icon } from "lucide-react"
 import { toast } from "sonner"
@@ -34,7 +34,7 @@ export function ContactList({ clientId, contacts }: ContactListProps) {
   return (
     <div>
       <div className="mb-4 flex items-center justify-between">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+        <h2 className="text-sm font-semibold">
           Contacts
         </h2>
         <Button
@@ -42,7 +42,7 @@ export function ContactList({ clientId, contacts }: ContactListProps) {
           size="sm"
           onClick={() => setCreateOpen(true)}
         >
-          <PlusIcon className="size-4" />
+          <PlusIcon />
           Add
         </Button>
       </div>
@@ -59,9 +59,7 @@ export function ContactList({ clientId, contacts }: ContactListProps) {
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-medium">{contact.name}</span>
                   {contact.isPrimary ? (
-                    <Badge variant="secondary" className="text-[10px] leading-tight">
-                      Primary
-                    </Badge>
+                    <Tag>Primary</Tag>
                   ) : null}
                 </div>
                 <p className="mt-0.5 truncate text-sm text-muted-foreground">
@@ -71,13 +69,13 @@ export function ContactList({ clientId, contacts }: ContactListProps) {
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" size="icon-sm" className="shrink-0">
-                    <MoreHorizontalIcon className="size-4" />
+                    <MoreHorizontalIcon />
                     <span className="sr-only">Actions</span>
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem onClick={() => setEditingContact(contact)}>
-                    <PencilIcon className="size-4" />
+                    <PencilIcon />
                     Edit
                   </DropdownMenuItem>
                   {!contact.isPrimary && (
@@ -91,15 +89,15 @@ export function ContactList({ clientId, contacts }: ContactListProps) {
                         }
                       }}
                     >
-                      <StarIcon className="size-4" />
+                      <StarIcon />
                       Set as Primary
                     </DropdownMenuItem>
                   )}
                   <DropdownMenuItem
-                    className="text-destructive focus:text-destructive"
+                    variant="destructive"
                     onClick={() => setDeleteTarget(contact)}
                   >
-                    <Trash2Icon className="size-4" />
+                    <Trash2Icon />
                     Delete
                   </DropdownMenuItem>
                 </DropdownMenuContent>

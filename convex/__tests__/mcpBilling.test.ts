@@ -363,7 +363,7 @@ describe("close_period", () => {
     const p = await preview(w, { action: "close_period", project: "WIB", period: "2026-09" });
     expect(p.effect).toMatchObject({
       outcome: "Close period",
-      periodState: { before: "Ready to close", after: "Closed" },
+      periodState: { before: "Nothing to invoice", after: "Closed" },
       close: { amountMinor: 0, usageMinutes: 120, overageMinutes: 0 },
       invoice: null,
       warnings: [],
@@ -420,7 +420,7 @@ describe("close_period", () => {
 
 describe("commit token", () => {
   it("is refused after the data changed, and writes nothing", async () => {
-    setToday("2026-10-15");
+    setToday("2026-10-04");
     const w = await world();
     const [first] = await seedRetainerAugust(w);
     const p = await preview(w, { action: "close_period", project: "RET", period: "2026-08" });
@@ -655,7 +655,7 @@ describe("invoice actions: each preview is what its commit does", () => {
     expect(p.effect).toMatchObject({
       outcome: "Reopen period",
       period: { label: "September 2026" },
-      periodState: { before: "Closed", after: "Ready to close" },
+      periodState: { before: "Closed", after: "Nothing to invoice" },
       reopened: { entryCount: 1, minutes: 120 },
     });
     const done = await commit(w, p.token);

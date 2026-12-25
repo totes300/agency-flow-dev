@@ -4,12 +4,13 @@ import * as React from "react"
 import { useInlineEdit } from "@/lib/hooks/use-inline-edit"
 import { toastError } from "@/lib/toast-helpers"
 import { cn } from "@/lib/utils"
+import { Input } from "@/components/ui/input"
 
 // ─── Chip surface (Notion / Stripe pattern) ─────────────────────────────────
 //
 // The chip is a single visual unit holding `prefix? + input + suffix?`. It's
-// the ONE element responsible for visible chrome — the input itself is naked
-// (no border, no padding, transparent). Visual state is driven entirely by
+// the ONE element responsible for visible chrome — the input itself is the
+// `ghost` variant (no border, no padding, transparent). Visual state is driven entirely by
 // `:hover` and `:focus-within` on the chip; there is no DOM swap between view
 // and edit modes.
 //
@@ -19,14 +20,9 @@ import { cn } from "@/lib/utils"
 const chipSurface =
   "inline-flex items-center cursor-text rounded-md " +
   "px-1.5 py-0.5 transition-[background-color,box-shadow] " +
-  "bg-transparent hover:bg-accent/60 " +
+  "bg-transparent hover:bg-muted-subtle " +
   "focus-within:bg-background focus-within:hover:bg-background " +
-  "focus-within:shadow-[inset_0_0_0_1px_var(--color-border)]"
-
-// Strips every default browser style — the chip alone owns the visual chrome.
-const nakedInput =
-  "min-w-0 border-0 bg-transparent p-0 outline-none " +
-  "focus:outline-none focus:ring-0"
+  "focus-within:inset-ring focus-within:inset-ring-border"
 
 function selectAllOnFocus(e: React.FocusEvent<HTMLInputElement>) {
   e.currentTarget.select()
@@ -118,7 +114,9 @@ export function InlineEditable({
 
   return (
     <label className={cn(chipSurface, "w-full", className)}>
-      <input
+      <Input
+        variant="ghost"
+        inputSize="inherit"
         type="text"
         aria-label={ariaLabel}
         value={display}
@@ -136,10 +134,7 @@ export function InlineEditable({
           edit.handleKeyDown(e)
           blurOnSubmitOrCancel(e)
         }}
-        className={cn(
-          nakedInput,
-          "w-full text-left placeholder:text-muted-foreground",
-        )}
+        className="text-left text-ellipsis"
       />
     </label>
   )
@@ -239,7 +234,9 @@ export function InlineEditableNumber({
           {prefix}
         </span>
       )}
-      <input
+      <Input
+        variant="ghost"
+        inputSize="inherit"
         type="text"
         inputMode="decimal"
         size={inputSize}
@@ -258,7 +255,7 @@ export function InlineEditableNumber({
           edit.handleKeyDown(e)
           blurOnSubmitOrCancel(e)
         }}
-        className={cn(nakedInput, "text-right tabular-nums")}
+        className="text-right text-ellipsis tabular-nums"
       />
       {suffix && (
         <span className="select-none pl-0.5 text-muted-foreground">

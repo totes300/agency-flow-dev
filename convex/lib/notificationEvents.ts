@@ -5,6 +5,7 @@
  * fan-out call sites.
  */
 
+import { cutText } from "../../lib/plain-line";
 import { extractMentionIds } from "../../lib/tiptap-utils";
 
 export { extractMentionIds };
@@ -68,5 +69,5 @@ export function computeCommentRecipients(args: {
 /** Truncate preview text to `max` chars (default 140), appending an ellipsis. */
 export function truncatePreview(text: string, max = 140): string {
   if (text.length <= max) return text;
-  return text.slice(0, max).trimEnd() + "…";
+  return cutText(text, max).trimEnd() + "…";
 }

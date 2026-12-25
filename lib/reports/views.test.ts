@@ -5,7 +5,6 @@ import {
   flattenInvoiceRows,
   flattenMonthlyBreakdown,
   flattenProjectOverview,
-  flattenReadyRows,
   flattenRetainerCycle,
   flattenRetainerStatement,
   formatInvoiceRef,
@@ -277,47 +276,6 @@ describe("invoice flatteners", () => {
       billingType: "retainer",
       dueDate: "2026-07-15",
     });
-  });
-
-  it("flattens close queue rows, marking within-budget closes", () => {
-    const [generate, close] = flattenReadyRows([
-      {
-        billingType: "retainer",
-        isCloseRow: false,
-        projectName: "Retainer",
-        clientName: "Pragmatico",
-        periodToken: "2026-06",
-        periodLabel: "June 2026",
-        amount: 250,
-        currency: "EUR",
-        overageHours: 1.67,
-        pendingPeriods: 1,
-      },
-      {
-        billingType: "retainer",
-        isCloseRow: true,
-        projectName: "Care",
-        clientName: "Pragmatico",
-        periodToken: "2026-06",
-        periodLabel: "June 2026",
-        amount: 0,
-        currency: "EUR",
-        overageHours: null,
-        pendingPeriods: 0,
-      },
-    ]);
-    expect(generate).toEqual({
-      kind: "retainer",
-      projectName: "Retainer",
-      clientName: "Pragmatico",
-      period: "2026-06",
-      periodLabel: "June 2026",
-      amount: 250,
-      currency: "EUR",
-      overageHours: 1.67,
-      pendingPeriods: 1,
-    });
-    expect(close.kind).toBe("retainer-close");
   });
 
   it("flattens invoice detail into header + line rows", () => {

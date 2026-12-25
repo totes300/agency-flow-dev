@@ -6,9 +6,9 @@ export function ClientDetailSkeleton() {
       data-full-bleed
       aria-busy="true"
       aria-label="Loading client"
-      className="border-t border-border/60"
+      className="border-t border-border-subtle"
     >
-      <div className="flex items-center gap-3 border-b border-border/60 px-6 py-4">
+      <div className="flex items-center gap-3 border-b border-border-subtle px-6 py-4">
         <Skeleton className="size-10 rounded-lg" />
         <Skeleton className="h-5 w-48" />
       </div>

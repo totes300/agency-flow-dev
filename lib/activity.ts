@@ -17,6 +17,8 @@ export type ActivityEventType =
   | "subtask_created"
   | "subtask_completed"
   | "subtask_deleted"
+  | "subtask_moved"
+  | "parent_changed"
   | "time_entry_logged"
   | "time_entry_edited"
   | "time_entry_deleted"
@@ -83,7 +85,7 @@ export function formatActivityText(
 
     case "subtask_created":
       return {
-        text: `${userName} created subtask`,
+        text: `${userName} created sub-task`,
         highlight: metadata.title as string,
       }
 
@@ -95,9 +97,21 @@ export function formatActivityText(
 
     case "subtask_deleted":
       return {
-        text: `${userName} deleted subtask`,
+        text: `${userName} deleted sub-task`,
         highlight: metadata.title as string,
       }
+
+    case "subtask_moved":
+      return {
+        text: metadata.direction === "in" ? `${userName} moved in sub-task` : `${userName} moved out sub-task`,
+        highlight: metadata.title as string,
+      }
+
+    case "parent_changed": {
+      const to = metadata.to as string | null
+      if (!to) return { text: `${userName} turned this into its own task` }
+      return { text: `${userName} made this a sub-task of`, highlight: to }
+    }
 
     case "time_entry_logged":
       return {
@@ -144,6 +158,7 @@ export function getActivityIcon(type: ActivityEventType): "status" | "user" | "c
     case "subtask_completed":
     case "subtask_created":
     case "subtask_deleted":
+    case "subtask_moved":
       return "check"
     case "time_entry_logged":
     case "time_entry_edited":

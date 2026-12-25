@@ -204,13 +204,13 @@ export function PlannerRow({
       style={{ gridTemplateColumns: gridTemplate }}
     >
       {/* People rail — sticky under horizontal scroll */}
-      <div className="sticky left-0 z-[5] flex items-center gap-2.5 border-r border-border bg-card px-3.5 py-2.5">
+      <div className="sticky left-0 z-5 flex items-center gap-2.5 border-r border-border bg-card px-3.5 py-2.5">
         <UserAvatar name={row.user.name} imageUrl={row.user.imageUrl} />
         <div className="flex min-w-0 flex-1 flex-col gap-px">
-          <span className="truncate text-[13px] font-semibold leading-[1.25] text-foreground">
+          <span className="truncate text-ui font-semibold leading-tight text-foreground">
             {row.user.name}
           </span>
-          <span className="text-[11px] capitalize leading-[1.2] text-muted-foreground">
+          <span className="text-2xs capitalize leading-tight text-muted-foreground">
             {row.user.role}
           </span>
         </div>
@@ -220,7 +220,7 @@ export function PlannerRow({
       <div
         className={cn(
           "relative",
-          dragActive && "transition-[height] duration-[120ms] ease-out",
+          dragActive && "transition-[height] duration-100 ease-out",
         )}
         style={{ gridColumn: "2 / -1", height: `${canvasHeight}px` }}
         onPointerDown={canDrag ? onCanvasPointerDown : undefined}
@@ -331,7 +331,7 @@ export function PlannerRow({
         {hoverCellLane !== null && hoverDayIdx !== null ? (
           <div
             aria-hidden
-            className="pointer-events-none absolute flex items-center justify-center rounded-md border border-border/60 bg-[color-mix(in_srgb,var(--foreground)_3%,transparent)]"
+            className="pointer-events-none absolute flex items-center justify-center rounded-md border border-border-subtle bg-muted-subtle"
             style={{
               left: `${hoverDayIdx * dayPx + 3}px`,
               width: `${dayPx - 6}px`,
@@ -339,7 +339,7 @@ export function PlannerRow({
               height: `${PLANNER_BAR_HEIGHT_PX}px`,
             }}
           >
-            <PlusIcon className="size-3.5 text-muted-foreground/70" />
+            <PlusIcon className="size-3.5 text-muted-foreground" />
           </div>
         ) : null}
 

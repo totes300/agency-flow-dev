@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from "react"
 import { useQuery, useMutation } from "convex/react"
 import { api } from "@/convex/_generated/api"
+import { SettingsSection } from "@/components/settings/settings-section"
 import { Button } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -103,15 +104,10 @@ function SettingsCompanyDetailsForm({
   }
 
   return (
-    <div className="flex flex-col gap-8">
-      <div>
-        <h2 className="text-sm font-semibold">Company details</h2>
-        <p className="text-[13px] text-muted-foreground">
-          Shown as the &ldquo;From&rdquo; party on invoices and reports. The
-          company name is required before an invoice can be issued.
-        </p>
-      </div>
-
+    <SettingsSection
+      title="Company details"
+      description={<>Shown as the &ldquo;From&rdquo; party on invoices and reports. The company name is required before an invoice can be issued.</>}
+    >
       <FieldGroup className="gap-6">
         <Field orientation="horizontal">
           <FieldLabel htmlFor="settings-brand-name">Company name</FieldLabel>
@@ -179,7 +175,7 @@ function SettingsCompanyDetailsForm({
         </Button>
         {saved && <span className="text-sm text-muted-foreground">Saved</span>}
       </div>
-    </div>
+    </SettingsSection>
   )
 }
 

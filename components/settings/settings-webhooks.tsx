@@ -10,11 +10,14 @@
 import { useState } from "react"
 import { useAction, useMutation, useQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
-import { formatDistanceToNow, format } from "date-fns"
-import { EllipsisIcon, Loader2Icon, PencilIcon, RotateCwIcon, SendIcon, Trash2Icon, WebhookIcon } from "lucide-react"
+import { formatDistanceToNow } from "date-fns"
+import { EllipsisIcon, PencilIcon, RotateCwIcon, SendIcon, Trash2Icon, WebhookIcon } from "lucide-react"
 import { toast } from "sonner"
 import { api } from "@/convex/_generated/api"
+import { formatTimestampDate } from "@/lib/format"
 import { ConfirmDialog } from "@/components/confirm-dialog"
+import { EmptyState } from "@/components/empty-state"
+import { SettingsSection } from "@/components/settings/settings-section"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -25,8 +28,9 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
+import { Dot } from "@/components/ui/dot"
+import { Spinner } from "@/components/ui/spinner"
 import { toastError } from "@/lib/toast-helpers"
-import { cn } from "@/lib/utils"
 import { summarizeEventTypes } from "@/lib/webhook-events"
 import { WebhookDeliveries } from "./webhook-deliveries"
 import { WebhookEndpointDialog } from "./webhook-endpoint-dialog"
@@ -41,26 +45,24 @@ export function SettingsWebhooks() {
   const [secret, setSecret] = useState<string | null>(null)
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-0.5">
-        <h2 className="text-sm font-semibold">Webhooks</h2>
-        <p className="text-sm text-muted-foreground">{INTRO}</p>
-      </div>
-
+    <SettingsSection
+      title="Webhooks"
+      description={INTRO}
+    >
       {endpoint === undefined ? (
-        <Skeleton className="h-[204px] w-full rounded-xl" />
+        <Skeleton className="h-51 w-full rounded-xl" />
       ) : endpoint === null ? (
-        <div className="flex flex-col items-center gap-2.5 rounded-xl border bg-card px-6 py-10 text-center">
-          <span className="grid size-9 place-items-center rounded-lg border bg-muted text-muted-foreground">
-            <WebhookIcon className="size-4" aria-hidden />
-          </span>
-          <h3 className="mt-1 text-sm font-semibold">No endpoint yet</h3>
-          <p className="max-w-sm text-sm text-muted-foreground">
-            Add your agent&apos;s HTTPS URL. Every task change is sent there, signed with a secret only you see.
-          </p>
-          <Button size="sm" className="mt-1.5" onClick={() => setEditOpen(true)}>
-            Add endpoint
-          </Button>
+        <div className="rounded-xl border bg-card">
+          <EmptyState
+            icon={WebhookIcon}
+            title="No endpoint yet"
+            description="Add your agent's HTTPS URL. Every task change is sent there, signed with a secret only you see."
+            action={
+              <Button size="sm" onClick={() => setEditOpen(true)}>
+                Add endpoint
+              </Button>
+            }
+          />
         </div>
       ) : (
         <>
@@ -86,7 +88,7 @@ export function SettingsWebhooks() {
         onCreated={setSecret}
       />
       <WebhookSecretDialog secret={secret} onClose={() => setSecret(null)} />
-    </div>
+    </SettingsSection>
   )
 }
 
@@ -156,18 +158,18 @@ function EndpointCard({
   return (
     <div className="overflow-hidden rounded-xl border bg-card">
       <div className="flex items-center gap-3 px-4 py-3.5">
-        <span className="grid size-[30px] shrink-0 place-items-center rounded-lg border bg-muted text-muted-foreground">
+        <span className="grid size-7.5 shrink-0 place-items-center rounded-lg border bg-muted text-muted-foreground">
           <WebhookIcon className="size-4" aria-hidden />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate font-mono text-[12.5px]">{endpoint.url}</p>
+          <p className="truncate font-mono text-ui">{endpoint.url}</p>
           <p className="text-xs text-muted-foreground">
-            Added {format(endpoint.createdAt, "d MMM")}
+            Added {formatTimestampDate(endpoint.createdAt)}
             {endpoint.createdByName ? ` by ${endpoint.createdByName}` : ""}
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={handleTest} disabled={testing}>
-          {testing ? <Loader2Icon className="animate-spin" aria-hidden /> : <SendIcon aria-hidden />}
+          {testing ? <Spinner /> : <SendIcon aria-hidden />}
           <span className="hidden sm:inline">Send test</span>
         </Button>
         <Switch
@@ -254,7 +256,7 @@ function LastDelivery({ endpoint }: { endpoint: Endpoint }) {
   const ok = endpoint.lastDeliveryStatus === "ok"
   return (
     <span className="flex items-center gap-2">
-      <span className={cn("size-1.5 shrink-0 rounded-full", ok ? "bg-success" : "bg-destructive")} aria-hidden />
+      <Dot size="sm" tone={ok ? "success" : "destructive"} />
       {ok ? "Delivered" : "Failed"} {formatDistanceToNow(endpoint.lastDeliveryAt, { addSuffix: true })}
       {endpoint.lastDeliveryHttpStatus !== null && (
         <span className="text-muted-foreground">· {endpoint.lastDeliveryHttpStatus}</span>

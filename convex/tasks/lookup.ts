@@ -413,6 +413,7 @@ export type AgentTaskDetail = {
     title: string;
     status: string | null;
     statusCategory: TaskCategory | null;
+    dueDate: string | null;
     trackedMinutes: number;
     assignees: string[];
   }>;
@@ -451,6 +452,7 @@ export async function getTaskDetailForAuth(
       title: s.title,
       status: await nameOf(s.statusId),
       statusCategory: s.statusCategory ?? null,
+      dueDate: s.dueDate ?? null,
       trackedMinutes: s.trackedMinutes ?? 0,
       assignees: (await Promise.all(s.assigneeIds.map(nameOf))).filter((n): n is string => n !== null),
     });

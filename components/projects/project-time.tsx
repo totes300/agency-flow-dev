@@ -13,7 +13,7 @@ import {
 import type { TimeEntryRow } from "@/components/projects/project-time-table"
 import { ProjectTimeSkeleton } from "@/components/projects/project-time-skeleton"
 import { TimeEntryModal } from "@/components/projects/time-entry-modal"
-import { EmptyStateBanner } from "@/components/projects/empty-state-banner"
+import { EmptyState } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
 import { useIsAdmin } from "@/lib/hooks/use-is-admin"
 import {
@@ -138,11 +138,11 @@ export function ProjectTime({
         <div className="flex flex-col gap-4">
           <div className="flex items-center justify-end">
             <Button onClick={() => setIsAddOpen(true)}>
-              <PlusIcon data-icon="inline-start" className="size-4" />
+              <PlusIcon data-icon="inline-start" />
               Add time
             </Button>
           </div>
-          <EmptyStateBanner
+          <EmptyState
             icon={ClipboardListIcon}
             title="No time logged yet"
             description="Log time manually or start the timer on a task to see entries here."

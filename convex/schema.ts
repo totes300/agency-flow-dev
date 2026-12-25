@@ -10,6 +10,7 @@ import {
   taskViewSurfaceValidator,
 } from "./tasks/model";
 import { mcpWriteResultValidator } from "./lib/mcpWriteResults";
+import { layoutPreferencesValidator } from "./lib/layoutPreferences";
 import { billingActionValidator, billingCommitResultValidator, billingParamsValidator } from "./lib/mcpBillingResults";
 
 export default defineSchema({
@@ -19,6 +20,10 @@ export default defineSchema({
     email: v.optional(v.string()),
     imageUrl: v.optional(v.string()),
     externalId: v.string(),
+    // An agent with its own name (docs/prd-agent-coworkers.md §7): made in
+    // Settings → Agents, with a made-up `externalId` ("agent_…") no Clerk id
+    // can equal. Its settings are the `coworkers` row.
+    isAgent: v.optional(v.boolean()),
     deletedAt: v.optional(v.number()),
     // Timer state (server-side, survives browser close)
     timerTaskId: v.optional(v.id("tasks")),
@@ -27,6 +32,8 @@ export default defineSchema({
     timerStatus: v.optional(v.union(v.literal("running"), v.literal("paused"))),
     // Tasks refactor (docs/prd-tasks-refactor.md §4.4). Unset = drawer.
     taskDetailMode: v.optional(v.union(v.literal("drawer"), v.literal("page"))),
+    // Own layout choices (Settings → Layout).
+    layout: v.optional(layoutPreferencesValidator),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -268,6 +275,243 @@ export default defineSchema({
     systemViewKey: v.string(),
     spec: taskViewSpecValidator,
   }).index("by_orgId_surface_systemViewKey", ["orgId", "surface", "systemViewKey"]),
+
+  // ─── Docs (docs/prd-docs.md §10) ───────────────────────────────────────────
+  // Written only by convex/docs/write.ts, read through convex/docs/access.ts.
+  //
+  // A page sits in one root (`rootKey`: "company", "private:<userId>",
+  // "client:<id>" or "project:<id>") and maybe under a parent in the same root.
+  // `scope` says who may read it: the root, or "admins" when the page or a page
+  // above it is Admins only. Both are rewritten for a whole branch when it moves.
+  docs: defineTable({
+    orgId: v.string(),
+    kind: v.union(v.literal("page"), v.literal("brief")),
+    title: v.string(),
+    rootKey: v.string(),
+    scope: v.string(),
+    clientId: v.optional(v.id("clients")),
+    projectId: v.optional(v.id("projects")),
+    parentDocId: v.optional(v.id("docs")),
+    sortKey: v.string(),
+    // The page's own lock; `scope` also counts the locks above it.
+    adminsOnly: v.optional(v.boolean()),
+    // Pages the app itself finds again, whatever they are renamed to.
+    systemKey: v.optional(v.union(v.literal("calls"), v.literal("for_agents"))),
+    authorId: v.id("users"),
+    sourceDocId: v.optional(v.id("docs")),
+    // A call or an email this page is about.
+    call: v.optional(v.object({
+      source: v.string(),
+      at: v.number(),
+      people: v.optional(v.string()),
+    })),
+    updatedBy: v.id("users"),
+    via: v.optional(activityViaValidator),
+    archivedAt: v.optional(v.number()),
+    // Until when the page was private, or for admins only: what was in it before is not for its later readers.
+    // `privateOf`: the one person whose private page it was, who may still see it all.
+    privateUntil: v.optional(v.number()),
+    privateOf: v.optional(v.id("users")),
+    lockedUntil: v.optional(v.number()),
+    // The same for a page that left its project or client. `sharedFrom`: the scope it left; back there, its team sees it all again.
+    sharedUntil: v.optional(v.number()),
+    sharedFrom: v.optional(v.string()),
+    // When the call was, or when the page was made: the order under "Calls and emails".
+    happenedAt: v.optional(v.number()),
+    // The page whose archiving took this one along.
+    archivedWith: v.optional(v.id("docs")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_orgId_rootKey_parentDocId_archivedAt_sortKey", ["orgId", "rootKey", "parentDocId", "archivedAt", "sortKey"])
+    .index("by_orgId_rootKey_kind", ["orgId", "rootKey", "kind"])
+    .index("by_orgId_rootKey_systemKey", ["orgId", "rootKey", "systemKey"])
+    .index("by_orgId_archivedAt_updatedAt", ["orgId", "archivedAt", "updatedAt"])
+    .index("by_orgId_rootKey_archivedAt_updatedAt", ["orgId", "rootKey", "archivedAt", "updatedAt"])
+    // Calls and emails, newest first.
+    .index("by_parentDocId_archivedAt_happenedAt", ["parentDocId", "archivedAt", "happenedAt"])
+    .searchIndex("search_title", { searchField: "title", filterFields: ["orgId", "archivedAt"] }),
+
+  // The text, apart from the page's row: it changes with every pause in typing.
+  // "page" is what people write; "synced" is a call summary or an email, which
+  // nobody edits by hand.
+  docBodies: defineTable({
+    orgId: v.string(),
+    docId: v.id("docs"),
+    part: v.union(v.literal("page"), v.literal("synced")),
+    content: v.string(), // Tiptap JSON
+    version: v.number(),
+    editedBy: v.id("users"),
+    editedAt: v.number(),
+    via: v.optional(activityViaValidator),
+    // When the last docVersions row was made.
+    keptAt: v.number(),
+    // A refresh of search text and links is scheduled for then.
+    refreshAt: v.optional(v.number()),
+  }).index("by_docId_part", ["docId", "part"]),
+
+  // Every small edit, so open editors can catch up. Kept 30 days.
+  docSteps: defineTable({
+    docId: v.id("docs"),
+    version: v.number(), // the version this step leads to
+    step: v.string(),
+    clientId: v.string(),
+  }).index("by_docId_version", ["docId", "version"]),
+
+  // Whole earlier texts: before each agent change, and at most every ten minutes of typing.
+  docVersions: defineTable({
+    orgId: v.string(),
+    docId: v.id("docs"),
+    title: v.string(),
+    version: v.number(),
+    // Who wrote the text kept here.
+    userId: v.id("users"),
+    reason: v.union(v.literal("typing"), v.literal("agent"), v.literal("restore")),
+    createdAt: v.number(),
+  }).index("by_docId_createdAt", ["docId", "createdAt"]),
+
+  // The text of a version, apart: a list of versions must not read them all.
+  docVersionTexts: defineTable({
+    versionId: v.id("docVersions"),
+    content: v.string(),
+  }).index("by_versionId", ["versionId"]),
+
+  // What an agent changed in a page: old and new text, why, and from which page.
+  docChanges: defineTable({
+    orgId: v.string(),
+    docId: v.id("docs"),
+    oldText: v.string(),
+    newText: v.string(),
+    reason: v.optional(v.string()),
+    sourceDocId: v.optional(v.id("docs")),
+    source: v.optional(v.string()),
+    // Its steps lead from the first version to the second; `inverse` takes them back (JSON).
+    fromVersion: v.number(),
+    toVersion: v.number(),
+    inverse: v.optional(v.string()),
+    userId: v.id("users"),
+    via: v.optional(activityViaValidator),
+    createdAt: v.number(),
+    undoneAt: v.optional(v.number()),
+    undoneBy: v.optional(v.id("users")),
+  })
+    .index("by_docId_undoneAt_createdAt", ["docId", "undoneAt", "createdAt"]),
+
+  docTranscripts: defineTable({
+    orgId: v.string(),
+    docId: v.id("docs"),
+    text: v.string(), // one line per sentence: "[00:12] Name: words"
+  }).index("by_docId", ["docId"]),
+
+  // An outside id (granola:<id>, gmail:<threadId>) names at most one page.
+  docExternalRefs: defineTable({
+    orgId: v.string(),
+    docId: v.id("docs"),
+    ref: v.string(),
+  })
+    .index("by_orgId_ref", ["orgId", "ref"])
+    .index("by_docId", ["docId"]),
+
+  // Tasks made from a page, with the words they came from.
+  docTasks: defineTable({
+    orgId: v.string(),
+    docId: v.id("docs"),
+    taskId: v.id("tasks"),
+    quote: v.optional(v.string()),
+    createdBy: v.id("users"),
+    createdAt: v.number(),
+  })
+    .index("by_docId", ["docId"])
+    .index("by_taskId", ["taskId"]),
+
+  // Page mentions, for "Linked from".
+  docLinks: defineTable({
+    orgId: v.string(),
+    fromDocId: v.id("docs"),
+    toDocId: v.id("docs"),
+  })
+    .index("by_fromDocId", ["fromDocId"])
+    .index("by_toDocId", ["toDocId"]),
+
+  docFavorites: defineTable({
+    orgId: v.string(),
+    userId: v.id("users"),
+    docId: v.id("docs"),
+    createdAt: v.number(),
+  })
+    .index("by_orgId_userId", ["orgId", "userId"])
+    .index("by_userId_docId", ["userId", "docId"]),
+
+  // ─── Comments on pages (docs/prd-docs.md §5) ──────────────────────────────
+  // Written only by convex/docs/comments.ts; read only after docs/access.ts
+  // answered for the page. The words a thread is about carry its id as a mark
+  // in the page's text; a thread without them says "text deleted".
+  docThreads: defineTable({
+    orgId: v.string(),
+    docId: v.id("docs"),
+    // The words when it was started. Absent on a thread about the whole page.
+    quote: v.optional(v.string()),
+    onImage: v.optional(v.boolean()),
+    // "deleted" waits for Undo, then the thread is really gone.
+    state: v.union(v.literal("open"), v.literal("resolved"), v.literal("deleted")),
+    createdBy: v.id("users"),
+    resolvedAt: v.optional(v.number()),
+    resolvedBy: v.optional(v.id("users")),
+    lastAt: v.number(),
+    createdAt: v.number(),
+  }).index("by_docId_state_lastAt", ["docId", "state", "lastAt"]),
+
+  // The first comment of a thread and the answers to it: one level.
+  docComments: defineTable({
+    orgId: v.string(),
+    docId: v.id("docs"),
+    threadId: v.id("docThreads"),
+    userId: v.id("users"),
+    via: v.optional(activityViaValidator),
+    content: v.string(), // Tiptap JSON of the page's schema
+    image: v.optional(v.object({ fileId: v.id("_storage"), fileName: v.string(), fileSize: v.number(), mimeType: v.string() })),
+    reactions: v.array(v.object({ emoji: v.string(), userId: v.id("users") })),
+    taskId: v.optional(v.id("tasks")),
+    createdAt: v.number(),
+    editedAt: v.optional(v.number()),
+    deletedAt: v.optional(v.number()),
+  })
+    .index("by_threadId", ["threadId"])
+    .index("by_image", ["image.fileId"]), // one attachment per blob (assertBlobUnattached)
+
+  // One person's side of a thread. `follows`: wrote in it or was mentioned.
+  docThreadPeople: defineTable({
+    orgId: v.string(),
+    docId: v.id("docs"),
+    threadId: v.id("docThreads"),
+    userId: v.id("users"),
+    follows: v.boolean(),
+    unread: v.boolean(),
+    muted: v.boolean(),
+  })
+    .index("by_threadId_userId", ["threadId", "userId"])
+    .index("by_userId_docId", ["userId", "docId"]),
+
+  // "Notify me about this page". Without a row: all for its author, replies for the rest.
+  docNotify: defineTable({
+    orgId: v.string(),
+    docId: v.id("docs"),
+    userId: v.id("users"),
+    level: v.union(v.literal("all"), v.literal("replies")),
+  }).index("by_docId_userId", ["docId", "userId"]),
+
+  // Search text. `audience` keeps other people's private pages and, for members,
+  // admins-only pages out of a search before access is checked page by page.
+  docTexts: defineTable({
+    orgId: v.string(),
+    docId: v.id("docs"),
+    part: v.union(v.literal("page"), v.literal("synced"), v.literal("transcript")),
+    audience: v.string(), // "shared", "admins" or "private:<userId>"
+    scope: v.string(), // the page's own: a member's search asks only the places they are in
+    text: v.string(),
+  })
+    .index("by_docId_part", ["docId", "part"])
+    .searchIndex("search_text", { searchField: "text", filterFields: ["orgId", "audience", "scope"] }),
 
   // ─── Clients ──────────────────────────────────────────────────────────────────
   clients: defineTable({
@@ -539,7 +783,8 @@ export default defineSchema({
     amountMinor: v.number(),
 
     committedAt: v.number(),
-    committedBy: v.id("users"),
+    // Absent on an automatic close (lib/billing/autoClose).
+    committedBy: v.optional(v.id("users")),
     finalizedAt: v.optional(v.number()),
     releasedAt: v.optional(v.number()),
     releasedReason: v.optional(
@@ -585,7 +830,8 @@ export default defineSchema({
       v.literal("entries_skipped"),
       v.literal("entries_unskipped"),
     ),
-    actorId: v.id("users"),
+    // Absent when the system acted (automatic close).
+    actorId: v.optional(v.id("users")),
     at: v.number(),
     data: v.optional(v.record(v.string(), v.union(v.string(), v.number(), v.boolean()))),
     // Written through an external agent (MCP attribution, docs/prd-mcp.md D15).
@@ -799,9 +1045,19 @@ export default defineSchema({
       v.literal("assigned"),
       v.literal("comment"),
       v.literal("comment_reply"),
+      // About an agent's run (`runId`): it asks, it finished assigned work, or
+      // it did not respond (docs/prd-agent-coworkers.md §3).
+      v.literal("agent_question"),
+      v.literal("agent_done"),
+      v.literal("agent_failed"),
     ),
-    taskId: v.id("tasks"),
+    runId: v.optional(v.id("coworkerRuns")),
+    // About a task, or about a comment on a page (docId, docThreadId and docCommentId).
+    taskId: v.optional(v.id("tasks")),
     commentId: v.optional(v.id("comments")),
+    docId: v.optional(v.id("docs")),
+    docThreadId: v.optional(v.id("docThreads")),
+    docCommentId: v.optional(v.id("docComments")),
     // Plain-text snapshot at fan-out time (survives comment edits/deletes)
     previewText: v.string(),
     inboxState: v.union(
@@ -818,6 +1074,7 @@ export default defineSchema({
   })
     .index("by_recipient_org_state", ["recipientId", "orgId", "inboxState", "createdAt"])
     .index("by_task", ["taskId"])
+    .index("by_docThreadId_recipientId", ["docThreadId", "recipientId"])
     .index("by_orgId", ["orgId"]),
 
   // ─── Link previews (OG metadata cache, global) ────────────────────────────
@@ -979,7 +1236,12 @@ export default defineSchema({
     firstUsedAt: v.number(),
     lastUsedAt: v.number(),
     revokedAt: v.optional(v.number()),
+    // Set: the connection acts as this coworker, not as the person who made it.
+    agentId: v.optional(v.id("coworkers")),
+    // An admin said this connection is not the coworker of the same name.
+    notAgent: v.optional(v.boolean()),
   })
+    .index("by_agentId", ["agentId"])
     .index("by_orgId_userId_clientId", ["orgId", "userId", "clientId"])
     // Connected apps lists the most recently used first (CONNECTIONS_LIST_MAX).
     .index("by_orgId_userId_lastUsedAt", ["orgId", "userId", "lastUsedAt"]),
@@ -990,6 +1252,9 @@ export default defineSchema({
   // `secret` signs the payloads and is returned only by create / rotate.
   webhookEndpoints: defineTable({
     orgId: v.string(),
+    // Set: a coworker's own wake-up address. It gets `agentWakes`, never
+    // activity rows; the org's own endpoint is the one without it.
+    agentId: v.optional(v.id("coworkers")),
     url: v.string(),
     secret: v.string(),                          // base64url, 32 random bytes
     secretHint: v.string(),                      // last 4 chars, for the UI
@@ -1002,10 +1267,15 @@ export default defineSchema({
     createdBy: v.id("users"),
     createdAt: v.number(),
     updatedAt: v.number(),
+    // Legacy, no longer written: the last delivery is read from
+    // `webhookDeliveries` (every activity write reads this row, so stamping it
+    // per attempt made concurrent writes retry, W8). Kept so existing rows validate.
     lastDeliveryAt: v.optional(v.number()),
     lastDeliveryStatus: v.optional(v.union(v.literal("ok"), v.literal("failed"))),
     lastDeliveryHttpStatus: v.optional(v.number()),
-  }).index("by_orgId", ["orgId"]),
+  })
+    .index("by_orgId", ["orgId"])
+    .index("by_orgId_agentId", ["orgId", "agentId"]),
 
   // One row per delivery attempt (W6), kept 7 days. `activityId` is absent
   // for a "Send test event" delivery.
@@ -1013,13 +1283,135 @@ export default defineSchema({
     orgId: v.string(),
     endpointId: v.id("webhookEndpoints"),
     activityId: v.optional(v.id("activityLog")),
+    wakeId: v.optional(v.id("agentWakes")),      // instead of an activity row, for a coworker
     attempt: v.number(),                         // 1..4
     status: v.union(v.literal("pending"), v.literal("ok"), v.literal("failed")),
     httpStatus: v.optional(v.number()),
     error: v.optional(v.string()),               // short, no response bodies
-    createdAt: v.number(),
+    createdAt: v.number(),                       // queued; a retry runs nextAttemptAt of the row before
+    startedAt: v.optional(v.number()),           // `deliver` began this attempt
     nextAttemptAt: v.optional(v.number()),       // set on a failed attempt that is retried
   })
     .index("by_endpointId_createdAt", ["endpointId", "createdAt"])
+    .index("by_createdAt", ["createdAt"])
+    // Started attempts still pending: the hourly cleanup closes stale ones.
+    .index("by_status_startedAt", ["status", "startedAt"]),
+
+  // ─── Agents as coworkers (docs/prd-agent-coworkers.md) ──────────────────────
+  // One row per coworker. Its name is on its `users` row and its role on its
+  // `orgMembers` row, as for a person.
+  coworkers: defineTable({
+    orgId: v.string(),
+    userId: v.id("users"),
+    // Who connected it: "me" over MCP (Inbox, timer, time, notes) is this person.
+    worksFor: v.id("users"),
+    pausedAt: v.optional(v.number()),            // nothing wakes it
+    removedAt: v.optional(v.number()),           // its person left the organization
+    createdBy: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_orgId", ["orgId"])
+    .index("by_userId", ["userId"])
+    .index("by_worksFor", ["worksFor"]),
+
+  // One row per event sent to a coworker, kept as long as its deliveries.
+  agentWakes: defineTable({
+    orgId: v.string(),
+    agentId: v.id("coworkers"),
+    runId: v.optional(v.id("coworkerRuns")),
+    reason: v.union(
+      v.literal("mention"),
+      v.literal("assigned"),
+      v.literal("reply"),
+      v.literal("retry"),
+      v.literal("stop"),
+    ),
+    askedBy: v.id("users"),
+    taskId: v.optional(v.id("tasks")),
+    commentId: v.optional(v.id("comments")),
+    docId: v.optional(v.id("docs")),
+    docCommentId: v.optional(v.id("docComments")),
+    // Wakes by agents in a row, without a person writing in between (at most 3).
+    hop: v.number(),
+    // Whether the agent knows of it. "sending": an attempt is out, and counts
+    // until it fails. "yes" stays: it arrived, or the agent read or answered it.
+    heard: v.optional(v.union(v.literal("sending"), v.literal("yes"))),
+    createdAt: v.number(),
+  })
+    .index("by_taskId_createdAt", ["taskId", "createdAt"])
+    .index("by_docId_createdAt", ["docId", "createdAt"])
+    // The last wake an agent got: what it writes next continues that chain.
+    .index("by_agentId_createdAt", ["agentId", "createdAt"])
     .index("by_createdAt", ["createdAt"]),
+
+  // A mention typed into a description or a page: sent one minute after the
+  // last edit, if it is still there.
+  agentMentionWaits: defineTable({
+    orgId: v.string(),
+    agentId: v.id("coworkers"),
+    askedBy: v.id("users"),
+    taskId: v.optional(v.id("tasks")),
+    docId: v.optional(v.id("docs")),
+    dueAt: v.number(),
+  })
+    .index("by_taskId", ["taskId"])
+    .index("by_docId", ["docId"]),
+
+  // One run per assignment and per question thread, and one per piece of work
+  // of a person's own agent. "Try again" makes a new row.
+  coworkerRuns: defineTable({
+    orgId: v.string(),
+    // The coworker; absent for a person's own agent, which works as `userId` via `via`.
+    agentId: v.optional(v.id("coworkers")),
+    userId: v.id("users"),
+    via: v.optional(activityViaValidator),
+    askedBy: v.id("users"),
+    kind: v.union(v.literal("assignment"), v.literal("question")),
+    taskId: v.optional(v.id("tasks")),
+    docId: v.optional(v.id("docs")),
+    // A question's thread: its first comment, or the page's thread.
+    threadCommentId: v.optional(v.id("comments")),
+    docThreadId: v.optional(v.id("docThreads")),
+    state: v.union(
+      v.literal("waking"),
+      v.literal("working"),
+      v.literal("asking"),
+      v.literal("done"),
+      v.literal("stopped"),
+      v.literal("not_reached"),
+      v.literal("stopped_responding"),
+    ),
+    // Shown in lists: waking, working, asking, or failed and not tried again.
+    active: v.boolean(),
+    paused: v.optional(v.boolean()),             // not reached because it was paused
+    steps: v.array(v.string()),
+    currentStep: v.number(),
+    // The question it waits on: a normal comment, with up to four answers to click.
+    questionCommentId: v.optional(v.id("comments")),
+    questionDocCommentId: v.optional(v.id("docComments")),
+    options: v.optional(v.array(v.string())),
+    // The comment the finished run folds under.
+    answerCommentId: v.optional(v.id("comments")),
+    answerDocCommentId: v.optional(v.id("docComments")),
+    link: v.optional(v.object({ url: v.string(), title: v.optional(v.string()) })),
+    noticeId: v.optional(v.id("notifications")),    // the Inbox row that says how it stands now (agents/notices.ts)
+    // Done, and its task waits in Admin review: for whom ("Needs me"). Gone when the task moves on.
+    reviewFor: v.optional(v.id("users")),
+    replacedBy: v.optional(v.id("coworkerRuns")),   // closed for good by "Try again"
+    stoppedBy: v.optional(v.id("users")),
+    startedAt: v.optional(v.number()),
+    idleMs: v.optional(v.number()),              // of the time since then, what it waited for people or was over
+    lastSignAt: v.number(),                      // the timers run from here
+    timerId: v.optional(v.id("_scheduled_functions")), // the one timer of a waking or working run
+    endedAt: v.optional(v.number()),
+    createdAt: v.number(),
+  })
+    // `active` first: what goes on is found behind any number of runs that ended.
+    .index("by_taskId_active_createdAt", ["taskId", "active", "createdAt"])
+    .index("by_docId_active_createdAt", ["docId", "active", "createdAt"])
+    .index("by_agentId_createdAt", ["agentId", "createdAt"])
+    .index("by_agentId_active_createdAt", ["agentId", "active", "createdAt"])
+    .index("by_orgId_active_createdAt", ["orgId", "active", "createdAt"])
+    .index("by_orgId_reviewFor_endedAt", ["orgId", "reviewFor", "endedAt"]),
 });

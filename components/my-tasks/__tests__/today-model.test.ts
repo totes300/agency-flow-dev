@@ -6,7 +6,6 @@ import {
   moveInOrder,
   pickerGroups,
   plannedOnLabel,
-  todayHeading,
   todayOrderedIds,
   type TodayListResult,
 } from "@/components/my-tasks/today-model"
@@ -73,10 +72,6 @@ describe("labels", () => {
     expect(plannedOnLabel("2026-10-16", TODAY)).toBe("Fri")
     expect(plannedOnLabel("2026-10-12", TODAY)).toBe("Mon")
     expect(plannedOnLabel("2026-10-09", TODAY)).toBe("Oct 9")
-  })
-
-  it("formats the Today heading", () => {
-    expect(todayHeading(TODAY)).toBe("Sunday, October 18")
   })
 })
 

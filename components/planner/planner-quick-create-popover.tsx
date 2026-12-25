@@ -42,7 +42,7 @@ export function PlannerQuickCreatePopover({
   return (
     <div
       ref={rootRef}
-      className="absolute z-[20] w-[232px] rounded-[10px] border border-border bg-card p-2.5 shadow-[0_12px_32px_-10px_rgb(0_0_0/0.3)]"
+      className="absolute z-20 w-58 rounded-lg border border-border bg-card p-2.5 shadow-lg"
       style={style}
     >
       <PlannerCreateForm

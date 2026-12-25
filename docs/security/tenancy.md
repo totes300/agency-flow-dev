@@ -43,6 +43,17 @@ must be callable by clients.
 - Enforce role and ownership policies in the backend even if the corresponding UI
   control is hidden.
 
+## Money
+
+- Prices, fees, rates, cost and a client's billing data and notes are for admins.
+  A query a member can call returns project, client and time-entry documents only
+  through `convex/lib/moneyVisibility.ts`, which removes those fields; it never
+  spreads the raw document. `convex/__tests__/moneyVisibility.test.ts` searches the
+  members' answers for the amounts themselves: add a new member-callable read there.
+- The agency's own invoicing record (payment instructions, tax number, numbering) is for
+  admins too: `orgSettings.get` drops it for members.
+- Rate tables (`categoryRates`, `userRates`, `projectRateOverrides`) are admin-only.
+
 ## Tasks
 
 - Every task read and write goes through `convex/tasks/access.ts`

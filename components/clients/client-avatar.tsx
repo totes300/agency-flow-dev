@@ -1,10 +1,9 @@
 "use client"
 
-import Image from "next/image"
 import { useState, useRef } from "react"
 import { useMutation } from "convex/react"
 import { api } from "@/convex/_generated/api"
-import { CameraIcon, Loader2Icon, Trash2Icon } from "lucide-react"
+import { CameraIcon, Trash2Icon } from "lucide-react"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,17 +12,17 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { toast } from "sonner"
 import { toastError } from "@/lib/toast-helpers"
+import { ClientColorAvatar } from "@/components/clients/client-color-avatar"
 import { cn } from "@/lib/utils"
 import { validateLogoFile } from "@/lib/file-upload"
 import type { Id } from "@/convex/_generated/dataModel"
+import { Spinner } from "@/components/ui/spinner"
 
 type ClientAvatarProps = {
   clientId: Id<"clients">
   clientName: string
   logoUrl?: string | null
   logoStorageId?: Id<"_storage"> | null
-  /** When false, renders a static avatar (e.g. in list view) */
-  editable?: boolean
 }
 
 export function ClientAvatar({
@@ -31,7 +30,6 @@ export function ClientAvatar({
   clientName,
   logoUrl,
   logoStorageId,
-  editable = false,
 }: ClientAvatarProps) {
   const generateUploadUrl = useMutation(api.clients.generateUploadUrl)
   const updateClient = useMutation(api.clients.update)
@@ -91,27 +89,11 @@ export function ClientAvatar({
   }
 
   const avatarContent = uploading ? (
-    <Loader2Icon className="size-5 animate-spin text-muted-foreground" />
-  ) : logoUrl ? (
-    <div className="relative size-full">
-      <Image src={logoUrl} alt="" fill className="object-contain" />
-    </div>
+    <Spinner className="size-5 text-muted-foreground" />
   ) : (
-    <span className="text-base font-semibold text-muted-foreground">
-      {clientName.charAt(0).toUpperCase()}
-    </span>
+    <ClientColorAvatar name={clientName} logoUrl={logoUrl} className="size-full text-base" />
   )
 
-  // Static (non-editable) avatar — used in list view
-  if (!editable) {
-    return (
-      <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted">
-        {avatarContent}
-      </div>
-    )
-  }
-
-  // Editable avatar — click to upload or change
   return (
     <>
       <input
@@ -131,26 +113,26 @@ export function ClientAvatar({
               disabled={uploading}
               className={cn(
                 "group relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted",
-                "cursor-pointer ring-offset-background transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                "cursor-pointer transition-opacity focus-ring",
                 uploading && "pointer-events-none",
               )}
             >
               {avatarContent}
-              <div className="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 transition-opacity group-hover:opacity-100">
-                <CameraIcon className="size-4 text-white" />
+              <div className="absolute inset-0 flex items-center justify-center bg-overlay opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+                <CameraIcon className="size-4 text-primary-foreground" />
               </div>
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
             <DropdownMenuItem onClick={() => fileInputRef.current?.click()}>
-              <CameraIcon className="size-4" />
+              <CameraIcon />
               Replace logo
             </DropdownMenuItem>
             <DropdownMenuItem
-              className="text-destructive focus:text-destructive"
+              variant="destructive"
               onClick={handleRemove}
             >
-              <Trash2Icon className="size-4" />
+              <Trash2Icon />
               Remove logo
             </DropdownMenuItem>
           </DropdownMenuContent>
@@ -163,13 +145,13 @@ export function ClientAvatar({
           onClick={() => fileInputRef.current?.click()}
           className={cn(
             "group relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted",
-            "cursor-pointer ring-offset-background transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+            "cursor-pointer transition-opacity focus-ring",
             uploading && "pointer-events-none",
           )}
         >
           {avatarContent}
-          <div className="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 transition-opacity group-hover:opacity-100">
-            <CameraIcon className="size-4 text-white" />
+          <div className="absolute inset-0 flex items-center justify-center bg-overlay opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+            <CameraIcon className="size-4 text-primary-foreground" />
           </div>
         </button>
       )}

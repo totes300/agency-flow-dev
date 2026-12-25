@@ -28,7 +28,7 @@ export class ErrorBoundary extends Component<Props, State> {
       return (
         this.props.fallback ?? (
           <div className="flex flex-col items-center justify-center gap-3 p-8 text-center">
-            <AlertTriangleIcon className="size-8 text-muted-foreground/40" />
+            <AlertTriangleIcon className="size-8 text-subtle-foreground" />
             <p className="text-sm text-muted-foreground">Something went wrong</p>
             <Button
               variant="outline"

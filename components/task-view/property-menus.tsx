@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState, type ReactNode } from "react"
+import { useId, useMemo, useState, type ReactNode } from "react"
 import { CheckIcon } from "lucide-react"
 import type { Id } from "@/convex/_generated/dataModel"
 import { PRIORITY_LABELS, type TaskPriority } from "@/convex/tasks/model"
@@ -11,12 +11,13 @@ import { UserAvatar } from "@/components/user-avatar"
 import { StatusIcon } from "@/components/icons/status-icon"
 import { PriorityIcon } from "@/components/icons/priority-icon"
 import { NoAssigneeNavIcon } from "@/components/icons/nav-icons"
-import { DueDatePanel } from "@/components/tasks/inline-due-date-cell"
-import { getCategoryColor } from "@/convex/lib/constants"
-import { getStatusColor } from "@/lib/status-colors"
+import { DueDatePanel } from "@/components/tasks/due-date-panel"
+import { MenuNote } from "@/components/tasks/assignee-options"
+import { agentCheck, clearReason, splitAgents, spokenReason, staysReason } from "@/components/tasks/assignees"
 import { cn } from "@/lib/utils"
 import type { RefIndex, TaskRowDTO } from "@/components/task-view/row-model"
 import type { TaskActions } from "@/components/task-view/use-task-actions"
+import { Dot } from "@/components/ui/dot"
 
 /**
  * Linear-style property menus (U10): one popover, anchored to whatever opened
@@ -78,8 +79,10 @@ type MenuOption = {
   shortcut: string | null
   checked: boolean
   pick: () => void
-  /** Group heading (projects are listed under their client). */
+  /** Group heading (projects are listed under their client, agents under the people). */
   group?: string
+  /** Why it cannot be picked now: read out on the row, and the rule that somebody stays also under the list. */
+  blocked?: string | null
 }
 
 function digit(n: number): string | null {
@@ -119,9 +122,17 @@ function buildOptions(
 
     case "assignee": {
       const me = index.refs.me
-      const members = [...index.refs.members].sort(
-        (a, b) => Number(b._id === me) - Number(a._id === me) || a.name.localeCompare(b.name),
+      const { people, agents } = splitAgents(
+        [...index.refs.members].sort((a, b) => Number(b._id === me) - Number(a._id === me) || a.name.localeCompare(b.name)),
       )
+      const hasAgents = agents.length > 0
+      const rule = { me, isAgent: agentCheck(agents), isAdmin: index.memberById.get(me)?.role === "admin" }
+      // Blocked only when every task would refuse; a mixed selection changes what it can and says what it skipped.
+      const blockedBy = (reasonOf: (ids: Id<"users">[]) => string | null) => {
+        if (!hasAgents) return null
+        const reasons = tasks.map((t) => reasonOf(t.assigneeIds))
+        return reasons.every((r) => r !== null) ? (reasons[0] ?? null) : null
+      }
       return [
         {
           id: "none",
@@ -129,15 +140,18 @@ function buildOptions(
           icon: <NoAssigneeNavIcon className="text-muted-foreground" />,
           shortcut: "0",
           checked: all((t) => t.assigneeIds.length === 0),
-          pick: () => void actions.toggleAssignee(tasks, null),
+          pick: () => void actions.toggleAssignee(tasks, null, rule),
+          blocked: blockedBy((ids) => clearReason(ids, rule)),
         },
-        ...members.map((m, i) => ({
+        ...[...people, ...agents].map((m, i) => ({
           id: m._id,
           label: m._id === me ? `${m.name} (you)` : m.name,
-          icon: <UserAvatar name={m.name} imageUrl={m.imageUrl} size="sm" className="size-5" />,
+          icon: <UserAvatar size="xs" name={m.name} imageUrl={m.imageUrl} isAgent={m.isAgent} />,
           shortcut: digit(i + 1),
           checked: all((t) => t.assigneeIds.includes(m._id)),
-          pick: () => void actions.toggleAssignee(tasks, m._id),
+          pick: () => void actions.toggleAssignee(tasks, m._id, rule),
+          group: hasAgents ? (m.isAgent ? "Agents" : "People") : undefined,
+          blocked: blockedBy((ids) => staysReason(ids, m._id, rule)),
         })),
       ]
     }
@@ -148,7 +162,7 @@ function buildOptions(
         .map((l, i) => ({
           id: l._id,
           label: l.name,
-          icon: <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: getStatusColor(l.color).dot }} />,
+          icon: <Dot hue={l.color} />,
           shortcut: digit(i + 1),
           checked: all((t) => t.labelIds.includes(l._id)),
           pick: () => void actions.toggleLabel(tasks, l._id),
@@ -159,7 +173,7 @@ function buildOptions(
         {
           id: "none",
           label: "No category",
-          icon: <span className="size-2 shrink-0 rounded-full border border-muted-foreground/50" />,
+          icon: <Dot tone="empty" />,
           shortcut: "0",
           checked: all((t) => !t.workCategoryId),
           pick: () => void actions.setWorkCategory(tasks, null),
@@ -169,7 +183,7 @@ function buildOptions(
           .map((c, i) => ({
             id: c._id,
             label: c.name,
-            icon: <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: getCategoryColor(c.color).dot }} />,
+            icon: <Dot hue={c.color} />,
             shortcut: digit(i + 1),
             checked: all((t) => t.workCategoryId === c._id),
             pick: () => void actions.setWorkCategory(tasks, c._id),
@@ -236,7 +250,7 @@ export function PropertyMenu({
       {request ? (
         <PopoverContent
           align={isDateKind(request.kind) ? "end" : "start"}
-          className={cn("gap-0 p-0", isDateKind(request.kind) ? "w-[380px]" : "w-64")}
+          className={cn("gap-0 p-0", isDateKind(request.kind) ? "w-95" : "w-64")}
           onCloseAutoFocus={(e) => e.preventDefault()}
           onInteractOutside={(e) => {
             // The opener toggles the menu itself.
@@ -292,8 +306,11 @@ function PropertyMenuBody({
   onClose: () => void
 }) {
   const [search, setSearch] = useState("")
+  const noteId = useId()
+  const note = spokenReason(options.map((o) => o.blocked))
 
   function choose(option: MenuOption) {
+    if (option.blocked) return
     option.pick()
     if (!STAYS_OPEN[kind]) onClose()
   }
@@ -304,6 +321,7 @@ function PropertyMenuBody({
         <div className="min-w-0 flex-1">
           <CommandInput
             placeholder={PLACEHOLDER[kind]}
+            aria-describedby={note ? noteId : undefined}
             value={search}
             onValueChange={setSearch}
             onKeyDown={(e) => {
@@ -325,11 +343,15 @@ function PropertyMenuBody({
               <CommandItem
                 key={option.id}
                 value={`${option.label} ${option.id}`}
-                keywords={[option.label, ...(option.group ? [option.group] : [])]}
+                // A client's name finds its projects; "People" would find everybody.
+                keywords={[option.label, ...(option.group && kind === "project" ? [option.group] : [])]}
+                disabled={!!option.blocked}
                 onSelect={() => choose(option)}
               >
                 {option.icon}
                 <span className="min-w-0 truncate">{option.label}</span>
+                {option.checked ? <span className="sr-only">. Selected</span> : null}
+                {option.blocked ? <span className="sr-only">. {option.blocked}</span> : null}
                 <CommandShortcut className="flex items-center gap-2 tracking-normal tabular-nums">
                   <CheckIcon className={cn(!option.checked && "invisible")} />
                   {option.shortcut ? <span className="w-2 text-right">{option.shortcut}</span> : null}
@@ -339,6 +361,7 @@ function PropertyMenuBody({
           </CommandGroup>
         ))}
       </CommandList>
+      <MenuNote id={noteId} reason={note} />
     </Command>
   )
 }

@@ -28,8 +28,8 @@
  */
 
 import { useState, type ReactNode } from "react"
-import { Loader2Icon } from "lucide-react"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
+import { Spinner } from "@/components/ui/spinner"
 import { downloadCsv } from "@/lib/download"
 import {
   runExportWithToast,
@@ -79,7 +79,7 @@ export function WorksheetMenuItem({ label, icon, run }: WorksheetMenuItemProps) 
       onSelect={(e) => void handleSelect(e)}
     >
       {pending ? (
-        <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
+        <Spinner />
       ) : (
         icon
       )}

@@ -29,13 +29,16 @@ import {
 } from "./closeData";
 import { appendBillingEvent } from "./events";
 import { monthLabel, periodSubjectLabel } from "./labels";
-import { fromMinor, round2 } from "./money";
+import { round2 } from "./money";
 import { monthBucket, type Period } from "./periods";
 import { priceScope, type PriceResult } from "./pricing";
 import { committablePeriod, scopeOf, type ScopeMember } from "./scope";
 
 /** Who acts. `via` is set only for writes through an external agent (MCP, D15). */
 export type Actor = { orgId: string; userId: Id<"users">; via?: ActivityVia };
+
+/** The system closing a period on its own (`autoClose`): no user, never an invoice. */
+export type SystemActor = { orgId: string; userId?: undefined; via?: undefined };
 
 export type CommitResult = {
   closeId: Id<"billingCloses">;
@@ -96,7 +99,7 @@ export async function planClose(
   args: { projectId: Id<"projects">; periodStart: string },
   preloaded?: CloseContext,
 ): Promise<ClosePlan> {
-  const c = preloaded ?? (await loadCloseContext(ctx, orgId, args.projectId));
+  const c = preloaded ?? (await loadCloseContext(ctx, orgId, args.projectId, { openOnly: true }));
   const orgSettings = await getOrgSettings(ctx, orgId);
   const todayStr = getDateInTimezone(Date.now(), orgSettings?.timezone ?? ORG_TIMEZONE_FALLBACK);
 
@@ -155,7 +158,7 @@ export async function planClose(
 /** Writes a planned close: the close, its snapshot and locks, the draft invoice, one event. */
 export async function applyClosePlan(
   ctx: MutationCtx,
-  actor: Actor,
+  actor: Actor | SystemActor,
   plan: ClosePlan,
 ): Promise<CommitResult> {
   const { orgId, userId } = actor;
@@ -177,7 +180,7 @@ export async function applyClosePlan(
     overageMinutes: price.overageMinutes,
     amountMinor: price.amountMinor,
     committedAt: now,
-    committedBy: userId,
+    ...(userId ? { committedBy: userId } : {}),
     ...(billsMoney ? {} : { finalizedAt: now }),
   });
 
@@ -185,6 +188,7 @@ export async function applyClosePlan(
 
   let invoiceId: Id<"invoices"> | null = null;
   if (plan.invoice) {
+    if (!actor.userId) throw new ConvexError("Only a person can create an invoice.");
     invoiceId = await insertDraftInvoice(ctx, actor, project, plan.currency, closeId, price, plan.invoice);
     await ctx.db.patch(closeId, { invoiceId });
   }
@@ -193,7 +197,7 @@ export async function applyClosePlan(
     orgId,
     projectId: project._id,
     type: "close_committed",
-    actorId: userId,
+    ...(userId ? { actorId: userId } : {}),
     via: actor.via,
     closeId,
     ...(invoiceId ? { invoiceId } : {}),
@@ -274,11 +278,10 @@ async function planDraftInvoice(
     ...(line.categoryId ? { workCategoryId: line.categoryId as Id<"workCategories"> } : {}),
   }));
   if (price.overage) {
-    const rate = fromMinor(price.overage.rateMinor, currency);
     const hours = round2(price.overage.minutes / 60);
     lines.push({
       lineType: "overage",
-      description: `Overage (${hours}h × ${rate}/h)`,
+      description: "Hours over the retainer",
       quantityMinutes: price.overage.minutes,
       quantity: hours,
       unitPriceMinor: price.overage.rateMinor,

@@ -5,13 +5,13 @@ import type { Doc, Id } from "../_generated/dataModel";
  * The delete guard shared by `projects.remove` and `clients.remove` (and so
  * by MCP `delete`; owner decision D-DELETEGUARD, 2026-10-25). A project is
  * only deleted when nothing hangs off it: no time entries, no running timer
- * on its tasks, no tasks at all (archived ones included), no invoices and no
- * billing closes. Anything else is archived instead — deleting would leave
+ * on its tasks, no tasks at all (archived ones included), no invoices, no
+ * billing closes and no pages (archived ones included). Anything else is archived instead — deleting would leave
  * tasks pointing at a missing project and orphan financial records.
  */
 
 export type ProjectDeleteBlocker =
-  | { kind: "time entries" | "tasks" | "invoices" | "closed billing periods" }
+  | { kind: "time entries" | "tasks" | "invoices" | "closed billing periods" | "pages" }
   | { kind: "timer"; userName: string };
 
 /** What stops `project` from being deleted, or null when it may go. */
@@ -59,7 +59,16 @@ export async function projectDeleteBlocker(
     .withIndex("by_orgId_projectId_periodStart", (q) => q.eq("orgId", orgId).eq("projectId", projectId))
     .first();
   if (close) return { kind: "closed billing periods" };
-  return null;
+  return (await hasPages(ctx, orgId, `project:${projectId}`)) ? { kind: "pages" } : null;
+}
+
+/** Whether a project or client (its `docs.rootKey`) has any page, archived ones included. */
+export async function hasPages(ctx: QueryCtx | MutationCtx, orgId: string, rootKey: string): Promise<boolean> {
+  const page = await ctx.db
+    .query("docs")
+    .withIndex("by_orgId_rootKey_kind", (q) => q.eq("orgId", orgId).eq("rootKey", rootKey))
+    .first();
+  return page !== null;
 }
 
 /** Deletes a project that passed the guard, with its estimates and rate overrides. */

@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import type { MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { McpAuthContext } from "./mcpAuth";
+import { agentTaskCheck } from "../tasks/access";
 import { createRefResolver, type RefResolver } from "./mcpRefs";
 import { categoryNames, orgClock, type OrgClock } from "./mcpRecords";
 import { runItem } from "./mcpWrites";
@@ -82,6 +83,7 @@ function cleanNote(note: string | null | undefined): string {
 
 async function resultRow(
   ctx: MutationCtx,
+  auth: McpAuthContext,
   categoryOf: CategoryNames,
   entryId: Id<"timeEntries">,
   action: Row["action"],
@@ -92,7 +94,7 @@ async function resultRow(
   const category = await categoryOf(entry.snapshotCategoryId);
   return {
     entryId,
-    task: task?.identifier ?? entry.taskId,
+    task: (await agentTaskCheck(ctx, auth)(entry.taskId)) ? (task?.identifier ?? entry.taskId) : null,
     date: entry.date,
     minutes: entry.durationMinutes,
     member: member?.name ?? "Former member",
@@ -130,6 +132,8 @@ async function editItem(
   const update: UpdateTimeEntryInput = { id: entry._id };
   if (item.task !== undefined) {
     const task = await requireTask(resolver, item.task);
+    // Moving stays inside a project, so trying would tell which project it is.
+    if (!(await agentTaskCheck(ctx, auth)(entry.taskId))) throw new ConvexError("This entry is on a task you cannot open, so it cannot be moved.");
     if (task._id !== entry.taskId) update.taskId = task._id;
   }
   if (item.minutes !== undefined) {
@@ -154,9 +158,9 @@ async function editItem(
     if (note !== (entry.note ?? "")) update.note = note === "" ? null : note;
   }
 
-  if (Object.keys(update).length === 1) return await resultRow(ctx, categoryOf, entry._id, "unchanged");
+  if (Object.keys(update).length === 1) return await resultRow(ctx, auth, categoryOf, entry._id, "unchanged");
   await updateTimeEntryForAuth(ctx, auth, update);
-  return await resultRow(ctx, categoryOf, entry._id, "updated");
+  return await resultRow(ctx, auth, categoryOf, entry._id, "updated");
 }
 
 async function createItem(
@@ -188,7 +192,7 @@ async function createItem(
     // Only an explicit category; otherwise the app's member-default chain decides.
     workCategoryId: item.category !== undefined ? await names.category(item.category) : undefined,
   });
-  return await resultRow(ctx, categoryOf, entryId, "created");
+  return await resultRow(ctx, auth, categoryOf, entryId, "created");
 }
 
 /** Runs every item in order; the first failing item aborts the whole call (I5). */

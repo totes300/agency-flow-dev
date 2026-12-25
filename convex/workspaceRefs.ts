@@ -124,6 +124,7 @@ export async function getWorkspaceRefsForAuth(
           email: user.email ?? null,
           imageUrl: user.imageUrl ?? null,
           role: m.role,
+          isAgent: user.isAgent === true,
         };
       }),
     )

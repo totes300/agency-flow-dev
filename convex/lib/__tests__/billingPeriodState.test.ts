@@ -1,17 +1,13 @@
 /**
  * Period state (docs/prd-project-billing-redesign.md §5) — every row of the
- * §5.1 derivation table, the §5.3 action matrix, the §5.4 undo matrix and the
- * §5.5 counts. Pure: no Convex runtime.
+ * §5.1 derivation table, the §5.3 action matrix and the §5.4 undo matrix. Pure: no Convex runtime.
  */
 
 import { describe, expect, it } from "vitest";
 import {
   PERIOD_STATE_COPY,
-  countPeriods,
   derivePeriodState,
   invoiceDisplayStatus,
-  isNeedsAction,
-  navBadge,
   periodPrimaryAction,
   periodUndoActions,
   type PeriodState,
@@ -131,14 +127,14 @@ describe("§5.2 vocabulary", () => {
     expect(Object.fromEntries(ALL_STATES.map((s) => [s, [PERIOD_STATE_COPY[s].chip, PERIOD_STATE_COPY[s].tone]])))
       .toEqual({
         in_progress: ["In progress", "grey"],
-        ready_to_close: ["Ready to close", "blue"],
+        ready_to_close: ["Nothing to invoice", "grey"],
         ready_to_invoice: ["Ready to invoice", "blue"],
-        needs_rate: ["Needs rate", "amber"],
+        needs_rate: ["Missing rate", "amber"],
         draft: ["Draft", "amber"],
-        invoiced: ["Invoiced", "green"],
+        invoiced: ["Invoiced", "blue"],
         past_due: ["Past due", "red"],
         paid: ["Paid", "green"],
-        closed: ["Closed", "green"],
+        closed: ["Closed", "grey"],
       });
   });
 
@@ -165,10 +161,10 @@ describe("§5.3 periodPrimaryAction", () => {
     }
   });
 
-  it("ready to invoice, committable → Review & invoice, the only filled button", () => {
+  it("ready to invoice, committable → Review, the only filled button", () => {
     expect(periodPrimaryAction("ready_to_invoice", committable)).toEqual({
       kind: "review_invoice",
-      label: "Review & invoice",
+      label: "Review",
       emphasis: "primary",
     });
   });
@@ -176,16 +172,16 @@ describe("§5.3 periodPrimaryAction", () => {
   it("ready to invoice, blocked → disabled with the reason and the blocking period", () => {
     expect(periodPrimaryAction("ready_to_invoice", blocked)).toEqual({
       kind: "review_invoice",
-      label: "Review & invoice",
+      label: "Review",
       emphasis: "secondary",
       blocked: { reason: "Close August 2026 first", by: AUG },
     });
   });
 
-  it("ready to close, committable → Review & close (secondary)", () => {
+  it("ready to close, committable → Review (secondary)", () => {
     expect(periodPrimaryAction("ready_to_close", committable)).toEqual({
       kind: "review_close",
-      label: "Review & close",
+      label: "Review",
       emphasis: "secondary",
     });
   });
@@ -221,7 +217,7 @@ describe("§5.3 periodPrimaryAction", () => {
     }
   });
 
-  it("only an enabled Review & invoice is ever primary", () => {
+  it("only an enabled invoice review is ever primary", () => {
     for (const s of ALL_STATES) {
       for (const o of [committable, blocked]) {
         const a = periodPrimaryAction(s, o);
@@ -279,32 +275,5 @@ describe("§5.4 periodUndoActions", () => {
         for (const a of periodUndoActions(s, ctx)) expect(a.confirm).toBe(a.kind === "void_invoice");
       }
     }
-  });
-});
-
-// ─── §5.5 counts ─────────────────────────────────────────────────────────────
-
-describe("§5.5 needs action and past due", () => {
-  it("needs action = ready to close, ready to invoice, needs rate, draft", () => {
-    expect(ALL_STATES.filter(isNeedsAction)).toEqual(["ready_to_close", "ready_to_invoice", "needs_rate", "draft"]);
-  });
-
-  it("counts every period (blocked ones too); past due is separate", () => {
-    expect(
-      countPeriods(["ready_to_close", "ready_to_close", "ready_to_invoice", "draft", "past_due", "paid", "in_progress"]),
-    ).toEqual({ needsActionCount: 4, pastDueCount: 1 });
-  });
-
-  it("badge shows needs action; past due only when nothing needs action", () => {
-    expect(navBadge({ needsActionCount: 3, pastDueCount: 2 })).toEqual({
-      count: 3,
-      tooltip: "3 periods need action · 2 past due",
-    });
-    expect(navBadge({ needsActionCount: 0, pastDueCount: 2 }).count).toBe(2);
-    expect(navBadge({ needsActionCount: 1, pastDueCount: 0 })).toEqual({
-      count: 1,
-      tooltip: "1 period needs action · 0 past due",
-    });
-    expect(navBadge({ needsActionCount: 0, pastDueCount: 0 }).count).toBe(0);
   });
 });

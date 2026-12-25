@@ -30,7 +30,7 @@ export function PlannerDayStripes({
           aria-hidden
           className={cn(
             "pointer-events-none absolute inset-y-0 border-l",
-            weekStartFlags?.[i] ? "border-border" : "border-border/60",
+            weekStartFlags?.[i] ? "border-border" : "border-border-subtle",
           )}
           style={{
             left: `${i * dayPx}px`,

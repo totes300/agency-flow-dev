@@ -26,7 +26,7 @@ For each new Gmail thread that asks for work:
 
 1. Skip it if the sender matches the deny list (<noreply@…, newsletters@…, …>) or does not
    match the allow list (<@client-domain.example, …>).
-2. save_tasks with one item:
+2. save_tasks, the task as the first item:
    - externalRefs: ["gmail:<threadId>"]   (update-or-create: never search first)
    - title: the subject, without "Re:" / "Fwd:"
    - description: the latest message as markdown (quoted history dropped)
@@ -42,10 +42,26 @@ For each new Gmail thread that asks for work:
    returned URL with the same Content-Type → attach_file({"ref": "gmail:<threadId>",
    "uploadId": "<uploadId>"}) within 24 h. A client that cannot POST (claude.ai on the
    web) attaches text with inlineText instead.
-5. Checklist items in the email become sub-tasks with their own refs:
-   {"parent": "gmail:<threadId>", "title": "…", "externalRefs": ["gmail:<threadId>#1"]}
+5. Steps named in the email become sub-tasks in the SAME save_tasks call, after the task:
+   {"items": [
+     {"title": "Launch site", "project": "ARLO", "assignees": ["adam@…"],
+      "externalRefs": ["gmail:<threadId>"]},
+     {"parent": "#1", "title": "Collect logos", "dueDate": "2026-11-02",
+      "externalRefs": ["gmail:<threadId>#1"]},
+     {"parent": "#1", "title": "Book call", "assignees": ["csaba@…"],
+      "externalRefs": ["gmail:<threadId>#2"]}]}
+   - parent "#1" = the first item of this call. gmail:<threadId>#1 is something else: the
+     step's own external ref, which makes a re-run update it instead of adding it again.
+   - A step without assignees gets the task's; its project, priority and category too.
+   - The result shows every created task's status and assignees, and one "Parent …" line
+     with the progress and the next step. No fetch is needed to check.
+   - A re-run never moves or reorders a step somebody has moved since ("kept under ARLO-30",
+     "order kept"). To move one on purpose: {"ref": "ARLO-24", "parent": "ARLO-30"};
+     "parent": null makes it a task.
 6. A follow-up message on the same thread: save_tasks with the same externalRefs updates
    the task; add the new message as a comment with save_comments when it adds a decision.
+   If the error says a step "is on archived ARLO-26", somebody dropped that step: retry
+   without that item, with a new idempotencyKey. Never restore it unasked.
 ```
 
 ---
@@ -76,7 +92,8 @@ source of truth.
 Setup (admin, in the app): add the agent's HTTPS trigger URL; if the agent's platform
 gives the trigger a key (e.g. a Cursor automation, which answers 401 without one), paste
 it into **Authorization key**, and it is sent as `Authorization: Bearer <key>` on every
-POST; tick the agent under **Skip writes by**; press **Send test** and expect `200`. With
+POST; under **Events** keep **All events**, or select at least **Status changed**, **Comment
+added** and **Sub-task completed** (listed under Task details); tick the agent under **Skip writes by**; press **Send test** and expect `200`. With
 a key the platform already authenticates the request, so step 1 below is extra
 assurance, not a requirement.
 
@@ -87,10 +104,47 @@ On every POST from Agency Flow:
    HMAC-SHA256 with the endpoint secret over "<t>.<raw body>", compare in constant time,
    and reject when |now − t| > 300 s. Answer 2xx quickly; do the work after.
 2. Dedupe on the payload's "id" (a delivery may arrive more than once).
-3. On "status_changed" or "comment_added": fetch({"refs": ["<task.ref>"],
-   "include": ["comments", "subtasks"]}) and act (comment, notify the client, start the
-   next step).
+3. On "comment_added" or "status_changed": fetch({"refs": ["<task.ref>"],
+   "include": ["comments", "subtasks"]}) and act (comment, notify the client).
+   A ticked sub-task sends two events: "status_changed" on the sub-task (its payload has
+   task.parent) and "subtask_completed" on the parent. Act on "subtask_completed" only:
+   fetch the parent and start its next step. Skip a "status_changed" to a completed
+   status when task.parent is set, or the same tick is handled twice.
 4. On start-up and after any gap: fetch({"refs": ["changes"], "changes": {"cursor":
    "<last cursor>", "exclude_self": true}}) and store the new cursor, so nothing is
    missed when a delivery failed.
 ```
+
+---
+
+## 4. All steps done → close or ask
+
+Nothing closes by itself: when the last sub-task is ticked, the parent stays open until
+somebody decides. Every `save_tasks` that changes a sub-task ends with a line per parent.
+
+```text
+1. Tick: save_tasks({"items": [{"ref": "ARLO-24", "done": true}]}) and read the Parent line:
+   - "… · 3/6 done · next ARLO-25 Send quote (Csaba)" → tell Csaba, or stop here.
+   - "… · 6/6 done · all sub-tasks closed, the parent is still open" → step 2.
+   - "… · Done · 4/6 done · 2 sub-tasks still open" → the parent was closed early: ask
+     whether the open ones should be closed too; never close them unasked.
+   - "unchanged" and no Parent line: the step was already closed; fetch the parent to see
+     where it stands.
+   - changed and no Parent line: you cannot open the parent, so leave it to its assignees.
+2. If your instructions let you close tasks: save_tasks({"items": [{"ref": "ARLO-21",
+   "done": true}]}). Otherwise save_comments on the parent, once: "@adam@… all steps are
+   done. Close it?"
+3. When someone else ticked (webhook "subtask_completed" or the changes feed, "… ✓ · now
+   6/6 done"): fetch the parent first, then step 2. Skip it if it is already closed.
+```
+
+## 5. After a call → note, brief, tasks
+
+One run after each call (Granola or another note taker). Running it again for the same call changes the same page and the same tasks.
+
+1. `fetch({"refs": ["ARLO"], "include": ["context"]})` for the project: its brief, open tasks and last notes.
+2. `save_docs` with the call: `title`, `project`, `externalRefs: ["granola:<id>"]`, `call: {source, at, people}`, `summary` and `transcript`. It goes under the project's "Calls and emails". A page that already carries the ref is updated: the summary is replaced, what people typed stays.
+3. Only for a decision made on the call: fetch the brief, then `save_docs` with its ref, `expectedVersion` and `edits` of `{oldText, newText, reason, source: "granola:<id>"}`. "We could also…" is not a decision.
+4. `save_tasks` for what somebody has to do, each with `source: {ref: "granola:<id>", quote: "<the sentence>"}` and its own `externalRefs: ["granola:<id>#1"]`. Suggested ones: a Backlog status and `assignees: []`.
+
+An email thread works the same way with `gmail:<threadId>`. When the same ref is on a task and on a page, `fetch` returns both: pick one by its own ref.

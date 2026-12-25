@@ -1,8 +1,10 @@
 "use client"
 
+import { useState } from "react"
 import dynamic from "next/dynamic"
+import { PageHeader } from "@/components/page-header"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsContent, TabsList, TabsScroller, TabsTrigger } from "@/components/ui/tabs"
 import { SettingsGeneral } from "@/components/settings/settings-general"
 import { SettingsCompanyDetails } from "@/components/settings/settings-company-details"
 import { SettingsInvoicing } from "@/components/settings/settings-invoicing"
@@ -12,13 +14,13 @@ import { SettingsIntegrations } from "@/components/settings/settings-integration
 
 function TeamSkeleton() {
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-4">
       <Skeleton className="h-10 w-full rounded-xl" />
-      <div className="space-y-2">
+      <div className="flex flex-col gap-2">
         {Array.from({ length: 3 }).map((_, i) => (
           <div key={i} className="flex items-center gap-3 py-2">
             <Skeleton className="size-8 rounded-full" />
-            <div className="space-y-1">
+            <div className="flex flex-col gap-1">
               <Skeleton className="h-4 w-32" />
               <Skeleton className="h-3 w-48" />
             </div>
@@ -36,7 +38,7 @@ function StatusesSkeleton() {
         <div key={i} className="flex flex-col">
           <Skeleton className="h-9 w-full rounded-md" />
           {Array.from({ length: 2 }).map((__, j) => (
-            <div key={j} className="flex h-10 items-center gap-3 border-b border-border/60 pl-6">
+            <div key={j} className="flex h-10 items-center gap-3 pl-6">
               <Skeleton className="size-3.5 rounded-full" />
               <Skeleton className="h-4 w-24" />
             </div>
@@ -55,7 +57,7 @@ function LabelsSkeleton() {
         <Skeleton className="h-7 w-24" />
       </div>
       {Array.from({ length: 4 }).map((_, i) => (
-        <div key={i} className="flex h-10 items-center gap-3 border-b border-border/60 pl-6">
+        <div key={i} className="flex h-10 items-center gap-3 pl-6">
           <Skeleton className="size-2.5 rounded-full" />
           <Skeleton className="h-4 w-28" />
         </div>
@@ -66,10 +68,10 @@ function LabelsSkeleton() {
 
 function UserRatesSkeleton() {
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-4">
       <Skeleton className="h-5 w-48" />
       <Skeleton className="h-4 w-72" />
-      <div className="space-y-2">
+      <div className="flex flex-col gap-2">
         {Array.from({ length: 3 }).map((_, i) => (
           <div key={i} className="flex items-center gap-3 rounded-md border p-3">
             <Skeleton className="size-8 rounded-full" />
@@ -97,7 +99,7 @@ function WorkCategoriesSkeleton() {
       </div>
       {/* Table rows */}
       {Array.from({ length: 4 }).map((_, i) => (
-        <div key={i} className="flex items-center border-b border-border/40 py-2.5">
+        <div key={i} className="flex items-center border-b border-border-subtle py-2.5">
           <div className="w-8 flex justify-center">
             <Skeleton className="size-3.5" />
           </div>
@@ -156,39 +158,56 @@ const SettingsUserRates = dynamic(
   { loading: () => <UserRatesSkeleton /> },
 )
 
+const SettingsLayout = dynamic(
+  () =>
+    import("@/components/settings/settings-layout").then((m) => ({
+      default: m.SettingsLayout,
+    })),
+  { loading: () => <Skeleton className="h-64 w-full rounded-xl" /> },
+)
+
 const SettingsWebhooks = dynamic(
   () =>
     import("@/components/settings/settings-webhooks").then((m) => ({
       default: m.SettingsWebhooks,
     })),
-  { loading: () => <Skeleton className="h-[204px] w-full rounded-xl" /> },
+  { loading: () => <Skeleton className="h-51 w-full rounded-xl" /> },
+)
+
+const SettingsAgents = dynamic(
+  () =>
+    import("@/components/agents/settings-agents").then((m) => ({
+      default: m.SettingsAgents,
+    })),
+  { loading: () => <Skeleton className="h-51 w-full rounded-xl" /> },
 )
 
 // ─── Page ───────────────────────────────────────────────────────────────────────
 
 export default function SettingsPage() {
+  const [tab, setTab] = useState("general")
+
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">Settings</h1>
-        <p className="text-sm text-muted-foreground">
-          Manage your organization settings.
-        </p>
-      </div>
+      <PageHeader title="Settings" description="Manage your organization and how the app looks for you." />
 
-      <Tabs defaultValue="general" className="flex-1">
-        <TabsList variant="line" className="w-full justify-start">
-          <TabsTrigger value="general">General</TabsTrigger>
-          <TabsTrigger value="team">Team</TabsTrigger>
-          <TabsTrigger value="statuses">Statuses</TabsTrigger>
-          <TabsTrigger value="labels">Labels</TabsTrigger>
-          <TabsTrigger value="work-categories">Work Categories</TabsTrigger>
-          <TabsTrigger value="user-rates">User Rates</TabsTrigger>
-          <TabsTrigger value="integrations">Integrations</TabsTrigger>
-          <TabsTrigger value="webhooks">Webhooks</TabsTrigger>
-        </TabsList>
+      <Tabs value={tab} onValueChange={setTab} className="flex-1">
+        <TabsScroller value={tab}>
+          <TabsList variant="line" className="w-max min-w-full justify-start">
+            <TabsTrigger value="general">General</TabsTrigger>
+            <TabsTrigger value="layout">Layout</TabsTrigger>
+            <TabsTrigger value="team">Team</TabsTrigger>
+            <TabsTrigger value="statuses">Statuses</TabsTrigger>
+            <TabsTrigger value="labels">Labels</TabsTrigger>
+            <TabsTrigger value="work-categories">Work categories</TabsTrigger>
+            <TabsTrigger value="user-rates">User rates</TabsTrigger>
+            <TabsTrigger value="integrations">Integrations</TabsTrigger>
+            <TabsTrigger value="agents">Agents</TabsTrigger>
+            <TabsTrigger value="webhooks">Webhooks</TabsTrigger>
+          </TabsList>
+        </TabsScroller>
 
-        <TabsContent value="general" className="mt-6 space-y-10">
+        <TabsContent value="general" className="mt-6 flex flex-col gap-10">
           <SettingsGeneral />
           <div className="border-t pt-8">
             <SettingsCompanyDetails />
@@ -196,6 +215,10 @@ export default function SettingsPage() {
           <div className="border-t pt-8">
             <SettingsInvoicing />
           </div>
+        </TabsContent>
+
+        <TabsContent value="layout" className="mt-6">
+          <SettingsLayout />
         </TabsContent>
 
         <TabsContent value="team" className="mt-6">
@@ -220,6 +243,10 @@ export default function SettingsPage() {
 
         <TabsContent value="integrations" className="mt-6">
           <SettingsIntegrations />
+        </TabsContent>
+
+        <TabsContent value="agents" className="mt-6">
+          <SettingsAgents />
         </TabsContent>
 
         <TabsContent value="webhooks" className="mt-6">

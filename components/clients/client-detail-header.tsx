@@ -6,7 +6,6 @@ import { useMutation } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import type { FunctionReturnType } from "convex/server"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -16,10 +15,10 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { ClientAvatar } from "@/components/clients/client-avatar"
+import { ArchivedBadge } from "@/components/archived-badge"
 import { useUndoAction } from "@/lib/hooks/use-undo-action"
 import {
   MoreHorizontalIcon,
-  PencilIcon,
   ArchiveIcon,
   ArchiveRestoreIcon,
   Trash2Icon,
@@ -85,25 +84,20 @@ export function ClientDetailHeader({
   }
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 px-4 py-4 md:px-6">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle px-4 py-4 md:px-6">
       <div className="flex items-center gap-3.5">
         <ClientAvatar
           clientId={clientId}
           clientName={client.name}
           logoUrl={client.logoUrl}
           logoStorageId={client.logoStorageId}
-          editable
         />
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <h1 className="truncate text-base font-medium tracking-tight">
               {client.name}
             </h1>
-            {client.archivedAt && (
-              <Badge variant="secondary" className="shrink-0 text-xs">
-                Archived
-              </Badge>
-            )}
+            {client.archivedAt ? <ArchivedBadge /> : null}
           </div>
           <p className="text-xs text-muted-foreground">
             {[client.currency, client.prefix ?? client.invoicePrefix]
@@ -115,34 +109,33 @@ export function ClientDetailHeader({
 
       <div className="flex shrink-0 items-center gap-1.5">
         <Button variant="ghost" size="sm" onClick={onEdit}>
-          <PencilIcon className="size-3.5" />
           Edit
         </Button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="icon-sm" className="rounded-full">
-              <MoreHorizontalIcon className="size-4" />
+            <Button shape="pill" variant="outline" size="icon-sm">
+              <MoreHorizontalIcon />
               <span className="sr-only">More actions</span>
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             {client.archivedAt ? (
               <DropdownMenuItem onClick={handleRestore}>
-                <ArchiveRestoreIcon className="size-4" />
+                <ArchiveRestoreIcon />
                 Restore
               </DropdownMenuItem>
             ) : (
               <DropdownMenuItem onClick={handleArchive}>
-                <ArchiveIcon className="size-4" />
+                <ArchiveIcon />
                 Archive
               </DropdownMenuItem>
             )}
             <DropdownMenuSeparator />
             <DropdownMenuItem
-              className="text-destructive focus:text-destructive"
+              variant="destructive"
               onClick={() => setDeleteOpen(true)}
             >
-              <Trash2Icon className="size-4" />
+              <Trash2Icon />
               Delete
             </DropdownMenuItem>
           </DropdownMenuContent>

@@ -1,18 +1,12 @@
 "use client"
-
 import { useState } from "react"
 import { useQuery, useMutation } from "convex/react"
 import { useConvexAuth } from "convex/react"
 import { useOrganization } from "@clerk/nextjs"
 import { api } from "@/convex/_generated/api"
 import { useTimerActions } from "@/lib/hooks/use-timer"
-import { parseDuration, formatDuration, QUICK_DURATIONS } from "@/lib/duration"
-import {
-  formatDateToYMD,
-  formatShortDate,
-  getInitials,
-  parseYMDToLocalDate,
-} from "@/lib/format"
+import { parseDuration, QUICK_DURATIONS } from "@/lib/duration"
+import { formatDateToYMD, formatHoursShort, formatShortDate } from "@/lib/format"
 import { Switch } from "@/components/ui/switch"
 import { Button } from "@/components/ui/button"
 import {
@@ -25,14 +19,18 @@ import {
 } from "@/components/ui/select"
 import { CategoryBadge } from "@/components/category-badge"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { MiniCalendar, addDays } from "@/components/ui/mini-calendar"
+import { DatePanel, type DatePreset } from "@/components/date-panel"
+import { addDays, previousFriday } from "date-fns"
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip"
+import { UserAvatar } from "@/components/user-avatar"
+import { Kbd, KbdGroup } from "@/components/ui/kbd"
+import { Option } from "@/components/ui/option"
+import { Input } from "@/components/ui/input"
 import {
   ClockIcon,
   AlignLeftIcon,
   ChevronDownIcon,
   PlayIcon,
-  CheckIcon,
   CalendarIcon,
   ArrowLeftIcon,
   DollarSignIcon,
@@ -50,25 +48,11 @@ import { useOrgTimezone } from "@/lib/hooks/use-org-timezone"
 import { cn } from "@/lib/utils"
 import type { Id } from "@/convex/_generated/dataModel"
 
-type DatePreset = {
-  label: string
-  icon: "clock" | "arrow"
-  getDate: (today: Date) => Date
-}
-
-function getPreviousFriday(today: Date): Date {
-  const d = new Date(today)
-  const day = d.getDay()
-  const diff = day === 5 ? 7 : ((day - 5 + 7) % 7) || 7
-  d.setDate(d.getDate() - diff)
-  return d
-}
-
 const DATE_PRESETS: DatePreset[] = [
-  { label: "Today", icon: "clock", getDate: (d) => d },
-  { label: "Yesterday", icon: "arrow", getDate: (d) => addDays(d, -1) },
-  { label: "2 days ago", icon: "arrow", getDate: (d) => addDays(d, -2) },
-  { label: "Last Friday", icon: "arrow", getDate: (d) => getPreviousFriday(d) },
+  { label: "Today", icon: ClockIcon, getDate: (d) => d },
+  { label: "Yesterday", icon: ArrowLeftIcon, getDate: (d) => addDays(d, -1) },
+  { label: "2 days ago", icon: ArrowLeftIcon, getDate: (d) => addDays(d, -2) },
+  { label: "Last Friday", icon: ArrowLeftIcon, getDate: (d) => previousFriday(d) },
 ]
 
 function formatDatePill(dateStr: string, timezone: string): string {
@@ -250,7 +234,7 @@ export function TimeLogForm({
   const parsedMinutes = parseDuration(durationStr)
   const trimmed = durationStr.trim()
   const durationValid = parsedMinutes !== null && parsedMinutes > 0
-  const canonicalForm = durationValid ? formatDuration(parsedMinutes) : ""
+  const canonicalForm = durationValid ? formatHoursShort(parsedMinutes) : ""
   const showPreview = trimmed.length > 0 && durationValid && canonicalForm.toLowerCase() !== trimmed.toLowerCase()
   const showError = trimmed.length > 0 && !durationValid
 
@@ -291,7 +275,7 @@ export function TimeLogForm({
         ...(categoryId ? { workCategoryId: categoryId } : {}),
       })
       const forUser = selectedMember ? ` for ${selectedMember.name}` : ""
-      toast.success(`${formatDuration(parsedMinutes)} logged${forUser}`)
+      toast.success(`${formatHoursShort(parsedMinutes)} logged${forUser}`)
       resetForm()
       onSaved?.()
     } catch (err) {
@@ -322,56 +306,34 @@ export function TimeLogForm({
     <div onKeyDown={handleKeyDown} className="flex flex-col">
       {/* User selector (admin only, compact) */}
       {isAdmin && orgMembers ? (
-        <div className={cn(framed && "border-b border-border/40")}>
-          <button
-            type="button"
+        <div className={cn(framed && "border-b border-border-subtle")}>
+          <Option
             onClick={() => setUserPickerOpen((prev) => !prev)}
-            className={cn(
-              "flex w-full items-center gap-2 px-4 text-xs text-muted-foreground transition-colors hover:bg-muted/50",
-              framed ? "py-2" : "py-1.5",
-            )}
+            className={cn("rounded-none px-4 text-xs", framed ? "py-2" : "py-1.5")}
+            aria-expanded={userPickerOpen}
           >
-            <div className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted">
-              <span className="text-[8px] font-semibold text-muted-foreground">
-                {getInitials(displayName)}
-              </span>
-            </div>
-            <span className="font-medium text-foreground">{displayName}</span>
-            <ChevronDownIcon
-              className={cn(
-                "size-3 text-muted-foreground transition-transform duration-150",
-                userPickerOpen && "rotate-180",
-              )}
-              strokeWidth={2}
-            />
-          </button>
+            <UserAvatar size="xs" name={displayName} />
+            <span className="font-medium">{displayName}</span>
+            <ChevronDownIcon className={cn("size-3 transition-transform", userPickerOpen && "rotate-180")} />
+          </Option>
           {userPickerOpen && (
-            <div className={cn("py-1", framed && "border-t border-border/40")}>
+            <div className={cn("py-1", framed && "border-t border-border-subtle")}>
               {orgMembers.map((member) => {
                 const isSelected = member._id === effectiveUserId
                 return (
-                  <button
+                  <Option
                     key={member._id}
-                    type="button"
                     onClick={() => {
                       setSelectedUserId(member._id === currentUser?._id ? null : member._id)
                       setUserPickerOpen(false)
                     }}
-                    className={cn(
-                      "flex w-full items-center gap-2 px-4 py-1.5 text-sm transition-colors hover:bg-muted",
-                      isSelected && "bg-muted/50",
-                    )}
+                    selected={isSelected}
+                    check
+                    className="px-4"
                   >
-                    <div className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted">
-                      <span className="text-[8px] font-semibold text-muted-foreground">
-                        {getInitials(member.name)}
-                      </span>
-                    </div>
-                    <span className="flex-1 text-left">{member.name}</span>
-                    {isSelected && (
-                      <CheckIcon className="size-3.5 text-foreground" strokeWidth={2} />
-                    )}
-                  </button>
+                    <UserAvatar size="xs" name={member.name} imageUrl={member.imageUrl} />
+                    <span className="min-w-0 truncate">{member.name}</span>
+                  </Option>
                 )
               })}
             </div>
@@ -382,18 +344,16 @@ export function TimeLogForm({
       {/* Duration input + play button */}
       <div className={cn(
         "flex flex-col gap-1 px-4",
-        framed ? "pt-3.5 pb-2.5" : "pt-1.5 pb-2",
+        framed ? "pt-3.5 pb-2.5 text-base" : "pt-1.5 pb-2 text-sm",
       )}>
         <div className="flex items-center gap-2">
-          <input
+          <Input
             type="text"
             value={durationStr}
             onChange={(e) => setDurationStr(e.target.value)}
-            className={cn(
-              "flex-1 bg-transparent font-mono tracking-tight text-foreground outline-none placeholder:text-muted-foreground/40",
-              framed ? "text-base" : "text-sm",
-              showError && "text-destructive",
-            )}
+            variant="ghost"
+            inputSize="inherit"
+            className="flex-1 tabular-nums tracking-tight"
             placeholder="0h 00m"
             aria-label="Duration"
             aria-invalid={showError ? true : undefined}
@@ -403,20 +363,20 @@ export function TimeLogForm({
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
-                variant="ghost"
+                shape="pill"
+                variant="quiet"
                 size="icon-sm"
                 onClick={handlePlayClick}
-                className="rounded-full text-muted-foreground hover:text-foreground"
                 aria-label="Start timer"
               >
-                <PlayIcon className="size-3.5" fill="currentColor" strokeWidth={0} />
+                <PlayIcon fill="currentColor" strokeWidth={0} />
               </Button>
             </TooltipTrigger>
             <TooltipContent side="top">Start timer instead</TooltipContent>
           </Tooltip>
         </div>
         {showPreview ? (
-          <span className="font-mono text-xs text-muted-foreground">
+          <span className="tabular-nums text-xs text-muted-foreground">
             → {canonicalForm}
           </span>
         ) : showError ? (
@@ -451,10 +411,9 @@ export function TimeLogForm({
             {/* Disabled until org tz is loaded — picking a date with the
                 fallback tz could let a save proceed for a YMD that's
                 future in the real org tz once settings finally resolve. */}
-            <button
-              type="button"
+            <Option
               disabled={!timezoneReady}
-              className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-sm text-foreground transition-colors hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-60"
+              className="gap-2.5 text-sm"
             >
               <CalendarIcon className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.5} />
               <span className="flex-1 text-left">{formatDatePill(selectedDate, timezone)}</span>
@@ -462,116 +421,71 @@ export function TimeLogForm({
                 className="size-3 text-muted-foreground"
                 strokeWidth={2}
               />
-            </button>
+            </Option>
           </PopoverTrigger>
-          <PopoverContent className="w-[380px] p-0" align="start">
-            <div className="flex">
-              <div className="flex w-[140px] flex-col gap-0.5 border-r bg-muted/30 p-2">
-                <div className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  Quick set
-                </div>
-                {DATE_PRESETS.map((preset) => {
-                  // Build presets relative to org-tz "today" (a local-Date
-                  // representation of the org-tz YMD), not browser-local.
-                  const todayLocalProxy = parseYMDToLocalDate(orgToday) ?? new Date()
-                  const presetDate = formatDateToYMD(preset.getDate(todayLocalProxy))
-                  const isActive = selectedDate === presetDate
-                  return (
-                    <button
-                      key={preset.label}
-                      onClick={() => {
-                        setUserPickedDate(presetDate)
-                        setDatePickerOpen(false)
-                      }}
-                      className={cn(
-                        "flex items-center gap-2 rounded-md px-2 py-1.5 text-xs font-medium transition-colors",
-                        isActive
-                          ? "bg-primary/10 text-primary"
-                          : "text-foreground hover:bg-muted",
-                      )}
-                    >
-                      {preset.icon === "clock" ? (
-                        <ClockIcon className={cn("size-3.5 shrink-0", isActive ? "text-primary" : "text-muted-foreground")} />
-                      ) : (
-                        <ArrowLeftIcon className={cn("size-3.5 shrink-0", isActive ? "text-primary" : "text-muted-foreground")} />
-                      )}
-                      {preset.label}
-                    </button>
-                  )
-                })}
-              </div>
-              <div className="flex-1 p-3">
-                <MiniCalendar
-                  selected={selectedDate}
-                  onSelect={(d) => {
-                    setUserPickedDate(d)
-                    setDatePickerOpen(false)
-                  }}
-                  disableFuture
-                  timezone={timezone}
-                />
-              </div>
-            </div>
+          <PopoverContent className="w-auto p-0" align="start">
+            <DatePanel
+              value={selectedDate}
+              onSelect={(date) => {
+                setUserPickedDate(date)
+                setDatePickerOpen(false)
+              }}
+              presets={DATE_PRESETS}
+              today={orgToday}
+              disableFuture
+            />
           </PopoverContent>
         </Popover>
 
         {/* Started at — chip with quick presets + free-form picker */}
         <Popover open={startedAtPickerOpen} onOpenChange={setStartedAtPickerOpen}>
           <PopoverTrigger asChild>
-            <button
-              type="button"
-              className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-sm text-foreground transition-colors hover:bg-muted/60"
+            <Option
+              className="gap-2.5 text-sm"
             >
               <ClockIcon
                 className="size-3.5 shrink-0 text-muted-foreground"
                 strokeWidth={1.5}
               />
               <span className="flex-1 text-left">
-                Started at <span className="font-mono">{startedAtLabel}</span>
+                Started at <span className="tabular-nums">{startedAtLabel}</span>
               </span>
               <ChevronDownIcon
                 className="size-3 text-muted-foreground"
                 strokeWidth={2}
               />
-            </button>
+            </Option>
           </PopoverTrigger>
-          <PopoverContent className="w-[220px] p-1" align="start">
+          <PopoverContent className="w-55 p-1" align="start">
             {STARTED_AT_PRESETS.map((preset) => {
               const isActive = startedAtMode === preset.value
               return (
-                <button
+                <Option
                   key={preset.value}
-                  type="button"
                   onClick={() => {
                     setStartedAtMode(preset.value)
                     if (preset.value !== "custom") {
                       setStartedAtPickerOpen(false)
                     }
                   }}
-                  className={cn(
-                    "flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs transition-colors",
-                    isActive
-                      ? "bg-primary/10 text-primary"
-                      : "text-foreground hover:bg-muted",
-                  )}
+                  selected={isActive}
+                  check
                 >
-                  <span>{preset.label}</span>
-                  {isActive ? (
-                    <CheckIcon className="size-3.5" strokeWidth={2} />
-                  ) : null}
-                </button>
+                  {preset.label}
+                </Option>
               )
             })}
             {startedAtMode === "custom" ? (
-              <div className="mt-1 border-t border-border/40 pt-2">
-                <label className="block px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <div className="mt-1 border-t border-border-subtle pt-2">
+                <label className="block px-2 pb-1 text-xs font-medium text-muted-foreground">
                   Time on {formatDatePill(selectedDate, timezone)}
                 </label>
-                <input
+                <Input
                   type="time"
                   value={customTime}
                   onChange={(e) => setCustomTime(e.target.value)}
-                  className="mx-2 mb-1 w-[calc(100%-1rem)] rounded-md border border-border bg-background px-2 py-1 font-mono text-sm text-foreground outline-none focus:border-primary"
+                  inputSize="sm"
+                  className="mx-2 mb-1 w-auto tabular-nums"
                   aria-label="Custom start time"
                   autoFocus
                 />
@@ -583,11 +497,12 @@ export function TimeLogForm({
         {/* Note */}
         <div className="flex items-center gap-2.5 rounded-md px-2 py-1.5">
           <AlignLeftIcon className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.5} />
-          <input
+          <Input
             type="text"
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            className="flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+            variant="ghost"
+            className="flex-1"
             placeholder="Add a note"
             aria-label="Note"
           />
@@ -607,7 +522,9 @@ export function TimeLogForm({
           >
             <SelectTrigger
               size="sm"
-              className="h-7 flex-1 border-transparent bg-transparent px-0 shadow-none hover:bg-transparent focus-visible:ring-0"
+              variant="ghost"
+              className="flex-1"
+              aria-label="Category"
             >
               <SelectValue placeholder="No category">
                 {effectiveCategory ? (
@@ -632,14 +549,14 @@ export function TimeLogForm({
           </Select>
         </div>
         {showDefaultDivergenceHint && taskCategory && (
-          <p className="pl-8 pr-2 text-[11px] leading-4 text-muted-foreground">
+          <p className="pl-8 pr-2 text-2xs leading-4 text-muted-foreground">
             Your default · task is {taskCategory.name}
           </p>
         )}
 
         {/* Billable — full row clickable, mirrors Date row structure: icon + label + control */}
         {isBillable ? (
-          <label className="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-muted/60">
+          <label className="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-muted-subtle">
             <DollarSignIcon
               className={cn(
                 "size-3.5 shrink-0 transition-colors",
@@ -661,13 +578,12 @@ export function TimeLogForm({
       {/* Footer: helper text + dynamic Save */}
       <div className={cn(
         "flex items-center justify-between gap-3 px-4",
-        framed ? "border-t border-border/40 py-2.5" : "py-1.5",
+        framed ? "border-t border-border-subtle py-2.5" : "py-1.5",
       )}>
         <span className="text-xs text-muted-foreground">
           {durationValid ? (
             <>
-              Press <kbd className="rounded border border-border/60 bg-muted px-1 font-mono text-[10px] text-foreground">⌘</kbd>{" "}
-              <kbd className="rounded border border-border/60 bg-muted px-1 font-mono text-[10px] text-foreground">↵</kbd> to save
+              Press <KbdGroup><Kbd>⌘</Kbd><Kbd>↵</Kbd></KbdGroup> to save
             </>
           ) : (
             "Enter a duration to save"

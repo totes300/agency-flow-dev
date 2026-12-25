@@ -16,7 +16,8 @@ export async function appendBillingEvent(
     orgId: string;
     projectId: Id<"projects">;
     type: BillingEventType;
-    actorId: Id<"users">;
+    /** Omitted when the system acted (automatic close). */
+    actorId?: Id<"users">;
     closeId?: Id<"billingCloses">;
     invoiceId?: Id<"invoices">;
     data?: Record<string, string | number | boolean>;

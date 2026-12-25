@@ -93,12 +93,35 @@ describe("devSeedTasks: fresh org", () => {
       "Done*",
       "Canceled*",
     ]);
-    expect(s.tasks.map((x) => x.identifier).sort()).toEqual(["KON-1", "KON-2", "KON-3"]);
-    expect(s.settings).toMatchObject({ taskKey: "KON", nextTaskNumber: 4 });
+    const total = DEMO_TASKS.reduce((n, demo) => n + 1 + (demo.steps?.length ?? 0), 0);
+    expect(s.tasks.map((x) => x.number).sort((a, b) => a! - b!)).toEqual(Array.from({ length: total }, (_, i) => i + 1));
+    expect(s.settings).toMatchObject({ taskKey: "KON", nextTaskNumber: total + 1 });
     const retro = s.tasks.find((x) => x.title === "Plan the Q4 internal retro")!;
     expect(retro.assigneeIds).toHaveLength(2);
     const canceled = s.tasks.find((x) => x.title === "Evaluate a new invoicing tool")!;
     expect(canceled.statusCategory).toBe("canceled");
+  });
+
+  it("creates two parents with steps in different statuses, assignees and dates", async () => {
+    const t = createT();
+    await seedOrg(t);
+    await t.run(async (ctx) => seedTaskFoundations(ctx, {}));
+    const { tasks } = await snapshot(t);
+    const stepsOf = (title: string) => {
+      const parent = tasks.find((x) => x.title === title && !x.parentTaskId)!;
+      const steps = tasks.filter((x) => x.parentTaskId === parent._id);
+      expect(parent.subtaskCount, title).toBe(steps.length);
+      return { parent, steps };
+    };
+    const launch = stepsOf("Launch the new pricing page");
+    expect(launch.parent).toMatchObject({ subtaskCount: 5, subtaskDoneCount: 2 });
+    expect(new Set(launch.steps.map((x) => x.statusCategory))).toEqual(
+      new Set(["completed", "started", "unstarted", "canceled"]),
+    );
+    expect(new Set(launch.steps.map((x) => x.assigneeIds[0])).size).toBe(3); // two people and nobody
+    expect(new Set(launch.steps.map((x) => x.dueDate)).size).toBeGreaterThan(3);
+    const onboard = stepsOf("Onboard a freelance designer");
+    expect(onboard.steps.map((x) => x.statusCategory)).toEqual(["backlog", "backlog", "backlog"]);
   });
 
   it("is idempotent", async () => {

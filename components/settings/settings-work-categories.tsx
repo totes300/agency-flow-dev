@@ -5,6 +5,7 @@ import { useQuery, useMutation } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { toast } from "sonner"
 import { toastError, extractErrorMessage } from "@/lib/toast-helpers"
+import { SettingsSection } from "@/components/settings/settings-section"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -24,7 +25,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { ConfirmDialog } from "@/components/confirm-dialog"
-import { ColorPickerDropdown } from "@/components/color-picker-dropdown"
 import {
   Table,
   TableHeader,
@@ -35,7 +35,6 @@ import {
 } from "@/components/ui/table"
 import { CATEGORY_COLOR_NAMES, CURRENCIES } from "@/convex/lib/constants"
 import type { CategoryColor, Currency } from "@/convex/lib/constants"
-import { CATEGORY_COLOR_LABELS } from "@/lib/display-constants"
 import type { Id } from "@/convex/_generated/dataModel"
 import {
   PlusIcon,
@@ -44,8 +43,8 @@ import {
   Trash2Icon,
 } from "lucide-react"
 import { CategoryBadge } from "@/components/category-badge"
-import { CategoryColorSwatch } from "@/components/category-color-swatch"
 import { RateBadge, NoRatesPlaceholder } from "@/components/rate-badge"
+import { ColorSwatchPicker } from "@/components/color-swatch-picker"
 
 function SettingsWorkCategoriesSkeleton() {
   return (
@@ -103,13 +102,22 @@ export function SettingsWorkCategories() {
   }
 
   return (
-    <div>
-      <Table>
+    <SettingsSection
+      title="Work categories"
+      description="What kind of work time is spent on, and what an hour of it costs by default."
+      action={
+        <Button variant="outline" size="sm" onClick={() => setCreateOpen(true)}>
+          <PlusIcon data-icon="inline-start" />
+          Add category
+        </Button>
+      }
+    >
+      <Table variant="list">
         <TableHeader>
-          <TableRow className="hover:bg-transparent">
+          <TableRow>
             <TableHead className="w-8" />
             <TableHead>Name</TableHead>
-            <TableHead>Default Bill Rates</TableHead>
+            <TableHead>Default bill rates</TableHead>
             <TableHead className="w-16" />
           </TableRow>
         </TableHeader>
@@ -119,7 +127,7 @@ export function SettingsWorkCategories() {
             return (
               <TableRow key={category._id} className="group">
                 <TableCell className="w-8">
-                  <GripVerticalIcon className="size-3.5 text-muted-foreground/20 group-hover:text-muted-foreground/50" />
+                  <GripVerticalIcon className="size-3.5 text-subtle-foreground" />
                 </TableCell>
                 <TableCell>
                   <CategoryBadge name={category.name} color={category.color} />
@@ -141,26 +149,24 @@ export function SettingsWorkCategories() {
                   )}
                 </TableCell>
                 <TableCell className="w-16 text-right">
-                  <div className="flex items-center justify-end gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+                  <div className="flex items-center justify-end gap-0.5 reveal transition-opacity group-hover:opacity-100">
                     <Button
                       variant="ghost"
-                      size="icon"
-                      className="size-7"
+                      size="icon-sm"
                       onClick={() => setEditingId(category._id)}
                       aria-label="Edit"
                     >
-                      <PencilIcon className="size-3.5" />
+                      <PencilIcon />
                     </Button>
                     <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                      variant="quiet-destructive"
+                      size="icon-sm"
                       onClick={() =>
                         setDeleteTarget({ id: category._id, name: category.name })
                       }
                       aria-label="Delete"
                     >
-                      <Trash2Icon className="size-3.5" />
+                      <Trash2Icon />
                     </Button>
                   </div>
                 </TableCell>
@@ -170,15 +176,6 @@ export function SettingsWorkCategories() {
         </TableBody>
       </Table>
 
-      <Button
-        variant="ghost"
-        type="button"
-        className="flex w-full items-center justify-start gap-2 py-2 pl-10 text-sm text-muted-foreground/50 hover:text-muted-foreground"
-        onClick={() => setCreateOpen(true)}
-      >
-        <PlusIcon className="size-3.5" />
-        <span>Add category</span>
-      </Button>
 
       <ConfirmDialog
         open={deleteTarget !== null}
@@ -203,7 +200,7 @@ export function SettingsWorkCategories() {
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Add Category</DialogTitle>
+            <DialogTitle>Add category</DialogTitle>
             <DialogDescription>Create a new work category.</DialogDescription>
           </DialogHeader>
           <CategoryForm
@@ -233,7 +230,7 @@ export function SettingsWorkCategories() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Edit Category</DialogTitle>
+            <DialogTitle>Edit category</DialogTitle>
             <DialogDescription>Modify this work category.</DialogDescription>
           </DialogHeader>
           {editingCategory && (
@@ -262,7 +259,7 @@ export function SettingsWorkCategories() {
           )}
         </DialogContent>
       </Dialog>
-    </div>
+    </SettingsSection>
   )
 }
 
@@ -310,24 +307,17 @@ function CategoryForm({
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
-        <Label>Name</Label>
-        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Design, Development" autoFocus />
+        <Label htmlFor="new-category-name">Name</Label>
+        <Input id="new-category-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Design, Development" autoFocus />
       </div>
       <div className="flex flex-col gap-1.5">
-        <Label>Color</Label>
-        <ColorPickerDropdown
-          value={color}
-          onChange={setColor}
-          colors={CATEGORY_COLOR_NAMES}
-          renderSwatch={(c) => ({
-            swatch: <CategoryColorSwatch color={c} />,
-            label: CATEGORY_COLOR_LABELS[c] ?? c,
-          })}
-        />
+        <span className="text-sm font-medium">Color</span>
+        <ColorSwatchPicker labelled value={color} onChange={setColor} colors={CATEGORY_COLOR_NAMES} />
       </div>
       <div className="flex flex-col gap-1.5">
-        <Label>Default Bill Rate (optional)</Label>
+        <Label htmlFor="new-category-rate">Default bill rate (optional)</Label>
         <Input
+          id="new-category-rate"
           type="number" min={0} step="any"
           value={billRate}
           onChange={(e) => setBillRate(e.target.value)}
@@ -422,26 +412,18 @@ function CategoryEditForm({
       {/* Name & Color */}
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-1.5">
-          <Label>Name</Label>
-          <Input value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+          <Label htmlFor="category-name">Name</Label>
+          <Input id="category-name" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
         </div>
         <div className="flex flex-col gap-1.5">
-          <Label>Color</Label>
-          <ColorPickerDropdown
-            value={color}
-            onChange={setColor}
-            colors={CATEGORY_COLOR_NAMES}
-            renderSwatch={(c) => ({
-              swatch: <CategoryColorSwatch color={c} />,
-              label: CATEGORY_COLOR_LABELS[c] ?? c,
-            })}
-          />
+          <span className="text-sm font-medium">Color</span>
+          <ColorSwatchPicker labelled value={color} onChange={setColor} colors={CATEGORY_COLOR_NAMES} />
         </div>
       </div>
 
       {/* Bill Rates */}
       <div className="flex flex-col gap-3">
-        <Label>Default Bill Rates</Label>
+        <span className="text-sm font-medium">Default bill rates</span>
         {rates.length === 0 && !addingRate && (
           <p className="text-xs text-muted-foreground">No rates set. Add a rate per currency.</p>
         )}
@@ -461,7 +443,7 @@ function CategoryEditForm({
           <div className="flex items-end gap-2">
             <div className="w-24">
               <Select value={newCurrency} onValueChange={(v) => setNewCurrency(v as Currency)}>
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger size="sm" aria-label="Currency">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -476,20 +458,22 @@ function CategoryEditForm({
               value={newRate}
               onChange={(e) => setNewRate(e.target.value)}
               placeholder="0.00"
-              className="h-8 w-24 text-xs"
+              aria-label="Bill rate"
+              inputSize="sm"
+              className="w-24"
               autoFocus
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void handleAddRate() } }}
             />
-            <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => void handleAddRate()}>
+            <Button size="sm" variant="outline" onClick={() => void handleAddRate()}>
               Add
             </Button>
-            <Button size="sm" variant="ghost" className="h-8 text-xs" onClick={() => setAddingRate(false)}>
+            <Button size="sm" variant="ghost" onClick={() => setAddingRate(false)}>
               Cancel
             </Button>
           </div>
         ) : !allCurrenciesUsed ? (
           <Button
-            size="sm" variant="outline" className="h-8 text-xs"
+            size="sm" variant="outline"
             onClick={() => {
               // Pre-select first unused currency
               const unused = CURRENCIES.find((c) => !usedCurrencies.has(c))
@@ -497,7 +481,7 @@ function CategoryEditForm({
               setAddingRate(true)
             }}
           >
-            <PlusIcon className="mr-1 size-3" />
+            <PlusIcon />
             Add currency rate
           </Button>
         ) : null}
@@ -510,7 +494,7 @@ function CategoryEditForm({
           <>
             <Button variant="outline" onClick={onClose}>Cancel</Button>
             <Button onClick={() => void handleSaveName()} disabled={!name.trim() || saving}>
-              {saving ? "Saving..." : "Save Changes"}
+              {saving ? "Saving..." : "Save changes"}
             </Button>
           </>
         ) : (

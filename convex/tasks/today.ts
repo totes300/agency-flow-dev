@@ -18,9 +18,11 @@ import { isClosedCategory } from "./model";
 import {
   loadAssignedTo,
   loadCreatedBy,
+  loadParentRefs,
   loadPerUser,
   toRowDTO,
   todayFor,
+  type ParentRef,
   type PerUserRowState,
   type TaskRowDTO,
 } from "./read";
@@ -42,8 +44,8 @@ import {
  * task's workflow record. The caller's own Today list (Keep, Remove, the
  * picker, reorder) always acts on the caller's own segments.
  *
- * Sub-tasks are planned with their parent: they never appear in Today and
- * cannot be planned. Archived and closed tasks cannot be planned either.
+ * A sub-task is planned on its own, independent of its parent
+ * (docs/prd-subtasks.md §1). Archived and closed tasks cannot be planned.
  * Planner board CRUD (`planner.ts`) is unchanged.
  */
 
@@ -86,7 +88,7 @@ export type CarriedEntry = { taskId: Id<"tasks">; plannedOn: string };
  * - Carried: no segment covers today, and the task's latest segment ended
  *   within `[today − 14, today − 1]`. `plannedOn` is that end date. Newest first.
  *
- * Task state (open/closed, archived, sub-task) is applied by the caller.
+ * Task state (open/closed, archived) is applied by the caller.
  */
 export function partitionPlan(
   segments: readonly (Pick<Segment, "taskId" | "startDate" | "endDate" | "createdAt" | "todaySortKey"> & {
@@ -149,9 +151,8 @@ export function planTargets(
 }
 
 /** Why a task cannot be planned, or null when it can. */
-export function unplannableReason(task: Pick<Doc<"tasks">, "archivedAt" | "parentTaskId" | "statusCategory">): string | null {
+export function unplannableReason(task: Pick<Doc<"tasks">, "archivedAt" | "statusCategory">): string | null {
   if (task.archivedAt) return "Archived tasks cannot be planned";
-  if (task.parentTaskId) return "Sub-tasks are planned with their parent task";
   if (task.statusCategory && isClosedCategory(task.statusCategory)) return "Closed tasks cannot be planned";
   return null;
 }
@@ -216,13 +217,17 @@ async function taskSegments(ctx: Ctx, orgId: string, taskId: Id<"tasks">): Promi
     .take(PLAN_SEGMENT_CAP);
 }
 
-/** Assignees from the edge table (source of truth, D1). */
+/** The people on the task, from the edge table (source of truth, D1): an agent has no day to plan. */
 async function assigneesOf(ctx: Ctx, taskId: Id<"tasks">, orgId: string): Promise<Id<"users">[]> {
   const edges = await ctx.db
     .query("taskAssignees")
     .withIndex("by_taskId_userId", (q) => q.eq("taskId", taskId))
     .take(100);
-  return edges.filter((e) => e.orgId === orgId).map((e) => e.userId);
+  const people = [];
+  for (const edge of edges) {
+    if (edge.orgId === orgId && !(await ctx.db.get(edge.userId))?.isAgent) people.push(edge.userId);
+  }
+  return people;
 }
 
 /** Inserts a one-day segment for `userId` unless one of theirs already covers `day`. */
@@ -290,6 +295,8 @@ async function unplanDay(
 export type TodayListResult = {
   date: string;
   rows: TaskRowDTO[];
+  /** Parents of the listed sub-tasks that are not in `rows`. */
+  parents: ParentRef[];
   /** Today's plan in the user's order; `todaySortKey` is the effective key (reorder neighbours). */
   today: { taskId: Id<"tasks">; todaySortKey: string | null }[];
   carried: CarriedEntry[];
@@ -300,7 +307,7 @@ export type TodayListResult = {
   truncated: boolean;
 };
 
-/** Open, readable, top-level tasks of the caller's plan, split into today and carried. */
+/** Open, readable tasks of the caller's plan, split into today and carried. */
 async function loadMyPlan(ctx: Ctx, auth: AuthContext, today: string) {
   const segments = await loadUserSegments(ctx, auth.orgId, auth.userId, today);
   const plan = partitionPlan(segments, today);
@@ -348,7 +355,7 @@ export const listToday = query({
     );
     const doneCandidates: Doc<"tasks">[] = [];
     for (const task of recentlyClosed.slice(0, DONE_TODAY_CAP)) {
-      if (task.statusCategory !== "completed" || task.archivedAt || task.parentTaskId || !task.completedAt) continue;
+      if (task.statusCategory !== "completed" || task.archivedAt || !task.completedAt) continue;
       if (getDateInTimezone(task.completedAt, timezone) !== today) continue;
       const mine =
         plannedToday.has(task._id) ||
@@ -366,6 +373,7 @@ export const listToday = query({
     return {
       date: today,
       rows: rows.map(toRowDTO),
+      parents: await loadParentRefs(ctx, auth, rows),
       today: plan.today.map((e) => ({ taskId: e.taskId, todaySortKey: e.todaySortKey })),
       carried: plan.carried,
       doneToday: done.map((t) => t._id),
@@ -388,17 +396,24 @@ export const badgeCount = query({
 /** One My Tasks tab count; `truncated` = the bounded read hit its cap (show "N+"). */
 export type TabCount = { count: number; truncated: boolean };
 
-/** Open, top-level, not archived — what the Assigned / Created tab counts (§11.11). */
-function isOpenTopLevel(task: Doc<"tasks">): boolean {
-  if (task.archivedAt !== undefined || task.parentTaskId !== undefined) return false;
+/** Open and not archived — what the Assigned / Created tabs count (§11.11). */
+function isOpen(task: Doc<"tasks">): boolean {
+  if (task.archivedAt !== undefined) return false;
   return task.statusCategory === undefined || !isClosedCategory(task.statusCategory);
+}
+
+/** Open tasks as the lists count them: a sub-task counts only when its parent is not counted itself. */
+function countWithParents(open: readonly Doc<"tasks">[]): number {
+  const ids = new Set(open.map((t) => t._id));
+  return open.filter((t) => !t.parentTaskId || !ids.has(t.parentTaskId)).length;
 }
 
 /**
  * My Tasks tab counts (§11.11): Today = the caller's open plan for today (the
- * sidebar badge); Assigned = open top-level tasks assigned to the caller (the
- * Assigned view's scope); Created = open top-level tasks the caller created
- * and can read. Closed tasks are not counted (the tab shows open work).
+ * sidebar badge); Assigned = open tasks assigned to the caller (the Assigned
+ * view's scope); Created = open tasks the caller created and can read. A
+ * sub-task whose parent is counted too is not counted again. Closed tasks are
+ * not counted (the tab shows open work).
  * Bounded (T7): the caller's edges, the newest created rows and today's plan
  * segments, each with its cap.
  */
@@ -410,11 +425,16 @@ export const tabCounts = query({
     const plan = await loadMyPlan(ctx, auth, today);
     const assigned = await loadAssignedTo(ctx, auth.orgId, auth.userId);
     const created = await loadCreatedBy(ctx, auth.orgId, auth.userId, CREATED_COUNT_SCAN_CAP);
-    const createdOpen = await filterReadableTasks(ctx, auth, created.tasks.filter(isOpenTopLevel));
+    const createdOpen = await filterReadableTasks(
+      ctx,
+      auth,
+      created.tasks.filter(isOpen),
+      assigned.truncated ? undefined : assigned.edges,
+    );
     return {
       today: { count: plan.today.length, truncated: plan.truncated },
-      assigned: { count: assigned.tasks.filter(isOpenTopLevel).length, truncated: assigned.truncated },
-      created: { count: createdOpen.length, truncated: created.truncated },
+      assigned: { count: countWithParents(assigned.tasks.filter(isOpen)), truncated: assigned.truncated },
+      created: { count: countWithParents(createdOpen), truncated: created.truncated },
     };
   },
 });

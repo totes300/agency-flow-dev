@@ -6,7 +6,7 @@ import { useQuery } from "convex/react"
 import { useConvexAuth } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsContent, TabsList, TabsScroller, TabsTrigger } from "@/components/ui/tabs"
 import { Button } from "@/components/ui/button"
 import { ProjectDetailHeader } from "@/components/projects/project-detail-header"
 import { SettingsGeneral } from "@/components/projects/settings-general"
@@ -17,17 +17,20 @@ import { SettingsRetainer } from "@/components/projects/settings-retainer"
 import { ProjectTeam } from "@/components/projects/project-team"
 import { ProjectBillingTab } from "@/components/projects/billing/project-billing-tab"
 import { ProjectTime } from "@/components/projects/project-time"
+import { LibraryProvider } from "@/components/docs/library-provider"
+import { PlaceDocs } from "@/components/docs/place-docs"
 import { TaskDetailDrawer } from "@/components/task-detail/task-detail-drawer"
 import { TaskView } from "@/components/task-view/task-view"
 import { TaskTableSkeleton } from "@/components/task-view/task-view-skeleton"
 import { PanelNavIcon } from "@/components/icons/nav-icons"
-import { ProjectBillingCard, ProjectOverviewMain } from "@/components/projects/overview/project-overview"
-import { ProjectPropertiesCards } from "@/components/projects/overview/project-side-panel"
+import { ProjectOverviewMain } from "@/components/projects/overview/project-overview"
+import { ProjectSidePanel } from "@/components/projects/overview/project-side-panel"
+import { CountBadge } from "@/components/ui/count-badge"
 import { selectPeriod } from "@/lib/billing/period-selection"
 import { useIsAdmin } from "@/lib/hooks/use-is-admin"
 import { useBreadcrumbTitle } from "@/lib/hooks/use-breadcrumb-title"
 
-const TABS = ["overview", "tasks", "time", "billing", "settings"] as const
+const TABS = ["overview", "tasks", "docs", "time", "billing", "settings"] as const
 type Tab = (typeof TABS)[number]
 
 /** Params the period header replaced (`?period=`, §7.1): redirected once, then dropped. */
@@ -146,7 +149,7 @@ export default function ProjectDetailPage() {
   const withSidePanel = effectiveTab === "overview" || effectiveTab === "billing"
 
   return (
-    <div data-full-bleed className="flex min-w-0 flex-col border-t border-border/60">
+    <div data-full-bleed className="flex min-w-0 flex-1 flex-col border-t border-border-subtle">
       {/* The header carries its own px-4 py-4 md:px-6 padding (Linear restyle). */}
       <ProjectDetailHeader
         projectId={projectId}
@@ -155,36 +158,28 @@ export default function ProjectDetailPage() {
         onTabChange={setTab}
       />
 
-      <Tabs value={effectiveTab} onValueChange={setTab} className="gap-0">
-        <div className="flex items-center gap-2 overflow-x-auto border-y border-border/60 px-4 py-2 md:px-6">
-          <TabsList variant="pill" aria-label="Project sections">
-            <TabsTrigger value="overview">Overview</TabsTrigger>
-            <TabsTrigger value="tasks">Tasks</TabsTrigger>
-            {isBillable && <TabsTrigger value="time">Time</TabsTrigger>}
-            {isBillable && (
-              <TabsTrigger value="billing">
-                Billing
-                {billing && billing.needsActionCount > 0 ? (
-                  <span
-                    className="ml-0.5 inline-grid h-4 min-w-4 place-items-center rounded-full bg-blue-500 px-1 text-[10.5px] font-semibold text-white tabular-nums"
-                    title={`${billing.needsActionCount} ${billing.needsActionCount === 1 ? "period needs" : "periods need"} action`}
-                  >
-                    {billing.needsActionCount}
-                  </span>
-                ) : null}
-                {billing && billing.pastDueCount > 0 ? (
-                  <span className="size-[7px] rounded-full bg-destructive" title="Past due invoice" />
-                ) : null}
-              </TabsTrigger>
-            )}
-            <TabsTrigger value="settings">Settings</TabsTrigger>
-          </TabsList>
-          <span className="flex-1" />
+      <Tabs value={effectiveTab} onValueChange={setTab} className="flex-1 gap-0">
+        <div className="flex items-center gap-2 border-b border-border-subtle px-4 pb-3 md:px-6">
+          <TabsScroller value={effectiveTab} className="flex-1">
+            <TabsList variant="pill" aria-label="Project sections">
+              <TabsTrigger value="overview">Overview</TabsTrigger>
+              <TabsTrigger value="tasks">Tasks</TabsTrigger>
+              <TabsTrigger value="docs">Docs</TabsTrigger>
+              {isBillable && <TabsTrigger value="time">Time</TabsTrigger>}
+              {isBillable && (
+                <TabsTrigger value="billing">
+                  Billing
+                  {billing && billing.toDoCount > 0 ? <CountBadge count={billing.toDoCount} aria-label={`${billing.toDoCount} to do`} /> : null}
+                </TabsTrigger>
+              )}
+              <TabsTrigger value="settings">Settings</TabsTrigger>
+            </TabsList>
+          </TabsScroller>
           {withSidePanel ? (
             <Button
+              shape="pill"
               variant="outline"
               size="icon-sm"
-              className="rounded-full"
               aria-label={sidePanelOpen ? "Hide side panel" : "Show side panel"}
               aria-pressed={sidePanelOpen}
               title="Toggle side panel"
@@ -197,10 +192,10 @@ export default function ProjectDetailPage() {
 
         {/* Mount only the active tab — TabsContent + conditional render keeps
             heavy children (ProjectTime entry list) out of the tree until selected. */}
-        <TabsContent value="overview" className="m-0 min-w-0">
+        <TabsContent value="overview" className="m-0 min-w-0 data-[state=active]:flex">
           {effectiveTab === "overview" && (
-            <div className="flex min-h-0">
-              <div className="min-w-0 flex-1 px-4 pt-6 pb-16 md:px-6">
+            <div className="flex min-w-0 flex-1 max-lg:flex-col">
+              <div className="min-w-0 flex-1 px-4 pt-4 pb-16 max-lg:pb-6 md:px-6">
                 {selected ? (
                   <ProjectOverviewMain
                     projectId={projectId}
@@ -208,7 +203,6 @@ export default function ProjectDetailPage() {
                     billingType={project.billingType}
                     model={billing ?? null}
                     selected={selected}
-                    firstMonthKey={firstMonthKey}
                     onSelect={selectPeriodKey}
                     onLogTime={() => setTab("time")}
                   />
@@ -217,11 +211,8 @@ export default function ProjectDetailPage() {
                 )}
               </div>
               {sidePanelOpen ? (
-                <aside className="flex w-[300px] shrink-0 flex-col gap-3 border-l border-border/60 bg-muted/40 px-3 py-4">
-                  {billing && selected ? (
-                    <ProjectBillingCard projectId={projectId} model={billing} selected={selected} onSelect={selectPeriodKey} />
-                  ) : null}
-                  <ProjectPropertiesCards project={project} model={billing ?? null} />
+                <aside className={SIDE_PANEL}>
+                  <ProjectSidePanel project={project} model={billing ?? null} selected={selected} />
                 </aside>
               ) : null}
             </div>
@@ -230,7 +221,7 @@ export default function ProjectDetailPage() {
 
         {/* The project's tasks: the task-view preset `surface: "project"`
             (views, display options, filters as on /tasks; no Client column). */}
-        <TabsContent value="tasks" className="m-0 min-w-0 p-4 md:p-6">
+        <TabsContent value="tasks" className="m-0 min-w-0 md:px-3">
           {effectiveTab === "tasks" && (
             <Suspense fallback={<TaskTableSkeleton />}>
               <TaskView
@@ -240,6 +231,18 @@ export default function ProjectDetailPage() {
                 embedded
               />
             </Suspense>
+          )}
+        </TabsContent>
+
+        {/* The brief, and the project's branch of the library (docs/prd-docs.md §3). */}
+        <TabsContent value="docs" className="m-0 min-w-0 data-[state=active]:flex">
+          {effectiveTab === "docs" && (
+            <LibraryProvider>
+              <PlaceDocs
+                where={{ place: { kind: "project", projectId }, client: { _id: project.clientId, name: project.clientName }, project }}
+                noBrief={{ title: "No brief yet", description: "Your agent writes it after the first call, or you start it." }}
+              />
+            </LibraryProvider>
           )}
         </TabsContent>
 
@@ -262,15 +265,15 @@ export default function ProjectDetailPage() {
         )}
 
         {isBillable && (
-          <TabsContent value="billing" className="m-0 min-w-0">
+          <TabsContent value="billing" className="m-0 min-w-0 data-[state=active]:flex">
             {effectiveTab === "billing" && (
-              <div className="flex min-h-0">
-                <div className="min-w-0 flex-1 px-4 pt-6 pb-16 md:px-6">
-                  <ProjectBillingTab projectId={projectId} model={billing} onSelectPeriod={selectPeriodKey} />
+              <div className="flex min-w-0 flex-1 max-lg:flex-col">
+                <div className="min-w-0 flex-1">
+                  <ProjectBillingTab projectId={projectId} projectName={project.name} model={billing} onSelectPeriod={selectPeriodKey} />
                 </div>
                 {sidePanelOpen ? (
-                  <aside className="flex w-[300px] shrink-0 flex-col gap-3 border-l border-border/60 bg-muted/40 px-3 py-4">
-                    <ProjectPropertiesCards project={project} model={billing ?? null} />
+                  <aside className={SIDE_PANEL}>
+                    <ProjectSidePanel project={project} model={billing ?? null} />
                   </aside>
                 ) : null}
               </div>
@@ -319,18 +322,20 @@ export default function ProjectDetailPage() {
   )
 }
 
+/** Beside the content on a wide screen, under it on a narrow one. */
+const SIDE_PANEL = "shrink-0 border-border-subtle px-4 py-5 max-lg:border-t md:px-6 lg:w-72.5 lg:border-l lg:px-5"
 const SIDE_PANEL_KEY = "project-side-panel-open"
 
-/** The Overview side panel toggle (§7.2): remembered per browser, closed by default under 1200px. */
+/** The side panel toggle, remembered per browser. */
 function useSidePanel(): [boolean, (open: boolean) => void] {
   const [open, setOpen] = useState(() => {
     try {
       const stored = window.localStorage.getItem(SIDE_PANEL_KEY)
       if (stored !== null) return stored === "1"
     } catch {
-      // Storage unavailable: fall through to the width default.
+      // Storage unavailable: open.
     }
-    return typeof window === "undefined" || window.innerWidth >= 1200
+    return true
   })
   const update = useCallback((next: boolean) => {
     setOpen(next)

@@ -335,6 +335,15 @@ export function completedAtAfterTransition(input: {
   return now;
 }
 
+/**
+ * Where a new sub-task starts, given its parent's category: a step of a
+ * Backlog task waits in Backlog, any other step is planned work. "Started"
+ * is never inherited: nobody has started the step. Shared with the composer.
+ */
+export function subtaskDefaultCategories(parent: TaskCategory | undefined): readonly TaskCategory[] {
+  return parent === "backlog" ? ["backlog"] : ["unstarted", "backlog"];
+}
+
 /** External source refs one task may carry (MCP, docs/prd-mcp.md D21). */
 export const EXTERNAL_REFS_PER_TASK_MAX = 100;
 
@@ -405,6 +414,17 @@ export const activityLogValidator = v.union(
   activity("subtask_created", v.object({ subtaskId: v.id("tasks"), title: v.string() })),
   activity("subtask_completed", v.object({ subtaskId: v.id("tasks"), title: v.string() })),
   activity("subtask_deleted", v.object({ title: v.string() })),
+  // On the moved task; parents as identifiers, null = its own task.
+  activity("parent_changed", v.object({ from: nullableString, to: nullableString })),
+  // On each parent the task left ("out") or joined ("in").
+  activity(
+    "subtask_moved",
+    v.object({
+      subtaskId: v.id("tasks"),
+      title: v.string(),
+      direction: v.union(v.literal("in"), v.literal("out")),
+    }),
+  ),
   activity(
     "status_changed",
     v.object({
@@ -619,7 +639,7 @@ function systemSpec(overrides: Partial<TaskViewSpec> = {}): TaskViewSpec {
     groupBy: "status",
     orderBy: "priority",
     visibleProperties: DEFAULT_VISIBLE_PROPERTIES,
-    showSubtasks: false,
+    showSubtasks: true,
     showEmptyGroups: false,
     ...overrides,
   };
@@ -667,7 +687,7 @@ export const SYSTEM_VIEWS: Record<ListViewSurface, Record<string, { name: string
     all: { name: "All tasks", spec: systemSpec() },
   },
   planner: {
-    panel: { name: "Tasks", spec: systemSpec({ groupBy: "none", orderBy: "createdAt" }) },
+    panel: { name: "Tasks", spec: systemSpec({ groupBy: "none", orderBy: "createdAt", showSubtasks: false }) },
   },
 };
 

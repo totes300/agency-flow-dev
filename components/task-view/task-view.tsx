@@ -1,23 +1,30 @@
 "use client"
 
-import { useCallback, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { CloudOffIcon, ListTodoIcon, SearchXIcon } from "lucide-react"
 import { useSearchParams } from "next/navigation"
 import { useConvexAuth, useMutation, useQuery } from "convex/react"
 import { toast } from "sonner"
 import { api } from "@/convex/_generated/api"
+import { agentCheck, withPerson } from "@/components/tasks/assignees"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { TaskViewSpec, TaskViewSurface } from "@/convex/tasks/model"
+import type { ParentRef } from "@/convex/tasks/read"
 import { useIsAdmin } from "@/lib/hooks/use-is-admin"
 import { useLastDefined } from "@/lib/hooks/use-last-defined"
 import { useOptionalQuery } from "@/lib/hooks/use-optional-query"
 import { useRowSelection } from "@/lib/hooks/use-row-selection"
-import { parseTaskRef } from "@/lib/task-detail"
-import { formatDateToYMD, formatMinutes } from "@/lib/format"
+import { buildTaskUrl, parseTaskRef } from "@/lib/task-detail"
+import { cn } from "@/lib/utils"
+import { formatDateToYMD, formatHoursShort } from "@/lib/format"
 import { toastError } from "@/lib/toast-helpers"
 import { Button } from "@/components/ui/button"
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { EmptyState } from "@/components/empty-state"
 import { ConfirmDialog } from "@/components/confirm-dialog"
+import { defaultSubtaskStatus } from "@/components/task-detail/subtask-model"
 import { TaskDetailDrawer } from "@/components/task-detail/task-detail-drawer"
+import { PanelDropPreview } from "@/components/task-detail/panel-controls"
+import { useTaskPanel } from "@/components/task-detail/use-task-panel"
 import { useToggleTaskTimer } from "@/components/task-view/use-toggle-task-timer"
 import { TaskFormModal, type TaskFormDefaults } from "@/components/tasks/task-form-modal"
 import { Kbd } from "@/components/ui/kbd"
@@ -26,38 +33,65 @@ import { visibleColumnKeys, type CellContext } from "@/components/task-view/colu
 import {
   PROJECT_CONTEXT_HIDDEN_COLUMNS,
   PROJECT_CONTEXT_HIDDEN_GROUPS,
+  fitCompactColumns,
+  tableMinWidthFor,
   type ColumnKey,
-  type OrderBy,
+  type ListLayout,
   type ViewContext,
 } from "@/components/task-view/column-rules"
 import { boardMoveFor, canDragOnBoard } from "@/components/task-view/board-model"
+import { createSubtasks } from "@/components/task-view/create-subtasks"
 import { DisplayMenu, boardGroupBy } from "@/components/task-view/display-menu"
 import { applyChips, applySearch, type FilterField } from "@/components/task-view/filter-model"
 import { FilterButton, FilterChips, type FacetContext } from "@/components/task-view/filter-menu"
 import { SearchBox, type SearchBoxHandle } from "@/components/task-view/search-box"
 import { TaskBoard } from "@/components/task-view/task-board"
 import { ViewDialog, type ViewDialogRequest } from "@/components/task-view/view-dialog"
-import { SYSTEM_VIEWS } from "@/convex/tasks/model"
+import { SYSTEM_VIEWS, isClosedCategory } from "@/convex/tasks/model"
 import { TODAY_VIEW_KEY, type ViewOption } from "@/components/task-view/view-state"
 import { PropertyMenu, type PropertyMenuKind, type PropertyMenuRequest } from "@/components/task-view/property-menus"
-import { buildRowModels, groupRows, indexRefs, sortRows, type TaskGroup } from "@/components/task-view/row-model"
-import { canReorderList, inlineAddPrefill, reorderNeighbours, scopeDefaultStatusId } from "@/components/task-view/row-editing"
+import {
+  blockSortKey,
+  buildParentRefs,
+  buildRowModels,
+  groupRows,
+  indexRefs,
+  nestRows,
+  sortRows,
+  visibleRows,
+  withoutNested,
+  type NestedGroup,
+  type TaskGroup,
+  type TaskRowModel,
+} from "@/components/task-view/row-model"
+import {
+  canReorderList,
+  inlineAddPrefill,
+  newSubtaskShows,
+  reorderNeighbours,
+  scopeDefaultStatusId,
+} from "@/components/task-view/row-editing"
 import { SelectionBar } from "@/components/task-view/selection-bar"
 import { ShortcutsDialog } from "@/components/task-view/shortcuts-dialog"
-import { TaskTable } from "@/components/task-view/task-table"
+import { ActiveRunsProvider } from "@/components/task-view/task-run-labels"
+import { TaskTable, type TableNesting } from "@/components/task-view/task-table"
 import {
   TASK_VIEW_EMBEDDED_PANEL_CLASS,
   TASK_VIEW_PANEL_CLASS,
   TaskTableSkeleton,
 } from "@/components/task-view/task-view-skeleton"
+import { useCollapsedParents } from "@/components/task-view/use-collapsed-parents"
+import { undoLastStatusChange } from "@/components/task-view/use-set-status"
+import { useStatusAdvance } from "@/components/task-view/use-status-advance"
 import { useTaskActions } from "@/components/task-view/use-task-actions"
-import { useTaskKeyboard } from "@/components/task-view/use-task-keyboard"
+import { useTaskKeyboard, visibleFocus } from "@/components/task-view/use-task-keyboard"
 import { useTaskOpener } from "@/components/task-view/use-task-opener"
 import { useViewActions, useViewState } from "@/components/task-view/use-view-state"
 import { ViewTabs, type ViewTabCount } from "@/components/task-view/view-tabs"
 import { sunStateFor, type SunViewer } from "@/components/task-view/sun"
 import { useTodayActions } from "@/components/task-view/use-today-actions"
 import { TodayList } from "@/components/my-tasks/today-list"
+import { useWidthBesideNotes } from "@/components/task-view/use-width-beside-notes"
 import { TodayNotes } from "@/components/my-tasks/today-notes"
 import { TodayPicker } from "@/components/my-tasks/today-picker"
 import { MobileFab } from "@/components/my-tasks/mobile-fab"
@@ -89,9 +123,10 @@ const WORK_ACTIVE_VIEW: ViewOption = {
   spec: { ...SYSTEM_VIEWS.project.active.spec, visibleProperties: WORK_COLUMNS },
 }
 
+/** Every row of the group counts, sub-tasks and folded ones included: each has its own time. */
 function groupTimeTotal(group: TaskGroup): string | undefined {
   const minutes = group.rows.reduce((sum, r) => sum + r.task.trackedMinutes, 0)
-  return formatMinutes(minutes)
+  return formatHoursShort(minutes)
 }
 
 /** Filter fields a project's own tab hides (every row has that project and client). */
@@ -226,20 +261,34 @@ export function TaskView({
     // The Work list's Time column is the time logged in the period.
     const worked = result.workedMinutes
     const rows = worked ? result.rows.map((r) => ({ ...r, trackedMinutes: worked[r._id] ?? 0 })) : result.rows
-    return sortRows(buildRowModels(rows, result.perUser, index), spec.orderBy)
+    return sortRows(buildRowModels(rows, result.perUser, index, result.parents), spec.orderBy)
   }, [result, index, spec.orderBy])
   const allRows = isToday ? todayRows : listRows
   const searched = useMemo(() => applySearch(allRows, view.search), [allRows, view.search])
   const rows = useMemo(() => applyChips(searched, draft.chips, me), [searched, draft.chips, me])
   const rowById = useMemo(() => new Map(allRows.map((r) => [r.task._id, r])), [allRows])
+  // Before search and chips: a parent they hide still names its matching sub-tasks.
+  const parentRefs = useMemo(
+    () => buildParentRefs(allRows, (isToday ? todayResult?.parents : result?.parents) ?? []),
+    [allRows, isToday, result, todayResult],
+  )
 
   const board = spec.layout === "board"
   const boardGroup = boardGroupBy(spec.groupBy)
-  const groups = useMemo(() => {
-    if (!index) return []
-    if (!board) return groupRows(rows, spec, index)
+  const collapsedParents = useCollapsedParents()
+  const listGroups = useMemo(
+    () => (index && !board ? nestRows(rows, spec, index, parentRefs, collapsedParents.isCollapsed) : []),
+    [board, collapsedParents.isCollapsed, index, parentRefs, rows, spec],
+  )
+  const boardColumns = useMemo(() => {
+    if (!index || !board) return []
+    // A sub-task gets a card only when its parent has none; otherwise the parent's ring stands for it.
     // Status columns always show (inside the view's scope) so every status is a drop target.
-    return groupRows(rows, { ...spec, groupBy: boardGroup, showEmptyGroups: spec.showEmptyGroups || boardGroup === "status" }, index)
+    return groupRows(
+      withoutNested(rows),
+      { ...spec, groupBy: boardGroup, showEmptyGroups: spec.showEmptyGroups || boardGroup === "status" },
+      index,
+    )
   }, [board, boardGroup, index, rows, spec])
   const columns = useMemo(() => visibleColumnKeys(spec, viewContext), [spec, viewContext])
   const boardKeys = useMemo(
@@ -280,18 +329,21 @@ export function TaskView({
   /** Visible rows in screen order (a multi-assignee/label row counts once). */
   const listOrder = useMemo(() => {
     const seen = new Set<Id<"tasks">>()
-    for (const g of groups) {
+    for (const column of boardColumns) for (const r of column.rows) seen.add(r.task._id)
+    for (const g of listGroups) {
       if (grouped && isCollapsed(g.key)) continue
-      for (const r of g.rows) seen.add(r.task._id)
+      for (const r of visibleRows(g)) seen.add(r.task._id)
     }
     return [...seen]
-  }, [groups, grouped, isCollapsed])
+  }, [boardColumns, listGroups, grouped, isCollapsed])
   const orderedIds = isToday ? todayOrder : listOrder
 
   // ─── Selection, focus, detail ───────────────────────────────────────────────
   const selection = useRowSelection(orderedIds)
   const [focusState, setFocusState] = useState<Id<"tasks"> | null>(null)
-  const focusedId = focusState && rowById.has(focusState) ? focusState : null
+  const parentOf = useCallback((id: Id<"tasks">) => rowById.get(id)?.task.parentTaskId ?? null, [rowById])
+  /** Always a row on screen: folding a parent moves the focus from its sub-task to the parent. */
+  const focusedId = useMemo(() => visibleFocus(orderedIds, focusState, parentOf), [focusState, orderedIds, parentOf])
   const setFocusedId = useCallback((id: Id<"tasks"> | null) => {
     setFocusState(id)
     if (id) document.querySelector(`[data-task-id="${id}"]`)?.scrollIntoView({ block: "nearest" })
@@ -300,7 +352,11 @@ export function TaskView({
   // The open task (`?task=<identifier>`, or an old `?detail=<id>` link) — highlighted in the list.
   const taskRef = parseTaskRef(searchParams)
   const detailOpen = taskRef !== null
-  const identifierOf = useCallback((taskId: string) => rowById.get(taskId as Id<"tasks">)?.task.identifier ?? null, [rowById])
+  const identifierOf = useCallback(
+    (taskId: string) =>
+      rowById.get(taskId as Id<"tasks">)?.task.identifier ?? parentRefs.get(taskId as Id<"tasks">)?.identifier ?? null,
+    [parentRefs, rowById],
+  )
   const detailId = useMemo(() => {
     if (!taskRef) return null
     if (taskRef.kind === "id") return taskRef.id
@@ -308,16 +364,63 @@ export function TaskView({
     return allRows.find((r) => r.task.identifier?.toUpperCase() === wanted)?.task._id ?? null
   }, [allRows, taskRef])
 
+  // Beside the list the open task is a docked panel; without room for it, the overlay drawer.
+  const splitRef = useRef<HTMLDivElement>(null)
+  const panel = useTaskPanel(splitRef, { enabled: !workList })
+  const panelOpen = detailOpen && panel.dock !== null
+  const openRow = detailId ? rowById.get(detailId as Id<"tasks">) : undefined
+  /** Where J/K step from. An open task that isn't on screen (a folded sub-task) leaves it to the focus. */
+  const activeId = panelOpen && openRow && orderedIds.includes(openRow.task._id) ? openRow.task._id : focusedId
+  /** What S, P, A, L, X, T and Y change: with the panel open only the open task, never a row behind it. */
+  const targetId = panelOpen ? (openRow?.task._id ?? null) : focusedId
+  /** J/K and the arrows with the panel open: show that task, without adding to the browser history. */
+  const showInPanel = useCallback(
+    (id: Id<"tasks">, identifier: string | null = identifierOf(id)) => {
+      setFocusState(id)
+      const target = { id, identifier }
+      const query = buildTaskUrl(new URLSearchParams(window.location.search), target)
+      window.history.replaceState(null, "", `${window.location.pathname}${query}`)
+    },
+    [identifierOf],
+  )
+  useEffect(() => {
+    if (panelOpen && detailId) document.querySelector(`[data-task-id="${detailId}"]`)?.scrollIntoView({ block: "nearest" })
+  }, [detailId, panelOpen])
+
+  const actions = useTaskActions()
+  const advance = useStatusAdvance({
+    enabled: panelOpen,
+    openRef: taskRef,
+    orderedIds,
+    parentOf,
+    isClosing: (statusId) => {
+      const category = index?.statusById.get(statusId)?.category
+      return category !== undefined && isClosedCategory(category)
+    },
+    setStatus: actions.setStatus,
+    // An undone task may have left the view, so it brings its own identifier.
+    show: (task) => showInPanel(task._id, task.identifier ?? undefined),
+  })
+  const { setStatus: setStatusAndAdvance, clearFinished } = advance
+  const menuActions = useMemo(() => ({ ...actions, setStatus: setStatusAndAdvance }), [actions, setStatusAndAdvance])
+  const onOpened = useCallback(
+    (id: Id<"tasks">) => {
+      setFocusState(id)
+      clearFinished()
+    },
+    [clearFinished],
+  )
+
   // Click/Enter: drawer or full page per the user's setting (U9); Space: always the drawer.
   const { open: openTask, peek: peekTask } = useTaskOpener({
     identifierOf,
     orderedIds,
     fromLabel: fromLabel ?? (surface === "myTasks" ? "My Tasks" : "Tasks"),
-    onOpened: setFocusState,
+    onOpened,
+    docked: panel.dock !== null,
   })
 
   // ─── Menus and actions ──────────────────────────────────────────────────────
-  const actions = useTaskActions()
   const [menu, setMenu] = useState<PropertyMenuRequest | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
   const toggleMenu = useCallback((kind: PropertyMenuKind, taskIds: Id<"tasks">[], anchor: HTMLElement) => {
@@ -358,12 +461,26 @@ export function TaskView({
   const isMyTasks = surface === "myTasks"
   const viewingUserId = isAdmin && isMyTasks ? (searchParams.get("user") as Id<"users"> | null) : null
   const showNotes = isMyTasks && (notesOpen || viewingUserId !== null)
+  // The panel on the right takes the notes' place while a task is open.
+  const notesCovered = panelOpen && panel.dock === "right"
+
+  // The full columns when they fit beside the panel or the notes, otherwise the compact ones.
+  const listRef = useRef<HTMLDivElement>(null)
+  const widthBesideNotes = useWidthBesideNotes(listRef, showNotes && !notesCovered)
+  const listWidth = notesCovered ? panel.listWidth : widthBesideNotes
+  const compact = listWidth !== null && listWidth < tableMinWidthFor(columns)
+  const fitted = useMemo(
+    () => (compact ? fitCompactColumns(columns, listWidth) : { keys: columns, details: true }),
+    [columns, compact, listWidth],
+  )
+  const listColumns = fitted.keys
+  const listLayout: ListLayout | undefined = compact ? "compact" : workList ? "fluid" : undefined
 
   /** T: the sun on the focused row (or the selection), or the picker on Today. */
   const onTodayKey = (focused: Id<"tasks"> | null) => {
     const selected = focused && selection.size > 0 && selection.isSelected(focused) ? [...selection.selectedIds] : null
     if (isToday) {
-      if (!focused) return setPickerOpen(true)
+      if (!focused) return panelOpen ? undefined : setPickerOpen(true)
       if (todayIds.has(focused)) return void todayActions.removeFromMyToday(focused)
       if (carriedById.has(focused)) return void todayActions.planMyDay([focused])
       return
@@ -380,8 +497,9 @@ export function TaskView({
       openMenu: (kind, taskId, anchor) => toggleMenu(kind, [taskId], anchor),
       canEditBilling: isAdmin,
       sun,
+      titleDetails: !fitted.details ? "none" : compact && columns.includes("client") ? "client" : undefined,
     }),
-    [today, memberById, toggleMenu, isAdmin, sun],
+    [today, memberById, toggleMenu, isAdmin, sun, compact, columns, fitted.details],
   )
 
   const [createDefaults, setCreateDefaults] = useState<TaskFormDefaults | null>(null)
@@ -395,19 +513,22 @@ export function TaskView({
       const h = group.header
       if (h.kind === "status") return () => openCreate({ statusId: h.status._id })
       if (h.kind === "project" && h.project) return () => openCreate({ projectId: h.project!._id })
-      if (h.kind === "assignee" && h.member) return () => openCreate({ assigneeIds: [h.member!._id] })
+      if (h.kind === "assignee" && h.member) {
+        const member = h.member
+        return () => openCreate({ assigneeIds: withPerson([member._id], refs?.me, () => member.isAgent) })
+      }
       return undefined
     },
-    [openCreate],
+    [openCreate, refs?.me],
   )
 
   // ─── Row editing: drag reorder + inline add (§11.7) ─────────────────────────
   const { reorder } = actions
   const reorderInGroup = useMemo(() => {
     if (!canReorderList(spec)) return null
-    return (group: TaskGroup, from: number, to: number) => {
-      const moved = group.rows[from]
-      const neighbours = reorderNeighbours(group.rows.map((r) => r.task.sortKey), from, to)
+    return (group: NestedGroup, from: number, to: number) => {
+      const moved = group.blocks[from]?.row
+      const neighbours = reorderNeighbours(group.blocks.map(blockSortKey), from, to)
       if (!moved || !neighbours) {
         toast.error("This task can't be placed there")
         return
@@ -423,13 +544,60 @@ export function TaskView({
   )
   const inlineAdd = useCallback(
     (group: TaskGroup) => {
-      const prefill = inlineAddPrefill(group, { defaultStatusId, isAdmin })
+      const prefill = inlineAddPrefill(group, { defaultStatusId, isAdmin, me: refs?.me })
       if (!prefill) return undefined
       return (title: string) => {
         createTask({ projectId: scopedProjectId, ...prefill, title }).catch((err) => toastError(err, "Failed to create task"))
       }
     },
-    [createTask, defaultStatusId, isAdmin, scopedProjectId],
+    [createTask, defaultStatusId, isAdmin, refs?.me, scopedProjectId],
+  )
+
+  // Time worked in a period: a new sub-task has none, so it would not show up where it was added.
+  const canAddSubtasks = !isToday && spec.showSubtasks && !workedIn
+  const subtaskStatusFor = useCallback(
+    (parent: TaskRowModel) => (refs ? defaultSubtaskStatus(refs.statuses, parent.category) : null),
+    [refs],
+  )
+  const openParent = useCallback((parent: ParentRef) => openTask(parent._id), [openTask])
+  const tableNesting = useMemo<TableNesting>(
+    () => ({
+      parents: parentRefs,
+      rowOf: (id) => rowById.get(id),
+      statusById: index?.statusById ?? new Map(),
+      onToggle: collapsedParents.toggle,
+      onExpand: collapsedParents.expand,
+      onOpenParent: openParent,
+      add: canAddSubtasks
+        ? {
+            offeredFor: (parent) =>
+              refs !== undefined &&
+              newSubtaskShows(parent, {
+                groupBy: spec.groupBy,
+                filters: spec.filters,
+                search: view.search,
+                status: subtaskStatusFor(parent),
+                me: refs.me,
+              }),
+            statusFor: subtaskStatusFor,
+            onCreate: (parent, titles) => void createSubtasks((title) => createTask({ parentTaskId: parent.task._id, title }), titles),
+          }
+        : undefined,
+    }),
+    [
+      canAddSubtasks,
+      collapsedParents.expand,
+      collapsedParents.toggle,
+      createTask,
+      index,
+      openParent,
+      parentRefs,
+      refs,
+      rowById,
+      spec,
+      subtaskStatusFor,
+      view.search,
+    ],
   )
 
   const boardDraggable = canDragOnBoard(boardGroup, isAdmin)
@@ -437,7 +605,7 @@ export function TaskView({
     (taskId: Id<"tasks">, fromKey: string, toKey: string) => {
       const row = rowById.get(taskId)
       if (!row) return
-      const move = boardMoveFor(boardGroup, row.task, fromKey, toKey)
+      const move = boardMoveFor(boardGroup, row.task, fromKey, toKey, agentCheck(refs?.members ?? []))
       if (!move) return
       switch (move.kind) {
         case "status":
@@ -454,7 +622,7 @@ export function TaskView({
           return void actions.patchTask(row.task, { workCategoryId: move.workCategoryId }, "Failed to change the category")
       }
     },
-    [actions, boardGroup, rowById],
+    [actions, boardGroup, refs?.members, rowById],
   )
 
   // ─── Views: dialogs ─────────────────────────────────────────────────────────
@@ -490,19 +658,32 @@ export function TaskView({
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
 
   useTaskKeyboard({
-    enabled: !!index && !detailOpen && menu === null,
+    enabled: !!index && (!detailOpen || panelOpen) && menu === null,
+    panelOpen,
     orderedIds,
-    focusedId,
-    setFocusedId,
+    focusedId: activeId,
+    targetId,
+    setFocusedId: (id) => {
+      if (!panelOpen) setFocusedId(id)
+      else if (id) {
+        clearFinished()
+        showInPanel(id)
+      }
+    },
     hasSelection: selection.size > 0,
     onOpen: openTask,
     onPeek: peekTask,
     onToggleSelect: (id) => selection.toggle(id),
     onClearSelection: selection.clear,
     onOpenMenu: (kind, id) => {
+      const control = `[data-menu-anchor="${kind}"]`
       const row = document.querySelector<HTMLElement>(`[data-task-id="${id}"]`)
-      if (!row) return
-      const anchor = row.querySelector<HTMLElement>(`[data-menu-anchor="${kind}"]`) ?? row.querySelector<HTMLElement>("[data-col='title']") ?? row
+      // The open task's row may be folded away: then the menu opens at the panel's own control.
+      const panel = row ? null : document.querySelector<HTMLElement>("[data-task-panel]")
+      const anchor = row
+        ? row.querySelector<HTMLElement>(control) ?? row.querySelector<HTMLElement>("[data-col='title']") ?? row
+        : panel?.querySelector<HTMLElement>(control) ?? panel?.querySelector<HTMLElement>("[data-menu-anchor='status']")
+      if (!anchor) return
       const ids = selection.size > 0 && selection.isSelected(id) ? [...selection.selectedIds] : [id]
       setMenu({ kind, taskIds: ids, anchor })
     },
@@ -515,22 +696,23 @@ export function TaskView({
     onShowShortcuts: () => setShortcutsOpen(true),
     onFilter: () => { if (!isToday) setFilterOpen(true) },
     onSearch: () => { if (!isToday) searchRef.current?.focus() },
+    onUndo: undoLastStatusChange,
   })
 
   const loaded = (isToday ? todayResult !== undefined || todayError !== null : result !== undefined) && index !== null
-  const changeOrder = (orderBy: OrderBy) => view.updateDisplay({ orderBy })
   const narrowed = draft.chips.length > 0 || view.search !== ""
 
   return (
-    <>
+    <ActiveRunsProvider>
       <div
         className={workList ? "flex w-full flex-col" : embedded ? TASK_VIEW_EMBEDDED_PANEL_CLASS : TASK_VIEW_PANEL_CLASS}
         data-full-bleed={embedded || workList ? undefined : true}
+        data-fill={embedded || workList ? undefined : true}
       >
         {workList ? (
           <div className="flex h-11 shrink-0 items-center gap-2 pr-1 pl-3">
             <h3 className="text-sm font-semibold">{workTitle}</h3>
-            <span className="text-sm text-muted-foreground tabular-nums">{loaded ? rows.length : ""}</span>
+            <span className="text-sm text-muted-foreground tabular-nums">{loaded ? withoutNested(rows).length : ""}</span>
             <span className="flex-1" />
             {facetCtx ? <FilterButton open={filterOpen} onOpenChange={setFilterOpen} ctx={facetCtx} /> : null}
             <DisplayMenu
@@ -580,10 +762,10 @@ export function TaskView({
           />
           <span className="flex-1" />
           {isToday ? (
-            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setPickerOpen(true)}>
+            <Button variant="quiet" size="sm" onClick={() => setPickerOpen(true)}>
               <PlusNavIcon data-icon="inline-start" />
-              Add tasks
-              <Kbd>T</Kbd>
+              <span className="max-sm:sr-only">Add tasks</span>
+              <Kbd className="max-md:hidden">T</Kbd>
             </Button>
           ) : (
             <>
@@ -606,9 +788,10 @@ export function TaskView({
           />
           {isMyTasks ? (
             <Button
+              shape="pill"
               variant="outline"
               size="icon-sm"
-              className="hidden rounded-full lg:inline-flex"
+              className="hidden lg:inline-flex"
               aria-label={showNotes ? "Hide daily notes" : "Show daily notes"}
               aria-pressed={showNotes}
               title="Daily notes"
@@ -618,9 +801,9 @@ export function TaskView({
             </Button>
           ) : null}
           <Button
+            shape="pill"
             variant="outline"
             size="icon-sm"
-            className="rounded-full"
             aria-label="New task"
             title="New task (C)"
             onClick={() => openCreate()}
@@ -632,38 +815,42 @@ export function TaskView({
         {facetCtx && !isToday ? <FilterChips ctx={facetCtx} /> : null}
 
         {!isToday && result?.truncated ? (
-          <p className="shrink-0 border-t border-border/60 px-4 py-2 text-xs text-muted-foreground">
+          <p className="shrink-0 border-t border-border-subtle px-4 py-2 text-xs text-muted-foreground">
             Showing the first 1,000 open tasks. Refine with filters.
           </p>
         ) : null}
 
-        <div className="flex min-h-0 flex-1 border-t border-border/60">
-        <div className={workList ? "min-w-0 flex-1 overflow-x-auto" : board && !isToday ? "min-w-0 flex-1 overflow-auto" : "min-w-0 flex-1 overflow-auto pb-20"}>
+        <div
+          ref={splitRef}
+          style={panel.splitStyle}
+          className={cn("relative flex min-h-0 flex-1", panel.dock === "bottom" && "flex-col")}
+        >
+        <div className="flex min-h-0 min-w-0 flex-1">
+        <div ref={listRef} className={workList ? "min-w-0 flex-1 overflow-x-auto" : board && !isToday ? "min-w-0 flex-1 overflow-auto" : "min-w-0 flex-1 overflow-auto pb-20"}>
           {!loaded ? (
             <TaskTableSkeleton />
           ) : isToday && todayError ? (
-            <Empty className="h-full">
-              <EmptyHeader>
-                <EmptyTitle>Today couldn&apos;t load</EmptyTitle>
-                <EmptyDescription>Your plan is safe. Reload the page, or try again in a moment.</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
+            <EmptyState
+              className="h-full"
+              icon={CloudOffIcon}
+              title="Today couldn't load"
+              description="Your plan is safe. Reload the page, or try again in a moment."
+            />
           ) : isToday ? (
             <TodayList
               today={todayResult?.date ?? today}
               sections={sections}
               ctx={cellContext}
               rowProps={{
-                columns,
+                columns: listColumns,
+                layout: listLayout,
                 isSelected: selection.isSelected,
                 hasSelection: selection.size > 0,
-                focusedId,
+                focusedId: activeId,
                 openId: detailId,
                 onToggleSelect: selection.toggle,
                 onOpen: openTask,
               }}
-              headerSelection={selection.headerState}
-              onToggleAll={selection.toggleAllVisible}
               collapsed={todayCollapsed}
               onToggleSection={toggleTodaySection}
               doneStatus={index ? (index.refs.statuses.find((st) => st.category === "completed" && st.isDefault) ?? null) : null}
@@ -678,42 +865,42 @@ export function TaskView({
             workEmpty
           ) : rows.length === 0 && !board ? (
             narrowed ? (
-              <Empty className="h-full">
-                <EmptyHeader>
-                  <EmptyTitle>No tasks match</EmptyTitle>
-                  <EmptyDescription>Nothing in this view matches the current filters or search.</EmptyDescription>
-                </EmptyHeader>
-                <EmptyContent>
+              <EmptyState
+                className="h-full"
+                icon={SearchXIcon}
+                title="No tasks match"
+                description="Nothing in this view matches the current filters or search."
+                action={
                   <Button variant="outline" size="sm" onClick={() => { view.setChips([]); view.setSearch("") }}>
                     Clear filters
                   </Button>
-                </EmptyContent>
-              </Empty>
+                }
+              />
             ) : (
-              <Empty className="h-full">
-                <EmptyHeader>
-                  <EmptyTitle>No tasks in this view</EmptyTitle>
-                  <EmptyDescription>
-                    {projectScoped
-                      ? "Tasks of this project you can see show up here."
-                      : "Tasks you create or are assigned to show up here."}
-                  </EmptyDescription>
-                </EmptyHeader>
-                <EmptyContent>
+              <EmptyState
+                className="h-full"
+                icon={ListTodoIcon}
+                title="No tasks in this view"
+                description={
+                  projectScoped
+                    ? "Tasks of this project you can see show up here."
+                    : "Tasks you create or are assigned to show up here."
+                }
+                action={
                   <Button variant="outline" size="sm" onClick={() => openCreate()}>
                     <ComposeIcon data-icon="inline-start" />
                     New task
                   </Button>
-                </EmptyContent>
-              </Empty>
+                }
+              />
             )
           ) : board ? (
             <TaskBoard
-              columns={groups}
+              columns={boardColumns}
               keys={boardKeys}
               ctx={cellContext}
               draggable={boardDraggable}
-              focusedId={focusedId}
+              focusedId={activeId}
               openId={detailId}
               onOpen={openTask}
               onMove={moveOnBoard}
@@ -722,34 +909,30 @@ export function TaskView({
           ) : (
             <>
               <TaskTable
-                columns={columns}
-                groups={groups}
+                columns={listColumns}
+                layout={listLayout}
+                groups={listGroups}
                 grouped={grouped}
-                orderBy={spec.orderBy}
-                defaultOrderBy={view.view.spec.orderBy}
-                onOrderBy={changeOrder}
                 isCollapsed={isCollapsed}
                 onToggleGroup={toggleGroup}
                 onCreateInGroup={createInGroup}
                 ctx={cellContext}
                 isSelected={selection.isSelected}
                 hasSelection={selection.size > 0}
-                headerSelection={selection.headerState}
-                onToggleAll={selection.toggleAllVisible}
                 onToggleSelect={selection.toggle}
-                focusedId={focusedId}
+                focusedId={activeId}
                 openId={detailId}
                 onOpen={openTask}
                 onReorder={reorderInGroup}
                 inlineAdd={inlineAdd}
                 groupTotal={workedIn ? groupTimeTotal : undefined}
+                nesting={tableNesting}
               />
               {result?.hasMoreClosed && closedLimit < CLOSED_ROW_MAX ? (
                 <div className="flex justify-center py-4">
                   <Button
-                    variant="ghost"
+                    variant="quiet"
                     size="sm"
-                    className="text-muted-foreground"
                     onClick={() =>
                       setClosedLimits((prev) => ({ ...prev, [viewKey]: Math.min(CLOSED_ROW_MAX, closedLimit + CLOSED_ROW_DEFAULT) }))
                     }
@@ -761,7 +944,7 @@ export function TaskView({
             </>
           )}
         </div>
-        {showNotes ? (
+        {showNotes && !notesCovered ? (
           <TodayNotes
             me={currentUser ? { _id: currentUser._id, name: currentUser.name, imageUrl: currentUser.imageUrl } : null}
             viewingUserId={viewingUserId}
@@ -769,10 +952,24 @@ export function TaskView({
           />
         ) : null}
         </div>
+        <TaskDetailDrawer
+          taskIds={orderedIds}
+          isAdmin={isAdmin}
+          identifierOf={identifierOf}
+          panel={panel}
+          hasSelection={selection.size > 0}
+          setStatus={setStatusAndAdvance}
+          finished={advance.finished}
+          onRestart={orderedIds.length > 0 ? advance.restart : undefined}
+        />
+        <PanelDropPreview dock={panel.dropDock} />
+        </div>
       </div>
 
       <SelectionBar
         count={selection.size}
+        state={selection.headerState}
+        onToggleAll={selection.toggleAllVisible}
         onClear={selection.clear}
         todayLabel={isToday ? "Remove from today" : undefined}
         onAddToToday={() => {
@@ -794,7 +991,7 @@ export function TaskView({
       />
 
       {index ? (
-        <PropertyMenu request={menu} tasks={menuTasks} index={index} actions={actions} onClose={closeMenu} />
+        <PropertyMenu request={menu} tasks={menuTasks} index={index} actions={menuActions} onClose={closeMenu} />
       ) : null}
 
       <ViewDialog
@@ -826,7 +1023,8 @@ export function TaskView({
         defaults={createDefaults ?? undefined}
       />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
-      {isMyTasks ? (
+      {/* The selection bar takes its place on a phone. */}
+      {isMyTasks && selection.size === 0 ? (
         <MobileFab
           me={refs?.me ?? null}
           // Quick add on Today lands in the caller's day, like the old My Tasks FAB.
@@ -838,16 +1036,13 @@ export function TaskView({
           open={pickerOpen}
           onOpenChange={setPickerOpen}
           today={today}
-          me={refs?.me ?? null}
           index={index}
           todayIds={todayIds}
           carried={carriedById}
           onAdd={(ids) => void todayActions.planMyDay(ids)}
         />
       ) : null}
-
-      <TaskDetailDrawer taskIds={orderedIds} isAdmin={isAdmin} identifierOf={identifierOf} />
-    </>
+    </ActiveRunsProvider>
   )
 }
 

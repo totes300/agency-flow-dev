@@ -113,7 +113,9 @@ export function InboxSidebarProvider({ children }: { children: React.ReactNode }
     <InboxSidebarContext.Provider
       value={{ inboxOpen, lastOpenedAt, openInbox, closeInbox, toggleInbox }}
     >
-      <SidebarProvider open={sidebarOpen} onOpenChange={handleSidebarOpenChange}>
+      {/* App shell: pinned to the viewport; the document never scrolls, the
+          page panel scrolls inside (see the dashboard layout). */}
+      <SidebarProvider open={sidebarOpen} onOpenChange={handleSidebarOpenChange} className="h-svh overflow-hidden">
         {children}
       </SidebarProvider>
     </InboxSidebarContext.Provider>

@@ -16,7 +16,38 @@ export type AuthContext = {
    * Attribution only — never consulted for authorization.
    */
   via?: ActivityVia;
+  /**
+   * Set only over MCP, when the connection is a coworker's (docs/agents-build.md):
+   * `userId`, `user` and the role are then the agent's, and `person` is who it
+   * works for. Ask `personIdOf` for whose Inbox, time, notes or plan it is.
+   */
+  agent?: { id: Id<"coworkers">; person: Doc<"users"> };
 };
+
+/** Whose things "me" means: the caller, or the person a coworker agent works for. */
+export function personIdOf(auth: Pick<AuthContext, "userId" | "agent">): Id<"users"> {
+  return auth.agent?.person._id ?? auth.userId;
+}
+
+/** The caller as the person: for what is theirs alone (Inbox, unread, timer). The role stays the caller's own. */
+export function asPerson<A extends AuthContext>(auth: A): A {
+  if (!auth.agent) return auth;
+  const { agent, ...rest } = auth;
+  return { ...rest, userId: agent.person._id, user: agent.person } as A;
+}
+
+/**
+ * Whether the caller wrote this: its own row, or, for a coworker, one it wrote
+ * through the same app while it still worked under its person's name.
+ */
+export function isOwnWriting(
+  auth: Pick<AuthContext, "userId" | "agent" | "via">,
+  row: { userId: Id<"users">; via?: ActivityVia },
+  clientId: string | undefined = auth.via?.clientId,
+): boolean {
+  if (row.userId === auth.userId) return true;
+  return auth.agent !== undefined && row.userId === auth.agent.person._id && clientId !== undefined && row.via?.clientId === clientId;
+}
 
 /**
  * Validates that a string does not exceed a maximum length.
@@ -134,11 +165,11 @@ export async function getAuthContext(
  */
 export async function getAuthContextOptional(
   ctx: QueryCtx | MutationCtx
-): Promise<{ orgId: string; user: Doc<"users"> } | null> {
+): Promise<{ orgId: string; isAdmin: boolean; user: Doc<"users"> } | null> {
   const identity = await getSessionIdentity(ctx);
   if (!identity) return null;
 
-  const { orgId } = parseOrgFromIdentity(identity as Record<string, unknown>);
+  const { orgId, orgRole } = parseOrgFromIdentity(identity as Record<string, unknown>);
   if (!orgId) return null;
 
   const user = await ctx.db
@@ -148,7 +179,7 @@ export async function getAuthContextOptional(
 
   if (!user) return null;
 
-  return { orgId, user };
+  return { orgId, isAdmin: orgRole === "admin", user };
 }
 
 /**
@@ -186,7 +217,7 @@ export function assertCanManagePlanFor(
   targetUserId: Id<"users">,
 ): void {
   if (auth.isAdmin) return;
-  if (auth.userId === targetUserId) return;
+  if (personIdOf(auth) === targetUserId) return;
   throw new ConvexError("You can only manage your own plan");
 }
 

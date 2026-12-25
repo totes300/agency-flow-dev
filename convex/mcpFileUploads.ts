@@ -5,7 +5,7 @@ import type { Id } from "./_generated/dataModel";
 import { baseMimeType } from "./lib/mcpFiles";
 import { findOrgMembership } from "./lib/auth";
 import { MCP_SWITCHED_OFF, isMcpDisabled } from "./lib/mcpAuth";
-import { connectionStatus } from "./lib/mcpConnections";
+import { connectionStatus, findConnection } from "./lib/mcpConnections";
 import { UPLOAD_ROW_TTL_MS, UPLOAD_URL_TTL_MS } from "../lib/mcp/limits";
 
 /**
@@ -48,12 +48,20 @@ export const uploadSlot = internalQuery({
       : null;
     if (!row) return { ok: false, status: 404, error: UNKNOWN };
     // The uploader must still be allowed in: a member of the org, through a
-    // connection that is not revoked (D-REVOKE). No details either way.
-    const user = await ctx.db.get(row.userId);
+    // connection that is not revoked (D-REVOKE). No details either way. A
+    // coworker's upload stands on its person's membership and connection.
+    const uploader = await ctx.db.get(row.userId);
+    const agent = uploader?.isAgent
+      ? await ctx.db.query("coworkers").withIndex("by_userId", (q) => q.eq("userId", row.userId)).unique()
+      : null;
+    if (uploader?.isAgent && (!agent || agent.orgId !== row.orgId || agent.removedAt !== undefined)) {
+      return { ok: false, status: 403, error: "Forbidden." };
+    }
+    const user = agent ? await ctx.db.get(agent.worksFor) : uploader;
     const membership = user && !user.deletedAt ? await findOrgMembership(ctx, row.orgId, user.externalId) : null;
     // A row without a client cannot be checked against Connected apps: refused (fail closed).
-    const connection = row.clientId === undefined ? "revoked" : await connectionStatus(ctx, row.orgId, row.userId, row.clientId);
-    if (!membership || (membership.userId !== undefined && membership.userId !== row.userId) || connection !== "allowed") {
+    const connection = row.clientId === undefined || !user ? "revoked" : connectionStatus(await findConnection(ctx, row.orgId, user._id, row.clientId));
+    if (!membership || (membership.userId !== undefined && membership.userId !== user?._id) || connection !== "allowed") {
       return { ok: false, status: 403, error: "Forbidden." };
     }
     if (row.storageId !== undefined) return { ok: false, status: 409, error: "This upload URL was already used. Call create_upload for a new one." };

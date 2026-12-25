@@ -1,14 +1,16 @@
 import { ConvexError } from "convex/values";
 import type { QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { AuthContext } from "./auth";
+import { personIdOf, type AuthContext } from "./auth";
 import { clientPrefixKey, referenceClientPrefix } from "./helpers";
 import { loadTaskForReadOrNull, type TaskAccess } from "../tasks/access";
 import { resolveTaskRef } from "../tasks/lookup";
 import { parseIdentifier } from "../tasks/model";
 import { visibleTimeEntries } from "../timeEntries";
 import { REF_CAP } from "../workspaceRefs";
-import { externalRefOwner } from "./mcpExternalRefs";
+import { externalRefDoc, externalRefOwner } from "./mcpExternalRefs";
+import { loadDocOrNull } from "../docs/access";
+import { loadCommentOrNull } from "../docs/comments";
 import { resolveInvoiceByIdentifier } from "./invoiceIdentifier";
 import { formatInvoiceNumber } from "./billing/labels";
 import { parseRef, REF_TABLES, type RefTable } from "../../lib/mcp/refs";
@@ -29,6 +31,10 @@ import { parseRef, REF_TABLES, type RefTable } from "../../lib/mcp/refs";
  * - planner bars: ID (the Planner is a shared board: every member reads every bar);
  * - daily notes: ID, the caller's own — admins any member's (as the app's
  *   Daily Notes panel and `/my-tasks?user=`);
+ * - comments on pages: ID or link, on a page the caller can read;
+ * - pages: ID, link or external source ref (docExternalRefs), readable per
+ *   docs/access.ts. An external ref on a task and on a page returns both as
+ *   candidates, unless one of the two is expected;
  * - invoices (admins only, as in the app): ID, invoice page link or invoice
  *   number (`INV-007`, matched like the page URL). A number shaped like a
  *   task key is tried as both; when both exist the candidates come back.
@@ -46,7 +52,7 @@ import { parseRef, REF_TABLES, type RefTable } from "../../lib/mcp/refs";
  * per org member (bounded by REF_CAP), read once per call.
  */
 
-export type RefType = "task" | "comment" | "time_entry" | "project" | "client" | "member" | "invoice" | "daily_note" | "plan_segment";
+export type RefType = "task" | "comment" | "time_entry" | "project" | "client" | "member" | "invoice" | "daily_note" | "plan_segment" | "doc" | "doc_comment";
 
 export type Resolved =
   | { type: "task"; access: TaskAccess }
@@ -57,7 +63,9 @@ export type Resolved =
   | { type: "member"; user: Doc<"users">; role: "admin" | "member" }
   | { type: "invoice"; invoice: Doc<"invoices"> }
   | { type: "daily_note"; note: Doc<"dailyNotes"> }
-  | { type: "plan_segment"; segment: Doc<"planSegments"> };
+  | { type: "plan_segment"; segment: Doc<"planSegments"> }
+  | { type: "doc"; doc: Doc<"docs"> }
+  | { type: "doc_comment"; comment: Doc<"docComments">; thread: Doc<"docThreads">; doc: Doc<"docs"> };
 
 /** One record an ambiguous reference could mean; `id` references it uniquely. */
 export type RefCandidate = { type: RefType; id: string; key: string | null; name: string };
@@ -76,6 +84,8 @@ const TABLE_TYPE: Record<RefTable, RefType> = {
   invoices: "invoice",
   dailyNotes: "daily_note",
   planSegments: "plan_segment",
+  docs: "doc",
+  docComments: "doc_comment",
 };
 
 const TYPE_NOUN: Record<RefType, string> = {
@@ -88,6 +98,8 @@ const TYPE_NOUN: Record<RefType, string> = {
   invoice: "invoice",
   daily_note: "daily note",
   plan_segment: "planner bar",
+  doc: "page",
+  doc_comment: "comment on a page",
 };
 
 const NOT_FOUND_HINT: Record<RefType, string> = {
@@ -100,6 +112,8 @@ const NOT_FOUND_HINT: Record<RefType, string> = {
   invoice: 'Use search with types ["invoice"] to find invoices.',
   daily_note: 'Use search with types ["daily_note"] to find daily notes.',
   plan_segment: 'Bar refs are listed by fetch on the task with include ["plan"].',
+  doc: 'Use search with types ["doc"] to find pages.',
+  doc_comment: "Fetch the page to see its comments.",
 };
 
 /** Members never see invoices (the app's /invoices and /billing are admin routes). */
@@ -139,6 +153,10 @@ function candidateOf(resolved: Resolved): RefCandidate {
       return { type: "daily_note", id: resolved.note._id, key: null, name: resolved.note.date };
     case "plan_segment":
       return { type: "plan_segment", id: resolved.segment._id, key: null, name: `${resolved.segment.startDate} – ${resolved.segment.endDate}` };
+    case "doc":
+      return { type: "doc", id: resolved.doc._id, key: null, name: resolved.doc.title || "Untitled" };
+    case "doc_comment":
+      return { type: "doc_comment", id: resolved.comment._id, key: null, name: `comment on ${resolved.doc.title || "Untitled"}` };
   }
 }
 
@@ -252,7 +270,7 @@ export function createRefResolver(ctx: QueryCtx, auth: AuthContext) {
         // As dailyNotes.get: members their own notes, admins anyone's in the org.
         const id = ctx.db.normalizeId("dailyNotes", raw);
         const note = id ? await ctx.db.get(id) : null;
-        return note && note.orgId === orgId && (auth.isAdmin || note.userId === auth.userId)
+        return note && note.orgId === orgId && (auth.isAdmin || note.userId === personIdOf(auth))
           ? { type: "daily_note", note }
           : null;
       }
@@ -261,6 +279,16 @@ export function createRefResolver(ctx: QueryCtx, auth: AuthContext) {
         const id = ctx.db.normalizeId("planSegments", raw);
         const segment = id ? await ctx.db.get(id) : null;
         return segment && segment.orgId === orgId ? { type: "plan_segment", segment } : null;
+      }
+      case "docs": {
+        const id = ctx.db.normalizeId("docs", raw);
+        const doc = id ? await loadDocOrNull(ctx, auth, id) : null;
+        return doc ? { type: "doc", doc } : null;
+      }
+      case "docComments": {
+        const id = ctx.db.normalizeId("docComments", raw);
+        const found = id ? await loadCommentOrNull(ctx, auth, id) : null;
+        return found ? { type: "doc_comment", ...found } : null;
       }
     }
   }
@@ -351,14 +379,17 @@ export function createRefResolver(ctx: QueryCtx, auth: AuthContext) {
 
   /**
    * Resolves one reference. `expected` narrows the record type (search
-   * filters); a reference of another type is refused by name. `me`
+   * filters); a reference of another type is refused by name. Several types
+   * may be expected: the first one names them in errors. `me`
    * resolves to the caller when a member is expected.
    */
-  async function resolve(input: string, expected?: RefType): Promise<Resolution> {
+  async function resolve(input: string, wanted?: RefType | readonly RefType[]): Promise<Resolution> {
+    const types: readonly RefType[] | undefined = typeof wanted === "string" ? [wanted] : wanted;
+    const expected = types?.[0];
     const parsed = parseRef(input);
     if (!parsed.ok) return { ok: false, message: parsed.error };
     const ref = parsed.ref;
-    const allows = (type: RefType) => expected === undefined || expected === type;
+    const allows = (type: RefType) => types === undefined || types.includes(type);
     const notFound = (type: RefType | undefined): Resolution => ({
       ok: false,
       message: `${parsed.input} not found. ${type ? NOT_FOUND_HINT[type] : "Use search to find records."}`,
@@ -371,6 +402,8 @@ export function createRefResolver(ctx: QueryCtx, auth: AuthContext) {
     switch (ref.kind) {
       case "special":
         if (ref.name === "me" && allows("member")) {
+          const person = auth.agent ? await memberById(auth.agent.person._id) : null;
+          if (person) return { ok: true, resolved: person };
           return { ok: true, resolved: { type: "member", user: auth.user, role: auth.orgRole } };
         }
         return { ok: false, message: `"${parsed.input}" cannot be used here.` };
@@ -407,10 +440,17 @@ export function createRefResolver(ctx: QueryCtx, auth: AuthContext) {
       }
 
       case "external": {
-        if (!allows("task")) return wrongType("an external ref (a task's)");
-        const taskId = await externalRefOwner(ctx, orgId, ref.ref);
+        if (!allows("task") && !allows("doc")) return wrongType("an external ref (a task's)");
+        const taskId = allows("task") ? await externalRefOwner(ctx, orgId, ref.ref) : null;
         const access = taskId ? await readableTask(taskId) : null;
-        return access ? { ok: true, resolved: { type: "task", access } } : notFound("task");
+        const docId = allows("doc") ? await externalRefDoc(ctx, orgId, ref.ref) : null;
+        const doc = docId ? await loadDocOrNull(ctx, auth, docId) : null;
+        if (access && doc) {
+          const candidates = [candidateOf({ type: "task", access }), candidateOf({ type: "doc", doc })];
+          return { ok: false, message: ambiguousMessage(parsed.input, candidates), candidates };
+        }
+        if (doc) return { ok: true, resolved: { type: "doc", doc } };
+        return access ? { ok: true, resolved: { type: "task", access } } : notFound(expected ?? "task");
       }
 
       case "email": {
@@ -469,7 +509,7 @@ export function createRefResolver(ctx: QueryCtx, auth: AuthContext) {
   }
 
   /** Like `resolve`, but throws the model-actionable message (search filters). */
-  async function require(input: string, expected: RefType): Promise<Resolved> {
+  async function require(input: string, expected: RefType | readonly RefType[]): Promise<Resolved> {
     const result = await resolve(input, expected);
     if (!result.ok) throw new ConvexError(result.message);
     return result.resolved;

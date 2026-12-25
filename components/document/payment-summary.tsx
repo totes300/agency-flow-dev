@@ -2,20 +2,20 @@
 
 import type { ReactNode } from "react"
 import { formatCurrency } from "@/lib/format"
-import { cn } from "@/lib/utils"
+import { Tag, type TagTone } from "@/components/ui/tag"
 
 type PaymentTone = "due" | "success" | "neutral"
 
-const TONE_CLASS: Record<PaymentTone, string> = {
-  due: "border-amber-200 bg-amber-50/70 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/25 dark:text-amber-100",
-  success: "border-emerald-200 bg-emerald-50/70 text-emerald-950 dark:border-emerald-900/50 dark:bg-emerald-950/25 dark:text-emerald-100",
-  neutral: "border-border bg-muted/40 text-muted-foreground",
+const TAG_TONE: Record<PaymentTone, TagTone> = {
+  due: "warning",
+  success: "success",
+  neutral: "neutral",
 }
 
 /**
  * Shared "Payment" box rendered at the top of both invoice and monthly
  * report documents. The body (`children`) carries the document-specific
- * copy — this component owns layout, tone color, and amount formatting.
+ * copy — this component owns layout, status tone, and amount formatting.
  */
 export function DocumentPaymentSummary({
   amount,
@@ -32,16 +32,12 @@ export function DocumentPaymentSummary({
 }) {
   return (
     <aside
-      className={cn("rounded-lg border px-5 py-4", TONE_CLASS[tone])}
+      className="rounded-lg border bg-card px-5 py-4"
       aria-label="Payment summary"
     >
       <div className="mb-2 flex items-center justify-between gap-3">
-        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Payment
-        </p>
-        <span className="rounded-full bg-background/70 px-2 py-0.5 text-xs font-medium text-foreground">
-          {status}
-        </span>
+        <p className="text-xs font-medium text-muted-foreground">Payment</p>
+        <Tag tone={TAG_TONE[tone]}>{status}</Tag>
       </div>
       <p className="text-3xl font-semibold tracking-tight tabular-nums">
         {formatCurrency(amount, currency)}

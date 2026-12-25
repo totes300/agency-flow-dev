@@ -37,7 +37,6 @@ describe("groupTimeEntries — day axis", () => {
     expect(groups[0].key).toBe("2026-04-19")
     expect(groups[0].label).toBe("Today")
     expect(groups[0].totalMinutes).toBe(90)
-    expect(groups[0].icon).toBe("calendar")
   })
 
   it("sorts groups by date DESC", () => {
@@ -103,7 +102,6 @@ describe("groupTimeEntries — member axis", () => {
     const groups = groupTimeEntries(entries, "member", TZ, createdMap(["1", "2", "3"]), NOW)
     expect(groups.map((g) => g.label)).toEqual(["Alice", "Bob"])
     expect(groups[0].entries).toHaveLength(2)
-    expect(groups[0].icon).toBeNull()
   })
 })
 

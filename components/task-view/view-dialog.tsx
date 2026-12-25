@@ -5,7 +5,7 @@ import { VIEW_NAME_MAX_LENGTH } from "@/convex/tasks/model"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { Segmented, SegmentedItem } from "@/components/task-view/segmented"
+import { Segmented, SegmentedItem } from "@/components/ui/segmented"
 import { GlobeNavIcon, LockNavIcon } from "@/components/icons/nav-icons"
 
 export type ViewDialogRequest =

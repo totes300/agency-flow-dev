@@ -534,7 +534,7 @@ function TodayButton({ onToday, className }: { onToday: DetailToday; className?:
         className,
       )}
     >
-      <Icon className={cn("size-3.75 shrink-0", on && "text-today")} />
+      <Icon className={cn("size-4 shrink-0", on && "text-today")} />
       <span className="truncate">{onToday.text}</span>
     </button>
   )

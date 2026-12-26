@@ -44,7 +44,7 @@ export function TodayMark({ row, marks }: { row: TaskRowModel; marks: TodayMarks
         marks.press(row, state, e.currentTarget)
       }}
     >
-      <Icon className="size-3.75" />
+      <Icon className="size-4" />
     </Button>
   )
 }

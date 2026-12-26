@@ -1,4 +1,5 @@
 import * as React from "react"
+import { StarIcon } from "lucide-react"
 
 /**
  * The in-house Linear-style nav/toolbar icon set (docs/prd-tasks-refactor.md
@@ -113,11 +114,15 @@ export const MoreNavIcon = createNavIcon("MoreNavIcon", <>
 
 export const CloseNavIcon = createNavIcon("CloseNavIcon", <path d="m4.25 4.25 7.5 7.5M11.75 4.25l-7.5 7.5" />)
 
-/** The mark of Today, off: a plump star, round everywhere (docs/prd-today.md). */
-export const TodayNavIcon = createNavIcon("TodayNavIcon", <path strokeWidth="1.5" d="M6.97 3.26C7.63 2.2 8.37 2.2 9.03 3.26L9.95 4.76C10.19 5.14 10.57 5.41 11 5.52L12.72 5.94C13.93 6.24 14.16 6.94 13.35 7.89L12.21 9.24C11.92 9.58 11.78 10.02 11.81 10.47L11.94 12.23C12.03 13.47 11.44 13.91 10.28 13.43L8.65 12.77C8.23 12.6 7.77 12.6 7.35 12.77L5.72 13.43C4.56 13.91 3.97 13.47 4.06 12.23L4.19 10.47C4.22 10.02 4.08 9.58 3.79 9.24L2.65 7.89C1.84 6.94 2.07 6.24 3.28 5.94L5 5.52C5.43 5.41 5.81 5.14 6.05 4.76z" />)
+/** The mark of Today, off (docs/prd-today.md): Lucide's star with a thin line, the one icon here not drawn in-house. */
+export function TodayNavIcon({ size = 16, strokeWidth = 1.5, ...rest }: NavIconProps) {
+  return <StarIcon size={size} strokeWidth={strokeWidth} aria-hidden="true" {...rest} />
+}
 
-/** The mark of Today, on: the same star, solid. */
-export const TodayOnNavIcon = createNavIcon("TodayOnNavIcon", <path fill="currentColor" stroke="none" d="M6.73 2.58C7.54 1.31 8.46 1.31 9.27 2.58L10.22 4.07C10.53 4.56 11.02 4.91 11.57 5.06L13.29 5.5C14.74 5.88 15.02 6.75 14.07 7.91L12.95 9.28C12.58 9.72 12.39 10.29 12.43 10.87L12.53 12.64C12.62 14.14 11.89 14.67 10.48 14.12L8.84 13.48C8.3 13.27 7.7 13.27 7.16 13.48L5.52 14.12C4.11 14.67 3.38 14.14 3.47 12.64L3.57 10.87C3.61 10.29 3.42 9.72 3.05 9.28L1.93 7.91C0.98 6.75 1.26 5.88 2.71 5.5L4.43 5.06C4.98 4.91 5.47 4.56 5.78 4.07z" />)
+/** The mark of Today, on: the same star, filled. */
+export function TodayOnNavIcon(props: NavIconProps) {
+  return <TodayNavIcon fill="currentColor" {...props} />
+}
 
 export const ListLayoutIcon = createNavIcon("ListLayoutIcon", <path d="M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01" />)
 

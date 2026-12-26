@@ -98,7 +98,7 @@
   --warning: oklch(0.555 0.13 62);
   --info: oklch(0.565 0.161 252.33);
   /* The star: a task on somebody's Today. */
-  --today: oklch(0.76 0.165 74);
+  --today: oklch(0.828 0.189 84.429);
   /* The scrim under dialogs and sheets. */
   --overlay: oklch(0 0 0 / 50%);
   /* Behind a full-screen photo. */
@@ -151,7 +151,7 @@
   --success: oklch(0.648 0.2 142.495);
   --warning: oklch(0.75 0.183 75.834);
   --info: oklch(0.707 0.143 254.6);
-  --today: oklch(0.795 0.162 75.834);
+  --today: oklch(0.828 0.189 84.429);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.707 0.143 254.6);

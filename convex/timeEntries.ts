@@ -200,8 +200,8 @@ export const sumByTasks = query({
 });
 
 /** The user's own tracked minutes in this org between two dates (both inclusive). */
-async function sumOwnMinutes(
-  ctx: QueryCtx,
+export async function sumOwnMinutes(
+  ctx: QueryCtx | MutationCtx,
   { userId, orgId }: Pick<AuthContext, "userId" | "orgId">,
   startDate: string,
   endDate: string,

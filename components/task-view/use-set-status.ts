@@ -7,6 +7,7 @@ import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { isClosedCategory } from "@/convex/tasks/model"
 import { toastError } from "@/lib/toast-helpers"
+import { closedTimerNote, warnTimerRuns } from "@/components/task-view/closed-timer"
 import type { TaskRowDTO } from "@/components/task-view/row-model"
 
 /** `tasks.bulkUpdate` accepts at most this many ids per call. */
@@ -40,27 +41,41 @@ type StatusChange = { taskId: Id<"tasks">; statusId: Id<"statuses"> }
 
 // ─── The toast ───────────────────────────────────────────────────────────────
 
-type StatusToast = { id: string; taskIds: ReadonlySet<Id<"tasks">>; undo: () => void }
+/** `id`: its toast, when it has one. */
+type Undoable = { id: string | null; taskIds: ReadonlySet<Id<"tasks">>; undo: () => void }
 
-/** The status toast Z acts on: the latest change. */
-let current: StatusToast | null = null
+/** The change Z acts on: the latest one. */
+let current: Undoable | null = null
 let toastCount = 0
 
-/** Takes back the last status change while its toast is up (Z in the lists). */
+/** Takes back the last status change while its toast is up, or the last one without a toast (Z in the lists). */
 export function undoLastStatusChange() {
   if (current) takeBack(current)
 }
 
-function takeBack(change: StatusToast) {
+/**
+ * A status change that shows by itself and has no toast (a check-off on
+ * Today): Z takes it back all the same. Call the answer when the place that
+ * can undo it goes away.
+ */
+export function offerUndo(taskId: Id<"tasks">, undo: () => void): () => void {
+  const change: Undoable = { id: null, taskIds: new Set([taskId]), undo }
+  current = change
+  return () => {
+    if (current === change) current = null
+  }
+}
+
+function takeBack(change: Undoable) {
   if (current === change) current = null
-  toast.dismiss(change.id)
+  if (change.id) toast.dismiss(change.id)
   change.undo()
 }
 
-/** A task the toast talks about was changed again without a toast of its own: what it says and offers is out of date. */
-function dropOutdatedToast(taskId: Id<"tasks">) {
+/** The task was changed again without a toast of its own: what the last one says, and what Z would take back, is out of date. */
+export function dropOutdatedUndo(taskId: Id<"tasks">) {
   if (!current?.taskIds.has(taskId)) return
-  toast.dismiss(current.id)
+  if (current.id) toast.dismiss(current.id)
   current = null
 }
 
@@ -82,7 +97,7 @@ function showStatusToast(
   const forget = () => {
     if (current?.id === id) current = null
   }
-  const change: StatusToast = { id, taskIds: new Set(taskIds), undo }
+  const change: Undoable = { id, taskIds: new Set(taskIds), undo }
   if (!beside) current = change
   // Every key is given each time: updating keeps what is left out.
   toast(title, {
@@ -126,6 +141,7 @@ export function useSetStatus() {
         total.skipped.push(...result.skipped.map((s) => s.taskId))
         total.openSubtasks += result.openSubtasks
         total.activated.push(...previousOf(result.activatedSubtasks))
+        for (const { reason } of result.timerSaveFailures) warnTimerRuns(null, reason)
       }
       return total
     },
@@ -179,10 +195,12 @@ export function useSetStatus() {
         let updated = 1
         let skipped = 0
         let openSubtasks: number
+        let timerNote: string | null = null
         let previous: StatusChange[] = targets.map((t) => ({ taskId: t._id, statusId: t.statusId }))
         if (single) {
           const result = await update({ id: targets[0]._id, statusId })
           openSubtasks = result.openSubtasks
+          timerNote = closedTimerNote(result.timer, targets[0].title)
           previous.push(...previousOf(result.activatedSubtasks))
         } else {
           const result = await bulkSetStatus(targets.map((t) => t._id), statusId)
@@ -196,7 +214,7 @@ export function useSetStatus() {
           return false
         }
         if (single && !closing && !options.always) {
-          dropOutdatedToast(targets[0]._id)
+          dropOutdatedUndo(targets[0]._id)
           return true
         }
 
@@ -207,6 +225,7 @@ export function useSetStatus() {
 
         const parts = [single ? `Moved to ${status?.name ?? "the new status"}` : `${plural(updated, "task")} updated`]
         if (skipped > 0) parts.push(`${skipped} skipped`)
+        if (timerNote) parts.push(timerNote)
         if (openSubtasks > 0) parts.push(`${plural(openSubtasks, "sub-task")} still open`)
         const report = (isFollowUp = false) =>
           showStatusToast(parts.join(" · "), previous.map((p) => p.taskId), undo(previous), options, {

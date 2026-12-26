@@ -107,6 +107,7 @@ Taken during the build and tagged in code; §17 records the slice each came from
 | D-FTS | (2026-10-25, `docs/prd-agent-first-backlog.md` §6, S1–S5) `search.query` is full text: Convex search indexes over task title + description (`tasks.searchText`), comment text (`comments.searchText`) and extracted attachment text (`attachmentContents.text`), each filtered by org. A comment hit is a comment row; an attachment hit is its task's row marked `matched in file "<name>"`; the other filters AND with the query; task rows come in relevance order; members see only hits on tasks they can read. `searchText` is written with the task / comment (capped at 8,000 chars, blocks kept as separate words) and backfilled once (`search:backfillSearchText`). The app's task pickers use the same index (`search_title` removed). | `convex/lib/searchText.ts`, `convex/search.ts`, `convex/lib/mcpSearch.ts`, `convex/tasks/lookup.ts`, `convex/tasks/queries.ts`, `convex/schema.ts` |
 | D-DELETEAUDIT | (2026-10-25, `docs/prd-agent-first-backlog.md` §7) Deleting a task writes one `task_deleted` activity row — identifier, title (≤ 200), project code, sub-task and deleted time-entry counts, the actor and `via` — after the delete cascade (which removes the task's other activity rows), so it is the row that stays; nothing cleans `activityLog`. The changes feed renders it from its metadata (bare key, no link) for admins and for the member who deleted it; `fetch` of the key stays "not found". It is also a webhook event. Project/client deletions are guarded (D-DELETEGUARD) and not audited in V1. | `convex/tasks/write.ts` (`removeTask`), `convex/tasks/model.ts`, `convex/lib/mcpChanges.ts`, `lib/mcp/render.ts`, `lib/mcp/limits.ts` |
 | D-BILLINGTYPE | (2026-10-25) A project's billing type and its terms may change while the project has **no billing history** — no billing close of any status and no invoice (`projectHasBillingHistory`); the change applies the New Project form's validation to the new terms and clears the previous type's. One predicate, enforced in `projects.update` for the app and for MCP `save_projects` alike; once billing started the type is frozen as before. `save_projects` create may omit `billingType`: the project starts `non_billable` and the result row says so (`note`), so an agent can create before the terms are known and set the type later. | `convex/lib/billing/closeData.ts`, `convex/projects.ts`, `convex/lib/mcpSaveProjects.ts` |
+| D-TODAY | (2026-12-26, `docs/prd-my-tasks-journal.md` §3) Everything on My Tasks → Today works over MCP, for a person and for a coworker agent, which reads and changes its person's day. `fetch("today")` is the page: the open tasks in the person's order, the day a task moved along from, due date, client, tracked time, running timer, news, the done ones, the day's numbers and the note's ref. Tasks a restricted agent cannot open are counted, open and done apart, never named. `save_today` runs the page's own functions, all or nothing, at most 25 changes a call (`order`, up to 100 refs, apart). `done` and `reopen` take the person's own tasks; any other task is closed with `save_tasks`. Under D23 only the changes are stored: a replay reads the list again. There is no undo: `add` and `order` put a removed task back. `note:<YYYY-MM-DD>` is the caller's own daily note of that day; `note` is therefore a ref qualifier when a date follows, and an external source otherwise. | `convex/lib/mcpToday.ts`, `convex/tasks/today.ts`, `convex/tasks/todayWrites.ts`, `lib/mcp/refs.ts` |
 
 **App-path rule changes shipped with the MCP branch.** MCP reuses the app's write
 paths (goal 3), so these owner decisions changed the app as well:
@@ -115,6 +116,9 @@ paths (goal 3), so these owner decisions changed the app as well:
   ("Archive it instead", `convex/tasks/write.ts`); a time entry settled by a close is
   refused; projects and clients follow D-DELETEGUARD above.
 - **Comment attachments are author-only** (D-COMMENTATTACH).
+- **Closing a task stops the caller's own timer on it** and saves the time (2026-12-26,
+  `docs/prd-my-tasks-journal.md` §2.7); `save_tasks` and `save_today` name the entry, or
+  say why the timer still runs. Other people's timers keep running.
 - **Timer stop writes a `time_entry_logged` activity row** on the task, like a manual
   entry (`convex/lib/timerEntry.ts`; §17 slice 4).
 - **A timer running in another workspace is refused untouched:** "Your timer is running
@@ -252,14 +256,15 @@ Use this only if S1 proves the direct path impossible.
 ## 6. Tool catalog (V1)
 
 Notion's lesson (blog, July 2025) is that curated, agent-oriented tools and dense
-markdown beat a 1:1 API mapping. Today Notion exposes about 60 tools. We stay at 17
-(the 16 rows below; `create_upload` and `attach_file` share one) because Codex loads
+markdown beat a 1:1 API mapping. Today Notion exposes about 60 tools. We started at 17
+(21 since pages, agent runs and `save_today`; `tools-list.test.ts` holds the number and
+the size) because Codex loads
 every tool definition on every turn, and a batch-first design needs fewer calls.
 
 | Tool | Annotations | Purpose |
 |---|---|---|
 | `search` | read-only | Text query plus structured filters: `types[]` (task, project, client, member, time_entry, invoice, daily_note, comment), assignee, status, label, client, project, date range (due / tracked / updated), `updated_since`, `external_ref` (D21), `next_assignee` (D24), `mine`, `cursor`, `limit`. Returns compact rows with references. |
-| `fetch` | read-only | `refs[]` (up to 25) → markdown detail. `include[]` controls depth (subtasks, comments, activity, time, plan, files, attachment_text). Special refs: `workspace`, `inbox`, `me`, and `changes` with `{ cursor, types[], exclude_self, include_text }` (D22, D29). |
+| `fetch` | read-only | `refs[]` (up to 25) → markdown detail. `include[]` controls depth (subtasks, comments, activity, time, plan, files, attachment_text). Special refs: `workspace`, `today` (D-TODAY), `inbox`, `me`, and `changes` with `{ cursor, types[], exclude_self, include_text }` (D22, D29). |
 | `save_tasks` | write | Batch. An item without `ref` creates a task, unless one of its `externalRefs` already belongs to a task, in which case it updates that task (D21). An item with `ref` patches it. Fields: title, description (markdown), project (optional, D28), parent (create, move or `null`, D24), status, `done`, `after` / `before` (order), assignees, labels, priority, start/due date, estimate, category, `externalRefs` (add-only). Runs `tasks/write.ts`. |
 | `save_comments` | write | Batch create, or edit your own comment. Mentions are written as `@email`. |
 | `save_time_entries` | write | Batch create/patch of time entries (task, date, minutes, note, category). |
@@ -267,8 +272,9 @@ every tool definition on every turn, and a batch-first design needs fewer calls.
 | `save_clients` | write | Batch create/patch. Admins only, as in the app. |
 | `save_projects` | write | Batch create/patch. Admins only, as in the app. A create may omit `billingType` (starts non-billable); a patch changes the type with its terms while the project has no close or invoice (D-BILLINGTYPE). |
 | `save_plan` | write | Planner segments: create, move or resize (member, task, date range). |
-| `save_daily_notes` | write | Create/patch a daily note for a date. |
-| `mark_read` | write, idempotent | Mark inbox items, or a task's / comment's notifications, as read. The ref `"inbox"` is the app's "Mark all as read", 200 items per call. |
+| `save_today` | write | The caller's own Today list (D-TODAY): `create[]` titles, `add[]`, `done[]`, `reopen[]`, `remove[]`, `order[]` task refs, applied in that order. Answers with what changed and the list as it is now. |
+| `save_daily_notes` | write | Create/patch a daily note for a date. Read one back with the ref `note:<YYYY-MM-DD>`. |
+| `mark_read` | write, idempotent | Mark inbox items, or a task's / comment's notifications, as read. A task's ref also clears its news on Today. The ref `"inbox"` is the app's "Mark all as read", 200 items per call. |
 | `delete` | destructive | `refs[]`. The type is inferred from each ref. Uses the app's delete mutations and rules. Slice 3 covers tasks (with `deleteTimeEntries` for the app's "Delete task + logged time") and comments. Slice 4 adds time entries and slice 7 adds projects and clients, planner bars (the Planner's unschedule) and files (task or comment attachments, by the file id `fetch` lists with `include: ["files"]`), each with the app's rules. Archiving goes through `save_tasks` `archived: true/false`. |
 | `report` | read-only | `kind` plus params (§8). Returns a markdown table and an app link. |
 | `billing_preview` | read-only | `action` plus params → effect summary and `commitToken`. The actions are the app's own buttons (§17 slice 6, owner 2026-10-25): on a project period (`project` + `period`): `close_period`, `reopen_period`; on a project (`project`, optional `amount`): `create_fixed_invoice`; on an invoice (`invoice`): `mark_invoiced`, `mark_paid`, `mark_unpaid`, `revert_to_draft`, `void_invoice`, `delete_draft`. Admins only. |

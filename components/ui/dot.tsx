@@ -21,6 +21,10 @@ const dotVariants = cva("inline-block shrink-0 rounded-full", {
       default: "size-2",
       lg: "size-2.5",
     },
+    /** Something is running right now. */
+    breathing: {
+      true: "animate-breathe motion-reduce:animate-none",
+    },
   },
   defaultVariants: { tone: "neutral", size: "default" },
 })
@@ -34,6 +38,7 @@ function Dot({
   hue,
   tone,
   size,
+  breathing,
   className,
   style,
   "aria-label": label,
@@ -47,7 +52,7 @@ function Dot({
     <span
       data-slot="dot"
       {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}
-      className={cn(dotVariants({ tone, size }), className)}
+      className={cn(dotVariants({ tone, size, breathing }), className)}
       style={hue ? { backgroundColor: hueColor(hue), ...style } : style}
       {...props}
     />

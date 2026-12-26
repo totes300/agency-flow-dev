@@ -65,7 +65,7 @@ export const UNSEEN_CHANGE_TYPES: ReadonlySet<ActivityType> = new Set<ActivityTy
 ]);
 
 /** Whether an activity event lights the dot; a task an agent created is news even to its creator. */
-function lightsUnseen(type: ActivityType, viaAgent: boolean): boolean {
+export function lightsUnseen(type: ActivityType, viaAgent: boolean): boolean {
   return UNSEEN_CHANGE_TYPES.has(type) || (viaAgent && type === "task_created");
 }
 

@@ -28,9 +28,9 @@ vi.mock("@/lib/hooks/use-timer", () => ({
 vi.mock("@/components/tasks/time-log-popover", () => ({ TimeLogPopover: ({ children }: { children: React.ReactNode }) => children }))
 vi.mock("sonner", () => ({ toast: { info: vi.fn(), error: vi.fn() } }))
 
-const cell = (props?: { isDone?: boolean; taskTitle?: string }) => (
+const cell = (props?: { isDone?: boolean; hasProject?: boolean; taskTitle?: string }) => (
   <TooltipProvider>
-    <InlineTimeCell taskId={"t" as never} totalMinutes={90} isDone={props?.isDone ?? false} taskTitle={props?.taskTitle} variant="list" align="end" />
+    <InlineTimeCell taskId={"t" as never} totalMinutes={90} isDone={props?.isDone ?? false} hasProject={props?.hasProject ?? true} taskTitle={props?.taskTitle} variant="list" align="end" />
   </TooltipProvider>
 )
 
@@ -61,6 +61,15 @@ describe("InlineTimeCell", () => {
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Start timer" })))
     expect(toast.info).toHaveBeenCalledWith("Timer was under 30 seconds — nothing saved")
     expect(startTimer).toHaveBeenCalledWith("t")
+  })
+
+  it("without a project it says so, and leaves the timer that runs elsewhere alone", async () => {
+    runningOn = "other"
+    render(cell({ hasProject: false }))
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Start timer" })))
+    expect(toast.info).toHaveBeenCalledWith("Assign a project first", expect.anything())
+    expect(stopTimer).not.toHaveBeenCalled()
+    expect(startTimer).not.toHaveBeenCalled()
   })
 
   it.each([

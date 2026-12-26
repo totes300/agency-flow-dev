@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation"
 import { useConvexAuth, useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import { formatDateToYMD } from "@/lib/format"
+import { useToday } from "@/lib/hooks/use-today"
 import { useIsAdmin } from "@/lib/hooks/use-is-admin"
 import { useLastDefined } from "@/lib/hooks/use-last-defined"
 import { useOptionalQuery } from "@/lib/hooks/use-optional-query"
@@ -46,7 +46,7 @@ export function MyWorkBoard() {
   const { isAuthenticated } = useConvexAuth()
   const isAdmin = useIsAdmin() ?? false
   const searchParams = useSearchParams()
-  const [today] = useState(() => formatDateToYMD(new Date()))
+  const today = useToday()
   const [timezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
 
   const refs = useQuery(api.workspaceRefs.get, isAuthenticated ? {} : "skip")
@@ -123,7 +123,7 @@ export function MyWorkBoard() {
       if (move.kind === "status") return void actions.setStatus([row.task], move.statusId)
       // Back to not-started first: closed tasks can't be planned, and In progress wins over Today.
       if (move.resetStatusId) await actions.setStatus([row.task], move.resetStatusId)
-      await todayActions.planMyDay([taskId], () => "Planned for today")
+      await todayActions.planMyDay([taskId], "Planned for today")
     },
     [actions, rowById, statuses, todayActions],
   )

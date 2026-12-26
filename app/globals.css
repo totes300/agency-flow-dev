@@ -5,6 +5,8 @@
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
+/* The last thing pressed was a key (`useLastInput`): what opens then, opens at once. */
+@custom-variant key-input (:root[data-input="key"] &);
 
 @theme inline {
   --color-background: var(--background);
@@ -52,6 +54,11 @@
   --text-2xs--line-height: 1rem;
   --text-ui: 0.8125rem;
   --text-ui--line-height: 1.25rem;
+  /* Motion. `snap` answers a press, `glide` moves something to its new place. */
+  --ease-snap: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-glide: cubic-bezier(0.32, 0.72, 0, 1);
+  /* Something is running: the timer's dot. */
+  --animate-breathe: breathe 2.4s ease-in-out infinite;
   --radius-xs: calc(var(--radius) * 0.4);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
@@ -162,6 +169,10 @@
   to { transform: rotate(360deg); }
 }
 
+@keyframes breathe {
+  50% { opacity: 0.35; }
+}
+
 /* A soft fill with readable text of the same hue, both derived from --tint.
    Set the colour with `tint-<token>` (tint-success) or, for a hue a person
    picked, with style={tintStyle(name)} from lib/hues.ts. */
@@ -197,6 +208,49 @@
   @media (pointer: fine) {
     &:where(:not(:focus-within, [aria-expanded="true"])) {
       opacity: 0;
+    }
+  }
+}
+
+/* The line through a finished title, drawn from the left while `data-struck` is
+   on the element. For one line of text, `truncate` included. */
+@utility strike {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    top: 54%;
+    height: 1px;
+    background-color: var(--subtle-foreground);
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform 160ms var(--ease-snap);
+  }
+  &[data-struck]::after {
+    transform: none;
+    transition: transform 200ms var(--ease-snap) 60ms;
+  }
+}
+
+/* Motion answers the pointer: in this element nothing glides or fades while the
+   last input was a key, and with reduced motion only fades and colours are left.
+   `useLastInput` (lib/motion.ts) keeps `data-input` on the root. */
+@utility pointer-motion {
+  :root[data-input="key"] &,
+  :root[data-input="key"] & :where(*),
+  :root[data-input="key"] & :where(*)::before,
+  :root[data-input="key"] & :where(*)::after {
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &,
+    & :where(*),
+    & :where(*)::before,
+    & :where(*)::after {
+      animation: none !important;
+      transition-property: opacity, color, background-color, border-color !important;
     }
   }
 }

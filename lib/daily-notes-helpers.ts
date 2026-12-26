@@ -70,11 +70,6 @@ export function isToday(dateStr: string, todayStr: string): boolean {
   return dateStr === todayStr;
 }
 
-/** Get today's date as YYYY-MM-DD string (local timezone). */
-export function getTodayString(): string {
-  return formatISOLocal(new Date());
-}
-
 /**
  * Format a date string as a large heading label.
  * E.g., "Saturday, April 4, 2026" or "Today — Saturday, April 4"

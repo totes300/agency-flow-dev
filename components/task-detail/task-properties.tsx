@@ -440,6 +440,7 @@ export function TaskProperties({
                   taskId={task._id}
                   totalMinutes={task.trackedMinutes}
                   isDone={row.isClosed}
+                  hasProject={task.projectId !== null}
                   isBillable={task.billable}
                 />
               </div>

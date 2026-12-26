@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { CloudOffIcon, ListTodoIcon, SearchXIcon } from "lucide-react"
+import { ListTodoIcon, SearchXIcon } from "lucide-react"
 import { useSearchParams } from "next/navigation"
 import { useConvexAuth, useMutation, useQuery } from "convex/react"
 import { toast } from "sonner"
@@ -16,7 +16,8 @@ import { useOptionalQuery } from "@/lib/hooks/use-optional-query"
 import { useRowSelection } from "@/lib/hooks/use-row-selection"
 import { buildTaskUrl, parseTaskRef } from "@/lib/task-detail"
 import { cn } from "@/lib/utils"
-import { formatDateToYMD, formatHoursShort } from "@/lib/format"
+import { formatHoursShort } from "@/lib/format"
+import { useToday } from "@/lib/hooks/use-today"
 import { toastError } from "@/lib/toast-helpers"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/empty-state"
@@ -27,8 +28,7 @@ import { PanelDropPreview } from "@/components/task-detail/panel-controls"
 import { useTaskPanel } from "@/components/task-detail/use-task-panel"
 import { useToggleTaskTimer } from "@/components/task-view/use-toggle-task-timer"
 import { TaskFormModal, type TaskFormDefaults } from "@/components/tasks/task-form-modal"
-import { Kbd } from "@/components/ui/kbd"
-import { ComposeIcon, PanelNavIcon, PlusNavIcon } from "@/components/icons/nav-icons"
+import { ComposeIcon, PanelNavIcon } from "@/components/icons/nav-icons"
 import { visibleColumnKeys, type CellContext } from "@/components/task-view/columns"
 import {
   PROJECT_CONTEXT_HIDDEN_COLUMNS,
@@ -84,22 +84,17 @@ import { useCollapsedParents } from "@/components/task-view/use-collapsed-parent
 import { undoLastStatusChange } from "@/components/task-view/use-set-status"
 import { useStatusAdvance } from "@/components/task-view/use-status-advance"
 import { useTaskActions } from "@/components/task-view/use-task-actions"
-import { useTaskKeyboard, visibleFocus } from "@/components/task-view/use-task-keyboard"
+import { TASK_LIST_SHORTCUTS, TODAY_SHORTCUTS, useTaskKeyboard, visibleFocus } from "@/components/task-view/use-task-keyboard"
 import { useTaskOpener } from "@/components/task-view/use-task-opener"
 import { useViewActions, useViewState } from "@/components/task-view/use-view-state"
 import { ViewTabs, type ViewTabCount } from "@/components/task-view/view-tabs"
 import { sunStateFor, type SunViewer } from "@/components/task-view/sun"
 import { useTodayActions } from "@/components/task-view/use-today-actions"
-import { TodayList } from "@/components/my-tasks/today-list"
+import { TodayJournal, type TodayJournalHandle } from "@/components/my-tasks/today-journal"
+import { useTodayList } from "@/components/my-tasks/use-today-list"
 import { useWidthBesideNotes } from "@/components/task-view/use-width-beside-notes"
 import { TodayNotes } from "@/components/my-tasks/today-notes"
-import { TodayPicker } from "@/components/my-tasks/today-picker"
 import { MobileFab } from "@/components/my-tasks/mobile-fab"
-import {
-  EMPTY_SECTIONS,
-  buildTodaySections,
-  todayOrderedIds,
-} from "@/components/my-tasks/today-model"
 
 /** Closed-row paging, mirroring `CLOSED_ROW_DEFAULT` / `CLOSED_ROW_MAX` in convex/tasks/read.ts (server clamps). */
 const CLOSED_ROW_DEFAULT = 200
@@ -144,8 +139,8 @@ const PROJECT_CONTEXT_HIDDEN_FIELDS: ReadonlySet<FilterField> = new Set(["projec
  *
  * My Tasks (`surface: "myTasks"`, slice 5) is the same container: its tabs are
  * Today | Assigned | Created + saved views (`?tab=`). Assigned/Created are
- * `listView` presets; Today is a plan (`tasks.today.listToday`) rendered by
- * `TodayList`. The sun (§5.6, D9) is on every list row, board card, the
+ * `listView` presets; Today is a day's list with its own data, look and writes
+ * (`TodayJournal`): this container gives it the tabs, the panel and the keyboard. The sun (§5.6, D9) is on every list row, board card, the
  * selection bar and T.
  *
  * The project Tasks tab (`surface: "project"`, slice 7b) is the same
@@ -195,7 +190,7 @@ export function TaskView({
   const viewKey = view.view.key
   // UI affordances follow the Clerk role (like the rest of the app); `tasks/views.ts` enforces it.
   const canManageViews = view.canManageWorkspace || isAdmin
-  const [today] = useState(() => formatDateToYMD(new Date()))
+  const today = useToday()
   const [timezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
   /** My Tasks → Today: a plan, not a `listView` view (U8). */
   const isToday = view.view.plan === true
@@ -222,11 +217,6 @@ export function TaskView({
   )
   const result = useLastDefined(liveResult)
   const refs = useQuery(api.workspaceRefs.get, isAuthenticated ? {} : "skip")
-  const { data: todayResult, error: todayError } = useOptionalQuery(
-    api.tasks.today.listToday,
-    isAuthenticated && isToday ? { today, timezone } : "skip",
-  )
-  const trackedToday = useQuery(api.timeEntries.sumMyToday, isAuthenticated && isToday ? {} : "skip")
   // Who has each row planned today (the sun's state on lists and cards).
   // Optional: without it the sun falls back to the row's own `inMyToday`.
   const { data: planned } = useOptionalQuery(api.tasks.today.plannedToday, isAuthenticated && !isToday ? { today } : "skip")
@@ -248,14 +238,7 @@ export function TaskView({
   // ─── Rows → search → chips → groups ─────────────────────────────────────────
   const index = useMemo(() => (refs ? indexRefs(refs) : null), [refs])
   const me = refs?.me ?? ""
-  const sections = useMemo(
-    () => (isToday && todayResult && index ? buildTodaySections(todayResult, index) : EMPTY_SECTIONS),
-    [index, isToday, todayResult],
-  )
-  const todayRows = useMemo(
-    () => [...sections.carried.map((c) => c.row), ...sections.today, ...sections.done],
-    [sections],
-  )
+  const todayList = useTodayList({ enabled: isToday, today, timezone, index })
   const listRows = useMemo(() => {
     if (!result || !index) return []
     // The Work list's Time column is the time logged in the period.
@@ -263,14 +246,14 @@ export function TaskView({
     const rows = worked ? result.rows.map((r) => ({ ...r, trackedMinutes: worked[r._id] ?? 0 })) : result.rows
     return sortRows(buildRowModels(rows, result.perUser, index, result.parents), spec.orderBy)
   }, [result, index, spec.orderBy])
-  const allRows = isToday ? todayRows : listRows
+  const allRows = isToday ? todayList.rows : listRows
   const searched = useMemo(() => applySearch(allRows, view.search), [allRows, view.search])
   const rows = useMemo(() => applyChips(searched, draft.chips, me), [searched, draft.chips, me])
   const rowById = useMemo(() => new Map(allRows.map((r) => [r.task._id, r])), [allRows])
   // Before search and chips: a parent they hide still names its matching sub-tasks.
   const parentRefs = useMemo(
-    () => buildParentRefs(allRows, (isToday ? todayResult?.parents : result?.parents) ?? []),
-    [allRows, isToday, result, todayResult],
+    () => buildParentRefs(allRows, (isToday ? todayList.result?.parents : result?.parents) ?? []),
+    [allRows, isToday, result, todayList.result],
   )
 
   const board = spec.layout === "board"
@@ -317,15 +300,6 @@ export function TaskView({
     [groupStateKey],
   )
 
-  // Today's sections: Done today starts collapsed (prototype v4).
-  const [todayCollapsed, setTodayCollapsed] = useState({ carried: false, done: true })
-  const toggleTodaySection = useCallback(
-    (key: "carried" | "done") =>
-      setTodayCollapsed((prev) => (key === "carried" ? { ...prev, carried: !prev.carried } : { ...prev, done: !prev.done })),
-    [],
-  )
-
-  const todayOrder = useMemo(() => todayOrderedIds(sections, todayCollapsed), [sections, todayCollapsed])
   /** Visible rows in screen order (a multi-assignee/label row counts once). */
   const listOrder = useMemo(() => {
     const seen = new Set<Id<"tasks">>()
@@ -336,7 +310,9 @@ export function TaskView({
     }
     return [...seen]
   }, [boardColumns, listGroups, grouped, isCollapsed])
-  const orderedIds = isToday ? todayOrder : listOrder
+  const orderedIds = isToday ? todayList.orderedIds : listOrder
+  /** What there is still to decide on: on Today the done tasks are only there to look at. */
+  const undecidedIds = isToday ? todayList.openIds : listOrder
 
   // ─── Selection, focus, detail ───────────────────────────────────────────────
   const selection = useRowSelection(orderedIds)
@@ -391,7 +367,7 @@ export function TaskView({
   const advance = useStatusAdvance({
     enabled: panelOpen,
     openRef: taskRef,
-    orderedIds,
+    orderedIds: undecidedIds,
     parentOf,
     isClosing: (statusId) => {
       const category = index?.statusById.get(statusId)?.category
@@ -444,17 +420,7 @@ export function TaskView({
       toggle: (row, state) => void todayActions.toggleSun(row.task._id, state),
     }
   }, [memberById, planned, todayActions, viewer])
-  const todayIds = useMemo(() => new Set(sections.today.map((r) => r.task._id)), [sections])
-  const carriedById = useMemo(() => new Map(sections.carried.map((c) => [c.row.task._id, c.plannedOn])), [sections])
-  const keepAllCarried = useCallback(
-    () =>
-      void todayActions.planMyDay(
-        [...carriedById.keys()],
-        (n) => `${n} carried-over ${n === 1 ? "task" : "tasks"} kept for today`,
-      ),
-    [carriedById, todayActions],
-  )
-  const [pickerOpen, setPickerOpen] = useState(false)
+  const journalRef = useRef<TodayJournalHandle>(null)
   const [notesOpen, setNotesOpen] = useSidePanelPreference()
   // Daily Notes sit beside every My Tasks tab, as on the old My Tasks page
   // (owner, 2026-10-18). An admin reads a member's notes via `?user=`.
@@ -463,6 +429,14 @@ export function TaskView({
   const showNotes = isMyTasks && (notesOpen || viewingUserId !== null)
   // The panel on the right takes the notes' place while a task is open.
   const notesCovered = panelOpen && panel.dock === "right"
+  /** On Today the notes are the other page of the day: asked for while a task covers them, they come back. */
+  const uncoversNotes = isToday && notesCovered
+  const toggleNotes = () => {
+    if (!uncoversNotes) return setNotesOpen(!showNotes)
+    setNotesOpen(true)
+    const query = buildTaskUrl(new URLSearchParams(window.location.search), null)
+    window.history.replaceState(null, "", `${window.location.pathname}${query}`)
+  }
 
   // The full columns when they fit beside the panel or the notes, otherwise the compact ones.
   const listRef = useRef<HTMLDivElement>(null)
@@ -476,16 +450,12 @@ export function TaskView({
   const listColumns = fitted.keys
   const listLayout: ListLayout | undefined = compact ? "compact" : workList ? "fluid" : undefined
 
-  /** T: the sun on the focused row (or the selection), or the picker on Today. */
+  /** T: the sun on the focused row (or the selection); on Today, the line to write the next task on. */
   const onTodayKey = (focused: Id<"tasks"> | null) => {
-    const selected = focused && selection.size > 0 && selection.isSelected(focused) ? [...selection.selectedIds] : null
-    if (isToday) {
-      if (!focused) return panelOpen ? undefined : setPickerOpen(true)
-      if (todayIds.has(focused)) return void todayActions.removeFromMyToday(focused)
-      if (carriedById.has(focused)) return void todayActions.planMyDay([focused])
-      return
+    if (isToday) return journalRef.current?.write()
+    if (focused && selection.size > 0 && selection.isSelected(focused)) {
+      return void todayActions.addManyToToday([...selection.selectedIds])
     }
-    if (selected) return void todayActions.addManyToToday(selected)
     const row = focused ? rowById.get(focused) : undefined
     if (row && sun) sun.toggle(row, sun.stateFor(row))
   }
@@ -503,10 +473,19 @@ export function TaskView({
   )
 
   const [createDefaults, setCreateDefaults] = useState<TaskFormDefaults | null>(null)
-  // On a project's tab new tasks land in that project.
+  // On a project's tab new tasks land in that project; on Today they are mine and planned work, like those of the writing line.
   const openCreate = useCallback(
-    (defaults: TaskFormDefaults = {}) => setCreateDefaults({ projectId: scopedProjectId, ...defaults }),
-    [scopedProjectId, setCreateDefaults],
+    (defaults: TaskFormDefaults = {}) => {
+      const mine: TaskFormDefaults | null =
+        isToday && refs
+          ? {
+              assigneeIds: [refs.me],
+              statusId: refs.statuses.find((s) => s.category === "unstarted" && s.isDefault && !s.archived)?._id,
+            }
+          : null
+      setCreateDefaults({ projectId: scopedProjectId, ...mine, ...defaults })
+    },
+    [isToday, refs, scopedProjectId, setCreateDefaults],
   )
   const createInGroup = useCallback(
     (group: TaskGroup) => {
@@ -554,7 +533,7 @@ export function TaskView({
   )
 
   // Time worked in a period: a new sub-task has none, so it would not show up where it was added.
-  const canAddSubtasks = !isToday && spec.showSubtasks && !workedIn
+  const canAddSubtasks = spec.showSubtasks && !workedIn
   const subtaskStatusFor = useCallback(
     (parent: TaskRowModel) => (refs ? defaultSubtaskStatus(refs.statuses, parent.category) : null),
     [refs],
@@ -673,12 +652,13 @@ export function TaskView({
     hasSelection: selection.size > 0,
     onOpen: openTask,
     onPeek: peekTask,
-    onToggleSelect: (id) => selection.toggle(id),
+    onToggleSelect: (id) => { if (!isToday) selection.toggle(id) },
     onClearSelection: selection.clear,
     onOpenMenu: (kind, id) => {
       const control = `[data-menu-anchor="${kind}"]`
-      const row = document.querySelector<HTMLElement>(`[data-task-id="${id}"]`)
-      // The open task's row may be folded away: then the menu opens at the panel's own control.
+      // The open task's row may be folded away, and a line of Today has no such control:
+      // then the menu opens at the panel's own.
+      const row = isToday && panelOpen ? null : document.querySelector<HTMLElement>(`[data-task-id="${id}"]`)
       const panel = row ? null : document.querySelector<HTMLElement>("[data-task-panel]")
       const anchor = row
         ? row.querySelector<HTMLElement>(control) ?? row.querySelector<HTMLElement>("[data-col='title']") ?? row
@@ -689,9 +669,12 @@ export function TaskView({
     },
     onToggleTimer: (id) => {
       const row = rowById.get(id)
-      if (row) void toggleTimer(row.task._id, row.isClosed)
+      if (row) void toggleTimer(row.task._id, { isClosed: row.isClosed, hasProject: row.task.projectId !== null })
     },
     onToday: onTodayKey,
+    onDone: isToday ? (id) => journalRef.current?.checkOff(id) : undefined,
+    onMove: isToday ? (id, step) => journalRef.current?.move(id, step) : undefined,
+    timesPointedRow: isToday,
     onNewTask: () => openCreate(),
     onShowShortcuts: () => setShortcutsOpen(true),
     onFilter: () => { if (!isToday) setFilterOpen(true) },
@@ -699,7 +682,7 @@ export function TaskView({
     onUndo: undoLastStatusChange,
   })
 
-  const loaded = (isToday ? todayResult !== undefined || todayError !== null : result !== undefined) && index !== null
+  const loaded = result !== undefined && index !== null
   const narrowed = draft.chips.length > 0 || view.search !== ""
 
   return (
@@ -761,41 +744,35 @@ export function TaskView({
             }}
           />
           <span className="flex-1" />
-          {isToday ? (
-            <Button variant="quiet" size="sm" onClick={() => setPickerOpen(true)}>
-              <PlusNavIcon data-icon="inline-start" />
-              <span className="max-sm:sr-only">Add tasks</span>
-              <Kbd className="max-md:hidden">T</Kbd>
-            </Button>
-          ) : (
+          {isToday ? null : (
             <>
               <SearchBox ref={searchRef} value={view.search} onChange={view.setSearch} shortcut="/" />
               {facetCtx ? <FilterButton open={filterOpen} onOpenChange={setFilterOpen} ctx={facetCtx} /> : null}
+              <DisplayMenu
+                display={draft.display}
+                view={view.view}
+                modified={view.modified}
+                isAdmin={canManageViews}
+                onChange={view.updateDisplay}
+                onReset={view.reset}
+                onSave={() => void viewActions.save()}
+                onSaveAsNew={() => setViewDialog({ mode: "create", filterCount: draft.chips.length })}
+                onSetDefault={() => void viewActions.setDefaultForEveryone()}
+                hiddenGroupBy={projectScoped ? PROJECT_CONTEXT_HIDDEN_GROUPS : undefined}
+                hiddenProperties={projectScoped ? PROJECT_CONTEXT_HIDDEN_COLUMNS : undefined}
+              />
             </>
           )}
-          <DisplayMenu
-            display={draft.display}
-            view={view.view}
-            modified={view.modified}
-            isAdmin={canManageViews}
-            onChange={view.updateDisplay}
-            onReset={view.reset}
-            onSave={() => void viewActions.save()}
-            onSaveAsNew={() => setViewDialog({ mode: "create", filterCount: draft.chips.length })}
-            onSetDefault={() => void viewActions.setDefaultForEveryone()}
-            hiddenGroupBy={projectScoped ? PROJECT_CONTEXT_HIDDEN_GROUPS : undefined}
-            hiddenProperties={projectScoped ? PROJECT_CONTEXT_HIDDEN_COLUMNS : undefined}
-          />
           {isMyTasks ? (
             <Button
               shape="pill"
               variant="outline"
               size="icon-sm"
               className="hidden lg:inline-flex"
-              aria-label={showNotes ? "Hide daily notes" : "Show daily notes"}
-              aria-pressed={showNotes}
+              aria-label={showNotes && !uncoversNotes ? "Hide daily notes" : "Show daily notes"}
+              aria-pressed={showNotes && !uncoversNotes}
               title="Daily notes"
-              onClick={() => setNotesOpen(!showNotes)}
+              onClick={toggleNotes}
             >
               <PanelNavIcon />
             </Button>
@@ -827,40 +804,20 @@ export function TaskView({
         >
         <div className="flex min-h-0 min-w-0 flex-1">
         <div ref={listRef} className={workList ? "min-w-0 flex-1 overflow-x-auto" : board && !isToday ? "min-w-0 flex-1 overflow-auto" : "min-w-0 flex-1 overflow-auto pb-20"}>
-          {!loaded ? (
+          {isToday ? (
+            <TodayJournal
+              ref={journalRef}
+              list={todayList}
+              index={index}
+              today={today}
+              focusedId={panelOpen ? null : focusedId}
+              openId={detailId}
+              narrow={notesCovered}
+              onOpen={openTask}
+              onFocusRow={setFocusedId}
+            />
+          ) : !loaded ? (
             <TaskTableSkeleton />
-          ) : isToday && todayError ? (
-            <EmptyState
-              className="h-full"
-              icon={CloudOffIcon}
-              title="Today couldn't load"
-              description="Your plan is safe. Reload the page, or try again in a moment."
-            />
-          ) : isToday ? (
-            <TodayList
-              today={todayResult?.date ?? today}
-              sections={sections}
-              ctx={cellContext}
-              rowProps={{
-                columns: listColumns,
-                layout: listLayout,
-                isSelected: selection.isSelected,
-                hasSelection: selection.size > 0,
-                focusedId: activeId,
-                openId: detailId,
-                onToggleSelect: selection.toggle,
-                onOpen: openTask,
-              }}
-              collapsed={todayCollapsed}
-              onToggleSection={toggleTodaySection}
-              doneStatus={index ? (index.refs.statuses.find((st) => st.category === "completed" && st.isDefault) ?? null) : null}
-              trackedTodayMinutes={trackedToday}
-              onPick={() => setPickerOpen(true)}
-              onKeep={(id) => void todayActions.planMyDay([id], () => "Kept for today")}
-              onKeepAll={keepAllCarried}
-              onRemoveCarried={(id) => void todayActions.dropCarried(id)}
-              onReorder={(ids) => void todayActions.reorder(ids)}
-            />
           ) : rows.length === 0 && !board && workList && !narrowed && workEmpty ? (
             workEmpty
           ) : rows.length === 0 && !board ? (
@@ -960,28 +917,18 @@ export function TaskView({
           hasSelection={selection.size > 0}
           setStatus={setStatusAndAdvance}
           finished={advance.finished}
-          onRestart={orderedIds.length > 0 ? advance.restart : undefined}
+          onRestart={undecidedIds.length > 0 ? advance.restart : undefined}
         />
         <PanelDropPreview dock={panel.dropDock} />
         </div>
       </div>
 
       <SelectionBar
-        count={selection.size}
+        count={isToday ? 0 : selection.size}
         state={selection.headerState}
         onToggleAll={selection.toggleAllVisible}
         onClear={selection.clear}
-        todayLabel={isToday ? "Remove from today" : undefined}
-        onAddToToday={() => {
-          const ids = [...selection.selectedIds]
-          if (!isToday) return void todayActions.addManyToToday(ids)
-          // On Today the bar takes the selection out of the caller's day.
-          for (const id of ids) {
-            if (todayIds.has(id)) void todayActions.removeFromMyToday(id)
-            else if (carriedById.has(id)) void todayActions.dropCarried(id)
-          }
-          selection.clear()
-        }}
+        onAddToToday={() => void todayActions.addManyToToday([...selection.selectedIds])}
         onOpenMenu={(kind, anchor) => toggleMenu(kind, [...selection.selectedIds], anchor)}
         onArchive={() => {
           const ids = [...selection.selectedIds]
@@ -1021,26 +968,17 @@ export function TaskView({
         open={createDefaults !== null}
         onOpenChange={(open) => { if (!open) setCreateDefaults(null) }}
         defaults={createDefaults ?? undefined}
+        // On the list at once when it is mine; somebody else's is not for my day.
+        onCreated={isToday ? (id) => void todayActions.planMyDay([id], null) : undefined}
       />
-      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      <ShortcutsDialog
+        shortcuts={isToday ? TODAY_SHORTCUTS : TASK_LIST_SHORTCUTS}
+        open={shortcutsOpen}
+        onOpenChange={setShortcutsOpen}
+      />
       {/* The selection bar takes its place on a phone. */}
       {isMyTasks && selection.size === 0 ? (
-        <MobileFab
-          me={refs?.me ?? null}
-          // Quick add on Today lands in the caller's day, like the old My Tasks FAB.
-          onCreated={isToday ? (id) => void todayActions.planMyDay([id], () => "Added to today") : undefined}
-        />
-      ) : null}
-      {isToday && index ? (
-        <TodayPicker
-          open={pickerOpen}
-          onOpenChange={setPickerOpen}
-          today={today}
-          index={index}
-          todayIds={todayIds}
-          carried={carriedById}
-          onAdd={(ids) => void todayActions.planMyDay(ids)}
-        />
+        <MobileFab me={refs?.me ?? null} onAdd={isToday ? () => journalRef.current?.write() : undefined} />
       ) : null}
     </ActiveRunsProvider>
   )

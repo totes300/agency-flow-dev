@@ -3,11 +3,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { AuthContext } from "../lib/auth";
 import { getOrgSettings } from "../lib/orgHelpers";
 import { getDateInTimezone, ORG_TIMEZONE_FALLBACK } from "../lib/timer";
-import {
-  addDaysToDateString,
-  segmentCoversDate,
-  SEGMENT_SCAN_WINDOW_DAYS,
-} from "../lib/todayPlan";
+import { addDaysToDateString, putsOnToday, SEGMENT_SCAN_WINDOW_DAYS } from "../lib/todayPlan";
 import {
   canArchive,
   canDelete,
@@ -507,14 +503,17 @@ export async function todayFor(ctx: ReadCtx, orgId: string, today: string | unde
   return getDateInTimezone(Date.now(), settings?.timezone ?? ORG_TIMEZONE_FALLBACK);
 }
 
-/** Tasks with a segment of the user's covering `today` (the sun state, §5.6). */
-export async function myTodayTaskIds(
+/** Plan pieces read for one user's Today list (bounded, T7): a year of theirs, newest first. */
+export const TODAY_PIECE_CAP = 1000;
+
+/** The user's pieces that put a task on their list of `today` (§5.6): one index range, newest start first. */
+export async function loadTodayPieces(
   ctx: ReadCtx,
   orgId: string,
   userId: Id<"users">,
   today: string,
-): Promise<Set<Id<"tasks">>> {
-  const segments = await ctx.db
+): Promise<{ pieces: Doc<"planSegments">[]; truncated: boolean }> {
+  const rows = await ctx.db
     .query("planSegments")
     .withIndex("by_orgId_userId_startDate", (q) =>
       q
@@ -523,8 +522,19 @@ export async function myTodayTaskIds(
         .gte("startDate", addDaysToDateString(today, -SEGMENT_SCAN_WINDOW_DAYS))
         .lte("startDate", today),
     )
-    .take(OPEN_ROW_CAP);
-  return new Set(segments.filter((s) => segmentCoversDate(s, today)).map((s) => s.taskId));
+    .order("desc")
+    .take(TODAY_PIECE_CAP);
+  return { pieces: rows.filter((piece) => putsOnToday(piece, today)), truncated: rows.length === TODAY_PIECE_CAP };
+}
+
+/** The tasks on the user's list of `today` (the sun state, §5.6). */
+export async function myTodayTaskIds(
+  ctx: ReadCtx,
+  orgId: string,
+  userId: Id<"users">,
+  today: string,
+): Promise<Set<Id<"tasks">>> {
+  return new Set((await loadTodayPieces(ctx, orgId, userId, today)).pieces.map((piece) => piece.taskId));
 }
 
 /**

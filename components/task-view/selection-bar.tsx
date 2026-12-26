@@ -29,7 +29,6 @@ export function SelectionBar({
   onClear,
   onOpenMenu,
   onAddToToday,
-  todayLabel = "Add to today",
   onArchive,
 }: {
   count: number
@@ -37,8 +36,6 @@ export function SelectionBar({
   onToggleAll: () => void
   onClear: () => void
   onAddToToday: () => void
-  /** My Tasks Today relabels the sun action ("Remove from today"). */
-  todayLabel?: string
   onOpenMenu: (kind: PropertyMenuKind, anchor: HTMLElement) => void
   onArchive: () => void
 }) {
@@ -69,9 +66,9 @@ export function SelectionBar({
         <CloseNavIcon />
       </Button>
       <Separator orientation="vertical" className="mx-1 data-vertical:h-5 data-vertical:self-auto" />
-      <Button variant="ghost" size="sm" title={`${todayLabel} (T)`} onClick={onAddToToday}>
+      <Button variant="ghost" size="sm" title="Add to today (T)" onClick={onAddToToday}>
         <SunNavIcon data-icon="inline-start" />
-        {todayLabel}
+        Add to today
       </Button>
       {menuButton("status", <StatusIcon icon={{ kind: "pie", fill: 0.5 }} color="gray" className="size-3.5" />, "Status")}
       {menuButton("priority", <PriorityIcon priority={3} label={false} />, "Priority")}

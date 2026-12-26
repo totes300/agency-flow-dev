@@ -1,4 +1,4 @@
-import { fromMinor } from "@/convex/lib/billing/money"
+import { fromMinor } from "../convex/lib/billing/money"
 
 /**
  * Round a number to 2 decimal places. Centralized so client and server
@@ -139,6 +139,11 @@ export function formatMinutes(minutes: number): string {
   const m = abs % 60
   const formatted = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`
   return negative ? `-${formatted}` : formatted
+}
+
+/** Minutes as a clock without a leading zero: 95 → "1:35", 5 → "0:05". For the time that is itself the timer button. */
+export function formatMinutesPlain(minutes: number): string {
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`
 }
 
 /**

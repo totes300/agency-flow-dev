@@ -13,6 +13,9 @@ export const SEARCH_LIMIT_MAX = 100;
 /** Open parents per task search page whose next step is shown. */
 export const NEXT_STEP_SHOWN_CAP = 25;
 
+/** Rows `fetch("today")` lists of the open and of the done tasks, and refs `save_today` orders at once. */
+export const TODAY_ROWS_MAX = 100;
+
 /** `fetch` include[] sections (docs/prd-mcp.md §6). */
 export const FETCH_INCLUDES = ["subtasks", "comments", "activity", "time", "plan", "files", "attachment_text", "context", "transcript"] as const;
 export type FetchInclude = (typeof FETCH_INCLUDES)[number];

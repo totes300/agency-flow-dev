@@ -7,6 +7,7 @@ import { agentPages } from "../lib/mcpDocs";
 import { listChanges } from "../lib/mcpChanges";
 import { listInbox } from "../lib/mcpInbox";
 import { timerState } from "../lib/mcpTimer";
+import { todayData } from "../lib/mcpToday";
 import { isValidClientPrefix } from "../lib/clientPrefix";
 import { FETCH_INCLUDES, MAX_REFS, type FetchInclude } from "../../lib/mcp/limits";
 import { runsToTell, type RunItem } from "../agents/runs";
@@ -104,6 +105,19 @@ export const workspace = query({
       /** What people wrote for agents: the pages under "For agents". */
       agentPages: await agentPages(ctx, auth),
     };
+  },
+});
+
+/**
+ * `fetch("today")`: the caller's My Tasks → Today (convex/lib/mcpToday.ts):
+ * the list in their order, what is done, news, time, timer and today's note.
+ * `now` is the caller's clock.
+ */
+export const today = query({
+  args: { now: v.number() },
+  handler: async (ctx, args) => {
+    const auth = await getMcpAuthContext(ctx);
+    return await todayData(ctx, auth, args.now);
   },
 });
 

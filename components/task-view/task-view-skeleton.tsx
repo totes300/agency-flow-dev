@@ -33,8 +33,8 @@ export function TaskTableSkeleton({ rows = 10 }: { rows?: number }) {
   )
 }
 
-/** Full panel placeholder (route `loading.tsx` and first paint). */
-export function TaskViewSkeleton() {
+/** Full panel placeholder (route `loading.tsx` and first paint); `children` = the body when it is not a table. */
+export function TaskViewSkeleton({ children = <TaskTableSkeleton /> }: { children?: React.ReactNode }) {
   return (
     <div className={TASK_VIEW_PANEL_CLASS} data-full-bleed data-fill aria-busy="true">
       <div className="flex h-12 shrink-0 items-center gap-1.5 px-3">
@@ -42,7 +42,7 @@ export function TaskViewSkeleton() {
         <Skeleton className="h-7 w-20 rounded-full" />
         <Skeleton className="h-7 w-20 rounded-full" />
       </div>
-      <TaskTableSkeleton />
+      {children}
     </div>
   )
 }

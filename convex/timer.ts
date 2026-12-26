@@ -198,9 +198,11 @@ export async function stopTimerForAuth(
   auth: AuthContext,
   args: { overrideMinutes?: number; note?: string },
 ) {
-  const { userId, orgId, user } = asPerson(auth);
+  const { userId, orgId } = asPerson(auth);
+  // Read now, not taken from `auth`: one mutation may close several tasks after it started.
+  const user = await ctx.db.get(userId);
 
-  if (!user.timerTaskId || !user.timerStatus) {
+  if (!user?.timerTaskId || !user.timerStatus) {
     throw new ConvexError("No active timer");
   }
   if (args.overrideMinutes !== undefined && args.overrideMinutes <= 0) {
@@ -294,6 +296,46 @@ export async function stopTimerForAuth(
     isStale,
     snapshotCategoryId,
   };
+}
+
+/** What became of the acting person's timer when their task was closed. */
+export type ClosedTaskTimer =
+  /** `stale`: it ran so long (8 hours) that it may have been forgotten. */
+  | { state: "saved"; entryId: Id<"timeEntries">; minutes: number; stale: boolean }
+  /** Under 30 seconds: stopped, nothing worth saving. */
+  | { state: "discarded"; reason: "too_short" | "task_missing" }
+  /** It could not be saved, so it keeps running; the task is closed all the same. */
+  | { state: "left_running"; reason: string };
+
+/**
+ * Closing a task stops the timer the acting person has on it, with the normal
+ * stop rules (docs/prd-my-tasks-journal.md §2.7). Other people's timers keep
+ * running. Null when theirs is not on this task.
+ */
+export async function stopTimerOfClosedTask(
+  ctx: MutationCtx,
+  auth: AuthContext,
+  taskId: Id<"tasks">,
+): Promise<ClosedTaskTimer | null> {
+  const user = await ctx.db.get(asPerson(auth).userId);
+  if (user?.timerTaskId !== taskId || !user.timerStatus) return null;
+  // A plain stop clears a timer without a project, or it could never be
+  // stopped. Closing the task did not ask for that: measured time is kept.
+  const task = await ctx.db.get(taskId);
+  const project = task?.projectId ? await ctx.db.get(task.projectId) : null;
+  if (!project && timerElapsedMs(user, Date.now()) >= TIMER_MIN_SAVE_MS) {
+    return { state: "left_running", reason: "The task has no project to save the time on. Give it one, then stop the timer." };
+  }
+  try {
+    const stopped = await stopTimerForAuth(ctx, auth, {});
+    return stopped.discarded
+      ? { state: "discarded", reason: stopped.discardReason }
+      : { state: "saved", entryId: stopped.entryId, minutes: stopped.roundedMinutes, stale: stopped.isStale };
+  } catch (error) {
+    // Missing rates are found before anything is written: the time is not lost, only not saved yet.
+    if (error instanceof ConvexError) return { state: "left_running", reason: String(error.data) };
+    throw error;
+  }
 }
 
 export const stop = mutation({

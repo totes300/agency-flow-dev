@@ -2,14 +2,13 @@
 
 import React, { useEffect, useRef } from "react"
 import { useTimerActions, useTimerTick } from "@/lib/hooks/use-timer"
-import { useStopTimer } from "@/components/task-view/use-toggle-task-timer"
+import { useStopTimer, useToggleTaskTimer } from "@/components/task-view/use-toggle-task-timer"
 import { formatHoursShort, formatMinutes } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { toastError } from "@/lib/toast-helpers"
 import { TimeLogPopover } from "@/components/tasks/time-log-popover"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { Button } from "@/components/ui/button"
-import { PauseIcon, PlayIcon, SquareIcon } from "lucide-react"
+import { PlayIcon, SquareIcon } from "lucide-react"
 import type { Id } from "@/convex/_generated/dataModel"
 
 /** A larger target than the 18px glyph in a row whose every other pixel opens the task. */
@@ -32,6 +31,7 @@ export function InlineTimeCell({
   taskId,
   totalMinutes,
   isDone,
+  hasProject,
   isBillable = true,
   variant = "inline",
   align = "start",
@@ -40,25 +40,27 @@ export function InlineTimeCell({
   taskId: Id<"tasks">
   totalMinutes: number
   isDone: boolean
+  /** Time is tracked on a project: without one, play says so and starts nothing. */
+  hasProject: boolean
   isBillable?: boolean
-  variant?: "inline" | "list" | "sidebar" | "header"
+  variant?: "inline" | "list" | "sidebar"
   align?: "start" | "end"
   taskTitle?: string
 }) {
-  const { timerState, isRunningOn } = useTimerActions()
+  const { isRunningOn } = useTimerActions()
   const isRunning = isRunningOn(taskId)
   const { toggleRef, onToggle } = useToggleFocus(isRunning)
 
-  // Before the closed state: closing a task does not stop its timer, so the way to stop it has to stay.
+  // Before the closed state: a timer can outlive its task (somebody else closed it, or the time could not be saved).
   if (isRunning) {
     return <RunningTimeCell variant={variant} align={align} taskTitle={taskTitle} toggleRef={toggleRef} onToggle={onToggle} />
   }
 
   if (isDone) {
     return (
-      <div className={cn("flex items-center gap-1 opacity-35", variant === "sidebar" && "gap-1.5 opacity-60", variant === "header" && "gap-1 opacity-60", variant === "list" && "opacity-100", variant === "list" && align === "end" && "w-full px-1.5", align === "end" && "justify-end")}>
+      <div className={cn("flex items-center gap-1 opacity-35", variant === "sidebar" && "gap-1.5 opacity-60", variant === "list" && "opacity-100", variant === "list" && align === "end" && "w-full px-1.5", align === "end" && "justify-end")}>
         {totalMinutes > 0 ? (
-          <span className={cn("text-xs text-muted-foreground", variant === "sidebar" && "text-ui font-semibold tabular-nums text-muted-foreground", variant === "header" && "text-xs tabular-nums text-muted-foreground", variant === "list" && "text-ui tabular-nums")}>
+          <span className={cn("text-xs text-muted-foreground", variant === "sidebar" && "text-ui font-semibold tabular-nums text-muted-foreground", variant === "list" && "text-ui tabular-nums")}>
             {minutesToDisplay(totalMinutes)}
           </span>
         ) : null}
@@ -71,7 +73,7 @@ export function InlineTimeCell({
       taskId={taskId}
       totalMinutes={totalMinutes}
       isBillable={isBillable}
-      isTimerOnAnotherTask={timerState !== null}
+      hasProject={hasProject}
       variant={variant}
       align={align}
       taskTitle={taskTitle}
@@ -192,7 +194,7 @@ function RunningTimeCell({
   toggleRef,
   onToggle,
 }: {
-  variant?: "inline" | "list" | "sidebar" | "header"
+  variant?: "inline" | "list" | "sidebar"
   align?: "start" | "end"
 } & ToggleProps) {
   const stopTimer = useStopTimer()
@@ -207,31 +209,6 @@ function RunningTimeCell({
     } catch (err) {
       toastError(err, "Failed to stop timer")
     }
-  }
-
-  if (variant === "header") {
-    return (
-      <div className="flex items-center gap-1">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              ref={toggleRef}
-              onClick={handleStopClick}
-              variant="ghost"
-              size="icon-sm"
-              className="text-destructive"
-              aria-label={stopLabel}
-            >
-              <PauseIcon strokeWidth={0} fill="currentColor" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" sideOffset={4}>Stop timer</TooltipContent>
-        </Tooltip>
-        <span className="text-xs tabular-nums text-destructive">
-          {formattedTime}
-        </span>
-      </div>
-    )
   }
 
   const circleSize = variant === "sidebar" ? 30 : 16
@@ -290,7 +267,7 @@ function IdleTimeCell({
   taskId,
   totalMinutes,
   isBillable,
-  isTimerOnAnotherTask,
+  hasProject,
   variant = "inline",
   align = "start",
   taskTitle,
@@ -300,36 +277,21 @@ function IdleTimeCell({
   taskId: Id<"tasks">
   totalMinutes: number
   isBillable: boolean
-  isTimerOnAnotherTask: boolean
-  variant?: "inline" | "list" | "sidebar" | "header"
+  hasProject: boolean
+  variant?: "inline" | "list" | "sidebar"
   align?: "start" | "end"
 } & ToggleProps) {
-  const { startTimer } = useTimerActions()
-  const stopTimer = useStopTimer()
+  const toggleTimer = useToggleTaskTimer()
   const hasTime = totalMinutes > 0
   const startLabel = taskTitle ? `Start timer on ${taskTitle}` : "Start timer"
   const logLabel = taskTitle
     ? `Log time on ${taskTitle}, ${hasTime ? `${formatHoursShort(totalMinutes)} tracked` : "none tracked"}`
     : undefined
 
-  async function handlePlayClick(e: React.MouseEvent) {
+  function handlePlayClick(e: React.MouseEvent) {
     e.stopPropagation()
     onToggle(e)
-
-    if (isTimerOnAnotherTask) {
-      try {
-        await stopTimer()
-      } catch (err) {
-        toastError(err, "Failed to stop previous timer")
-        return
-      }
-    }
-
-    try {
-      await startTimer(taskId)
-    } catch (err) {
-      toastError(err, "Failed to start timer")
-    }
+    void toggleTimer(taskId, { isClosed: false, hasProject })
   }
 
   const circleSize = variant === "sidebar" ? 30 : 16
@@ -339,27 +301,12 @@ function IdleTimeCell({
     <div
       className={cn(
         "flex items-center",
-        variant === "header" ? "gap-1" : "gap-1.5",
+        "gap-1.5",
         variant === "list" && align === "end" && "w-full px-1.5",
         align === "end" && "justify-end",
       )}
     >
-      {variant === "header" ? (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              ref={toggleRef}
-              onClick={handlePlayClick}
-              variant="quiet"
-              size="icon-sm"
-              aria-label={startLabel}
-            >
-              <PlayIcon className="ml-px" strokeWidth={0} fill="currentColor" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" sideOffset={4}>Start timer</TooltipContent>
-        </Tooltip>
-      ) : useCircle ? (
+      {useCircle ? (
         <Tooltip>
           <TooltipTrigger asChild>
             <TimerCircle ref={toggleRef} size={circleSize} running={false} onClick={handlePlayClick} label={startLabel}>
@@ -393,22 +340,9 @@ function IdleTimeCell({
         isBillable={isBillable}
         align="end"
         tooltipLabel="Log time"
-        tooltipSide={variant === "header" ? "bottom" : "top"}
+        tooltipSide="top"
       >
-        {variant === "header" ? (
-          <button
-            aria-label={logLabel}
-            onClick={(e) => e.stopPropagation()}
-            className={cn(
-              "cursor-pointer text-xs tabular-nums transition-colors duration-150 focus-ring",
-              hasTime
-                ? "text-muted-foreground hover:text-foreground"
-                : "text-subtle-foreground hover:text-muted-foreground",
-            )}
-          >
-            {hasTime ? minutesToDisplay(totalMinutes) : "00:00"}
-          </button>
-        ) : variant === "sidebar" ? (
+        {variant === "sidebar" ? (
           <button
             aria-label={logLabel}
             onClick={(e) => e.stopPropagation()}

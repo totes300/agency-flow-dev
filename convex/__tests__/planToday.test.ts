@@ -97,17 +97,15 @@ describe("not today", () => {
     });
   });
 
-  it("a day in the middle leaves two pieces with their own hours", async () => {
+  it("a day in the middle keeps the days after it, with their own hours", async () => {
     const t = createT();
     const w = await planWorld(t);
     await assign(t, w.estimated, w.alice);
     await as(t, "admin").mutation(api.timeOff.save, { userId: null, kind: "holiday", ...range(5) });
     await plan(t, w.estimated, w.alice, 2, 6, 400); // Mon, Tue, Wed, Fri
     await notToday(t, w.estimated);
-    expect(await storedPieces(t)).toEqual([
-      { userId: w.alice, ...range(2, 3), minutes: 200 },
-      { userId: w.alice, ...range(5, 6), minutes: 100 },
-    ]);
+    // The days before go too, or the task would move along to today again.
+    expect(await storedPieces(t)).toEqual([{ userId: w.alice, ...range(5, 6), minutes: 100 }]);
   });
 
   it("a piece without hours stays without", async () => {
@@ -116,6 +114,6 @@ describe("not today", () => {
     await assign(t, w.open, w.alice);
     await plan(t, w.open, w.alice, 3, 5, null);
     await notToday(t, w.open);
-    expect((await storedPieces(t)).map((p) => [p.startDate, p.minutes])).toEqual([[nov(3), null], [nov(5), null]]);
+    expect((await storedPieces(t)).map((p) => [p.startDate, p.minutes])).toEqual([[nov(5), null]]);
   });
 });

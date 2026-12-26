@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useConvexAuth, useQuery } from "convex/react"
@@ -13,13 +13,13 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { FileQuestionIcon } from "lucide-react"
 import { EmptyState } from "@/components/empty-state"
-import { InlineTimeCell } from "@/components/tasks/inline-time-cell"
+import { TimeToggle } from "@/components/tasks/time-toggle"
 import { ChevronLeftNavIcon } from "@/components/icons/nav-icons"
 import { PropertyMenu } from "@/components/task-view/property-menus"
 import { TASK_VIEW_PANEL_CLASS } from "@/components/task-view/task-view-skeleton"
 import { useIsAdmin } from "@/lib/hooks/use-is-admin"
 import { useBreadcrumbTitle } from "@/lib/hooks/use-breadcrumb-title"
-import { formatDateToYMD } from "@/lib/format"
+import { useToday } from "@/lib/hooks/use-today"
 import { buildDetailUrl, taskPagePath } from "@/lib/task-detail"
 import { toastError } from "@/lib/toast-helpers"
 import { TaskDetailBody, type TaskDetailBodyHandle } from "@/components/task-detail/task-detail"
@@ -27,6 +27,7 @@ import { TaskBreadcrumb } from "@/components/task-detail/task-breadcrumb"
 import { TaskProperties } from "@/components/task-detail/task-properties"
 import { TaskActionsMenu, TaskStepper } from "@/components/task-detail/task-detail-actions"
 import { navPosition, readDetailNavList } from "@/components/task-detail/detail-nav"
+import { useKeptTask } from "@/components/task-detail/use-drawer-task"
 import { canAddSubtask, useTaskDetailController, useTaskDetailKeys } from "@/components/task-detail/use-task-detail"
 import { overlayOpen } from "@/lib/overlay-open"
 
@@ -44,8 +45,9 @@ export function TaskDetailPage({ identifier }: { identifier: string }) {
   const router = useRouter()
   const { isAuthenticated } = useConvexAuth()
   const isAdmin = useIsAdmin() ?? false
-  const [today] = useState(() => formatDateToYMD(new Date()))
-  const task = useQuery(api.tasks.queries.getByIdentifier, isAuthenticated ? { identifier, today } : "skip")
+  const today = useToday()
+  const live = useQuery(api.tasks.queries.getByIdentifier, isAuthenticated ? { identifier, today } : "skip")
+  const task = useKeptTask(live, { kind: "identifier", identifier })
   const controller = useTaskDetailController(task, { isAdmin })
   const bodyRef = useRef<TaskDetailBodyHandle>(null)
   const addSubtask = task && canAddSubtask(task) ? () => bodyRef.current?.addSubtask() : undefined
@@ -149,13 +151,13 @@ export function TaskDetailPage({ identifier }: { identifier: string }) {
           <TaskBreadcrumb task={task} row={row} onOpenTask={openTask} />
           <span className="flex-1" />
           <TaskStepper index={position?.index ?? null} total={position?.total ?? 0} onStep={step} />
-          <div className="group/row shrink-0">
-            <InlineTimeCell
+          <div className="shrink-0">
+            <TimeToggle
               taskId={task._id}
               totalMinutes={task.trackedMinutes}
               isDone={row.isClosed}
-              isBillable={task.billable}
-              variant="header"
+              hasProject={task.projectId !== null}
+              size="header"
             />
           </div>
           <div className="mx-0.5 h-4 w-px bg-border-subtle" />

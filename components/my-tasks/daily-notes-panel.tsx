@@ -1,12 +1,16 @@
 "use client"
 
-import { useState, useCallback, useEffect } from "react"
+import { useState, useCallback, useSyncExternalStore } from "react"
 import { ChevronLeft, ChevronRight, ChevronsRight, Check, AlertCircle } from "lucide-react"
 import { UserAvatar } from "@/components/user-avatar"
 import { Button } from "@/components/ui/button"
 import { DailyNotesEditor } from "./daily-notes-editor"
 import { formatNoteDateHeading, formatLastUpdated, getPrevDay, getNextDay, isToday } from "@/lib/daily-notes-helpers"
 import { cn } from "@/lib/utils"
+
+const OPEN_KEY = "daily-notes-panel-open"
+const noopSubscribe = () => () => {}
+const readWasOpen = () => localStorage.getItem(OPEN_KEY) !== "false"
 
 export type SaveStatus = "idle" | "saving" | "saved" | "error"
 
@@ -33,13 +37,10 @@ export function DailyNotesPanel({
   userImageUrl,
   lastUpdatedAt,
 }: DailyNotesPanelProps) {
-  const [isOpen, setIsOpen] = useState(true)
-
-  // Sync with localStorage after hydration to avoid SSR mismatch
-  useEffect(() => {
-    const stored = localStorage.getItem("daily-notes-panel-open")
-    if (stored === "false") setIsOpen(false)
-  }, [])
+  // As it was left in this browser (open on the server render), until it is toggled here.
+  const wasOpen = useSyncExternalStore(noopSubscribe, readWasOpen, () => true)
+  const [toggled, setToggled] = useState<boolean | null>(null)
+  const isOpen = toggled ?? wasOpen
   const [internalDate, setInternalDate] = useState(today)
 
   const date = selectedDate ?? internalDate
@@ -47,12 +48,9 @@ export function DailyNotesPanel({
   const onToday = isToday(date, today)
 
   const togglePanel = useCallback(() => {
-    setIsOpen((prev) => {
-      const next = !prev
-      localStorage.setItem("daily-notes-panel-open", String(next))
-      return next
-    })
-  }, [])
+    setToggled(!isOpen)
+    localStorage.setItem(OPEN_KEY, String(!isOpen))
+  }, [isOpen])
 
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden px-6">
@@ -130,7 +128,8 @@ export function DailyNotesPanel({
 
           {/* Editor */}
           <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden pt-4 pb-6">
-            <DailyNotesEditor content={content} onChange={onContentChange} />
+            {/* A day is its own editor: one that has the focus keeps its text, and would write it on the next day. */}
+            <DailyNotesEditor key={date} content={content} onChange={onContentChange} />
           </div>
         </>
       )}

@@ -310,6 +310,9 @@ They never touch tables directly.
 - **Activity:** every write appends typed `activityLog` rows and updates `lastActivity`.
 
 ### 5.6 Today (sun) semantics
+> Carried over and its Keep / Remove are replaced since 2026-12-26: unfinished tasks move to
+> today by themselves (`docs/prd-my-tasks-journal.md` §2).
+
 - A plan is `planSegments(userId, taskId, date)`. Today for the user = segments on today's date.
 - **Carried over** = the user's segments on earlier dates whose task is not completed or
   canceled and that have no segment today. Window: 14 days.

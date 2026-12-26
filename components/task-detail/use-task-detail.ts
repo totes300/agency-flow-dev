@@ -5,14 +5,15 @@ import { useConvexAuth, useMutation, useQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import { formatDateToYMD } from "@/lib/format"
 import { useOptionalQuery } from "@/lib/hooks/use-optional-query"
+import { useToday } from "@/lib/hooks/use-today"
 import { buildRowModels, indexRefs, type MemberRef, type TaskRowModel } from "@/components/task-view/row-model"
 import type { PropertyMenuKind, PropertyMenuRequest } from "@/components/task-view/property-menus"
 import { sunStateFor, whoseToday, type SunState } from "@/components/task-view/sun"
 import { useTaskActions } from "@/components/task-view/use-task-actions"
 import { useTodayActions } from "@/components/task-view/use-today-actions"
 import { useToggleTaskTimer } from "@/components/task-view/use-toggle-task-timer"
+import { isHeldToggle } from "@/components/task-view/use-task-keyboard"
 import { overlayOpen } from "@/lib/overlay-open"
 
 /** `tasks.queries.getDetail` / `getByIdentifier` (§5.4): the row DTO + description, parent, permissions, per-user state. */
@@ -42,7 +43,7 @@ export type DetailSun = {
  */
 export function useTaskDetailController(task: TaskDetailDTO | null | undefined, { isAdmin }: { isAdmin: boolean }) {
   const { isAuthenticated } = useConvexAuth()
-  const [today] = useState(() => formatDateToYMD(new Date()))
+  const today = useToday()
   const refs = useQuery(api.workspaceRefs.get, isAuthenticated ? {} : "skip")
   const index = useMemo(() => (refs ? indexRefs(refs) : null), [refs])
   const memberById = index?.memberById ?? NO_MEMBERS
@@ -110,20 +111,10 @@ export function useTaskDetailController(task: TaskDetailDTO | null | undefined, 
 
   const toggleTaskTimer = useToggleTaskTimer()
   const toggleTimer = useCallback(() => {
-    if (row) void toggleTaskTimer(row.task._id, row.isClosed)
+    if (row) void toggleTaskTimer(row.task._id, { isClosed: row.isClosed, hasProject: row.task.projectId !== null })
   }, [row, toggleTaskTimer])
 
-  // ─── markViewed on open (§4.3): resets unread comments + the unseen dot ────
-  const markViewed = useMutation(api.tasks.userState.markViewed)
-  useEffect(() => {
-    if (!taskId) return
-    const timer = setTimeout(() => {
-      markViewed({ taskId }).catch(() => {
-        // Best effort: a failed stamp only leaves the row's unread state.
-      })
-    }, 500)
-    return () => clearTimeout(timer)
-  }, [taskId, markViewed])
+  useMarkViewed(task)
 
   return {
     today,
@@ -142,6 +133,45 @@ export function useTaskDetailController(task: TaskDetailDTO | null | undefined, 
     sun,
     toggleTimer,
   }
+}
+
+/**
+ * Marks the open task viewed (§4.3), which resets its unread comments and the
+ * unseen dot: once when it opens, and again when something new happens on it
+ * while it is open. Only what is on screen is viewed: a page in the
+ * background waits until somebody looks at it.
+ */
+export function useMarkViewed(task: Pick<TaskDetailDTO, "_id" | "perUser"> | null | undefined) {
+  const markViewed = useMutation(api.tasks.userState.markViewed)
+  const taskId = task?._id
+  const comments = task?.perUser.unreadComments ?? 0
+  const changes = task?.perUser.hasUnseenChanges ?? false
+  /** The open task, once it was marked: from then on only news is a reason to write. */
+  const marked = useRef<Id<"tasks"> | undefined>(undefined)
+
+  useEffect(() => {
+    if (marked.current !== taskId) marked.current = undefined
+    if (!taskId || (marked.current && comments === 0 && !changes)) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stop = () => {
+      clearTimeout(timer)
+      document.removeEventListener("visibilitychange", start)
+    }
+    const start = () => {
+      clearTimeout(timer)
+      if (document.visibilityState !== "visible") return
+      timer = setTimeout(() => {
+        stop()
+        marked.current = taskId
+        markViewed({ taskId }).catch(() => {
+          // Best effort: a failed stamp only leaves the row's unread state.
+        })
+      }, 500)
+    }
+    document.addEventListener("visibilitychange", start)
+    start()
+    return stop
+  }, [changes, comments, markViewed, taskId])
 }
 
 export type TaskDetailController = ReturnType<typeof useTaskDetailController>
@@ -192,6 +222,7 @@ export function useTaskDetailKeys(handlers: {
       }[e.key.toLowerCase()]
       if (!run) return
       e.preventDefault()
+      if (isHeldToggle(e)) return
       run()
     }
     document.addEventListener("keydown", onKeyDown)

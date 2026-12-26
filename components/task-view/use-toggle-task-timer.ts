@@ -32,16 +32,21 @@ export function useStopTimer() {
 /**
  * Y — start/stop the timer on a task, with the same rules as the row's time
  * cell: a running timer elsewhere is stopped (and its entry reported) first;
- * closed tasks don't start a timer.
+ * closed tasks and tasks without a project don't start a timer.
  */
 export function useToggleTaskTimer() {
   const { timerState, isRunningOn, startTimer } = useTimerActions()
   const stop = useStopTimer()
 
   return useCallback(
-    async (taskId: Id<"tasks">, isClosed: boolean) => {
+    async (taskId: Id<"tasks">, { isClosed, hasProject }: { isClosed: boolean; hasProject: boolean }) => {
       const running = isRunningOn(taskId)
       if (!running && isClosed) return
+      // Said before the running timer is stopped for nothing.
+      if (!running && !hasProject) {
+        toast.info("Assign a project first", { description: "Time is tracked on a project." })
+        return
+      }
       try {
         if (timerState !== null) await stop()
         if (!running) await startTimer(taskId)

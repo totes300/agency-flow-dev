@@ -10,6 +10,7 @@ import { saveTimeEntries as saveTimeEntryItems } from "../lib/mcpSaveTimeEntries
 import { saveClients as saveClientItems } from "../lib/mcpSaveClients";
 import { saveProjects as saveProjectItems } from "../lib/mcpSaveProjects";
 import { savePlan as savePlanItems } from "../lib/mcpSavePlan";
+import { saveToday as saveTodayChanges, todayData } from "../lib/mcpToday";
 import { saveDailyNote } from "../lib/mcpSaveDailyNotes";
 import { markRead as markReadRefs } from "../lib/mcpInbox";
 import { billingTypeValidator } from "../lib/validators";
@@ -302,6 +303,32 @@ export const savePlan = mutation({
     const result = await savePlanItems(ctx, auth, args.items);
     await recordWrite(ctx, auth, "save_plan", args.idempotencyKey, fingerprint, result, now);
     return { ...result, replayed: false };
+  },
+});
+
+/** The caller's own Today list: convex/lib/mcpToday.ts. `list` is read after the write, so a replay shows it as it is now. */
+export const saveToday = mutation({
+  args: {
+    create: v.optional(v.array(v.string())),
+    add: v.optional(v.array(v.string())),
+    done: v.optional(v.array(v.string())),
+    reopen: v.optional(v.array(v.string())),
+    remove: v.optional(v.array(v.string())),
+    order: v.optional(v.array(v.string())),
+    idempotencyKey: v.optional(v.string()),
+    clientName: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const auth = mcpActor(await getMcpAuthContext(ctx), args.clientName);
+    const now = Date.now();
+    const { create, add, done, reopen, remove, order } = args;
+    const request = { create, add, done, reopen, remove, order };
+    const fingerprint = requestFingerprint("save_today", request);
+    const replay = await replayIdempotent(ctx, auth, "save_today", args.idempotencyKey, fingerprint, now);
+    if (replay) return { ...replay, replayed: true, list: await todayData(ctx, auth, now) };
+    const result = await saveTodayChanges(ctx, auth, request, now);
+    await recordWrite(ctx, auth, "save_today", args.idempotencyKey, fingerprint, result, now);
+    return { ...result, replayed: false, list: await todayData(ctx, auth, now) };
   },
 });
 

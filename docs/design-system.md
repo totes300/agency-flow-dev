@@ -78,6 +78,26 @@ URLs. Sentence case everywhere ("New client",
 - **Toggles:** set `aria-pressed`; `outline` and `quiet` Buttons fill themselves.
 - **Motion:** name the property (`transition-colors`), up to 200 ms. No motion on keyboard actions.
 
+### Motion
+
+Motion answers a press or shows where something went. Only `transform` and
+`opacity` move.
+
+| Need | Use |
+|---|---|
+| A curve | `ease-snap` answers a press, `ease-glide` takes something to its new place |
+| A list whose rows change places | `useGlide` (`lib/hooks/use-glide.ts`): mark the rows with `data-glide`, call the returned `arm` right before the change. A row travels for 280 ms, the one thing above 200 |
+| A motion started from code | `play` (`lib/motion.ts`), never `element.animate` |
+| A number that changes in place | `RollingDigits`: only the digits that changed roll |
+| A line through a finished title | `strike`, drawn while `data-struck` is set |
+| Something is running | `Dot breathing` |
+
+A page with such motion calls `useLastInput` and puts `pointer-motion` on its
+root: transitions inside then stop while the last input was a key, and with
+reduced motion only fades and colours are left. `play` and `useGlide` follow the
+same rule. A shared overlay that must open at once from a key takes `key-input:`
+(`HoverCard` does).
+
 ## Which component
 
 | Need | Use |
@@ -90,9 +110,13 @@ URLs. Sentence case everywhere ("New client",
 | Part of the Settings page | `SettingsSection`: title, one line, its action on the right. `Card` with `CardDescription` / `CardAction` in project settings |
 | Pick one of 2–4 | `Segmented` |
 | Date | `DatePicker` in forms, `DatePanel` in a popover with presets, `DueDatePanel` for tasks |
-| Menu | `DropdownMenu`; `Command` when searchable; `Option` for a popover list that can be neither |
+| Menu | `DropdownMenu`; `Command` when searchable; `Option` for a popover list that can be neither (`active` marks where the arrow keys are when a text field steers the list) |
 | State or category label | `Tag`: `tone` for meaning, `hue` for a picked colour. In list rows plain muted text comes first |
-| Coloured dot | `Dot` |
+| Coloured dot | `Dot`; `breathing` while something runs |
+| Tick to select or agree | `Checkbox` |
+| Tick to finish a line of a list | `Checkbox variant="done"`: green, the tick is drawn |
+| A task's time with its timer | `TimeToggle`: the time is the button. `size="row"` in a journal line, `"header"` in the open task. Other task lists keep `InlineTimeCell`, which also logs by hand |
+| A closer look at a line of text | `HoverCard`; the same must be reachable by a click |
 | Number on a nav item or tab | `CountBadge` |
 | Person | `UserAvatar` (`xs` 20, `sm` 24, default 32), `AvatarGroup` |
 | Callout | `Alert` |
@@ -115,7 +139,8 @@ menu item or `Tag`. An icon-only button needs an `aria-label`.
 **Dates, money, time.** Through `lib/format.ts`, never `toLocaleString` at the
 call site: `Jun 5, 2026`, `Sunday, October 18`, `4:05 pm`,
 `2h 30m` (`formatHoursShort`, zero is `0h`) for amounts of time, `02:30`
-(`formatMinutes`) in time columns and timers. The Workday grid and its cards use
+(`formatMinutes`) in time columns and timers, `1:35` (`formatMinutesPlain`) where
+the time stands alone in a line, as in `TimeToggle`. The Workday grid and its cards use
 the 24-hour clock.
 
 ## Enforced by ESLint

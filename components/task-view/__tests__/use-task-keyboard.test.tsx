@@ -81,3 +81,58 @@ describe("useTaskKeyboard", () => {
     expect(document.activeElement).toBe(inPanel)
   })
 })
+
+describe("useTaskKeyboard on Today", () => {
+  const onDone = vi.fn()
+  const onMove = vi.fn()
+  const onToggleTimer = vi.fn()
+  function Today(props: Partial<TaskKeyboardHandlers>) {
+    useTaskKeyboard({
+      enabled: true, orderedIds: ids, focusedId: id("a"), targetId: id("a"), setFocusedId: vi.fn(), hasSelection: false,
+      onDone, onMove, onToggleTimer, timesPointedRow: true, ...props,
+    } as unknown as TaskKeyboardHandlers)
+    return <input aria-label="line" />
+  }
+  beforeEach(() => vi.clearAllMocks())
+  afterEach(cleanup)
+
+  it("D checks off the focused row, and is left to the open task", () => {
+    const { rerender } = render(<Today />)
+    fireEvent.keyDown(document.body, { key: "d" })
+    expect(onDone).toHaveBeenCalledExactlyOnceWith("a")
+    rerender(<Today panelOpen />)
+    fireEvent.keyDown(document.body, { key: "d" })
+    expect(onDone).toHaveBeenCalledOnce()
+  })
+
+  it("D and Y held down act once, on one task", () => {
+    render(<Today />)
+    for (const key of ["d", "y"]) {
+      fireEvent.keyDown(document.body, { key })
+      fireEvent.keyDown(document.body, { key, repeat: true })
+      fireEvent.keyDown(document.body, { key: key.toUpperCase(), repeat: true })
+    }
+    expect(onDone).toHaveBeenCalledOnce()
+    expect(onToggleTimer).toHaveBeenCalledOnce()
+  })
+
+  it("Alt with an arrow moves the row, but not while writing", () => {
+    render(<Today />)
+    fireEvent.keyDown(document.body, { key: "ArrowDown", altKey: true })
+    fireEvent.keyDown(document.body, { key: "ArrowUp", altKey: true })
+    expect(onMove.mock.calls).toEqual([["a", 1], ["a", -1]])
+    fireEvent.keyDown(screen.getByLabelText("line"), { key: "ArrowDown", altKey: true })
+    expect(onMove).toHaveBeenCalledTimes(2)
+  })
+
+  it("Alt with an arrow stays the browser's on the other lists", () => {
+    render(<Today onMove={undefined} />)
+    expect(fireEvent.keyDown(document.body, { key: "ArrowDown", altKey: true })).toBe(true)
+  })
+
+  it("Y without a target needs a row under the pointer", () => {
+    render(<Today targetId={null} />)
+    fireEvent.keyDown(document.body, { key: "y" })
+    expect(onToggleTimer).not.toHaveBeenCalled()
+  })
+})

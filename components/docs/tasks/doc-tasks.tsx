@@ -19,7 +19,8 @@ import { useTaskActions, type TaskActions } from "@/components/task-view/use-tas
 import { UNDO_MS } from "@/components/task-view/use-set-status"
 import { docSchema } from "@/lib/docs/schema"
 import { shortDate } from "@/lib/docs/dates"
-import { formatDateToYMD, pluralize } from "@/lib/format"
+import { pluralize } from "@/lib/format"
+import { useToday } from "@/lib/hooks/use-today"
 import { buildTaskUrl } from "@/lib/task-detail"
 import { toastError } from "@/lib/toast-helpers"
 
@@ -105,7 +106,7 @@ export function DocTasks({
   const refs = useQuery(api.workspaceRefs.get, {})
   const index = useMemo(() => (refs ? indexRefs(refs) : null), [refs])
   const actions = useTaskActions()
-  const [today] = useState(() => formatDateToYMD(new Date()))
+  const today = useToday()
   const [titles, setTitles] = useState<ReadonlyMap<string, string>>(new Map())
   const [menu, setMenu] = useState<PropertyMenuRequest | null>(null)
 

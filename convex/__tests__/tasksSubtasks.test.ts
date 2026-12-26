@@ -301,7 +301,7 @@ describe("status of a parent and its sub-tasks", () => {
     const [a, b, gone, done] = ids;
     await admin.mutation(api.tasks.archive, { id: gone });
     await admin.mutation(api.tasks.update, { id: done, statusId: f.status.Done });
-    expect(await admin.mutation(api.tasks.update, { id: parent, title: "Renamed" })).toEqual({ openSubtasks: 0, activatedSubtasks: [] });
+    expect(await admin.mutation(api.tasks.update, { id: parent, title: "Renamed" })).toEqual({ openSubtasks: 0, activatedSubtasks: [], timer: null });
     expect(await admin.mutation(api.tasks.update, { id: parent, statusId: f.status.Done })).toMatchObject({ openSubtasks: 2 });
     expect(await statusName(t, a)).toBe("Next up");
     // Reported by the call that closes, not by a later one; closing the steps leaves the parent alone.
@@ -320,7 +320,7 @@ describe("status of a parent and its sub-tasks", () => {
       const parent = await admin.mutation(api.tasks.create, { title: "Idea" });
       const step = await admin.mutation(api.tasks.create, { parentTaskId: parent, title: "Step" });
       expect(await admin.mutation(api.tasks.update, { id: parent, statusId: closed })).toEqual({
-        openSubtasks: 1, activatedSubtasks: [],
+        openSubtasks: 1, activatedSubtasks: [], timer: null,
       });
       expect(await statusName(t, step)).toBe("Inbox");
       expect(await events(t, step, "status_changed")).toEqual([]);

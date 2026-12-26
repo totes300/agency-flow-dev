@@ -436,7 +436,7 @@ async function saveItem(
       labelIds: props.labelIds,
       parentTaskId: move ? (parent?._id ?? null) : undefined,
     };
-    const { changed, assigneesChanged, activatedSubtasks, wakes } = await updateTask(ctx, access, patch);
+    const { changed, assigneesChanged, activatedSubtasks, wakes, timer } = await updateTask(ctx, access, patch);
     const formattingRemoved = changed.includes("description")
       ? unrepresentableFormatting(descriptionDoc(task.description), richTextOptions())
       : [];
@@ -493,6 +493,7 @@ async function saveItem(
       ...(activatedSubtasks.length > 0 ? { activatedSubtasks: activatedSubtasks.length } : {}),
       ...(archived && subtasks > 0 ? { archivedSubtasks: { total: subtasks, open: openSubtasks } } : {}),
       ...(updated.archivedAt !== undefined ? { archived: true } : {}),
+      ...(timer ? { timer } : {}),
       ...notWoken(wakes),
     };
     return { taskId: targetId, result };

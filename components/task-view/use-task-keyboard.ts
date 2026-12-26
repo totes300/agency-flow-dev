@@ -11,10 +11,12 @@ import { overlayOpen } from "@/lib/overlay-open"
  * (drawer or full page, per the user's setting), Space peeks it in the
  * drawer, X select, S/P/A/L property
  * menus, T today (the sun on the focused task or the selection; on My Tasks
- * Today without a focused row, the "Add tasks to today" picker), Y timer,
- * F filter, / search, Z undo the last status change while its toast is up,
- * Esc clear, ? shortcuts. (D done, M comment and ⌘⇧O sub-task belong to the open task:
- * `useTaskDetailKeys`.) J/K inside an open task is the
+ * Today, the line to write the next task on), Y timer,
+ * F filter, / search, Z undo the last status change while its toast is up (or
+ * the last check-off, which has none),
+ * Esc clear, ? shortcuts. My Tasks Today adds D (check off the focused task),
+ * Alt+↑/↓ (move it) and Y on the row under the pointer. (D, M comment and ⌘⇧O
+ * sub-task on an open task are `useTaskDetailKeys`.) J/K inside an open task is the
  * detail's own stepping, except while the task is docked beside the list: then
  * the list keeps the keyboard and moving the focus opens the next task.
  *
@@ -45,11 +47,40 @@ export type TaskKeyboardHandlers = {
   onShowShortcuts: () => void
   onFilter: () => void
   onSearch: () => void
-  /** Z: takes back the last status change (`undoLastStatusChange`). */
+  /** Z: takes back the last status change or check-off (`undoLastStatusChange`). */
   onUndo?: () => void
+  /** D on the focused row; an open task answers to its own D. */
+  onDone?: (id: Id<"tasks">) => void
+  /** Alt+↑ / Alt+↓: the target task one place up or down. */
+  onMove?: (id: Id<"tasks">, step: 1 | -1) => void
+  /** With no target, Y starts or stops the timer of the row under the pointer. */
+  timesPointedRow?: boolean
 }
 
-export const TASK_LIST_SHORTCUTS: ReadonlyArray<{ keys: string[]; label: string }> = [
+export type Shortcut = { keys: string[]; label: string }
+
+/** My Tasks → Today (docs/prd-my-tasks-journal.md §4). */
+export const TODAY_SHORTCUTS: readonly Shortcut[] = [
+  { keys: ["T"], label: "Add a task" },
+  { keys: ["J", "K"], label: "Next / previous task" },
+  { keys: ["↵"], label: "Open focused task" },
+  { keys: ["D"], label: "Done" },
+  { keys: ["Y"], label: "Start / stop timer" },
+  { keys: ["⌥", "↑"], label: "Move up" },
+  { keys: ["⌥", "↓"], label: "Move down" },
+  { keys: ["S"], label: "Change status (then 1–9)" },
+  { keys: ["P"], label: "Change priority (then 0–4)" },
+  { keys: ["A"], label: "Assign (then 0–9)" },
+  { keys: ["L"], label: "Labels (then 1–9)" },
+  { keys: ["M"], label: "Comment on the open task" },
+  { keys: ["⌘", "⇧", "O"], label: "Add a sub-task to the open task" },
+  { keys: ["Z"], label: "Undo the last check-off or status change" },
+  { keys: ["C"], label: "New task with details" },
+  { keys: ["Esc"], label: "Close task" },
+  { keys: ["?"], label: "Keyboard shortcuts" },
+]
+
+export const TASK_LIST_SHORTCUTS: readonly Shortcut[] = [
   { keys: ["C"], label: "New task" },
   { keys: ["J", "K"], label: "Next / previous task" },
   { keys: ["↵"], label: "Open focused task" },
@@ -78,9 +109,20 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return target.isContentEditable || target.closest("input, textarea, select, [contenteditable='true']") !== null
 }
 
+/** D and Y flip something: held down they act once, not on every task that comes next. */
+export function isHeldToggle(e: KeyboardEvent): boolean {
+  const key = e.key.toLowerCase()
+  return e.repeat && (key === "d" || key === "y")
+}
+
 /** Enter and Space press the control that has the browser's focus (a ring, a "+", a cell), not the focused row. */
 function isControl(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest("button, a[href], summary, [role='button']") !== null
+}
+
+function pointedRow(): Id<"tasks"> | null {
+  const row = document.querySelector<HTMLElement>("[data-task-id]:hover")
+  return (row?.dataset.taskId as Id<"tasks"> | undefined) ?? null
 }
 
 /** Next focus for J/K: the first row when nothing is focused, clamped at the ends. */
@@ -120,8 +162,13 @@ export function useTaskKeyboard(handlers: TaskKeyboardHandlers) {
     function onKeyDown(e: KeyboardEvent) {
       const h = ref.current
       if (!h.enabled || e.defaultPrevented) return
-      if (e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.metaKey || e.ctrlKey) return
       if (isTypingTarget(e.target) || overlayOpen()) return
+      if (e.altKey) {
+        if (!h.onMove || !h.targetId || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return
+        e.preventDefault()
+        return h.onMove(h.targetId, e.key === "ArrowUp" ? -1 : 1)
+      }
 
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key
       const focused = h.focusedId
@@ -180,9 +227,14 @@ export function useTaskKeyboard(handlers: TaskKeyboardHandlers) {
         return (h.onPeek ?? h.onOpen)(focused)
       }
 
-      const target = h.targetId
+      if (isHeldToggle(e)) return e.preventDefault()
+      const target = h.targetId ?? (key === "y" && h.timesPointedRow ? pointedRow() : null)
       if (!target) return
       switch (key) {
+        case "d":
+          if (h.panelOpen || !h.onDone) return
+          e.preventDefault()
+          return h.onDone(target)
         case "x":
           e.preventDefault()
           return h.onToggleSelect(target)

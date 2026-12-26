@@ -36,6 +36,7 @@ import {
   type TaskAccess,
   type TaskField,
 } from "./access";
+import { stopTimerOfClosedTask, type ClosedTaskTimer } from "../timer";
 import { onSubtaskChange } from "./derived";
 import { taskSearchText } from "../lib/searchText";
 import {
@@ -1044,6 +1045,8 @@ export type UpdateTaskResult = {
   openSubtasks: number;
   /** Sub-tasks this call moved out of Backlog with their parent. */
   activatedSubtasks: ActivatedSubtask[];
+  /** The acting person's own timer, when closing the task stopped it. */
+  timer: ClosedTaskTimer | null;
   /** The coworker agents a new assignment woke, or could not. */
   wakes: WakeResult;
 };
@@ -1054,7 +1057,8 @@ export type UpdateTaskResult = {
  * written, policy-checked (§5.3) and logged. Validation and policy run
  * before any write. A parent change applies first: status and completion
  * count for the final parent. Nothing closes by itself: closing a parent
- * only reports its open sub-tasks.
+ * only reports its open sub-tasks. Closing a task stops the acting person's
+ * own timer on it.
  */
 export async function updateTask(
   ctx: MutationCtx,
@@ -1241,7 +1245,7 @@ export async function updateTask(
     throw new ConvexError("Assign yourself first: without its parent you would lose access to this task");
   }
   if (changed.size === 0 && nextAssignees === undefined) {
-    return { changed: [], assigneesChanged: false, openSubtasks: 0, activatedSubtasks: [], wakes: { woken: [], skipped: [] } };
+    return { changed: [], assigneesChanged: false, openSubtasks: 0, activatedSubtasks: [], timer: null, wakes: { woken: [], skipped: [] } };
   }
 
   // ── Writes ──
@@ -1317,6 +1321,7 @@ export async function updateTask(
     isClosedCategory(statusChange.to) &&
     !(statusChange.from && isClosedCategory(statusChange.from));
   const openSubtasks = closedNow ? await countOpenSubtasks(ctx, task) : 0;
+  const timer = closedNow ? await stopTimerOfClosedTask(ctx, auth, task._id) : null;
 
   // ── Notifications: new assignees + newly added description mentions ──
   const notifications: Parameters<typeof createNotifications>[1]["events"] = [];
@@ -1346,7 +1351,7 @@ export async function updateTask(
     await trackMentions(ctx, auth, { taskId: task._id }, task.description, set.description, { typed: true, except: addedAssignees });
   }
 
-  return { changed: [...changed], assigneesChanged: nextAssignees !== undefined, openSubtasks, activatedSubtasks, wakes };
+  return { changed: [...changed], assigneesChanged: nextAssignees !== undefined, openSubtasks, activatedSubtasks, timer, wakes };
 }
 
 // ─── Archive / restore (T8) ──────────────────────────────────────────────────

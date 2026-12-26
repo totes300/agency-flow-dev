@@ -52,6 +52,8 @@ export type SaveClientsData = FunctionReturnType<typeof api.mcp.write.saveClient
 export type SaveProjectsData = FunctionReturnType<typeof api.mcp.write.saveProjects>;
 export type SavePlanData = FunctionReturnType<typeof api.mcp.write.savePlan>;
 export type UpdateRunData = FunctionReturnType<typeof api.mcp.runs.update>;
+export type TodayData = FunctionReturnType<typeof api.mcp.fetch.today>;
+export type SaveTodayData = FunctionReturnType<typeof api.mcp.write.saveToday>;
 export type SaveDailyNotesData = FunctionReturnType<typeof api.mcp.write.saveDailyNotes>;
 export type MarkReadData = FunctionReturnType<typeof api.mcp.write.markRead>;
 export type CreateUploadData = FunctionReturnType<typeof api.mcp.files.createUpload>;
@@ -1363,6 +1365,24 @@ const SAVE_ACTION: Record<"created" | "updated" | "unchanged", string> = {
   unchanged: "no change",
 };
 
+type ClosedTaskTimer = NonNullable<SaveTasksData["items"][number]["timer"]>;
+
+const FORGOTTEN_TIMER =
+  "It ran 8 hours or more, so it may have been left running: if the time is wrong, fix it with save_time_entries (ref + minutes).";
+
+/** Closing a task ends the caller's own timer on it. */
+function closedTimerNote(timer: ClosedTaskTimer | undefined): string | null {
+  if (!timer) return null;
+  switch (timer.state) {
+    case "saved":
+      return `your timer stopped, ${formatDuration(timer.minutes)} saved (entry ${timer.entryId})${timer.stale ? `. ${FORGOTTEN_TIMER}` : ""}`;
+    case "discarded":
+      return `your timer stopped, nothing saved (${timer.reason === "task_missing" ? "the task has no project" : "under 30 seconds"})`;
+    case "left_running":
+      return `your timer still runs: ${oneLine(timer.reason)}`;
+  }
+}
+
 /**
  * What an item did, with what the caller could not know: the task its
  * external refs found and what changed there (D21), a move, a parent, project
@@ -1414,6 +1434,7 @@ export function renderSaveTasks(data: SaveTasksData, ctx: RenderContext): string
         i.status ? oneLine(i.status) : null,
         i.assignees ? (i.assignees.length > 0 ? list(i.assignees) : "unassigned") : null,
         i.archived ? "archived" : null,
+        closedTimerNote(i.timer),
         formattingNote(i.formattingRemoved),
         notWokenNote(i.notWoken),
       )}`,
@@ -1592,9 +1613,7 @@ export function renderTimer(data: TimerData, ctx: RenderContext): string {
         writeHeader("Timer stopped, time saved", data.replayed),
         task,
         `- Time entry ${data.entryId} · ${data.date} · ${formatDuration(data.minutes ?? 0)}`,
-        data.stale
-          ? "It ran 8 hours or more, so it may have been left running: if the time is wrong, fix it with save_time_entries (ref + minutes)."
-          : null,
+        data.stale ? FORGOTTEN_TIMER : null,
       ]
         .filter((line): line is string => line !== null)
         .join("\n");
@@ -1660,6 +1679,89 @@ export function renderSavePlan(data: SavePlanData, ctx: RenderContext): string {
       )}`,
   );
   return [writeHeader(`Saved ${data.items.length} plan ${data.items.length === 1 ? "bar" : "bars"}`, data.replayed), ...lines].join("\n");
+}
+
+// ─── Today ───────────────────────────────────────────────────────────────────
+
+type TodayRow = TodayData["open"]["rows"][number];
+
+/** A row, and under it what others did on the task since you last opened it (the last three). */
+function todayRow(row: TodayRow, bullet: string, timezone: string, ctx: RenderContext): string[] {
+  return [
+    `${bullet} ${fields(
+      `[${row.identifier}](${taskLink(ctx.appOrigin, row.identifier)})`,
+      oneLine(row.title),
+      row.from ? `from ${withWeekday(row.from)}` : null,
+      row.status ? oneLine(row.status) : null,
+      due(row.dueDate, row.overdue),
+      row.client ? clientLabel(row.client) : null,
+      row.minutes > 0 ? `${formatDuration(row.minutes)} tracked` : null,
+      row.timer ? `timer ${row.timer}` : null,
+      row.news ? `news: ${oneLine(row.news.headline)}` : null,
+    )}`,
+    ...(row.news?.events ?? []).map(
+      (e) => `   - ${formatTimestamp(e.at, timezone)} · ${oneLine(e.who)} ${oneLine(e.did)}${e.detail ? `: "${oneLine(e.detail)}"` : ""}`,
+    ),
+  ];
+}
+
+function todaySection(title: string, page: TodayData["open"], data: TodayData, bullet: (index: number) => string, ctx: RenderContext): string[] {
+  const more = page.total - page.rows.length;
+  return [
+    `### ${title} (${page.total})`,
+    ...page.rows.flatMap((row, i) => todayRow(row, bullet(i), data.timezone, ctx)),
+    ...(more > 0 ? [`(${more} more not shown.)`] : []),
+  ];
+}
+
+export function renderToday(data: TodayData, ctx: RenderContext): string {
+  const total = data.open.total + data.done.total;
+  const hasNews = [...data.open.rows, ...data.done.rows].some((row) => row.news);
+  return [
+    `## Today · ${withWeekday(data.date)}`,
+    `- ${total === 0 ? "Nothing on the list yet" : `${data.done.total} of ${total} done`} · ${formatDuration(data.trackedMinutes)} tracked`,
+    ...timerLines(data.timer, data.timezone, ctx),
+    data.noteId ? `- Daily note: ref note:${data.date}` : "- Daily note: empty (save_daily_notes writes it)",
+    ...(data.hidden > 0 ? [`- ${data.hidden} more on the list ${data.hidden === 1 ? "is a task" : "are tasks"} you cannot open`] : []),
+    ...(data.hiddenDone > 0 ? [`- ${data.hiddenDone} more done today ${data.hiddenDone === 1 ? "is a task" : "are tasks"} you cannot open`] : []),
+    ...(data.truncated ? ["- The day has more tasks than can be read at once, so this list is not complete"] : []),
+    ...(data.open.total > 0 ? todaySection("To do, in your order", data.open, data, (i) => `${i + 1}.`, ctx) : []),
+    ...(data.done.total > 0 ? todaySection("Done today", data.done, data, () => "-", ctx) : []),
+    ...(hasNews ? ["News stays until the task is opened or marked read (mark_read with its ref)."] : []),
+  ].join("\n");
+}
+
+const TODAY_ACTION: Record<SaveTodayData["items"][number]["action"], string> = {
+  created: "created, on today",
+  added: "added to today",
+  already_on_today: "was on today already",
+  done: "done",
+  already_closed: "was closed already",
+  reopened: "open again, on today",
+  already_open: "was open, on today",
+  removed: "removed from today",
+  not_on_today: "was not on today",
+};
+
+export function renderSaveToday(data: SaveTodayData, ctx: RenderContext): string {
+  const lines = data.items.map(
+    (i) =>
+      `- ${fields(
+        `[${i.identifier}](${taskLink(ctx.appOrigin, i.identifier)})`,
+        oneLine(i.title),
+        TODAY_ACTION[i.action],
+        i.openSubtasks ? `${subtaskCountText(i.openSubtasks)} still open` : null,
+        closedTimerNote(i.timer),
+        i.laterDaysStay ? "the days planned after today stay" : null,
+      )}`,
+  );
+  return [
+    writeHeader("Saved today", data.replayed),
+    ...lines,
+    ...(data.ordered ? [`- order changed: ${data.ordered} first`] : []),
+    "",
+    renderToday(data.list, ctx),
+  ].join("\n");
 }
 
 export function renderSaveDailyNotes(data: SaveDailyNotesData, ctx: RenderContext): string {

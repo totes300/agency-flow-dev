@@ -69,8 +69,6 @@ export function boardGroupBy(groupBy: GroupBy): Exclude<GroupBy, "none"> {
  * Sort by, Sub-tasks, Show empty groups, display properties, then
  * Reset / Save / Save as new / Set default for everyone. The round toolbar
  * button carries the "modified" dot while the URL differs from the view.
- * A plan view (My Tasks Today) keeps its layout and hand-made order: only the
- * display properties change, and nothing is saved.
  */
 export function DisplayMenu({
   display,
@@ -105,9 +103,8 @@ export function DisplayMenu({
   const groupBy = board ? boardGroupBy(display.groupBy) : display.groupBy
   const subId = useId()
   const emptyId = useId()
-  const locked = view.plan === true
   const canSave = savable && view.scope !== "system" && view.canEdit
-  const canSetDefault = savable && isAdmin && view.scope !== "personal" && !locked
+  const canSetDefault = savable && isAdmin && view.scope !== "personal"
 
   const toggleProperty = (key: ViewProperty) =>
     onChange({
@@ -139,7 +136,6 @@ export function DisplayMenu({
           onValueChange={(layout) => onChange({ layout })}
           className="w-full"
           aria-label="Layout"
-          disabled={locked}
         >
           <SegmentedItem value="list">
             <ListLayoutIcon data-icon="inline-start" />
@@ -155,7 +151,6 @@ export function DisplayMenu({
           <DisplayRow label={board ? "Columns" : "Group by"}>
             <OptionSelect
               value={groupBy}
-              disabled={locked}
               options={GROUP_BY_ORDER.filter((g) => (!board || g !== "none") && !hiddenGroupBy?.has(g))}
               labels={GROUP_BY_LABELS}
               onSelect={(value) => onChange({ groupBy: value })}
@@ -164,7 +159,6 @@ export function DisplayMenu({
           <DisplayRow label="Sort by">
             <OptionSelect
               value={display.orderBy}
-              disabled={locked}
               options={ORDER_BY_ORDER}
               labels={ORDER_BY_LABELS}
               onSelect={(value) => onChange({ orderBy: value })}
@@ -174,7 +168,6 @@ export function DisplayMenu({
             <Switch
               id={subId}
               checked={display.showSubtasks}
-              disabled={locked}
               onCheckedChange={(checked) => onChange({ showSubtasks: checked })}
             />
           </DisplayRow>
@@ -182,14 +175,11 @@ export function DisplayMenu({
             <Switch
               id={emptyId}
               checked={display.showEmptyGroups}
-              disabled={locked || (!board && display.groupBy === "none")}
+              disabled={!board && display.groupBy === "none"}
               onCheckedChange={(checked) => onChange({ showEmptyGroups: checked })}
             />
           </DisplayRow>
         </div>
-        {locked ? (
-          <p className="pt-1 text-xs text-muted-foreground">Today keeps your hand-made order. Drag rows to reorder.</p>
-        ) : null}
 
         <Separator className="my-2.5 -mx-3 w-auto" />
         <p className="text-ui text-muted-foreground">Display properties</p>
@@ -212,7 +202,7 @@ export function DisplayMenu({
           <Button variant="ghost" size="sm" disabled={!modified} onClick={onReset}>
             Reset
           </Button>
-          {locked || !savable ? null : (
+          {!savable ? null : (
             <Button variant="ghost" size="sm" onClick={onSaveAsNew}>
               Save as new view
             </Button>
@@ -249,18 +239,16 @@ function OptionSelect<T extends string>({
   options,
   labels,
   onSelect,
-  disabled = false,
 }: {
   value: T
   options: readonly T[]
   labels: Record<T, string>
   onSelect: (value: T) => void
-  disabled?: boolean
 }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild disabled={disabled}>
-        <Button variant="outline" size="sm" className="w-40 justify-between font-normal" disabled={disabled}>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="sm" className="w-40 justify-between font-normal">
           {labels[value]}
           <ChevronDownNavIcon className="text-muted-foreground" />
         </Button>

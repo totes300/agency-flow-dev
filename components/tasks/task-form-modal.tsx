@@ -61,11 +61,13 @@ export function TaskFormModal({
   open,
   onOpenChange,
   defaults,
+  onCreated,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   /** Prefill applied each time the modal opens (e.g. "+" on a group header). */
   defaults?: TaskFormDefaults
+  onCreated?: (taskId: Id<"tasks">) => void
 }) {
   const titleRef = useRef<HTMLInputElement>(null)
   const [title, setTitle] = useState("")
@@ -133,6 +135,8 @@ export function TaskFormModal({
     setAssigneeIds([])
     setWorkCategoryId(undefined)
     setShowDescription(false)
+    // "Add another" starts from the same prefill.
+    setAppliedDefaults(undefined)
   }
 
   async function handleCreate(keepOpen: boolean) {
@@ -140,7 +144,7 @@ export function TaskFormModal({
     if (!trimmed || isSubmitting) return
     setIsSubmitting(true)
     try {
-      await createTask({
+      const taskId = await createTask({
         title: trimmed,
         description: isTiptapDocEmpty(description) ? undefined : JSON.stringify(description),
         projectId,
@@ -148,6 +152,7 @@ export function TaskFormModal({
         assigneeIds: assigneeIds.length > 0 ? assigneeIds : undefined,
         workCategoryId,
       })
+      onCreated?.(taskId)
       resetForm()
       if (keepOpen) {
         toast.success("Task created — add another")

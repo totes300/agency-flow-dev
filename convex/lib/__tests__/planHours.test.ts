@@ -17,7 +17,7 @@ import {
   type PlanPiece,
   type TimeOffSpan,
 } from "../planHours";
-import { addDaysToDateString, planRemovalOps } from "../todayPlan";
+import { addDaysToDateString } from "../todayPlan";
 
 // November 2026: the 2nd is a Monday.
 const nov = (day: number) => `2026-11-${String(day).padStart(2, "0")}`;
@@ -27,6 +27,11 @@ const piece = (from: number, to: number, minutes: number | null = null, userId =
   endDate: nov(to),
   minutes,
 });
+/** What is left of a range without `day`: the days before it and the days after it. */
+const partsWithout = ({ startDate, endDate }: Pick<PlanPiece, "startDate" | "endDate">, day: string) => [
+  ...(startDate < day ? [{ startDate, endDate: addDaysToDateString(day, -1) }] : []),
+  ...(endDate > day ? [{ startDate: addDaysToDateString(day, 1), endDate }] : []),
+];
 const off = (from: number, to: number, userId: string | null = null, kind = userId ? "vacation" : "holiday") => ({
   userId,
   kind,
@@ -207,10 +212,7 @@ describe("takeDay", () => {
 });
 
 describe("minutesWithoutDay", () => {
-  const without = (p: PlanPiece, day: string, timeOff = NONE) => {
-    const parts = planRemovalOps([{ ...p, _id: "x" }], day).flatMap((op) => (op.op === "delete" ? [] : [op]));
-    return minutesWithoutDay(p, timeOff, day, parts);
-  };
+  const without = (p: PlanPiece, day: string, timeOff = NONE) => minutesWithoutDay(p, timeOff, day, partsWithout(p, day));
 
   it("takes the day's share, the rest keeps its hours per day", () => {
     expect(without(piece(2, 6, 1000), nov(2))).toEqual([800]);
@@ -285,7 +287,7 @@ describe("random plans", () => {
         }
       }
 
-      const ranges = planRemovalOps([{ ...p, _id: "x" }], day).flatMap((op) => (op.op === "delete" ? [] : [op]));
+      const ranges = partsWithout(p, day);
       const left = minutesWithoutDay(p, timeOff, day, ranges);
       expect(left, context).toHaveLength(ranges.length);
       const share = days.includes(day) ? Math.round(total / days.length) : 0;

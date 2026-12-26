@@ -18,6 +18,7 @@ export const MCP_WRITE_TOOLS = [
   "save_clients",
   "save_projects",
   "save_plan",
+  "save_today",
   "save_daily_notes",
   "mark_read",
   "create_upload",
@@ -34,6 +35,17 @@ const notWoken = v.optional(
       name: v.string(),
       why: v.union(v.literal("paused"), v.literal("no_address"), v.literal("no_access"), v.literal("loop")),
     }),
+  ),
+);
+
+const discardReason = v.optional(v.union(v.literal("too_short"), v.literal("task_missing")));
+
+/** What became of the caller's own timer when the call closed the task it ran on. */
+const closedTaskTimer = v.optional(
+  v.union(
+    v.object({ state: v.literal("saved"), entryId: v.id("timeEntries"), minutes: v.number(), stale: v.optional(v.boolean()) }),
+    v.object({ state: v.literal("discarded"), reason: discardReason }),
+    v.object({ state: v.literal("left_running"), reason: v.string() }),
   ),
 );
 
@@ -75,6 +87,7 @@ export const saveTasksResultValidator = v.object({
       matchedRef: v.optional(v.string()),
       /** With `matchedRef`: the fields the item changed (`title`, `description`, `assignees`, `externalRefs`, …). */
       changed: v.optional(v.array(v.string())),
+      timer: closedTaskTimer,
       notWoken,
     }),
   ),
@@ -186,7 +199,7 @@ export const timerResultValidator = v.object({
   /** Absent when a discarded timer's task no longer exists, or a coworker agent cannot open it. */
   task: v.optional(v.object({ identifier: v.string(), title: v.string() })),
   /** Why nothing was saved: under 30 seconds, or the timer's task / project is gone. */
-  discardReason: v.optional(v.union(v.literal("too_short"), v.literal("task_missing"))),
+  discardReason,
   /** The org timezone, for rendering `startedAt`. */
   timezone: v.optional(v.string()),
   startedAt: v.optional(v.number()),
@@ -255,6 +268,35 @@ export const savePlanResultValidator = v.object({
       action: savedAction,
     }),
   ),
+});
+
+/** What changed on Today; the list itself is read when the call answers. */
+export const saveTodayResultValidator = v.object({
+  tool: v.literal("save_today"),
+  date: v.string(),
+  items: v.array(
+    v.object({
+      ...namedTaskFields,
+      action: v.union(
+        v.literal("created"),
+        v.literal("added"),
+        v.literal("already_on_today"),
+        v.literal("done"),
+        v.literal("already_closed"),
+        v.literal("reopened"),
+        v.literal("already_open"),
+        v.literal("removed"),
+        v.literal("not_on_today"),
+      ),
+      /** done: sub-tasks that stay open. */
+      openSubtasks: v.optional(v.number()),
+      timer: closedTaskTimer,
+      /** removed: days planned after today stay on the Planner. */
+      laterDaysStay: v.optional(v.boolean()),
+    }),
+  ),
+  /** How many tasks `order` named. */
+  ordered: v.optional(v.number()),
 });
 
 export const saveDailyNotesResultValidator = v.object({
@@ -362,6 +404,7 @@ export const mcpWriteResultValidator = v.union(
   saveClientsResultValidator,
   saveProjectsResultValidator,
   savePlanResultValidator,
+  saveTodayResultValidator,
   saveDailyNotesResultValidator,
   markReadResultValidator,
   createUploadResultValidator,
@@ -379,6 +422,7 @@ export type TimerResult = Infer<typeof timerResultValidator>;
 export type SaveClientsResult = Infer<typeof saveClientsResultValidator>;
 export type SaveProjectsResult = Infer<typeof saveProjectsResultValidator>;
 export type SavePlanResult = Infer<typeof savePlanResultValidator>;
+export type SaveTodayResult = Infer<typeof saveTodayResultValidator>;
 export type SaveDailyNotesResult = Infer<typeof saveDailyNotesResultValidator>;
 export type MarkReadResult = Infer<typeof markReadResultValidator>;
 export type CreateUploadResult = Infer<typeof createUploadResultValidator>;

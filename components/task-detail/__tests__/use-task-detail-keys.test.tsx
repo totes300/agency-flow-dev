@@ -41,6 +41,22 @@ describe("useTaskDetailKeys: add sub-task", () => {
     expect(onAddSubtask).toHaveBeenCalledTimes(1)
   })
 
+  it("D and Y held down act once: finishing one task brings the next one", () => {
+    const onDone = vi.fn()
+    const onTimer = vi.fn()
+    const Keys = () => {
+      useTaskDetailKeys({ enabled: true, onDone, onTimer })
+      return null
+    }
+    render(<Keys />)
+    for (const key of ["d", "y"]) {
+      fireEvent.keyDown(document.body, { key })
+      fireEvent.keyDown(document.body, { key, repeat: true })
+    }
+    expect(onDone).toHaveBeenCalledOnce()
+    expect(onTimer).toHaveBeenCalledOnce()
+  })
+
   it("keeps ignoring the other keys with a modifier", () => {
     render(<Detail />)
     fireEvent.keyDown(document.body, { key: "m", metaKey: true })

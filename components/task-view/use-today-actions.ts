@@ -9,18 +9,16 @@ import { toastError } from "@/lib/toast-helpers"
 import type { MemberRef } from "@/components/task-view/row-model"
 import { addedToTodayMessage, bulkAddedMessage, type SunState } from "@/components/task-view/sun"
 
-const REMOVAL_MESSAGES: Record<"deleted" | "trimmed" | "split", string> = {
-  deleted: "Removed from today",
-  trimmed: "Removed from today · the other planned days stay",
-  split: "Removed from today · the other planned days stay",
+function removedMessage(laterDaysStay: boolean): string {
+  return laterDaysStay ? "Removed from today · the days planned after it stay" : "Removed from today"
 }
 
 /**
  * Today writes (`api.tasks.today.*`, §5.6): the sun on rows/cards/T, the
- * selection bar's bulk add, and the Today tab's keep / remove / reorder.
+ * selection bar's bulk add and planning the caller's own day. (What the Today
+ * tab does to its own list is `useTodayWrites`.)
  * `today` is the client's calendar day (the server accepts it within a day
- * of the org's). The sun state flips optimistically on `plannedToday`, and
- * a Today reorder lands optimistically on `listToday`.
+ * of the org's). The sun state flips optimistically on `plannedToday`.
  */
 export function useTodayActions({
   today,
@@ -50,18 +48,7 @@ export function useTodayActions({
     }
   })
   const bulkAdd = useMutation(api.tasks.today.bulkAddToToday)
-  const keepCarried = useMutation(api.tasks.today.keepCarried)
-  const removeCarried = useMutation(api.tasks.today.removeCarried)
-  const reorderToday = useMutation(api.tasks.today.reorderToday).withOptimisticUpdate((store, { taskIds }) => {
-    for (const { args, value } of store.getAllQueries(api.tasks.today.listToday)) {
-      if (!value) continue
-      const rank = new Map(taskIds.map((id, i) => [id, i]))
-      const reordered = [...value.today].sort(
-        (a, b) => (rank.get(a.taskId) ?? Infinity) - (rank.get(b.taskId) ?? Infinity),
-      )
-      store.setQuery(api.tasks.today.listToday, args, { ...value, today: reordered })
-    }
-  })
+  const addToMyToday = useMutation(api.tasks.today.addToMyToday)
 
   /** The sun: off → plan for the targets (D9); on → take it out of their today. */
   const toggleSun = useCallback(
@@ -74,7 +61,7 @@ export function useTodayActions({
       try {
         if (state.kind === "on") {
           const result = await removeFromToday({ taskId, today })
-          if (result.kind) toast.success(REMOVAL_MESSAGES[result.kind])
+          if (result.removed > 0) toast.success(removedMessage(result.laterDaysStay))
         } else {
           pendingTargets.current.set(taskId, state.targets)
           const result = await addToToday({ taskId, today })
@@ -104,60 +91,23 @@ export function useTodayActions({
     [bulkAdd, today],
   )
 
-  /** Plans tasks for the caller's own day (Keep for today, Keep all, the picker). */
+  /** Plans tasks for the caller's own day. `message` null: the list itself shows it, and a task that is not theirs is left out. */
   const planMyDay = useCallback(
-    async (taskIds: readonly Id<"tasks">[], message?: (added: number) => string) => {
+    async (taskIds: readonly Id<"tasks">[], message: string | null) => {
       if (taskIds.length === 0) return
       try {
-        const result = await keepCarried({ taskIds: [...taskIds], today })
-        const text = message?.(result.added) ?? `Added ${result.added} to today`
-        toast.success(result.skipped > 0 ? `${text} · ${result.skipped} skipped` : text)
+        const result = await addToMyToday({ taskIds: [...taskIds], today })
+        if (message) toast.success(result.skipped > 0 ? `${message} · ${result.skipped} skipped` : message)
       } catch (err) {
         toastError(err, "Failed to add to today")
       }
     },
-    [keepCarried, today],
-  )
-
-  /** Out of the caller's own day only (rows of the Today list). */
-  const removeFromMyToday = useCallback(
-    async (taskId: Id<"tasks">) => {
-      try {
-        const result = await removeFromToday({ taskId, mine: true, today })
-        if (result.kind) toast.success(REMOVAL_MESSAGES[result.kind])
-      } catch (err) {
-        toastError(err, "Failed to remove from today")
-      }
-    },
-    [removeFromToday, today],
-  )
-
-  /** "Remove" on a carried-over row: drops the stale plan. */
-  const dropCarried = useCallback(
-    async (taskId: Id<"tasks">) => {
-      try {
-        await removeCarried({ taskId, today })
-      } catch (err) {
-        toastError(err, "Failed to remove the plan")
-      }
-    },
-    [removeCarried, today],
-  )
-
-  const reorder = useCallback(
-    async (taskIds: readonly Id<"tasks">[]) => {
-      try {
-        await reorderToday({ taskIds: [...taskIds], today })
-      } catch (err) {
-        toastError(err, "Failed to reorder")
-      }
-    },
-    [reorderToday, today],
+    [addToMyToday, today],
   )
 
   return useMemo(
-    () => ({ toggleSun, addManyToToday, planMyDay, removeFromMyToday, dropCarried, reorder }),
-    [addManyToToday, dropCarried, planMyDay, removeFromMyToday, reorder, toggleSun],
+    () => ({ toggleSun, addManyToToday, planMyDay }),
+    [addManyToToday, planMyDay, toggleSun],
   )
 }
 

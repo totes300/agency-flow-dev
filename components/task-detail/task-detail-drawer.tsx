@@ -10,7 +10,7 @@ import { ErrorBoundary } from "@/components/error-boundary"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import { StatusIcon } from "@/components/icons/status-icon"
-import { InlineTimeCell } from "@/components/tasks/inline-time-cell"
+import { TimeToggle } from "@/components/tasks/time-toggle"
 import { PropertyMenu } from "@/components/task-view/property-menus"
 import type { RefIndex, TaskRowModel } from "@/components/task-view/row-model"
 import type { TaskActions } from "@/components/task-view/use-task-actions"
@@ -378,14 +378,14 @@ function DrawerHeader({
         {stepper}
 
         {task ? (
-          // A narrow panel keeps the breadcrumb; the row beside it shows the time.
-          <div className="group/row shrink-0 @max-[520px]:hidden">
-            <InlineTimeCell
+          // A narrow panel keeps the breadcrumb: the time shows there only while it runs.
+          <div className="shrink-0 @max-[520px]:not-has-data-running:hidden">
+            <TimeToggle
               taskId={task._id}
               totalMinutes={task.trackedMinutes}
               isDone={isClosed}
-              isBillable={task.billable}
-              variant="header"
+              hasProject={task.projectId !== null}
+              size="header"
             />
           </div>
         ) : null}

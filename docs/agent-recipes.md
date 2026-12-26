@@ -148,3 +148,48 @@ One run after each call (Granola or another note taker). Running it again for th
 4. `save_tasks` for what somebody has to do, each with `source: {ref: "granola:<id>", quote: "<the sentence>"}` and its own `externalRefs: ["granola:<id>#1"]`. Suggested ones: a Backlog status and `assignees: []`.
 
 An email thread works the same way with `gmail:<threadId>`. When the same ref is on a task and on a page, `fetch` returns both: pick one by its own ref.
+
+## 6. Plan my day
+
+For a person's own agent. `fetch("today")` and `save_today` are the Today list on My Tasks; a coworker agent sees and changes its person's day.
+
+```text
+1. fetch({"refs": ["today"]}): the list in the person's order. "from …" means it moved
+   along from an earlier day by itself. Nothing has to be carried over by hand.
+2. What could join it: search({"mine": true, "overdue": true}) and
+   search({"mine": true, "due_to": "<the day after tomorrow>"}).
+3. Suggest a short list, in order, with one reason each. Wait for the person's yes.
+4. One call with what they said yes to:
+   save_today({"create": ["Call the printer"], "add": ["ARLO-21"], "remove": ["KWAK-7"],
+     "order": ["ARLO-21", "KWAK-3"], "idempotencyKey": "<uuid>"})
+   - create: a new task assigned to the person, without a project. For a project, a due date
+     or a description use save_tasks first, then add.
+   - remove = "Not today": the task stays theirs, days planned after today stay too.
+   - order names the first ones; the rest keep their order.
+   The answer is the new list. Do not fetch it again.
+```
+
+## 7. Morning brief
+
+```text
+1. fetch({"refs": ["today", "inbox"]}).
+2. Say in a few lines: how many tasks, what is late, what moved along from earlier days, and
+   the news: the lines under a task are what others did since the person last opened it.
+3. To read more of a task's news: fetch({"refs": ["ARLO-21"], "include": ["comments"]}).
+4. When the person has heard the news of a task: mark_read({"refs": ["ARLO-21"]}). Never
+   before: it takes the red dot off their page.
+```
+
+## 8. Evening wrap-up
+
+```text
+1. fetch({"refs": ["today"]}): done, still open, time tracked, and the timer.
+2. Ask what else got done, then save_today({"done": ["ARLO-21"]}). A timer running on it stops
+   and its time is saved; the answer names the entry. A wrong tick: "reopen".
+3. A timer still running: ask, then timer({"action": "stop", "note": "…"}).
+   Done tasks with no time on them: ask how long they took, then save_time_entries.
+4. Leave the open ones: they are on tomorrow's list by themselves. "remove" only what the
+   person does not want to see tomorrow.
+5. save_daily_notes({"content": "- …"}) with what they want to remember. An older day:
+   fetch({"refs": ["note:2026-10-20"]}).
+```

@@ -17,7 +17,7 @@ import { logPlanChange, type PieceSnapshot, type TimeOffSnapshot } from "./planL
 import { loadTaskPieces, loadTimeOffOf } from "./planReads";
 import { segmentSpanDays } from "./plannerMath";
 import { assertPerson } from "./task_helpers";
-import { planRemovalOps, type SegmentRemovalOp } from "./todayPlan";
+import { addDaysToDateString } from "./todayPlan";
 import type { TimeOffKind } from "./validators";
 
 /**
@@ -64,6 +64,9 @@ function sameFields<T extends object>(a: T, b: T): boolean {
 
 // ─── Pieces ─────────────────────────────────────────────────────────────────
 
+/** Longer than any key a list of real length gets. */
+const TODAY_SORT_KEY_MAX = 200;
+
 export type PieceInput = {
   taskId: Id<"tasks">;
   userId: Id<"users">;
@@ -72,6 +75,10 @@ export type PieceInput = {
   /** The total. Left out = what is left of the estimate, else 2 hours a day; null = no hours yet. */
   minutes?: number | null;
   laneOrder?: number;
+  /** Its place on the person's Today list. */
+  todaySortKey?: string;
+  /** When it was first planned (undo): the Today list and the Planner's lanes go by a piece's age. */
+  createdAt?: number;
 };
 
 export type PiecePatch = {
@@ -83,9 +90,9 @@ export type PiecePatch = {
   laneOrder?: number;
 };
 
-type PieceFields = PieceSnapshot & { laneOrder?: number };
+type NewPieceFields = PieceSnapshot & Pick<PieceInput, "laneOrder" | "todaySortKey" | "createdAt">;
 
-function pieceFields(piece: Doc<"planSegments">): Required<Omit<PieceFields, "laneOrder">> {
+function pieceFields(piece: Doc<"planSegments">): PieceSnapshot {
   return {
     userId: piece.userId,
     startDate: piece.startDate,
@@ -121,8 +128,7 @@ async function insertPiece(
   ctx: MutationCtx,
   auth: AuthContext,
   taskId: Id<"tasks">,
-  { laneOrder, ...after }: PieceFields,
-  createdBy: Id<"users"> = auth.userId,
+  { laneOrder, todaySortKey, createdAt, ...after }: NewPieceFields,
 ): Promise<Doc<"planSegments">> {
   const now = Date.now();
   const segmentId = await ctx.db.insert("planSegments", {
@@ -131,9 +137,10 @@ async function insertPiece(
     ...after,
     minutes: after.minutes ?? undefined,
     laneOrder,
-    createdAt: now,
+    todaySortKey,
+    createdAt: createdAt ?? now,
     updatedAt: now,
-    createdBy,
+    createdBy: auth.userId,
   });
   await logPlanChange(ctx, auth, { type: "plan_added", segmentId, taskId, userId: after.userId, before: null, after });
   return (await ctx.db.get(segmentId))!;
@@ -171,7 +178,7 @@ async function patchPiece(
 
 /** Plans a task on somebody's row. A task may have many pieces; it is never duplicated. */
 export async function addPiece(ctx: MutationCtx, auth: AuthContext, input: PieceInput): Promise<Doc<"planSegments">> {
-  const { taskId, userId, startDate, endDate, laneOrder } = input;
+  const { taskId, userId, startDate, endDate, laneOrder, todaySortKey, createdAt } = input;
   assertCanManagePlanFor(auth, userId);
   const task = await ctx.db.get(taskId);
   if (!task || task.orgId !== auth.orgId) throw new ConvexError("Task not found");
@@ -179,6 +186,8 @@ export async function addPiece(ctx: MutationCtx, auth: AuthContext, input: Piece
   await assertHasRow(ctx, auth.orgId, userId);
   assertSegmentRange(startDate, endDate);
   assertLaneOrder(laneOrder);
+  if (todaySortKey !== undefined) validateStringLength(todaySortKey, TODAY_SORT_KEY_MAX, "Today order");
+  if (createdAt !== undefined && !(createdAt > 0 && createdAt <= Date.now())) throw new ConvexError("Invalid createdAt");
 
   let minutes = input.minutes;
   if (minutes === undefined) {
@@ -187,7 +196,7 @@ export async function addPiece(ctx: MutationCtx, auth: AuthContext, input: Piece
     minutes = defaultMinutes(input, timeOff, minutesLeft(task.estimateMinutes, planned));
   }
   assertPieceMinutes(minutes, input);
-  return await insertPiece(ctx, auth, taskId, { userId, startDate, endDate, minutes, laneOrder });
+  return await insertPiece(ctx, auth, taskId, { userId, startDate, endDate, minutes, laneOrder, todaySortKey, createdAt });
 }
 
 /** Moves, pulls, hands over, restacks a piece or changes its hours. What is left out stays, the total too. */
@@ -234,37 +243,34 @@ export async function removePiece(
   return piece;
 }
 
+/** What a piece plans: its days and its hours (null = none given). */
+export type PieceDays = { startDate: string; endDate: string; minutes: number | null };
+
+export function daysOf({ startDate, endDate, minutes }: Doc<"planSegments">): PieceDays {
+  return { startDate, endDate, minutes: minutes ?? null };
+}
+
 /**
- * "Not today" in My Tasks: takes one day out of a piece together with that
- * day's hours. The rest keeps its hours per day, in two pieces when the day
- * was in the middle. Works on an archived task too: it only takes away.
+ * "Not today" in My Tasks: takes `day` and the days before it off a piece,
+ * together with their hours, so the task does not move along to today again.
+ * The days after it stay, with their hours per day. Works on an archived task
+ * too: it only takes away. Returns the piece as it was and what is left of it.
  */
-export async function removeDayFromPiece(
+export async function dropDaysThrough(
   ctx: MutationCtx,
   auth: AuthContext,
   id: Id<"planSegments">,
   day: string,
-): Promise<SegmentRemovalOp[]> {
+): Promise<{ was: Doc<"planSegments">; left: PieceDays | null }> {
   const piece = await loadPieceForWrite(ctx, auth, id);
-  const ops = planRemovalOps([piece], day);
-  const parts = ops.flatMap((op) => (op.op === "delete" ? [] : [op]));
-  if (parts.length === 0) {
-    if (ops.length > 0) await removePiece(ctx, auth, id);
-    return ops;
-  }
+  if (piece.endDate <= day) return { was: await removePiece(ctx, auth, id), left: null };
+  if (piece.startDate > day) return { was: piece, left: daysOf(piece) };
+  const later = { startDate: addDaysToDateString(day, 1), endDate: piece.endDate };
+  const earlier = { startDate: piece.startDate, endDate: addDaysToDateString(day, -1) };
   const timeOff = await loadTimeOffOf(ctx, auth.orgId, piece.userId, piece);
-  const minutes = minutesWithoutDay(piece, timeOff, day, parts);
-  for (const [i, part] of parts.entries()) {
-    const after = { userId: piece.userId, startDate: part.startDate, endDate: part.endDate, minutes: minutes[i] };
-    if (part.op === "patch") {
-      await patchPiece(ctx, auth, piece, after);
-    } else {
-      // The split remainder keeps the source's lane so the Planner row does not reshuffle.
-      const laneOrder = piece.laneOrder ?? piece.createdAt;
-      await insertPiece(ctx, auth, piece.taskId, { ...after, laneOrder }, piece.createdBy);
-    }
-  }
-  return ops;
+  const minutes = minutesWithoutDay(piece, timeOff, day, piece.startDate < day ? [earlier, later] : [later]).at(-1)!;
+  await patchPiece(ctx, auth, piece, { userId: piece.userId, ...later, minutes });
+  return { was: piece, left: { ...later, minutes: minutes ?? null } };
 }
 
 /** The person's own order of their Today list. Not a change of the plan, so not logged. */

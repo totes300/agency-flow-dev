@@ -75,10 +75,6 @@ export type CellContext = {
     stateFor: (row: TaskRowModel) => SunState
     toggle: (row: TaskRowModel, state: SunState) => void
   }
-  /** Extra title-cell content after the title (My Tasks carried-over: when it was planned). */
-  titleAccessory?: (row: TaskRowModel) => ReactNode
-  /** Row actions at the title cell's right edge, aligned across rows (carried-over: Keep / Remove). */
-  titleActions?: (row: TaskRowModel) => ReactNode
   /**
    * What follows the title: the client's name in a compact list (it has no
    * Client column), or only the comments and the sub-task ring when even that
@@ -336,7 +332,6 @@ export const CELL_RENDERERS: Record<ColumnKey, CellRenderer> = {
             <CommentPill count={task.commentCount} unreadCount={unread} hasUnseen={unread > 0} quiet />
           </span>
         ) : null}
-        {ctx.titleAccessory?.(row)}
         <SunButton row={row} ctx={ctx} />
         {nest?.onAddSubtask ? (
           <Button
@@ -354,7 +349,6 @@ export const CELL_RENDERERS: Record<ColumnKey, CellRenderer> = {
           </Button>
         ) : null}
         <span className="flex-1" />
-        {ctx.titleActions?.(row)}
       </>
     )
   },
@@ -480,6 +474,7 @@ export const CELL_RENDERERS: Record<ColumnKey, CellRenderer> = {
       taskId={row.task._id}
       totalMinutes={row.task.trackedMinutes}
       isDone={row.isClosed}
+      hasProject={row.task.projectId !== null}
       isBillable={row.task.billable}
       variant="list"
       align="end"

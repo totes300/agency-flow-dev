@@ -29,7 +29,8 @@ import { parseRef, REF_TABLES, type RefTable } from "../../lib/mcp/refs";
  * - clients: ID or `client:PREFIX` (case-insensitive; valid prefixes only);
  * - members: ID, email (case-insensitive), with a membership in the org;
  * - planner bars: ID (the Planner is a shared board: every member reads every bar);
- * - daily notes: ID, the caller's own — admins any member's (as the app's
+ * - daily notes: `note:<date>` (the caller's own of that day) or ID, the
+ *   caller's own — admins any member's (as the app's
  *   Daily Notes panel and `/my-tasks?user=`);
  * - comments on pages: ID or link, on a page the caller can read;
  * - pages: ID, link or external source ref (docExternalRefs), readable per
@@ -430,6 +431,17 @@ export function createRefResolver(ctx: QueryCtx, auth: AuthContext) {
           if (hint) return { ok: false, message: `${parsed.input} not found.${hint} ${NOT_FOUND_HINT.task}` };
         }
         return notFound(allows("task") ? "task" : "invoice");
+      }
+
+      case "daily_note": {
+        if (!allows("daily_note")) return wrongType("a daily note");
+        const notes = await ctx.db
+          .query("dailyNotes")
+          .withIndex("by_userId_date", (q) => q.eq("userId", personIdOf(auth)).eq("date", ref.date))
+          .take(50);
+        const note = notes.find((n) => n.orgId === orgId);
+        if (note) return { ok: true, resolved: { type: "daily_note", note } };
+        return { ok: false, message: `There is no daily note for ${ref.date}. ${NOT_FOUND_HINT.daily_note}` };
       }
 
       case "invoice": {

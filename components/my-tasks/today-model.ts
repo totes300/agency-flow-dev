@@ -1,55 +1,49 @@
 import type { FunctionReturnType } from "convex/server"
 import type { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { PRIORITY } from "@/convex/tasks/model"
 import { addDaysToDateString } from "@/convex/lib/todayPlan"
-import { buildRowModels, type RefIndex, type TaskRowDTO, type TaskRowModel } from "@/components/task-view/row-model"
-import { formatShortDate, formatWeekday } from "@/lib/format"
+import {
+  buildRowModels,
+  type RefIndex,
+  type TaskRowDTO,
+  type TaskRowModel,
+} from "@/components/task-view/row-model"
+import { formatHoursShort, formatShortDate, formatWeekday } from "@/lib/format"
 
 /**
- * My Tasks Today (docs/prd-tasks-refactor.md U8, §5.6): the client model of
- * `tasks.today.listToday` — three sections over the shared row model — plus
- * the picker's Suggested rule. Pure, so it is unit-tested.
+ * My Tasks Today (docs/prd-my-tasks-journal.md): the client model of
+ * `tasks.today.listToday`, what a row says, and what the list looks like the
+ * moment something is done to it (the optimistic updates). Pure.
  */
 
 export type TodayListResult = FunctionReturnType<typeof api.tasks.today.listToday>
+/** A line of the open list: the task, and the day it moved along from. */
+export type TodayEntry = TodayListResult["today"][number]
+export type TodayNews = NonNullable<TodayListResult["news"][Id<"tasks">]>
 
 export type TodaySections = {
-  /** Planned on an earlier day, not finished, nothing planned today; newest plan first. */
-  carried: { row: TaskRowModel; plannedOn: string }[]
-  /** Today's plan in the user's order. */
+  /** The open tasks in the user's order, those that moved along from an earlier day among them. */
   today: TaskRowModel[]
+  /** The day such a task was last planned for. */
+  from: ReadonlyMap<Id<"tasks">, string>
   /** Completed today, most recent first. */
   done: TaskRowModel[]
 }
 
-export const EMPTY_SECTIONS: TodaySections = { carried: [], today: [], done: [] }
+export const EMPTY_SECTIONS: TodaySections = { today: [], from: new Map(), done: [] }
 
 export function buildTodaySections(result: TodayListResult, index: RefIndex): TodaySections {
   const rows = buildRowModels(result.rows, result.perUser, index, result.parents)
   const byId = new Map(rows.map((r) => [r.task._id, r]))
   return {
-    carried: result.carried.flatMap((e) => {
-      const row = byId.get(e.taskId)
-      return row ? [{ row, plannedOn: e.plannedOn }] : []
-    }),
     today: result.today.flatMap((e) => byId.get(e.taskId) ?? []),
+    from: new Map(result.today.flatMap((e) => (e.from ? [[e.taskId, e.from] as const] : []))),
     done: result.doneToday.flatMap((id) => byId.get(id) ?? []),
   }
 }
 
-/** Visible rows in screen order (collapsed sections skipped) — J/K, selection, the drawer's stepping. */
-export function todayOrderedIds(
-  sections: TodaySections,
-  collapsed: { carried: boolean; done: boolean },
-): Id<"tasks">[] {
-  return [
-    ...(collapsed.carried ? [] : sections.carried.map((c) => c.row.task._id)),
-    ...sections.today.map((r) => r.task._id),
-    ...(collapsed.done ? [] : sections.done.map((r) => r.task._id)),
-  ]
-}
-
-/** The Today list's ids after dragging the row at `from` to `to` (null when nothing moves). */
+/** A list's ids after moving the one at `from` to `to` (null when nothing moves). */
 export function moveInOrder<T>(ids: readonly T[], from: number, to: number): T[] | null {
   if (from === to || from < 0 || to < 0 || from >= ids.length || to >= ids.length) return null
   const next = [...ids]
@@ -58,34 +52,180 @@ export function moveInOrder<T>(ids: readonly T[], from: number, to: number): T[]
   return next
 }
 
-/** "yesterday", "Thu" (this past week) or "Oct 9" — when a carried task was last planned. */
-export function plannedOnLabel(plannedOn: string, today: string): string {
+// ─── What it says ────────────────────────────────────────────────────────────
+
+/** "yesterday", "Thu" (this past week) or "Oct 9" — when a task that moved along to today was last planned. */
+function plannedOnLabel(plannedOn: string, today: string): string {
   if (plannedOn === addDaysToDateString(today, -1)) return "yesterday"
   return plannedOn >= addDaysToDateString(today, -6) ? formatWeekday(plannedOn, "short") : formatShortDate(plannedOn)
 }
 
-/** Due within this many days counts as "due soon" in the picker. */
-export const DUE_SOON_DAYS = 3
+export type RowHint = { text: string; late: boolean }
+
+/** The one hint of an open row: when it is due, otherwise where it came from. News takes the second one's place. */
+export function rowHint(
+  { dueDate, from, hasNews }: { dueDate: string | null; from: string | null; hasNews: boolean },
+  today: string,
+): RowHint | null {
+  if (dueDate) return { text: `due ${dueDate === today ? "today" : formatShortDate(dueDate)}`, late: dueDate < today }
+  if (from && !hasNews) return { text: `from ${plannedOnLabel(from, today)}`, late: false }
+  return null
+}
+
+/** The line in place of the open tasks when there are none. */
+export function emptyMessage(open: number, done: number): string | null {
+  if (open > 0) return null
+  return done > 0 ? "All done for today." : "What do you want to get done today?"
+}
+
+/** How far the day is, above the list; null = no tasks yet. `checked`: ticked rows that have not moved yet. */
+export function doneSummary(summary: TodayListResult["summary"], checked: number): { done: string; total: string } | null {
+  if (summary.total === 0) return null
+  return { done: String(summary.done + checked), total: ` of ${summary.total} done` }
+}
+
+/** The person's time today: what is saved and what the timer has measured since, in whole minutes; "" = none yet. */
+export function trackedSummary(savedMinutes: number, timerMs: number): string {
+  const minutes = savedMinutes + Math.floor(timerMs / 60_000)
+  return minutes > 0 ? formatHoursShort(minutes) : ""
+}
+
+// ─── Where a finished task stood ─────────────────────────────────────────────
 
 /**
- * The "Add tasks to today" picker's groups (prototype v4): Suggested = due
- * soon (or overdue), started, or carried over; then everything else. Tasks
- * already in today are left out.
+ * The open list as it was seen last, with the tasks that have left it since
+ * still in their places: unticked, one goes back there, as on the server. A
+ * new order gives every open task a new place, so the others lose theirs.
  */
-export function pickerGroups(
-  candidates: readonly TaskRowDTO[],
-  input: { today: string; todayIds: ReadonlySet<Id<"tasks">>; carriedIds: ReadonlySet<Id<"tasks">> },
-): { suggested: TaskRowDTO[]; rest: TaskRowDTO[] } {
-  const dueSoon = addDaysToDateString(input.today, DUE_SOON_DAYS)
-  const suggested: TaskRowDTO[] = []
-  const rest: TaskRowDTO[] = []
-  for (const task of candidates) {
-    if (input.todayIds.has(task._id)) continue
-    const isSuggested =
-      (task.dueDate !== null && task.dueDate <= dueSoon) ||
-      task.statusCategory === "started" ||
-      input.carriedIds.has(task._id)
-    ;(isSuggested ? suggested : rest).push(task)
+export function rememberPlaces(known: readonly TodayEntry[], open: readonly TodayEntry[]): TodayEntry[] {
+  const openIds = new Set(open.map((e) => e.taskId))
+  const stayed = new Set(known.flatMap((e) => (openIds.has(e.taskId) ? [e.taskId] : [])))
+  const order = open.filter((e) => stayed.has(e.taskId))
+  if (known.filter((e) => stayed.has(e.taskId)).some((e, i) => e.taskId !== order[i].taskId)) return [...open]
+  const places = [...open]
+  known.forEach((entry, i) => {
+    if (openIds.has(entry.taskId)) return
+    const above = known[i - 1]?.taskId
+    places.splice(above ? places.findIndex((e) => e.taskId === above) + 1 : 0, 0, entry)
+  })
+  return places
+}
+
+// ─── What it looks like at once ──────────────────────────────────────────────
+
+const DRAFT_PREFIX = "draft:"
+
+/** A task just written that the server has not answered for: it can only be looked at. */
+export function isDraft(taskId: Id<"tasks">): boolean {
+  return taskId.startsWith(DRAFT_PREFIX)
+}
+
+function patchRow(result: TodayListResult, taskId: Id<"tasks">, patch: Partial<TaskRowDTO>): TaskRowDTO[] {
+  return result.rows.map((row) => (row._id === taskId ? { ...row, ...patch } : row))
+}
+
+/** Checked off: first of the done ones. */
+export function withChecked(result: TodayListResult, taskId: Id<"tasks">, now: number): TodayListResult {
+  if (!result.today.some((e) => e.taskId === taskId)) return result
+  return {
+    ...result,
+    rows: patchRow(result, taskId, { statusCategory: "completed", completedAt: now }),
+    today: result.today.filter((e) => e.taskId !== taskId),
+    doneToday: [taskId, ...result.doneToday],
+    summary: { ...result.summary, done: result.summary.done + 1 },
   }
-  return { suggested, rest }
+}
+
+/**
+ * Open again, back in its place among `places` (`rememberPlaces`). When that
+ * is not known the row stays where it is, unticked, and moves once: when the
+ * server answers.
+ */
+export function withUnchecked(result: TodayListResult, taskId: Id<"tasks">, places: readonly TodayEntry[]): TodayListResult {
+  if (!result.doneToday.includes(taskId)) return result
+  const reopened = {
+    ...result,
+    rows: patchRow(result, taskId, { statusCategory: "unstarted", completedAt: null }),
+    summary: { ...result.summary, done: result.summary.done - 1 },
+  }
+  const at = places.findIndex((e) => e.taskId === taskId)
+  if (at === -1) return reopened
+  const above = new Set(places.slice(0, at).map((e) => e.taskId))
+  return {
+    ...reopened,
+    today: result.today.toSpliced(result.today.findLastIndex((e) => above.has(e.taskId)) + 1, 0, places[at]),
+    doneToday: result.doneToday.filter((id) => id !== taskId),
+  }
+}
+
+/** Not today: gone from the list. */
+export function withoutTask(result: TodayListResult, taskId: Id<"tasks">): TodayListResult {
+  if (!result.today.some((e) => e.taskId === taskId)) return result
+  return {
+    ...result,
+    rows: result.rows.filter((row) => row._id !== taskId),
+    today: result.today.filter((e) => e.taskId !== taskId),
+    summary: { ...result.summary, total: result.summary.total - 1 },
+  }
+}
+
+/** A task put on the list, at `place` or at the end. */
+export function withTask(
+  result: TodayListResult,
+  row: TaskRowDTO,
+  { place, from = null }: { place?: number; from?: string | null } = {},
+): TodayListResult {
+  if (result.rows.some((r) => r._id === row._id)) return result
+  return {
+    ...result,
+    rows: [...result.rows, row],
+    today: result.today.toSpliced(place ?? result.today.length, 0, { taskId: row._id, from }),
+    summary: { ...result.summary, total: result.summary.total + 1 },
+  }
+}
+
+/** The named tasks first, in that order; the rest keep theirs. */
+export function withOrder(result: TodayListResult, taskIds: readonly Id<"tasks">[]): TodayListResult {
+  const rank = new Map(taskIds.map((id, i) => [id, i]))
+  const today = [...result.today].sort((a, b) => (rank.get(a.taskId) ?? Infinity) - (rank.get(b.taskId) ?? Infinity) || 0)
+  return { ...result, today }
+}
+
+/** The row of a task that was just written, until the server's own arrives. */
+export function draftRow(
+  title: string,
+  { me, statusId, now }: { me: Id<"users">; statusId: Id<"statuses">; now: number },
+): TaskRowDTO {
+  return {
+    _id: `${DRAFT_PREFIX}${now}` as Id<"tasks">,
+    identifier: null,
+    title,
+    statusId,
+    statusCategory: "unstarted",
+    priority: PRIORITY.none,
+    projectId: null,
+    clientId: null,
+    workCategoryId: null,
+    billable: false,
+    assigneeIds: [me],
+    labelIds: [],
+    parentTaskId: null,
+    sortKey: null,
+    startDate: null,
+    dueDate: null,
+    estimateMinutes: null,
+    trackedMinutes: 0,
+    commentCount: 0,
+    lastCommentAt: null,
+    subtaskCount: 0,
+    subtaskDoneCount: 0,
+    hasDescription: false,
+    lastActivityAt: now,
+    lastActivity: null,
+    completedAt: null,
+    archivedAt: null,
+    createdAt: now,
+    createdBy: me,
+    updatedAt: now,
+  }
 }

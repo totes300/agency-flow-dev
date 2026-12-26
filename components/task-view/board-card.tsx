@@ -212,7 +212,7 @@ export const BoardCard = memo(function BoardCard({
         taskId={taskId}
         time={showTime ? (
           <span className="-ml-1 flex items-center" onClick={(e) => e.stopPropagation()}>
-            <InlineTimeCell taskId={taskId} totalMinutes={task.trackedMinutes} isDone={row.isClosed} isBillable={task.billable} variant="list" />
+            <InlineTimeCell taskId={taskId} totalMinutes={task.trackedMinutes} isDone={row.isClosed} hasProject={task.projectId !== null} isBillable={task.billable} variant="list" />
           </span>
         ) : null}
         comments={showComments ? (

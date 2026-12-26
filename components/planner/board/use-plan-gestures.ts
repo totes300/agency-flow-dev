@@ -3,12 +3,13 @@
 import { useMemo, useRef } from "react"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { VisibleTimeOff } from "@/convex/lib/timeOffVisibility"
-import type { PlanOp } from "@/convex/planner"
+import type { PlanOp, PlanSaved } from "@/convex/planner"
 import type { PlanActionOptions, PlanActions } from "@/components/planner/contract"
+import { firstName } from "@/lib/format"
 import { useLatest } from "@/lib/hooks/use-latest"
 import type { NewPlannedTask } from "@/lib/hooks/use-plan-actions"
 import type { DateSpan, TaskPanelItem } from "@/lib/planner"
-import { formatWeekdaySpan, timeOffLabel, timeOffMessage } from "@/lib/planner-side"
+import { formatWeekdaySpan, plannedMessage, timeOffLabel, timeOffMessage } from "@/lib/planner-side"
 import type { TimeAxis } from "./axis"
 import { draggedTimeOff, dragOps, nudgeOps, splitOps, stretchOps, type Drag } from "./gestures"
 import { applyOps, findPiece, ownPieces, type OwnedPiece, type PieceId, type PlanRows } from "./plan"
@@ -24,6 +25,8 @@ export function usePlanGestures(input: {
   timeOff: readonly VisibleTimeOff[]
   tasks: readonly TaskPanelItem[] | undefined
   axis: TimeAxis
+  todayYmd: string
+  viewerId: Id<"users"> | null
   actions: PlanActions & { planNewTask: (task: NewPlannedTask) => Promise<PieceId | null> }
   onSelect: (id: PieceId) => void
   /** A piece whose hours nobody knows yet: ask. */
@@ -34,11 +37,22 @@ export function usePlanGestures(input: {
   const runRef = useRef({ key: "", at: 0, count: 0 })
 
   return useMemo(() => {
+    /** Who a change put on a task, and for which days; null when everybody was on it. */
+    const assignedMessage = (on: DateSpan, { assigned }: PlanSaved): string | null => {
+      const { rows, viewerId, todayYmd } = latest.current
+      const userId = assigned[0]?.userId
+      if (!userId) return null
+      const name = rows.find(({ user }) => user._id === userId)?.user.name
+      return plannedMessage(on, { assignedTo: userId === viewerId ? "you" : firstName(name ?? "someone"), todayYmd })
+    }
+
     /** Adds one piece, and asks for its hours when the task has no estimate to take them from. */
-    const plan = async (ops: PlanOp[], taskId: Id<"tasks">, userId: Id<"users">) => {
-      const { tasks, actions, onAskHours } = latest.current
+    const plan = async (ops: PlanOp[], taskId: Id<"tasks">, userId: Id<"users">, on: DateSpan) => {
+      const { tasks, actions, onAskHours, todayYmd } = latest.current
       const hasEstimate = tasks?.find((task) => task._id === taskId)?.estimateMinutes != null
-      const added = await actions.applyPieces(ops)
+      const added = await actions.applyPieces(ops, {
+        message: (saved) => assignedMessage(on, saved) ?? plannedMessage(on, { assignedTo: null, todayYmd }),
+      })
       const id = added?.at(-1)
       if (id && !hasEstimate) onAskHours(id, userId)
     }
@@ -99,14 +113,21 @@ export function usePlanGestures(input: {
         const ops = dragOps(drag, { axis, timeOff })
         if (ops.length === 0) return
         if (held.kind === "task" && aim.userId) {
-          void plan(ops, held.taskId, aim.userId)
+          void plan(ops, held.taskId, aim.userId, { startDate: aim.day, endDate: aim.day })
         } else {
-          const message = held.kind === "move" && aim.overPanel ? `${quoted(held.piece)} is back in the list` : undefined
-          void actions.applyPieces(ops, { message })
+          if (held.kind !== "move") return void actions.applyPieces(ops)
+          if (aim.overPanel) return void actions.applyPieces(ops, { message: `${quoted(held.piece)} is back in the list` })
+          // Handed over to somebody who was not on the task: say so. Other moves are quiet.
+          const moved = ops.find((op) => op.op === "change" && op.id === held.piece._id) as Partial<DateSpan> | undefined
+          const on = {
+            startDate: moved?.startDate ?? held.piece.startDate,
+            endDate: moved?.endDate ?? held.piece.endDate,
+          }
+          void actions.applyPieces(ops, { message: (saved) => assignedMessage(on, saved) ?? undefined })
         }
       },
       planTask: (taskId: Id<"tasks">, on: DateSpan & { userId: Id<"users"> }) =>
-        void plan([{ op: "add", taskId, userId: on.userId, startDate: on.startDate, endDate: on.endDate }], taskId, on.userId),
+        void plan([{ op: "add", taskId, userId: on.userId, startDate: on.startDate, endDate: on.endDate }], taskId, on.userId, on),
       planNewTask: async (task: NewPlannedTask) => {
         const id = await latest.current.actions.planNewTask(task)
         if (id) latest.current.onAskHours(id, task.userId)

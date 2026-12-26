@@ -158,7 +158,7 @@ export function TaskDetailDrawer({
     enabled: isOpen && !!task && !finished,
     // Docked, the list's own keyboard covers these keys.
     onStep: docked && listHasKeys ? undefined : route.step,
-    onToday: docked && listHasKeys ? undefined : () => controller.sun.press(),
+    onToday: docked && listHasKeys ? undefined : () => controller.onToday.press(),
     onTimer: docked && listHasKeys ? undefined : controller.toggleTimer,
     onDone: markDone,
     onComment: () => bodyRef.current?.focusComment(),
@@ -272,7 +272,7 @@ export function TaskDetailDrawer({
                           memberById={controller.memberById}
                           isAdmin={isAdmin}
                           layout="inline"
-                          sun={controller.sun}
+                          onToday={controller.onToday}
                           openMenu={controller.openMenu}
                           expanded={expanded}
                           onExpandedChange={setExpanded}
@@ -302,7 +302,7 @@ export function TaskDetailDrawer({
                     memberById={controller.memberById}
                     isAdmin={isAdmin}
                     layout="stack"
-                    sun={controller.sun}
+                    onToday={controller.onToday}
                     openMenu={controller.openMenu}
                   />
                 </div>

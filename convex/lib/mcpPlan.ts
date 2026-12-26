@@ -24,7 +24,7 @@ import { addDaysToDateString, segmentCoversDate } from "./todayPlan";
 import { agentTaskCheck } from "../tasks/access";
 import { toAgentTaskRows } from "../tasks/lookup";
 import { isClosedCategory } from "../tasks/model";
-import { loadView } from "../tasks/read";
+import { loadTeamToday, loadView } from "../tasks/read";
 import { PLAN_BARS_MAX, PLAN_RANGE_DAYS_MAX, PLAN_TASK_ROWS_MAX, type PlanOrder, type PlanTasks } from "../../lib/mcp/limits";
 
 /**
@@ -37,6 +37,8 @@ import { PLAN_BARS_MAX, PLAN_RANGE_DAYS_MAX, PLAN_TASK_ROWS_MAX, type PlanOrder,
  *   Bars of archived tasks and of people without a row count for nobody, as
  *   on the board. An agent is never a row.
  * - The bars and the time off entries, with their refs.
+ * - What is on a person's Today without a bar that covers today: named, and
+ *   without hours, as under today on the board.
  * - The tasks still to plan (or all open ones): the caller's readable
  *   top-level tasks. Due within a week or overdue comes first, by due date;
  *   the rest by `order`.
@@ -46,8 +48,8 @@ import { PLAN_BARS_MAX, PLAN_RANGE_DAYS_MAX, PLAN_TASK_ROWS_MAX, type PlanOrder,
  * narrowed: with a filter the filtered hours stand next to the full ones.
  *
  * Read budget (Convex: 4,096 index ranges, 32,000 documents per call): the
- * people twice, one range each for bars and time off, one read per task with
- * a bar in the range, the open tasks (at most 1,000) with one range each for
+ * people twice, one range each for bars, time off and Today, one read per
+ * task with a bar in the range or on Today, the open tasks (at most 1,000) with one range each for
  * their bars, and the names of what is shown.
  */
 
@@ -140,6 +142,17 @@ export async function readPlan(ctx: QueryCtx, auth: McpAuthContext, args: PlanAr
     const task = taskOf.get(piece.taskId);
     return !narrowed || (task ? matches(task) : false);
   });
+  const isTodayShown = range.startDate <= clock.today && clock.today <= range.endDate;
+  const onToday = isTodayShown ? (await loadTeamToday(ctx, orgId, clock.today)).filter((piece) => shownIds.has(piece.userId)) : [];
+  for (const { taskId } of onToday) {
+    if (!taskOf.has(taskId)) taskOf.set(taskId, (await mayOpen(taskId)) ? await ctx.db.get(taskId) : null);
+  }
+  /** On the person's Today without a bar that covers it. */
+  const withoutBar = (userId: Id<"users">) => {
+    const barred = new Set(pieces.filter((p) => p.userId === userId && segmentCoversDate(p, clock.today)).map((p) => p.taskId));
+    const taskIds = new Set(onToday.filter((p) => p.userId === userId && !barred.has(p.taskId)).map((p) => p.taskId));
+    return [...taskIds].map((id) => taskOf.get(id) ?? null).filter((task) => !narrowed || (task !== null && matches(task)));
+  };
   // A long list is cut fairly, never one person's whole plan.
   const perPerson = listed.length > PLAN_BARS_MAX ? Math.max(1, Math.floor(PLAN_BARS_MAX / people.length)) : PLAN_BARS_MAX;
   const barsOf = new Map(
@@ -231,6 +244,8 @@ export async function readPlan(ctx: QueryCtx, auth: McpAuthContext, args: PlanAr
         };
       }),
       moreBars: Math.max(0, bars.length - perPerson),
+      /** What else is on their Today; null when a coworker agent cannot open the task. */
+      today: withoutBar(person._id).map((task) => task && { identifier: task.identifier ?? task._id, title: task.title }),
     });
   }
 

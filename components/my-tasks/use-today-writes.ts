@@ -23,6 +23,8 @@ import type { RefIndex, TaskRowDTO } from "@/components/task-view/row-model"
 import { UNDO_MS, plural } from "@/components/task-view/use-set-status"
 import { toastError } from "@/lib/toast-helpers"
 
+type TakenOff = FunctionReturnType<typeof api.tasks.today.takeOffToday>["taken"]
+
 const editToday = (edit: (result: TodayListResult) => TodayListResult) => ({
   optimisticUpdate: (store: OptimisticLocalStore) => {
     for (const { args, value } of store.getAllQueries(api.tasks.today.listToday)) {
@@ -46,15 +48,12 @@ export function useTodayWrites({
   const convex = useConvex()
 
   return useMemo(() => {
-    const undoNotToday = async (
-      row: TaskRowDTO,
-      taken: FunctionReturnType<typeof api.tasks.today.notToday>["taken"],
-      at: { place: number } & Pick<TodayEntry, "from" | "by">,
-    ) => {
+    const { me } = index.refs
+    const undoTakeOff = async (row: TaskRowDTO, taken: TakenOff, at: { place: number } & Pick<TodayEntry, "by">) => {
       try {
         const { restored } = await convex.mutation(
-          api.tasks.today.undoNotToday,
-          { taskId: row._id, taken },
+          api.tasks.today.undoTakeOffToday,
+          { userId: me, taken },
           editToday((r) => withTask(r, row, at)),
         )
         if (restored === 0) toast.info("Nothing to put back", { description: "The task's plan has changed since." })
@@ -93,27 +92,29 @@ export function useTodayWrites({
         }
       },
 
-      async notToday(row: TaskRowDTO, at: { place: number } & Pick<TodayEntry, "from" | "by">, onUndo: () => void) {
+      async takeOff(row: TaskRowDTO, at: { place: number } & Pick<TodayEntry, "by">, onUndo: () => void) {
         try {
           const { taken, laterDaysStay } = await convex.mutation(
-            api.tasks.today.notToday,
-            { taskId: row._id, today },
+            api.tasks.today.takeOffToday,
+            { taskIds: [row._id], userId: me, today },
             editToday((r) => withoutTask(r, row._id)),
           )
           if (taken.length === 0) return
-          toast("Not today. It stays in Assigned.", {
-            description: laterDaysStay ? "The days planned after today stay too." : undefined,
+          toast("Off your Today", {
+            description: laterDaysStay
+              ? "It comes back on the next day it is planned for."
+              : "It stays in Assigned.",
             duration: UNDO_MS,
             action: {
               label: "Undo",
               onClick: () => {
                 onUndo()
-                void undoNotToday(row, taken, at)
+                void undoTakeOff(row, taken, at)
               },
             },
           })
         } catch (err) {
-          toastError(err, "Failed to take the task off today")
+          toastError(err, "Failed to take the task off Today")
         }
       },
 
@@ -144,14 +145,14 @@ export function useTodayWrites({
 
       async add(row: TaskRowDTO) {
         try {
-          const { added } = await convex.mutation(
-            api.tasks.today.addToMyToday,
-            { taskIds: [row._id], today },
+          const { skipped } = await convex.mutation(
+            api.tasks.today.putOnToday,
+            { taskIds: [row._id], userId: me, today },
             editToday((r) => withTask(r, row)),
           )
-          if (added === 0) toast.info("This task can't be planned for today")
+          if (skipped > 0) toast.info("This task can't be on Today")
         } catch (err) {
-          toastError(err, "Failed to add to today")
+          toastError(err, "Failed to put on Today")
         }
       },
     }

@@ -25,6 +25,11 @@ function underCap<T>(rows: T[], what: string): T[] {
   return rows;
 }
 
+/** What is planned, without the marks of Today: those are nobody's plan and never have hours (todayPlan.ts). */
+export function withoutMarks<T extends { mark?: true }>(pieces: readonly T[]): T[] {
+  return pieces.filter((piece) => !piece.mark);
+}
+
 /** Everybody's pieces that overlap the span. */
 export async function loadPieces(ctx: Ctx, orgId: string, span: DaySpan): Promise<Doc<"planSegments">[]> {
   const rows = await ctx.db
@@ -33,15 +38,17 @@ export async function loadPieces(ctx: Ctx, orgId: string, span: DaySpan): Promis
       q.eq("orgId", orgId).gte("startDate", earliestStart(span.startDate)).lte("startDate", span.endDate),
     )
     .take(PLAN_READ_CAP + 1);
-  return underCap(rows, "planned pieces").filter((piece) => piece.endDate >= span.startDate);
+  return withoutMarks(underCap(rows, "planned pieces")).filter((piece) => piece.endDate >= span.startDate);
 }
 
 /** All pieces of one task, whenever and whoever they are for. */
 export async function loadTaskPieces(ctx: Ctx, orgId: string, taskId: Id<"tasks">): Promise<Doc<"planSegments">[]> {
-  return await ctx.db
-    .query("planSegments")
-    .withIndex("by_orgId_taskId", (q) => q.eq("orgId", orgId).eq("taskId", taskId))
-    .collect();
+  return withoutMarks(
+    await ctx.db
+      .query("planSegments")
+      .withIndex("by_orgId_taskId", (q) => q.eq("orgId", orgId).eq("taskId", taskId))
+      .collect(),
+  );
 }
 
 /** Everybody's time off and the public holidays that end on or after `from` and, with `to`, start by then. */
@@ -120,5 +127,5 @@ export async function loadPiecesOf(
         .lte("startDate", span.endDate),
     )
     .take(PLAN_READ_CAP);
-  return rows.filter((piece) => piece.endDate >= span.startDate);
+  return withoutMarks(rows).filter((piece) => piece.endDate >= span.startDate);
 }

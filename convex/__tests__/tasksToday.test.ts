@@ -1,25 +1,22 @@
 // @vitest-environment edge-runtime
 //
-// Tasks refactor slice 5 (docs/prd-tasks-refactor.md §5.6, D9, §11.3, §11.4):
-// convex/tasks/today.ts — the sun and the My Tasks Today tab.
-//   targeting   one named person: a member themselves, an admin any assignee; no assignee → NO_ASSIGNEE
-//   idempotency per (user, task, day); bulk counts `added · skipped (no assignee)`
-//   moved along  earlier plan, open, nothing planned today, 14-day window: on the list with `from`
-//   done today  completedAt today in the `completed` category (not updatedAt, not canceled)
-//   order       reorderToday writes todaySortKey; listToday follows it
-//   access      member vs admin, other org, unreadable tasks; no notification for admin plans
+// Today (docs/prd-today.md), convex/tasks/today.ts: a person's list, on which a
+// task stays until it is done or taken off.
+//   putting on   one named person: a member themselves, an admin anybody; it assigns, never plans hours
+//   taking off   planned days stay; a later planned day brings it back; undo is exact, once
+//   the list     no time limit; the person's order; who it is from, on its first day
+//   done today   completedAt today in the `completed` category (not updatedAt, not canceled)
+//   access       member vs admin, other org, unreadable tasks
 
 import { describe, it, expect } from "vitest";
 import { convexTest } from "convex-test";
-import { ConvexError } from "convex/values";
 import schema from "../schema";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { DEFAULT_STATUS_SEED } from "../tasks/model";
 import { getDateInTimezone } from "../lib/timer";
 import { addDaysToDateString } from "../lib/todayPlan";
-import { NO_ASSIGNEE_CODE, dayWindowMs } from "../tasks/today";
-import { planTargets } from "../tasks/todayWrites";
+import { dayWindowMs } from "../tasks/today";
 
 const modules = (
   import.meta as ImportMeta & {
@@ -30,7 +27,8 @@ const modules = (
 const ORG = "org_today5";
 const OTHER = "org_today5_other";
 const TODAY = getDateInTimezone(Date.now(), "UTC");
-const YESTERDAY = addDaysToDateString(TODAY, -1);
+const day = (offset: number) => addDaysToDateString(TODAY, offset);
+const YESTERDAY = day(-1);
 
 const createT = () => convexTest(schema, modules);
 type T = ReturnType<typeof createT>;
@@ -122,24 +120,17 @@ async function insertSegment(t: T, taskId: Id<"tasks">, userId: Id<"users">, sta
   });
 }
 
-async function expectCode(promise: Promise<unknown>, code: string) {
-  const err = await promise.then(() => null, (e: unknown) => e);
-  expect(err).toBeInstanceOf(ConvexError);
-  expect((err as ConvexError<{ code: string }>).data.code).toBe(code);
-}
+const put = (t: T, who: Caller, userId: Id<"users">, ...taskIds: Id<"tasks">[]) =>
+  as(t, who).mutation(api.tasks.today.putOnToday, { taskIds, userId, today: TODAY });
+const takeOff = (t: T, who: Caller, userId: Id<"users">, ...taskIds: Id<"tasks">[]) =>
+  as(t, who).mutation(api.tasks.today.takeOffToday, { taskIds, userId, today: TODAY });
+const listOf = async (t: T, who: Caller, today = TODAY) => (await as(t, who).query(api.tasks.today.listToday, { today })).today;
+const idsOf = async (t: T, who: Caller, today = TODAY) => (await listOf(t, who, today)).map((e) => e.taskId);
+const assigneesOf = (t: T, id: Id<"tasks">) => t.run(async (ctx) => (await ctx.db.get(id))!.assigneeIds);
 
 // ─── Pure plan math ─────────────────────────────────────────────────────────
 
-describe("planTargets / dayWindowMs (pure)", () => {
-  it("targets: member → self, admin → every assignee, none without assignees", () => {
-    const me = "me" as Id<"users">;
-    const x = "x" as Id<"users">;
-    expect(planTargets({ userId: me, isAdmin: false }, [me, x])).toEqual([me]);
-    expect(planTargets({ userId: me, isAdmin: true }, [x])).toEqual([x]);
-    expect(planTargets({ userId: me, isAdmin: true }, [])).toEqual([]);
-    expect(planTargets({ userId: me, isAdmin: false }, [])).toEqual([]);
-  });
-
+describe("dayWindowMs", () => {
   it("the day window covers every timezone's version of today", () => {
     const w = dayWindowMs(TODAY);
     for (const tz of ["Pacific/Kiritimati", "Pacific/Pago_Pago", "Europe/Budapest", "UTC"]) {
@@ -154,267 +145,282 @@ describe("planTargets / dayWindowMs (pure)", () => {
   });
 });
 
-// ─── addToToday targeting (D9) ──────────────────────────────────────────────
+// ─── Putting on ─────────────────────────────────────────────────────────────
 
-const sun = (t: T, who: Caller, taskId: Id<"tasks">, userId: Id<"users">) =>
-  as(t, who).mutation(api.tasks.today.addToToday, { taskId, userId, today: TODAY });
-
-describe("addToToday — one person's day (D9)", () => {
-  it("a member plans their own day, never a teammate's", async () => {
+describe("putOnToday", () => {
+  it("puts it on one person's Today, nobody else's; a member can only name themselves", async () => {
     const t = createT();
     const f = await setup(t);
-    const { added } = await sun(t, "alice", f.shared, f.alice);
-    expect(added).toMatchObject({ userId: f.alice, startDate: TODAY, endDate: TODAY });
-    await expect(sun(t, "alice", f.shared, f.bob)).rejects.toThrow("You can only manage your own plan");
-    expect(await segments(t, f.shared)).toEqual([{ userId: f.alice, startDate: TODAY, endDate: TODAY }]);
+    expect(await put(t, "alice", f.alice, f.shared)).toMatchObject({ assigned: [], already: 0, skipped: 0 });
+    await expect(put(t, "alice", f.bob, f.shared)).rejects.toThrow("You can only manage your own plan");
+    expect(await idsOf(t, "alice")).toEqual([f.shared]);
+    expect(await idsOf(t, "bob")).toEqual([]);
   });
 
-  it("an admin plans the one assignee they name, nobody else", async () => {
+  it("hands work out in one step: an admin names anybody, and they are assigned beside whoever is on it", async () => {
     const t = createT();
     const f = await setup(t);
-    await sun(t, "admin", f.shared, f.bob);
-    expect((await segments(t, f.shared)).map((s) => s.userId)).toEqual([f.bob]);
-    await expect(sun(t, "admin", f.bobTask, f.alice)).rejects.toThrow("Assign the task to them first");
-    await expect(sun(t, "admin", f.bobTask, f.admin)).rejects.toThrow("Assign the task to them first");
+    const r = await put(t, "admin", f.bob, f.orphan, f.aliceTask, f.shared);
+    expect(r).toMatchObject({ assigned: [f.orphan, f.aliceTask], already: 0, skipped: 0 });
+    expect(r.marks).toHaveLength(3);
+    expect(await idsOf(t, "bob")).toEqual([f.orphan, f.aliceTask, f.shared]);
+    expect(await assigneesOf(t, f.aliceTask)).toEqual([f.alice, f.bob]);
+
+    const undo = () =>
+      as(t, "admin").mutation(api.tasks.today.undoPutOnToday, { userId: f.bob, marks: r.marks, assigned: r.assigned });
+    await undo();
+    expect(await idsOf(t, "bob")).toEqual([]);
+    expect(await assigneesOf(t, f.aliceTask)).toEqual([f.alice]);
+    expect(await assigneesOf(t, f.orphan)).toEqual([]);
+    expect(await assigneesOf(t, f.shared)).toEqual([f.alice, f.bob]);
+    await undo();
+    expect(await assigneesOf(t, f.shared)).toEqual([f.alice, f.bob]);
   });
 
-  it("is idempotent per (user, task, day)", async () => {
+  it("never plans: no hours, no bar in the Planner, the task is still to plan", async () => {
     const t = createT();
     const f = await setup(t);
-    await sun(t, "alice", f.shared, f.alice);
-    expect(await sun(t, "admin", f.shared, f.alice)).toEqual({ added: null });
-    expect(await segments(t, f.shared)).toHaveLength(1);
+    await as(t, "admin").mutation(api.tasks.update, { id: f.aliceTask, estimate: 600 });
+    await put(t, "admin", f.alice, f.aliceTask);
+    const admin = as(t, "admin");
+    const grid = await admin.query(api.planner.weekGrid, { startDate: TODAY, endDate: TODAY });
+    expect(grid.rows.flatMap((row) => row.segments)).toEqual([]);
+    expect(await admin.query(api.planner.planStats, {})).toEqual([]);
+    expect(await admin.query(api.planner.taskSegments, { taskId: f.aliceTask })).toMatchObject({ segments: [], plannedMinutes: 0 });
+    expect(await admin.query(api.planner.onToday, { today: TODAY })).toEqual([
+      { userId: f.alice, taskId: f.aliceTask, title: "Alice's", categoryId: null },
+    ]);
   });
 
-  it("a multi-day Planner bar covering today counts as planned", async () => {
+  it("is on once, also when the Planner put it there", async () => {
     const t = createT();
     const f = await setup(t);
-    await insertSegment(t, f.aliceTask, f.alice, YESTERDAY, addDaysToDateString(TODAY, 1));
-    expect(await sun(t, "alice", f.aliceTask, f.alice)).toEqual({ added: null });
+    await insertSegment(t, f.aliceTask, f.alice, YESTERDAY, day(1));
+    expect(await put(t, "alice", f.alice, f.aliceTask, f.shared)).toMatchObject({ already: 1 });
+    expect(await put(t, "admin", f.alice, f.aliceTask, f.shared)).toMatchObject({ marks: [], already: 2 });
   });
 
-  it("undo takes back only what was added: a task that had moved along is where it was", async () => {
+  it("a sub-task is on Today on its own", async () => {
     const t = createT();
     const f = await setup(t);
-    await insertSegment(t, f.shared, f.bob, YESTERDAY, YESTERDAY);
-    const { added } = await sun(t, "admin", f.shared, f.bob);
-    const undo = (who: Caller) => as(t, who).mutation(api.tasks.today.undoAddToToday, { added: [added!] });
-    await expect(undo("alice")).rejects.toThrow("You can only manage your own plan");
-    expect(await undo("other")).toEqual({ removed: 0 });
-    expect(await undo("admin")).toEqual({ removed: 1 });
-    expect(await segments(t, f.shared)).toEqual([{ userId: f.bob, startDate: YESTERDAY, endDate: YESTERDAY }]);
-    expect(await undo("admin")).toEqual({ removed: 0 });
+    await put(t, "alice", f.alice, f.sub);
+    expect(await idsOf(t, "alice")).toEqual([f.sub]);
   });
 
-  it("undo leaves a piece somebody has changed since", async () => {
-    const t = createT();
-    const f = await setup(t);
-    const { added } = await sun(t, "admin", f.shared, f.bob);
-    await t.run(async (ctx) => ctx.db.patch(added!.id, { endDate: addDaysToDateString(TODAY, 2) }));
-    expect(await as(t, "admin").mutation(api.tasks.today.undoAddToToday, { added: [added!] })).toEqual({ removed: 0 });
-    expect(await segments(t, f.shared)).toHaveLength(1);
-  });
-
-  it("rejects a task without assignees with the typed NO_ASSIGNEE error", async () => {
-    const t = createT();
-    const f = await setup(t);
-    await expectCode(as(t, "admin").mutation(api.tasks.today.addToToday, { taskId: f.orphan, userId: f.alice, today: TODAY }), NO_ASSIGNEE_CODE);
-    expect(await segments(t, f.orphan)).toEqual([]);
-  });
-
-  it("a sub-task is planned on its own; its parent's plan is untouched", async () => {
-    const t = createT();
-    const f = await setup(t);
-    const r = await as(t, "alice").mutation(api.tasks.today.addToToday, { taskId: f.sub, userId: f.alice, today: TODAY });
-    expect(r.added?.userId).toBe(f.alice);
-    expect(await segments(t, f.sub)).toEqual([{ userId: f.alice, startDate: TODAY, endDate: TODAY }]);
-    expect(await segments(t, f.aliceTask)).toEqual([]);
-  });
-
-  it("rejects archived and closed tasks, sub-tasks included", async () => {
+  it("skips closed and archived tasks and those the caller cannot open", async () => {
     const t = createT();
     const f = await setup(t);
     await as(t, "admin").mutation(api.tasks.update, { id: f.sub, statusId: f.status["Done"] });
-    await expect(as(t, "alice").mutation(api.tasks.today.addToToday, { taskId: f.sub, userId: f.alice, today: TODAY })).rejects.toThrow(
-      "Closed tasks cannot be planned",
-    );
-    await as(t, "admin").mutation(api.tasks.update, { id: f.bobTask, statusId: f.status["Done"] });
-    await expect(as(t, "bob").mutation(api.tasks.today.addToToday, { taskId: f.bobTask, userId: f.bob, today: TODAY })).rejects.toThrow(
-      "Closed tasks cannot be planned",
-    );
     await as(t, "admin").mutation(api.tasks.archive, { id: f.shared });
-    await expect(as(t, "alice").mutation(api.tasks.today.addToToday, { taskId: f.shared, userId: f.alice, today: TODAY })).rejects.toThrow(
-      "Archived tasks cannot be planned",
-    );
+    expect(await put(t, "alice", f.alice, f.sub, f.shared, f.bobTask, f.foreign)).toEqual({ marks: [], assigned: [], already: 0, skipped: 4 });
+    expect(await assigneesOf(t, f.bobTask)).toEqual([f.bob]);
+    expect(await put(t, "other", f.alice, f.aliceTask)).toMatchObject({ marks: [], skipped: 1 });
   });
 
-  it("access: a member cannot plan a task they cannot read; another org cannot either", async () => {
+  it("refuses somebody of another organization, an agent, and a date far from today", async () => {
     const t = createT();
     const f = await setup(t);
-    await expect(as(t, "alice").mutation(api.tasks.today.addToToday, { taskId: f.bobTask, userId: f.alice, today: TODAY })).rejects.toThrow(
-      "Task not found",
-    );
-    await expect(as(t, "other").mutation(api.tasks.today.addToToday, { taskId: f.shared, userId: f.alice, today: TODAY })).rejects.toThrow(
-      "Task not found",
-    );
-    await expect(as(t, "alice").mutation(api.tasks.today.addToToday, { taskId: f.foreign, userId: f.alice, today: TODAY })).rejects.toThrow(
-      "Task not found",
-    );
-  });
-
-  it("rejects a date far from the org's today", async () => {
-    const t = createT();
-    const f = await setup(t);
+    const { stranger, robot } = await t.run(async (ctx) => {
+      const at = { createdAt: 1, updatedAt: 1 };
+      const robot = await ctx.db.insert("users", { name: "Robot", externalId: "clerk_robot", isAgent: true, ...at });
+      await ctx.db.insert("orgMembers", { orgId: ORG, clerkUserId: "clerk_robot", userId: robot, role: "member", joinedAt: 1 });
+      const stranger = (await ctx.db.query("users").collect()).find((u) => u.externalId === "clerk_other")!._id;
+      return { stranger, robot };
+    });
+    await expect(put(t, "admin", stranger, f.shared)).rejects.toThrow("not a member");
+    await expect(put(t, "admin", robot, f.shared)).rejects.toThrow("is an agent");
     await expect(
-      as(t, "alice").mutation(api.tasks.today.addToToday, { taskId: f.aliceTask, userId: f.alice, today: addDaysToDateString(TODAY, 5) }),
+      as(t, "alice").mutation(api.tasks.today.putOnToday, { taskIds: [f.aliceTask], userId: f.alice, today: day(5) }),
     ).rejects.toThrow("Invalid date");
+    expect(await assigneesOf(t, f.shared)).toEqual([f.alice, f.bob]);
   });
 
-  it("an admin planning someone's day sends no notification and logs no activity (§11.4)", async () => {
+  it("the mark itself notifies nobody; being assigned does, as always", async () => {
     const t = createT();
     const f = await setup(t);
-    const count = () =>
-      t.run(async (ctx) => ({
-        notifications: (await ctx.db.query("notifications").collect()).length,
-        activity: (await ctx.db.query("activityLog").collect()).length,
-      }));
-    const before = await count();
-    await as(t, "admin").mutation(api.tasks.today.addToToday, { taskId: f.bobTask, userId: f.bob, today: TODAY });
-    await as(t, "admin").mutation(api.tasks.today.notToday, { taskId: f.bobTask, userId: f.bob, today: TODAY });
-    expect(await count()).toEqual(before);
+    const notified = () => t.run(async (ctx) => (await ctx.db.query("notifications").collect()).length);
+    const before = await notified();
+    await put(t, "admin", f.bob, f.bobTask);
+    await takeOff(t, "admin", f.bob, f.bobTask);
+    expect(await notified()).toBe(before);
+    await put(t, "admin", f.bob, f.aliceTask);
+    expect(await notified()).toBe(before + 1);
+  });
+
+  it("the undo is the person's own or an admin's, and takes nobody else's mark", async () => {
+    const t = createT();
+    const f = await setup(t);
+    const { marks } = await put(t, "admin", f.bob, f.shared);
+    const undo = (who: Caller, userId: Id<"users">) =>
+      as(t, who).mutation(api.tasks.today.undoPutOnToday, { userId, marks, assigned: [] });
+    await expect(undo("alice", f.bob)).rejects.toThrow("You can only manage your own plan");
+    await expect(undo("alice", f.alice)).rejects.toThrow("You can only manage your own plan");
+    await undo("other", f.bob);
+    expect(await idsOf(t, "bob")).toEqual([f.shared]);
   });
 });
 
-describe("bulkAddToToday", () => {
-  const bulk = (t: T, who: Caller, taskIds: Id<"tasks">[]) =>
-    as(t, who).mutation(api.tasks.today.bulkAddToToday, { taskIds, today: TODAY });
-  const daysOff = (t: T, userId: Id<"users"> | undefined, createdBy: Id<"users">) =>
-    t.run(async (ctx) => {
-      await ctx.db.insert("timeOff", {
-        orgId: ORG, userId, kind: userId ? "vacation" : "holiday", startDate: YESTERDAY, endDate: TODAY,
-        createdAt: 1, updatedAt: 1, createdBy,
-      });
-    });
-
-  it("adds for every assignee and reports tasks · already planned · skipped (no assignee) · skipped; one undo takes all of it back", async () => {
+describe("peopleToday", () => {
+  it("everybody of the organization with their open tasks and who is off; only for admins", async () => {
     const t = createT();
     const f = await setup(t);
-    await sun(t, "admin", f.bobTask, f.bob);
-    const r = await bulk(t, "admin", [f.shared, f.aliceTask, f.bobTask, f.orphan, f.sub, f.foreign]);
-    // The sub-task is added, the foreign task skipped.
-    expect(r).toMatchObject({ tasks: 3, alreadyPlanned: 1, skippedNoAssignee: 1, skipped: 1, off: [] });
-    expect(r.added.map((p) => p.userId).sort()).toEqual([f.alice, f.alice, f.alice, f.bob].sort());
-    expect(await as(t, "admin").mutation(api.tasks.today.undoAddToToday, { added: r.added })).toEqual({ removed: 4 });
-    expect(await segments(t, f.shared)).toEqual([]);
-    expect(await segments(t, f.bobTask)).toHaveLength(1);
-  });
-
-  it("a member's bulk plans only their own day and skips tasks they cannot read", async () => {
-    const t = createT();
-    const f = await setup(t);
-    const r = await bulk(t, "alice", [f.shared, f.aliceTask, f.bobTask]);
-    expect(r).toMatchObject({ tasks: 2, alreadyPlanned: 0, skippedNoAssignee: 0, skipped: 1 });
-    expect((await segments(t, f.shared)).map((s) => s.userId)).toEqual([f.alice]);
-  });
-
-  it("leaves out others who are off today and names them; the caller's own day off is their business", async () => {
-    const t = createT();
-    const f = await setup(t);
-    await daysOff(t, f.bob, f.admin);
-    const r = await bulk(t, "admin", [f.shared, f.bobTask]);
-    expect(r).toMatchObject({ tasks: 1, alreadyPlanned: 0, off: [f.bob] });
-    expect((await segments(t, f.shared)).map((s) => s.userId)).toEqual([f.alice]);
-    expect(await segments(t, f.bobTask)).toEqual([]);
-    expect(await bulk(t, "bob", [f.bobTask])).toMatchObject({ tasks: 1, off: [] });
-  });
-
-  it("assigneesToday: an admin sees each person's hours of today and who is off, a member nothing", async () => {
-    const t = createT();
-    const f = await setup(t);
-    await daysOff(t, f.bob, f.admin);
     await t.run(async (ctx) => {
-      await ctx.db.insert("planSegments", {
-        orgId: ORG, taskId: f.aliceTask, userId: f.alice, startDate: TODAY, endDate: TODAY, minutes: 150,
-        createdAt: 1, updatedAt: 1, createdBy: f.alice,
+      await ctx.db.insert("timeOff", {
+        orgId: ORG, userId: f.bob, kind: "vacation", startDate: YESTERDAY, endDate: TODAY, createdAt: 1, updatedAt: 1, createdBy: f.admin,
       });
     });
-    const ask = (who: Caller) => as(t, who).query(api.tasks.today.assigneesToday, { taskId: f.shared, today: TODAY });
+    await put(t, "admin", f.alice, f.shared, f.aliceTask, f.sub);
+    await insertSegment(t, f.aliceTask, f.alice, TODAY, TODAY);
+    await as(t, "admin").mutation(api.tasks.update, { id: f.sub, statusId: f.status["Done"] });
+    const ask = (who: Caller) => as(t, who).query(api.tasks.today.peopleToday, { today: TODAY });
     expect(await ask("admin")).toEqual([
-      { userId: f.alice, minutes: 150, tasks: 1, off: false },
-      { userId: f.bob, minutes: 0, tasks: 0, off: true },
+      { userId: f.admin, tasks: 0, off: false },
+      { userId: f.alice, tasks: 2, off: false },
+      { userId: f.bob, tasks: 0, off: true },
     ]);
     expect(await ask("alice")).toEqual([]);
-    expect(await ask("other")).toEqual([]);
+    expect((await ask("other")).map((p) => p.tasks)).toEqual([0]);
   });
 });
 
-// ─── The sun switched off ───────────────────────────────────────────────────
+describe("teamToday", () => {
+  const ask = (t: T, who: Caller) => as(t, who).query(api.tasks.today.teamToday, { today: TODAY });
 
-describe("notToday for a named person", () => {
-  it("takes one person's day, earlier days included, and undo puts exactly that back", async () => {
+  it("everybody by name with their own order, each task once; nothing done, archived or from elsewhere", async () => {
     const t = createT();
     const f = await setup(t);
-    await insertSegment(t, f.shared, f.alice, YESTERDAY, addDaysToDateString(TODAY, 1));
+    await t.run(async (ctx) => {
+      await ctx.db.insert("timeOff", {
+        orgId: ORG, userId: f.bob, kind: "vacation", startDate: TODAY, endDate: TODAY, createdAt: 1, updatedAt: 1, createdBy: f.admin,
+      });
+    });
+    await put(t, "admin", f.alice, f.aliceTask, f.shared, f.sub);
+    await put(t, "admin", f.bob, f.shared, f.bobTask);
+    await as(t, "admin").mutation(api.tasks.update, { id: f.bobTask, statusId: f.status["Done"] });
+    await as(t, "alice").mutation(api.tasks.today.reorderToday, { taskIds: [f.shared, f.sub, f.aliceTask], today: TODAY });
+
+    const team = await ask(t, "admin");
+    expect(team.people).toEqual([
+      { userId: f.admin, off: false, taskIds: [] },
+      { userId: f.alice, off: false, taskIds: [f.shared, f.sub, f.aliceTask] },
+      { userId: f.bob, off: true, taskIds: [f.shared] },
+    ]);
+    expect(team.rows.map((r) => r._id).sort()).toEqual([f.shared, f.sub, f.aliceTask].sort());
+    expect(team.truncated).toBe(false);
+  });
+
+  it("is empty for members, and never shows another organization", async () => {
+    const t = createT();
+    const f = await setup(t);
+    await put(t, "admin", f.alice, f.aliceTask);
+    expect(await ask(t, "alice")).toEqual({ people: [], rows: [], parents: [], perUser: {}, truncated: false });
+    const other = await ask(t, "other");
+    expect(other.rows).toEqual([]);
+    expect(other.people.map((p) => p.userId)).not.toContain(f.alice);
+  });
+});
+
+// ─── Taking off ─────────────────────────────────────────────────────────────
+
+describe("takeOffToday", () => {
+  it("leaves the planned days, and the task is back on the next one", async () => {
+    const t = createT();
+    const f = await setup(t);
+    await insertSegment(t, f.shared, f.alice, YESTERDAY, day(1));
     await insertSegment(t, f.shared, f.bob, YESTERDAY, TODAY);
     const before = await segments(t, f.shared);
-    const admin = as(t, "admin");
-    const r = await admin.mutation(api.tasks.today.notToday, { taskId: f.shared, userId: f.alice, today: TODAY });
-    expect(r.laterDaysStay).toBe(true);
-    expect(await segments(t, f.shared)).toEqual([
-      { userId: f.alice, startDate: addDaysToDateString(TODAY, 1), endDate: addDaysToDateString(TODAY, 1) },
-      before[1],
-    ]);
-    const undo = () =>
-      admin.mutation(api.tasks.today.undoNotToday, { taskId: f.shared, userId: f.alice, taken: r.taken });
-    expect(await undo()).toEqual({ restored: 1 });
+    const { taken, laterDaysStay } = await takeOff(t, "admin", f.alice, f.shared);
+    expect(laterDaysStay).toBe(true);
+    expect(await idsOf(t, "alice")).toEqual([]);
+    expect(await idsOf(t, "bob")).toEqual([f.shared]);
     expect(await segments(t, f.shared)).toEqual(before);
+    expect(await idsOf(t, "alice", day(1))).toEqual([f.shared]);
+
+    const undo = () => as(t, "admin").mutation(api.tasks.today.undoTakeOffToday, { userId: f.alice, taken });
+    expect(await undo()).toEqual({ restored: 1 });
+    expect(await idsOf(t, "alice")).toEqual([f.shared]);
     expect(await undo()).toEqual({ restored: 0 });
+  });
+
+  it("off without later days stays off, until somebody puts it on again", async () => {
+    const t = createT();
+    const f = await setup(t);
+    await insertSegment(t, f.aliceTask, f.alice, day(-5), YESTERDAY);
+    await put(t, "alice", f.alice, f.shared);
+    expect(await takeOff(t, "alice", f.alice, f.aliceTask, f.shared)).toMatchObject({ laterDaysStay: false });
+    for (const later of [TODAY, day(1), day(9)]) expect(await idsOf(t, "alice", later)).toEqual([]);
+    await put(t, "admin", f.alice, f.aliceTask);
+    expect(await idsOf(t, "alice")).toEqual([f.aliceTask]);
   });
 
   it("a member can name only themselves, in the undo too", async () => {
     const t = createT();
     const f = await setup(t);
-    await insertSegment(t, f.shared, f.bob, TODAY, TODAY);
-    const { taken } = await as(t, "bob").mutation(api.tasks.today.notToday, { taskId: f.shared, today: TODAY });
-    const alice = as(t, "alice");
-    await expect(
-      alice.mutation(api.tasks.today.notToday, { taskId: f.shared, userId: f.bob, today: TODAY }),
-    ).rejects.toThrow("You can only manage your own plan");
-    await expect(
-      alice.mutation(api.tasks.today.undoNotToday, { taskId: f.shared, userId: f.bob, taken }),
-    ).rejects.toThrow("You can only manage your own plan");
+    await put(t, "bob", f.bob, f.shared);
+    const { taken } = await takeOff(t, "bob", f.bob, f.shared);
+    await expect(takeOff(t, "alice", f.bob, f.shared)).rejects.toThrow("You can only manage your own plan");
+    const undo = (userId: Id<"users">) => as(t, "alice").mutation(api.tasks.today.undoTakeOffToday, { userId, taken });
+    await expect(undo(f.bob)).rejects.toThrow("You can only manage your own plan");
+    expect(await undo(f.alice)).toEqual({ restored: 0 });
+    await expect(takeOff(t, "other", f.alice, f.shared)).rejects.toThrow("Task not found");
   });
 
-  it("the list says who put a task on today, also after the person's own Not today and Undo", async () => {
+  it("keeps the person's order and who gave it, through off and undo", async () => {
     const t = createT();
     const f = await setup(t);
-    const alice = as(t, "alice");
-    await sun(t, "admin", f.shared, f.alice);
-    await sun(t, "alice", f.aliceTask, f.alice);
-    const list = async () => (await alice.query(api.tasks.today.listToday, { today: TODAY })).today;
-    const expected = [{ taskId: f.shared, from: null, by: f.admin }, { taskId: f.aliceTask, from: null, by: null }];
-    expect(await list()).toEqual(expected);
-    const { taken } = await alice.mutation(api.tasks.today.notToday, { taskId: f.shared, today: TODAY });
-    await alice.mutation(api.tasks.today.undoNotToday, { taskId: f.shared, taken });
-    expect(await list()).toEqual(expected);
+    await put(t, "admin", f.alice, f.shared);
+    await put(t, "alice", f.alice, f.aliceTask);
+    const expected = [{ taskId: f.shared, by: f.admin }, { taskId: f.aliceTask, by: null }];
+    expect(await listOf(t, "alice")).toEqual(expected);
+    const { taken } = await takeOff(t, "alice", f.alice, f.shared);
+    await as(t, "alice").mutation(api.tasks.today.undoTakeOffToday, { userId: f.alice, taken });
+    expect(await listOf(t, "alice")).toEqual(expected);
+    // From the next day on it is simply on the list.
+    expect(await listOf(t, "alice", day(1))).toEqual([{ taskId: f.shared, by: null }, { taskId: f.aliceTask, by: null }]);
   });
 });
 
-// ─── listToday: today, moved along, done today ──────────────────────────────────
-
-describe("listToday", () => {
-  it("lists today's plan and what moved along to it, and nothing of other users", async () => {
+describe("what else takes a task off", () => {
+  it("unassigning somebody; their later planned days stay", async () => {
     const t = createT();
     const f = await setup(t);
-    await as(t, "alice").mutation(api.tasks.today.addToToday, { taskId: f.shared, userId: f.alice, today: TODAY });
+    await put(t, "admin", f.alice, f.shared);
+    await put(t, "admin", f.bob, f.shared);
+    await as(t, "admin").mutation(api.tasks.update, { id: f.shared, assigneeIds: [f.bob] });
+    const planned = await as(t, "admin").query(api.tasks.today.plannedToday, { today: TODAY });
+    expect(planned).toEqual({ [f.shared]: [f.bob] });
+  });
+
+  it("closing or archiving it; reopened or restored, it is back where it was", async () => {
+    const t = createT();
+    const f = await setup(t);
+    const admin = as(t, "admin");
+    await put(t, "admin", f.alice, f.shared, f.aliceTask, f.sub);
+    await admin.mutation(api.tasks.update, { id: f.shared, statusId: f.status["Canceled"] });
+    await admin.mutation(api.tasks.archive, { id: f.aliceTask });
+    expect(await idsOf(t, "alice")).toEqual([]);
+    expect(await admin.query(api.tasks.today.plannedToday, { today: TODAY })).toEqual({});
+    await admin.mutation(api.tasks.update, { id: f.shared, statusId: f.status["Next up"] });
+    await admin.mutation(api.tasks.restore, { id: f.aliceTask });
+    expect(await idsOf(t, "alice")).toEqual([f.shared, f.aliceTask, f.sub]);
+  });
+});
+
+// ─── listToday: open, done today ──────────────────────────────────
+
+describe("listToday", () => {
+  it("lists what was put on and what was planned before, and nothing of other users", async () => {
+    const t = createT();
+    const f = await setup(t);
+    await put(t, "alice", f.alice, f.shared);
     await insertSegment(t, f.aliceTask, f.alice, addDaysToDateString(TODAY, -3), addDaysToDateString(TODAY, -2));
     // Bob's plan is not Alice's.
     await insertSegment(t, f.bobTask, f.bob, TODAY, TODAY);
     const list = await as(t, "alice").query(api.tasks.today.listToday, { today: TODAY });
     expect(list.date).toBe(TODAY);
     expect(list.today).toEqual([
-      { taskId: f.shared, from: null, by: null },
-      { taskId: f.aliceTask, from: addDaysToDateString(TODAY, -2), by: null },
+      { taskId: f.shared, by: null },
+      { taskId: f.aliceTask, by: null },
     ]);
     expect(list.summary).toEqual({ done: 0, total: 2, trackedMinutes: 0 });
     expect(list.rows.map((r) => r._id).sort()).toEqual([f.shared, f.aliceTask].sort());
@@ -431,31 +437,14 @@ describe("listToday", () => {
     expect(list.perUser[f.aliceTask]?.inMyToday).toBe(true);
   });
 
-  it("closed tasks and plans older than 14 days do not move along", async () => {
+  it("a month of daily work needs no click: it stays until it is done", async () => {
     const t = createT();
     const f = await setup(t);
-    await insertSegment(t, f.aliceTask, f.alice, YESTERDAY, YESTERDAY);
-    await insertSegment(t, f.shared, f.alice, addDaysToDateString(TODAY, -20), addDaysToDateString(TODAY, -15));
-    let list = await as(t, "alice").query(api.tasks.today.listToday, { today: TODAY });
-    expect(list.today.map((e) => e.taskId)).toEqual([f.aliceTask]);
+    await put(t, "alice", f.alice, f.shared);
+    await insertSegment(t, f.aliceTask, f.alice, day(-40), day(-30));
+    expect(await idsOf(t, "alice", day(45))).toEqual([f.shared, f.aliceTask]);
     await as(t, "alice").mutation(api.tasks.update, { id: f.aliceTask, statusId: f.status["Canceled"] });
-    list = await as(t, "alice").query(api.tasks.today.listToday, { today: TODAY });
-    expect(list.today).toEqual([]);
-  });
-
-  it("addToMyToday plans a task that moved along for today, once, and skips tasks the caller has no claim on", async () => {
-    const t = createT();
-    const f = await setup(t);
-    await insertSegment(t, f.aliceTask, f.alice, YESTERDAY, YESTERDAY);
-    const alice = as(t, "alice");
-    const add = () =>
-      alice.mutation(api.tasks.today.addToMyToday, { taskIds: [f.aliceTask, f.shared, f.bobTask, f.foreign], today: TODAY });
-    expect(await add()).toEqual({ added: 2, skipped: 2 });
-    expect(await add()).toEqual({ added: 0, skipped: 2 });
-    const list = await alice.query(api.tasks.today.listToday, { today: TODAY });
-    expect(list.today).toEqual([{ taskId: f.aliceTask, from: null, by: null }, { taskId: f.shared, from: null, by: null }]);
-    // Yesterday's piece stays: the task was planned then too.
-    expect(await segments(t, f.aliceTask)).toHaveLength(2);
+    expect(await idsOf(t, "alice", day(45))).toEqual([f.shared]);
   });
 
   it("done today = completedAt today in the completed category — not updatedAt, not canceled", async () => {
@@ -487,7 +476,7 @@ describe("listToday", () => {
     const t = createT();
     const f = await setup(t);
     const alice = as(t, "alice");
-    await alice.mutation(api.tasks.today.addToToday, { taskId: f.aliceTask, userId: f.alice, today: TODAY });
+    await put(t, "alice", f.alice, f.aliceTask);
     await alice.mutation(api.tasks.update, { id: f.aliceTask, statusId: f.status["Done"] });
     const list = await alice.query(api.tasks.today.listToday, { today: TODAY });
     expect(list.today).toEqual([]);
@@ -504,17 +493,17 @@ describe("listToday", () => {
     expect(list.rows).toEqual([]);
   });
 
-  it("lists planned, moved along and done sub-tasks with their parents as context", async () => {
+  it("lists open and done sub-tasks with their parents as context", async () => {
     const t = createT();
     const f = await setup(t);
     const admin = as(t, "admin");
     const alice = as(t, "alice");
     // A step of Bob's task: Alice sees which task it belongs to, not its state.
     const step = await admin.mutation(api.tasks.create, { parentTaskId: f.bobTask, title: "Alice's step", assigneeIds: [f.alice] });
-    await alice.mutation(api.tasks.today.addToToday, { taskId: step, userId: f.alice, today: TODAY });
+    await put(t, "alice", f.alice, step);
     await insertSegment(t, f.sub, f.alice, YESTERDAY, YESTERDAY);
     let list = await alice.query(api.tasks.today.listToday, { today: TODAY });
-    expect(list.today).toEqual([{ taskId: step, from: null, by: null }, { taskId: f.sub, from: YESTERDAY, by: null }]);
+    expect(list.today).toEqual([{ taskId: step, by: null }, { taskId: f.sub, by: null }]);
     const parents = new Map(list.parents.map((p) => [p._id, p]));
     expect(parents.size).toBe(2);
     expect(parents.get(f.aliceTask)).toMatchObject({ title: "Alice's", canOpen: true, subtaskCount: 1, subtaskDoneCount: 0 });
@@ -527,7 +516,7 @@ describe("listToday", () => {
     expect(list.doneToday).toEqual([step]);
 
     // A parent that is listed itself is not repeated.
-    await alice.mutation(api.tasks.today.addToToday, { taskId: f.aliceTask, userId: f.alice, today: TODAY });
+    await put(t, "alice", f.alice, f.aliceTask);
     list = await alice.query(api.tasks.today.listToday, { today: TODAY });
     expect(list.parents.map((p) => p._id)).toEqual([f.bobTask]);
   });
@@ -535,22 +524,22 @@ describe("listToday", () => {
   it("other org sees none of this org's plans", async () => {
     const t = createT();
     const f = await setup(t);
-    await as(t, "admin").mutation(api.tasks.today.addToToday, { taskId: f.shared, userId: f.alice, today: TODAY });
+    await put(t, "admin", f.alice, f.shared);
     const list = await as(t, "other").query(api.tasks.today.listToday, { today: TODAY });
     expect(list.rows).toEqual([]);
     expect(await as(t, "other").query(api.tasks.today.plannedToday, { today: TODAY })).toEqual({});
   });
 });
 
-// ─── reorder, badge, sun state ──────────────────────────────────────────────
+// ─── reorder, badge, star state ──────────────────────────────────────────────
 
 describe("reorderToday / badgeCount / plannedToday", () => {
   it("reorderToday writes todaySortKey in the given order and listToday follows it", async () => {
     const t = createT();
     const f = await setup(t);
     const alice = as(t, "alice");
-    await alice.mutation(api.tasks.today.addToToday, { taskId: f.aliceTask, userId: f.alice, today: TODAY });
-    await alice.mutation(api.tasks.today.addToToday, { taskId: f.shared, userId: f.alice, today: TODAY });
+    await put(t, "alice", f.alice, f.aliceTask);
+    await put(t, "alice", f.alice, f.shared);
     let list = await alice.query(api.tasks.today.listToday, { today: TODAY });
     expect(list.today.map((e) => e.taskId)).toEqual([f.aliceTask, f.shared]);
 
@@ -560,9 +549,7 @@ describe("reorderToday / badgeCount / plannedToday", () => {
     expect(list.today.map((e) => e.taskId)).toEqual([f.shared, f.aliceTask]);
 
     // A new arrival (no key) appends below the ordered rows; a drag gives it a key.
-    await alice.mutation(api.tasks.today.addToMyToday, { taskIds: [f.orphan], today: TODAY }); // skipped: no claim
-    await as(t, "admin").mutation(api.tasks.update, { id: f.orphan, assigneeIds: [f.alice] });
-    await alice.mutation(api.tasks.today.addToToday, { taskId: f.orphan, userId: f.alice, today: TODAY });
+    await put(t, "admin", f.alice, f.orphan);
     list = await alice.query(api.tasks.today.listToday, { today: TODAY });
     expect(list.today.map((e) => e.taskId)).toEqual([f.shared, f.aliceTask, f.orphan]);
     await alice.mutation(api.tasks.today.reorderToday, { taskIds: [f.orphan, f.shared, f.aliceTask], today: TODAY });
@@ -576,17 +563,17 @@ describe("reorderToday / badgeCount / plannedToday", () => {
   it("reorderToday rejects a list with none of the caller's today tasks", async () => {
     const t = createT();
     const f = await setup(t);
-    await as(t, "bob").mutation(api.tasks.today.addToToday, { taskId: f.shared, userId: f.bob, today: TODAY });
+    await put(t, "bob", f.bob, f.shared);
     await expect(
       as(t, "alice").mutation(api.tasks.today.reorderToday, { taskIds: [f.shared], today: TODAY }),
-    ).rejects.toThrow("Task is not in your today plan");
+    ).rejects.toThrow("The task is not on your Today");
   });
 
-  it("badgeCount counts the caller's open list, what moved along included", async () => {
+  it("badgeCount counts the caller's open list, earlier plans included", async () => {
     const t = createT();
     const f = await setup(t);
-    await as(t, "admin").mutation(api.tasks.today.addToToday, { taskId: f.shared, userId: f.alice, today: TODAY });
-    await as(t, "admin").mutation(api.tasks.today.addToToday, { taskId: f.shared, userId: f.bob, today: TODAY });
+    await put(t, "admin", f.alice, f.shared);
+    await put(t, "admin", f.bob, f.shared);
     await insertSegment(t, f.aliceTask, f.alice, YESTERDAY, YESTERDAY);
     expect(await as(t, "alice").query(api.tasks.today.badgeCount, { today: TODAY })).toBe(2);
     expect(await as(t, "bob").query(api.tasks.today.badgeCount, { today: TODAY })).toBe(1);
@@ -596,13 +583,13 @@ describe("reorderToday / badgeCount / plannedToday", () => {
   it("plannedToday: admins see who has each task today, members only themselves", async () => {
     const t = createT();
     const f = await setup(t);
-    await as(t, "admin").mutation(api.tasks.today.addToToday, { taskId: f.shared, userId: f.alice, today: TODAY });
-    await as(t, "admin").mutation(api.tasks.today.addToToday, { taskId: f.shared, userId: f.bob, today: TODAY });
+    await put(t, "admin", f.alice, f.shared);
+    await put(t, "admin", f.bob, f.shared);
     const adminView = await as(t, "admin").query(api.tasks.today.plannedToday, { today: TODAY });
     expect([...(adminView[f.shared] ?? [])].sort()).toEqual([f.alice, f.bob].sort());
     const aliceView = await as(t, "alice").query(api.tasks.today.plannedToday, { today: TODAY });
     expect(aliceView).toEqual({ [f.shared]: [f.alice] });
-    // What moved along is on today's list too.
+    // What was planned before and is still open is on it too.
     await insertSegment(t, f.bobTask, f.bob, YESTERDAY, YESTERDAY);
     expect((await as(t, "admin").query(api.tasks.today.plannedToday, { today: TODAY }))[f.bobTask]).toEqual([f.bob]);
     expect(await as(t, "bob").query(api.tasks.today.plannedToday, { today: TODAY })).toEqual({ [f.shared]: [f.bob], [f.bobTask]: [f.bob] });
@@ -628,7 +615,7 @@ describe("tabCounts", () => {
     // Admin created the four top-level tasks and the sub-task under one of them.
     expect(counts(await admin.query(api.tasks.today.tabCounts, { today: TODAY }))).toEqual({ today: 0, assigned: 0, created: 4 });
 
-    await alice.mutation(api.tasks.today.addToToday, { taskId: f.aliceTask, userId: f.alice, today: TODAY });
+    await put(t, "alice", f.alice, f.aliceTask);
     const own = await alice.mutation(api.tasks.create, { title: "Mine" }); // members are auto-assigned
     expect(counts(await alice.query(api.tasks.today.tabCounts, { today: TODAY }))).toEqual({ today: 1, assigned: 3, created: 1 });
 
@@ -655,7 +642,7 @@ describe("tabCounts", () => {
     // Assigned to the step only.
     const step = await admin.mutation(api.tasks.create, { parentTaskId: f.bobTask, title: "Step", assigneeIds: [f.alice] });
     expect(counts(await alice.query(api.tasks.today.tabCounts, { today: TODAY }))).toEqual({ today: 0, assigned: 3, created: 0 });
-    await alice.mutation(api.tasks.today.addToToday, { taskId: step, userId: f.alice, today: TODAY });
+    await put(t, "alice", f.alice, step);
     expect(counts(await alice.query(api.tasks.today.tabCounts, { today: TODAY }))).toEqual({ today: 1, assigned: 3, created: 0 });
     // Assigned to the parent too: counted with it.
     await admin.mutation(api.tasks.update, { id: f.bobTask, assigneeIds: [f.alice, f.bob] });

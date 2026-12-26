@@ -9,7 +9,8 @@ import { runItem } from "./mcpWrites";
 import { requireMember, requireTask } from "./mcpSaveTasks";
 import type { SavePlanResult } from "./mcpWriteResults";
 import { agentTaskCheck } from "../tasks/access";
-import { addPiece, assertSegmentRange, changePiece, type PiecePatch } from "./planCore";
+import { changePlan, planTask } from "../tasks/planning";
+import { assertSegmentRange, type PiecePatch } from "./planCore";
 import { cutPiece, minutesLeft, MIN_PIECE_MINUTES, plannedMinutes, workingDays, type PiecePart, type PieceSpan } from "./planHours";
 import { loadTaskPieces, loadTimeOffOf } from "./planReads";
 
@@ -36,8 +37,9 @@ import { loadTaskPieces, loadTimeOffOf } from "./planReads";
  * - Who: admins plan every row; members only their own row (create on it,
  *   touch their own bars, never move a bar to someone else), exactly
  *   `assertCanManagePlanFor`. Members schedule tasks they can open.
- * - The Planner records no activity and sends no notifications, so neither
- *   does this tool; agents see the change in fetch("changes") (planLog).
+ * - Planning a member also assigns them to the task (tasks/planning.ts), with
+ *   the activity and notification of any assignment; the row says so. The plan
+ *   itself records neither: agents see it in fetch("changes") (planLog).
  *   Lane order is untouched, as in the app.
  * - The result carries the hours of every person and day the call touched
  *   (mcpPlanHours.ts): information, never a refusal.
@@ -71,7 +73,12 @@ async function daysOf(call: Call, piece: PieceSpan & { userId: Id<"users"> }): P
   return workingDays(piece, await loadTimeOffOf(call.ctx, call.auth.orgId, piece.userId, piece));
 }
 
-async function row(call: Call, segment: Segment, action: Row["action"], more: Pick<Row, "amount" | "splitFrom"> = {}): Promise<Row> {
+async function row(
+  call: Call,
+  segment: Segment,
+  action: Row["action"],
+  { assigned, ...more }: Pick<Row, "amount" | "splitFrom" | "assigned"> = {},
+): Promise<Row> {
   const { ctx, auth } = call;
   const mayOpen = await agentTaskCheck(ctx, auth)(segment.taskId);
   const task = await ctx.db.get(segment.taskId);
@@ -85,6 +92,7 @@ async function row(call: Call, segment: Segment, action: Row["action"], more: Pi
     minutes: segment.minutes ?? null,
     workingDays: (await daysOf(call, segment)).length,
     ...more,
+    ...(assigned ? { assigned } : {}),
     action,
   };
 }
@@ -102,10 +110,10 @@ async function askedMinutes(
 }
 
 /** Saves a change of a bar and notes the days before and after it. */
-async function change(call: Call, segment: Segment, patch: PiecePatch): Promise<Segment> {
-  const saved = await changePiece(call.ctx, call.auth, segment._id, patch);
+async function change(call: Call, segment: Segment, patch: PiecePatch) {
+  const saved = await changePlan(call.ctx, call.auth, segment._id, patch);
   call.hours.piece(segment);
-  call.hours.piece(saved);
+  call.hours.piece(saved.piece);
   return saved;
 }
 
@@ -131,7 +139,8 @@ async function editItem(call: Call, item: SavePlanItem & { ref: string }): Promi
     after.startDate === segment.startDate &&
     after.endDate === segment.endDate &&
     (minutes === undefined || minutes === segment.minutes);
-  return [await row(call, await change(call, segment, { ...after, minutes }), unchanged ? "unchanged" : "updated")];
+  const saved = await change(call, segment, { ...after, minutes });
+  return [await row(call, saved.piece, unchanged ? "unchanged" : "updated", { assigned: saved.assigned })];
 }
 
 /** The two parts of a split before anybody else or other dates come in: together exactly the bar's total. */
@@ -171,7 +180,7 @@ async function splitItem(call: Call, item: SavePlanItem, segment: Segment, split
   const [keeps, goes] = cut(segment, workingDays(segment, timeOff), cutPiece(segment, timeOff, split.date), split);
   const userId = split.member !== undefined ? await requireMember(call.resolver, split.member) : segment.userId;
   const kept = await change(call, segment, keeps);
-  const added = await addPiece(ctx, auth, {
+  const { piece: added, assigned } = await planTask(ctx, auth, {
     taskId: segment.taskId,
     userId,
     startDate: split.startDate ?? goes.startDate,
@@ -181,7 +190,7 @@ async function splitItem(call: Call, item: SavePlanItem, segment: Segment, split
     laneOrder: userId === segment.userId ? (segment.laneOrder ?? segment.createdAt) : undefined,
   });
   call.hours.piece(added);
-  return [await row(call, kept, "updated"), await row(call, added, "created", { splitFrom: segment._id })];
+  return [await row(call, kept.piece, "updated"), await row(call, added, "created", { splitFrom: segment._id, assigned })];
 }
 
 /** Which amount a bar got when nobody gave one: a day holds at most 24h, so a big estimate may not fit whole. */
@@ -206,9 +215,10 @@ async function createItem(call: Call, item: SavePlanItem): Promise<Row[]> {
   const minutes = await askedMinutes(call, item, piece);
   // The core picks the amount nobody gave; here only which one it was.
   const left = minutes === undefined ? minutesLeft(task.estimateMinutes, plannedMinutes(await loadTaskPieces(ctx, auth.orgId, task._id))) : null;
-  const segment = await addPiece(ctx, auth, { taskId: task._id, ...piece, minutes });
+  const { piece: segment, assigned } = await planTask(ctx, auth, { taskId: task._id, ...piece, minutes });
   call.hours.piece(segment);
-  return [await row(call, segment, "created", minutes === undefined ? { amount: givenAmount(left, segment.minutes) } : {})];
+  const amount = minutes === undefined ? { amount: givenAmount(left, segment.minutes) } : {};
+  return [await row(call, segment, "created", { ...amount, assigned })];
 }
 
 /** Runs every item in order; the first failing item aborts the whole call (I5). */

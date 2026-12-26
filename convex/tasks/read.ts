@@ -3,7 +3,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { AuthContext } from "../lib/auth";
 import { getOrgSettings } from "../lib/orgHelpers";
 import { getDateInTimezone, ORG_TIMEZONE_FALLBACK } from "../lib/timer";
-import { addDaysToDateString, putsOnToday, SEGMENT_SCAN_WINDOW_DAYS } from "../lib/todayPlan";
+import { addDaysToDateString, putsOnToday } from "../lib/todayPlan";
 import {
   canArchive,
   canDelete,
@@ -503,10 +503,14 @@ export async function todayFor(ctx: ReadCtx, orgId: string, today: string | unde
   return getDateInTimezone(Date.now(), settings?.timezone ?? ORG_TIMEZONE_FALLBACK);
 }
 
-/** Plan pieces read for one user's Today list (bounded, T7): a year of theirs, newest first. */
+/** Plan pieces read for one user's Today list (bounded, T7): their open work, newest first. */
 export const TODAY_PIECE_CAP = 1000;
 
-/** The user's pieces that put a task on their list of `today` (§5.6): one index range, newest start first. */
+/**
+ * The user's pieces that put a task on their list of `today` (§5.6): one index
+ * range over open work, newest start first. It reaches one day further, for a
+ * task that somebody whose day is ahead of the user's has just put on.
+ */
 export async function loadTodayPieces(
   ctx: ReadCtx,
   orgId: string,
@@ -515,19 +519,34 @@ export async function loadTodayPieces(
 ): Promise<{ pieces: Doc<"planSegments">[]; truncated: boolean }> {
   const rows = await ctx.db
     .query("planSegments")
-    .withIndex("by_orgId_userId_startDate", (q) =>
+    .withIndex("by_orgId_userId_taskClosed_startDate", (q) =>
       q
         .eq("orgId", orgId)
         .eq("userId", userId)
-        .gte("startDate", addDaysToDateString(today, -SEGMENT_SCAN_WINDOW_DAYS))
-        .lte("startDate", today),
+        .eq("taskClosed", undefined)
+        .lte("startDate", addDaysToDateString(today, 1)),
     )
     .order("desc")
     .take(TODAY_PIECE_CAP);
   return { pieces: rows.filter((piece) => putsOnToday(piece, today)), truncated: rows.length === TODAY_PIECE_CAP };
 }
 
-/** The tasks on the user's list of `today` (the sun state, §5.6). */
+/** Plan pieces of open work read for everybody's Today, newest first. */
+export const TEAM_TODAY_PIECE_CAP = 4000;
+
+/** Everybody's pieces that put a task on their Today: one index range over the org's open work. */
+export async function loadTeamToday(ctx: ReadCtx, orgId: string, today: string): Promise<Doc<"planSegments">[]> {
+  const rows = await ctx.db
+    .query("planSegments")
+    .withIndex("by_orgId_taskClosed_startDate", (q) =>
+      q.eq("orgId", orgId).eq("taskClosed", undefined).lte("startDate", addDaysToDateString(today, 1)),
+    )
+    .order("desc")
+    .take(TEAM_TODAY_PIECE_CAP);
+  return rows.filter((piece) => putsOnToday(piece, today));
+}
+
+/** The tasks on the user's Today (§5.6). */
 export async function myTodayTaskIds(
   ctx: ReadCtx,
   orgId: string,

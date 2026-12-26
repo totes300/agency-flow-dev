@@ -2,6 +2,7 @@
 
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Kbd } from "@/components/ui/kbd"
 import { Separator } from "@/components/ui/separator"
 import { PriorityIcon } from "@/components/icons/priority-icon"
 import { StatusIcon } from "@/components/icons/status-icon"
@@ -9,7 +10,7 @@ import {
   ArchiveNavIcon,
   CloseNavIcon,
   LabelNavIcon,
-  SunNavIcon,
+  TodayOnNavIcon,
   UserNavIcon,
 } from "@/components/icons/nav-icons"
 import type { PropertyMenuKind } from "@/components/task-view/property-menus"
@@ -19,7 +20,7 @@ export type ListSelectionState = "none" | "some" | "all"
 
 /**
  * Floating selection bar (U10), bottom centre while rows are selected:
- * select all / none of the visible rows, count, clear (Esc), Add to today (the sun for every selected task, D9),
+ * select all / none of the visible rows, count, clear (Esc), Today (hands the tasks to a person, docs/prd-today.md),
  * Status / Priority / Assignee / Labels menus and Archive. On a phone it scrolls sideways.
  */
 export function SelectionBar({
@@ -28,14 +29,12 @@ export function SelectionBar({
   onToggleAll,
   onClear,
   onOpenMenu,
-  onAddToToday,
   onArchive,
 }: {
   count: number
   state: ListSelectionState
   onToggleAll: () => void
   onClear: () => void
-  onAddToToday: () => void
   onOpenMenu: (kind: PropertyMenuKind, anchor: HTMLElement) => void
   onArchive: () => void
 }) {
@@ -66,9 +65,16 @@ export function SelectionBar({
         <CloseNavIcon />
       </Button>
       <Separator orientation="vertical" className="mx-1 data-vertical:h-5 data-vertical:self-auto" />
-      <Button variant="ghost" size="sm" title="Add to today (T)" onClick={onAddToToday}>
-        <SunNavIcon data-icon="inline-start" />
-        Add to today
+      <Button
+        variant="ghost"
+        size="sm"
+        title="Put on Today for… (T)"
+        data-menu-anchor="today"
+        onClick={(e) => onOpenMenu("today", e.currentTarget)}
+      >
+        <TodayOnNavIcon data-icon="inline-start" className="text-today" />
+        Today
+        <Kbd>T</Kbd>
       </Button>
       {menuButton("status", <StatusIcon icon={{ kind: "pie", fill: 0.5 }} color="gray" className="size-3.5" />, "Status")}
       {menuButton("priority", <PriorityIcon priority={3} label={false} />, "Priority")}

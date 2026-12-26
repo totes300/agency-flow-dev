@@ -58,7 +58,7 @@ export function useViewState(surface: TaskViewSurface, fixedView?: ViewOption) {
   const ready = raw !== undefined
 
   const options = useMemo(
-    () => buildViewOptions(surface, saved?.views, saved?.defaults),
+    () => buildViewOptions(surface, saved?.views, saved?.defaults, saved?.canManageWorkspace),
     [saved, surface],
   )
   const paramsKey = searchParams.toString()

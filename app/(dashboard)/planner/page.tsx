@@ -37,8 +37,10 @@ import { useTaskPanel } from "@/components/task-detail/use-task-panel"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { VisibleTimeOff } from "@/convex/lib/timeOffVisibility"
+import type { OnTodayRow } from "@/convex/planner"
 import { useIsAdmin } from "@/lib/hooks/use-is-admin"
 import { useLastDefined } from "@/lib/hooks/use-last-defined"
+import { useOptionalQuery } from "@/lib/hooks/use-optional-query"
 import { useMediaQuery } from "@/lib/hooks/use-media-query"
 import { usePlanActions, type Restored } from "@/lib/hooks/use-plan-actions"
 import { usePlannerPanelTasks } from "@/lib/hooks/use-planner-panel-tasks"
@@ -109,6 +111,13 @@ export default function PlannerPage() {
         : "skip",
     ),
   )
+  // Optional: without it the board only lacks the quiet lines under today.
+  const { data: todayRows } = useOptionalQuery(api.planner.onToday, isAuthenticated ? { today: todayYmd } : "skip")
+  const onToday = useMemo(() => {
+    const byPerson = new Map<string, OnTodayRow[]>()
+    for (const row of todayRows ?? []) byPerson.set(row.userId, [...(byPerson.get(row.userId) ?? []), row])
+    return byPerson
+  }, [todayRows])
   const rows = loadedRows ?? NO_ROWS
   const timeOff = loadedTimeOff ?? NO_TIME_OFF
   const tasks = usePlannerPanelTasks(isAuthenticated, todayYmd)
@@ -155,6 +164,8 @@ export default function PlannerPage() {
     timeOff,
     tasks,
     axis,
+    todayYmd,
+    viewerId,
     actions,
     onSelect: setSelectedId,
     onAskHours: (pieceId, userId) => {
@@ -381,6 +392,7 @@ export default function PlannerPage() {
               isShown={isShown}
               zoom={zoom}
               todayYmd={todayYmd}
+              onToday={onToday}
               categoryIds={categoryIds}
               categoryNameOf={categoryNameOf}
               focusedClientId={focusedClient?.id ?? null}
@@ -394,6 +406,7 @@ export default function PlannerPage() {
               onScroll={onScroll}
               handlers={{
                 onOpenTask: openPiece,
+                onOpenTodayTask: showTask,
                 onOpenHours: (piece) => setPopup({ kind: "hours", pieceId: piece._id }),
                 onFocusClient: ({ clientId, clientName, clientColor }) =>
                   setFocusedClient((focused) =>

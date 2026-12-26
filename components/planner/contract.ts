@@ -1,6 +1,6 @@
 import type { PointerEvent as ReactPointerEvent } from "react"
 import type { Id } from "@/convex/_generated/dataModel"
-import type { PlanOp } from "@/convex/planner"
+import type { PlanOp, PlanSaved } from "@/convex/planner"
 import type { TimeOffKind } from "@/convex/lib/validators"
 import type { VisibleTimeOff } from "@/convex/lib/timeOffVisibility"
 import type { TaskPanelItem } from "@/lib/planner"
@@ -31,10 +31,15 @@ export type PlanActionOptions = {
   tag?: string
 }
 
+export type PieceActionOptions = Omit<PlanActionOptions, "message"> & {
+  /** A function is asked once it is saved: only then is it known who got assigned by it. */
+  message?: string | ((saved: PlanSaved) => string | undefined)
+}
+
 /** Every change to the plan and to time off on the page. Each is optimistic, rolls back with a toast, and is one undo step. */
 export type PlanActions = {
   /** One gesture: saved all or nothing. Resolves to the ids of the added pieces, or null when it failed. */
-  applyPieces: (ops: PlanOp[], options?: PlanActionOptions) => Promise<Id<"planSegments">[] | null>
+  applyPieces: (ops: PlanOp[], options?: PieceActionOptions) => Promise<Id<"planSegments">[] | null>
   /** Adds one, or with `id` changes that one. Resolves to its id, or null when it failed. */
   saveTimeOff: (
     entry: TimeOffDraft & { id?: Id<"timeOff"> },

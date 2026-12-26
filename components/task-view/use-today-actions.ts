@@ -9,16 +9,34 @@ import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { toastError } from "@/lib/toast-helpers"
 import type { MemberRef } from "@/components/task-view/row-model"
-import { bulkAddedMessage, whoseToday, type SunState } from "@/components/task-view/sun"
-import { UNDO_MS } from "@/components/task-view/use-set-status"
+import { putOnMessage, takenOffMessage, whoseToday, type TodayState } from "@/components/task-view/today-state"
+import { BULK_LIMIT, UNDO_MS, chunk } from "@/components/task-view/use-set-status"
 
-/** The sun of one person on one task flips at once, wherever it is shown. */
-const withPerson = (taskId: Id<"tasks">, userId: Id<"users">, on: boolean) => ({
+type TaskIds = readonly Id<"tasks">[]
+type PutOn = FunctionReturnType<typeof api.tasks.today.putOnToday>
+type TakenOff = FunctionReturnType<typeof api.tasks.today.takeOffToday>
+
+/** The star flips at once, wherever it is shown, and the task leaves or joins the person's group. */
+const withPerson = (taskIds: TaskIds, userId: Id<"users">, on: boolean) => ({
   optimisticUpdate: (store: OptimisticLocalStore) => {
     for (const { args, value } of store.getAllQueries(api.tasks.today.plannedToday)) {
       if (!value) continue
-      const others = (value[taskId] ?? []).filter((id) => id !== userId)
-      store.setQuery(api.tasks.today.plannedToday, args, { ...value, [taskId]: on ? [...others, userId] : others })
+      const next = { ...value }
+      for (const id of taskIds) {
+        const others = (value[id] ?? []).filter((other) => other !== userId)
+        next[id] = on ? [...others, userId] : others
+      }
+      store.setQuery(api.tasks.today.plannedToday, args, next)
+    }
+    for (const { args, value } of store.getAllQueries(api.tasks.today.teamToday)) {
+      if (!value) continue
+      const loaded = new Set(value.rows.map((row) => row._id))
+      const people = value.people.map((person) => {
+        if (person.userId !== userId) return person
+        const others = person.taskIds.filter((id) => !taskIds.includes(id))
+        return { ...person, taskIds: on ? [...person.taskIds, ...taskIds.filter((id) => loaded.has(id) && !person.taskIds.includes(id))] : others }
+      })
+      store.setQuery(api.tasks.today.teamToday, args, { ...value, people })
     }
   },
 })
@@ -28,17 +46,27 @@ const undoToast = (undo: () => Promise<void>) => ({
   action: { label: "Undo", onClick: () => void undo().catch((err) => toastError(err, "Failed to undo")) },
 })
 
-function saidWhenNothing(changed: number) {
-  if (changed === 0) toast.info("Nothing to undo", { description: "The task's plan has changed since." })
+/** Runs the parts one after the other. What was done before a part failed still counts, and can be undone. */
+async function inParts<T>(taskIds: TaskIds, run: (ids: Id<"tasks">[]) => Promise<T>, failed: string) {
+  const parts: { ids: Id<"tasks">[]; result: T }[] = []
+  for (const ids of chunk(taskIds, BULK_LIMIT)) {
+    try {
+      parts.push({ ids, result: await run(ids) })
+    } catch (err) {
+      toastError(err, failed)
+      break
+    }
+  }
+  return parts
 }
 
+const sum = <T>(items: readonly T[], of: (item: T) => number) => items.reduce((total, item) => total + of(item), 0)
+
 /**
- * Today writes (`api.tasks.today.*`, §5.6): the sun on rows/cards/T and its
- * menu, the selection bar's bulk add and planning the caller's own day. (What
- * the Today tab does to its own list is `useTodayWrites`.) Whatever the sun
- * changes says whose day it was and can be undone.
- * `today` is the client's calendar day (the server accepts it within a day
- * of the org's).
+ * Putting tasks on somebody's Today and taking them off (docs/prd-today.md),
+ * from the star, its menu, the selection and T. Each says whose Today changed
+ * and can be undone exactly. (What My Tasks does to its own list is
+ * `useTodayWrites`.) `today` is the client's calendar day.
  */
 export function useTodayActions({
   today,
@@ -52,102 +80,83 @@ export function useTodayActions({
   const convex = useConvex()
 
   return useMemo(() => {
-    const whose = (userId: Id<"users">) => (me ? whoseToday([userId], me, memberById) : "their")
-
-    const add = async (taskId: Id<"tasks">, userId: Id<"users">) => {
-      const { added } = await convex.mutation(
-        api.tasks.today.addToToday,
-        { taskId, userId, today },
-        withPerson(taskId, userId, true),
+    const putOn = (taskIds: TaskIds, userId: Id<"users">) =>
+      inParts<PutOn>(
+        taskIds,
+        (ids) => convex.mutation(api.tasks.today.putOnToday, { taskIds: ids, userId, today }, withPerson(ids, userId, true)),
+        "Failed to put on Today",
       )
-      if (!added) return void toast.info(`Already in ${whose(userId)} today`)
+
+    const add = async (taskIds: TaskIds, userId: Id<"users">) => {
+      const parts = await putOn(taskIds, userId)
+      if (parts.length === 0) return
+      const assigned = sum(parts, (p) => p.result.assigned.length)
+      const skipped = sum(parts, (p) => p.result.skipped)
+      const marked = sum(parts, (p) => p.result.marks.length)
+      if (marked + assigned === 0) {
+        const said = skipped > 0 ? "Closed tasks can’t be on Today" : `Already on ${whoseToday(userId, me, memberById)}`
+        return void toast.info(said)
+      }
+      const tasks = marked + sum(parts, (p) => p.result.already)
       toast.success(
-        `Added to ${whose(userId)} today`,
+        putOnMessage({ tasks, assigned, skipped }, taskIds.length > 1, userId, me, memberById),
         undoToast(async () => {
-          const { removed } = await convex.mutation(
-            api.tasks.today.undoAddToToday,
-            { added: [added] },
-            withPerson(taskId, userId, false),
-          )
-          saidWhenNothing(removed)
+          for (const { ids, result } of parts) {
+            await convex.mutation(
+              api.tasks.today.undoPutOnToday,
+              { userId, marks: result.marks, assigned: result.assigned },
+              // Those that were on it before stay.
+              result.already === 0 ? withPerson(ids, userId, false) : undefined,
+            )
+          }
         }),
       )
     }
 
-    const putBack = async (
-      taskId: Id<"tasks">,
-      userId: Id<"users">,
-      taken: FunctionReturnType<typeof api.tasks.today.notToday>["taken"],
-    ) => {
-      const { restored } = await convex.mutation(
-        api.tasks.today.undoNotToday,
-        { taskId, userId, taken },
-        withPerson(taskId, userId, true),
+    const takeOff = async (taskIds: TaskIds, userId: Id<"users">) => {
+      const parts = await inParts<TakenOff>(
+        taskIds,
+        (ids) => convex.mutation(api.tasks.today.takeOffToday, { taskIds: ids, userId, today }, withPerson(ids, userId, false)),
+        "Failed to take off Today",
       )
-      saidWhenNothing(restored)
-    }
-
-    const remove = async (taskId: Id<"tasks">, userId: Id<"users">) => {
-      const { taken, laterDaysStay } = await convex.mutation(
-        api.tasks.today.notToday,
-        { taskId, userId, today },
-        withPerson(taskId, userId, false),
-      )
-      if (taken.length === 0) return
-      toast.success(`Removed from ${whose(userId)} today`, {
-        description: laterDaysStay ? "The days planned after today stay." : undefined,
-        ...undoToast(() => putBack(taskId, userId, taken)),
+      if (parts.every((p) => p.result.taken.length === 0)) return
+      const tasks = sum(parts, (p) => p.ids.length)
+      const comesBack = parts.some((p) => p.result.laterDaysStay)
+      toast.success(takenOffMessage(tasks, userId, me, memberById), {
+        description: comesBack ? "It comes back on the next day it is planned for." : undefined,
+        ...undoToast(async () => {
+          let restored = 0
+          for (const { ids, result } of parts) {
+            const back = await convex.mutation(
+              api.tasks.today.undoTakeOffToday,
+              { userId, taken: result.taken },
+              withPerson(ids, userId, true),
+            )
+            restored += back.restored
+          }
+          if (restored === 0) toast.info("Nothing to put back", { description: "The plan has changed since." })
+        }),
       })
     }
 
-    /** Puts the task on one person's today, or takes it off. Nobody else's day changes. */
-    const setPerson = async (taskId: Id<"tasks">, userId: Id<"users">, on: boolean) => {
-      try {
-        await (on ? add : remove)(taskId, userId)
-      } catch (err) {
-        toastError(err, on ? "Failed to add to today" : "Failed to remove from today")
-      }
+    /** Puts the tasks on one person's Today, or takes them off. Nobody else's changes. */
+    const setOn = async (taskIds: TaskIds, userId: Id<"users">, on: boolean) => {
+      if (taskIds.length > 0) await (on ? add : takeOff)(taskIds, userId)
     }
 
     return {
-      setPerson,
+      setOn,
 
-      /** The sun pressed. With more than one person to choose from it opens their menu instead of deciding. */
-      pressSun(taskId: Id<"tasks">, state: SunState, openMenu: () => void) {
+      /** The star pressed: it changes the one person's Today, or asks whose. */
+      press(taskId: Id<"tasks">, state: TodayState, openMenu: () => void) {
         if (state.kind === "hidden") return
-        if (state.kind === "disabled") return void toast.info(state.label)
-        if (state.menu) return openMenu()
-        void setPerson(taskId, state.targets[0], state.kind === "off")
+        if (state.person) void setOn([taskId], state.person, state.kind === "off")
+        else openMenu()
       },
 
-      /** Selection bar "Add to today" (D9 bulk): one message and one Undo for all of it. */
-      async addManyToToday(taskIds: readonly Id<"tasks">[]) {
-        if (taskIds.length === 0 || !me) return
-        try {
-          const result = await convex.mutation(api.tasks.today.bulkAddToToday, { taskIds: [...taskIds], today })
-          const message = bulkAddedMessage(result, me, memberById)
-          if (result.added.length === 0) return void toast.info(message)
-          toast.success(
-            message,
-            undoToast(async () => {
-              const { removed } = await convex.mutation(api.tasks.today.undoAddToToday, { added: result.added })
-              saidWhenNothing(removed)
-            }),
-          )
-        } catch (err) {
-          toastError(err, "Failed to add to today")
-        }
-      },
-
-      /** Plans tasks for the caller's own day. `message` null: the list itself shows it, and a task that is not theirs is left out. */
-      async planMyDay(taskIds: readonly Id<"tasks">[], message: string | null) {
-        if (taskIds.length === 0) return
-        try {
-          const result = await convex.mutation(api.tasks.today.addToMyToday, { taskIds: [...taskIds], today })
-          if (message) toast.success(result.skipped > 0 ? `${message} · ${result.skipped} skipped` : message)
-        } catch (err) {
-          toastError(err, "Failed to add to today")
-        }
+      /** Without a message, where the list itself shows it (a task just made on My Tasks). */
+      async putOnMine(taskId: Id<"tasks">) {
+        if (me) await putOn([taskId], me)
       },
     }
   }, [convex, me, memberById, today])

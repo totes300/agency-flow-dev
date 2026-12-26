@@ -142,7 +142,7 @@ describe('fetch("plan")', () => {
     expect(tasks.total).toBe(6);
     expect(tasks.rows.find((row) => row.title === "Estimated")).toMatchObject({
       estimateMinutes: 600, plannedMinutes: 200, minutesLeft: 400, dueDate: nov(20), overdue: false,
-      client: "Arlow", category: "Design", status: "Next up", assignees: [],
+      client: "Arlow", category: "Design", status: "Next up", assignees: ["Admin"],
     });
     expect(tasks.rows[0]).toMatchObject({ overdue: true, minutesLeft: null });
 
@@ -457,12 +457,12 @@ describe("the plan in fetch changes", () => {
     ]);
     // Filters work on them, and a task's own changes stay apart.
     expect((await changes(t, "bob", { types: ["plan_removed"] })).changes).toHaveLength(1);
-    // For agents only: people get no activity row, no notification.
+    // For agents only: people hear that they were assigned, not of the plan.
     const people = await t.run(async (ctx) => [
-      await ctx.db.query("notifications").collect(),
+      (await ctx.db.query("notifications").collect()).map((row) => row.type),
       (await ctx.db.query("activityLog").collect()).filter((row) => PLAN_TYPES.includes(row.type)),
     ]);
-    expect(people).toEqual([[], []]);
+    expect(people).toEqual([["assigned", "assigned"], []]);
   });
 
   it("never says why a teammate is away, and leaves out a change only of that", async () => {

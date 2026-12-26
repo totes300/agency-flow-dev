@@ -155,18 +155,22 @@ async function planChange(
     if (JSON.stringify(before) === JSON.stringify(after)) return null;
     return { type: row.type, task: null, timeOff: { ref: row.timeOffId, before, after } };
   }
-  const shown = async (piece: typeof row.before) =>
-    piece && { member: await tools.nameOf(piece.userId), startDate: piece.startDate, endDate: piece.endDate, minutes: piece.minutes };
   const mayOpen = await tools.mayOpen(row.taskId);
   const task = mayOpen ? await ctx.db.get(row.taskId) : null;
+  /** `deleted`: the task is gone since. Null when a coworker agent cannot open it. */
+  const shownTask = !mayOpen
+    ? null
+    : task && task.orgId === auth.orgId
+      ? { identifier: task.identifier ?? task._id, title: task.title }
+      : { identifier: row.taskId, title: "Deleted task", deleted: true };
+  if (!("before" in row)) {
+    return { type: row.type, task: shownTask, todayOf: await tools.nameOf(row.userId) };
+  }
+  const shown = async (piece: typeof row.before) =>
+    piece && { member: await tools.nameOf(piece.userId), startDate: piece.startDate, endDate: piece.endDate, minutes: piece.minutes };
   return {
     type: row.type,
-    /** `deleted`: the task is gone since. Null when a coworker agent cannot open it. */
-    task: !mayOpen
-      ? null
-      : task && task.orgId === auth.orgId
-        ? { identifier: task.identifier ?? task._id, title: task.title }
-        : { identifier: row.taskId, title: "Deleted task", deleted: true },
+    task: shownTask,
     bar: { ref: row.segmentId, before: await shown(row.before), after: await shown(row.after) },
   };
 }

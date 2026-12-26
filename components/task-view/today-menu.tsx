@@ -1,77 +1,112 @@
 "use client"
 
-import { useEffect, useMemo, useRef } from "react"
+import { useState } from "react"
 import { useConvexAuth } from "convex/react"
-import type { FunctionReturnType } from "convex/server"
 import { CheckIcon } from "lucide-react"
 import { api } from "@/convex/_generated/api"
-import type { TaskRowDTO, RefIndex } from "@/components/task-view/row-model"
-import { sunTargets } from "@/components/task-view/sun"
+import type { Id } from "@/convex/_generated/dataModel"
+import { TodayOnNavIcon } from "@/components/icons/nav-icons"
+import type { MemberRef, RefIndex, TaskRowDTO } from "@/components/task-view/row-model"
+import { dayLabel } from "@/components/task-view/today-state"
 import { useTodayActions } from "@/components/task-view/use-today-actions"
-import { Command, CommandGroup, CommandItem, CommandList, CommandShortcut } from "@/components/ui/command"
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandSeparator,
+  CommandShortcut,
+} from "@/components/ui/command"
+import { Kbd } from "@/components/ui/kbd"
 import { UserAvatar } from "@/components/user-avatar"
+import { fold } from "@/lib/fold"
 import { useOptionalQuery } from "@/lib/hooks/use-optional-query"
 import { useToday } from "@/lib/hooks/use-today"
-import { formatPlanHours } from "@/lib/planner-side"
 import { cn } from "@/lib/utils"
 
-type AssigneeToday = FunctionReturnType<typeof api.tasks.today.assigneesToday>[number]
-
-/** "off today", "5h today", "2 tasks today" when none of them has hours, or "free"; nothing until it is known. */
-export function dayLabel(person: Omit<AssigneeToday, "userId"> | undefined): string {
-  if (!person) return ""
-  if (person.off) return "off today"
-  if (Math.round(person.minutes) > 0) return `${formatPlanHours(person.minutes)} today`
-  if (person.tasks > 0) return `${person.tasks} ${person.tasks === 1 ? "task" : "tasks"} today`
-  return "free"
+/** Everybody with a Today: who is on one of the tasks already, then the rest. The viewer leads either part. */
+function peopleFor(tasks: readonly TaskRowDTO[], index: RefIndex): { onTask: MemberRef[]; others: MemberRef[] } {
+  const { me, members } = index.refs
+  const assigned = new Set(tasks.flatMap((t) => t.assigneeIds))
+  const people = members
+    .filter((m) => !m.isAgent)
+    .sort((a, b) => Number(b._id === me) - Number(a._id === me) || a.name.localeCompare(b.name))
+  return { onTask: people.filter((m) => assigned.has(m._id)), others: people.filter((m) => !assigned.has(m._id)) }
 }
 
 /**
- * "Today for": the menu of an admin's sun when more than one person is on the
- * task (docs/prd-tasks-refactor.md D9). A tick is that person having the task
- * on their list of today; picking somebody changes their day alone, and the
- * menu stays open for the next. What they already have today stands beside
- * the name, the same hours as in the Planner.
+ * "Put on Today for…" (docs/prd-today.md): one pick hands the tasks to a
+ * person, so it assigns them too. A tick is somebody who has all of them on
+ * their Today; picking them again takes the tasks off. Beside each name stands
+ * how much is on that Today already.
+ *
+ * It closes on a pick. Only for one task with several assignees it stays open,
+ * to go through them.
  */
-export function TodayMenu({ task, index }: { task: TaskRowDTO; index: RefIndex }) {
+export function TodayMenu({
+  tasks,
+  index,
+  onPicked,
+}: {
+  tasks: readonly TaskRowDTO[]
+  index: RefIndex
+  /** A pick that is the last one. */
+  onPicked: () => void
+}) {
   const { isAuthenticated } = useConvexAuth()
   const today = useToday()
   const { me } = index.refs
   const { memberById } = index
   const { data: planned } = useOptionalQuery(api.tasks.today.plannedToday, isAuthenticated ? { today } : "skip")
-  const { data: days } = useOptionalQuery(
-    api.tasks.today.assigneesToday,
-    isAuthenticated ? { taskId: task._id, today } : "skip",
-  )
-  const { setPerson } = useTodayActions({ today, me, memberById })
-  const people = useMemo(
-    () => sunTargets(task.assigneeIds, { me, isAdmin: true }).flatMap((id) => memberById.get(id) ?? []).filter((m) => !m.isAgent),
-    [me, memberById, task.assigneeIds],
-  )
+  const { data: days } = useOptionalQuery(api.tasks.today.peopleToday, isAuthenticated ? { today } : "skip")
+  const { setOn } = useTodayActions({ today, me, memberById })
+  // As it was when it opened: somebody picked must not jump to the other part.
+  const [{ onTask, others }] = useState(() => peopleFor(tasks, index))
+  const [staysOpen] = useState(tasks.length === 1 && onTask.length > 1)
+  const [search, setSearch] = useState("")
+  const wanted = fold(search.trim())
+  const found = (people: readonly MemberRef[]) => people.filter((m) => fold(m.name).includes(wanted))
+  const taskIds = tasks.map((t) => t._id)
+  const hasAll = (userId: Id<"users">) => taskIds.every((id) => planned?.[id]?.includes(userId))
 
-  // There is no search field to take the focus, so the list takes the arrow keys itself.
-  const listRef = useRef<HTMLDivElement>(null)
-  useEffect(() => listRef.current?.focus(), [])
+  const pick = (userId: Id<"users">) => {
+    void setOn(taskIds, userId, !hasAll(userId))
+    if (!staysOpen) onPicked()
+  }
+
+  const rowOf = (person: MemberRef) => {
+    const on = hasAll(person._id)
+    return (
+      <CommandItem key={person._id} value={person._id} className="h-8.5" onSelect={() => pick(person._id)}>
+        <UserAvatar size="xs" name={person.name} imageUrl={person.imageUrl} />
+        <span className="min-w-0 truncate">{person._id === me ? "You" : person.name}</span>
+        {on ? <span className="sr-only">. On their Today</span> : null}
+        <CommandShortcut className="flex shrink-0 items-center gap-2 tracking-normal tabular-nums">
+          {dayLabel(days?.find((d) => d.userId === person._id))}
+          <CheckIcon className={cn("text-today!", !on && "invisible")} />
+        </CommandShortcut>
+      </CommandItem>
+    )
+  }
+  const first = found(onTask)
+  const rest = found(others)
 
   return (
-    <Command ref={listRef} label="Today for" className="outline-none">
-      <CommandList>
-        <CommandGroup heading="Today for">
-          {people.map((person) => {
-            const on = planned?.[task._id]?.includes(person._id) ?? false
-            return (
-              <CommandItem key={person._id} value={person._id} onSelect={() => void setPerson(task._id, person._id, !on)}>
-                <UserAvatar size="xs" name={person.name} imageUrl={person.imageUrl} />
-                <span className="min-w-0 truncate">{person._id === me ? "You" : person.name}</span>
-                {on ? <span className="sr-only">. Selected</span> : null}
-                <CommandShortcut className="flex shrink-0 items-center gap-2 tracking-normal tabular-nums">
-                  {dayLabel(days?.find((d) => d.userId === person._id))}
-                  <CheckIcon className={cn("text-today", !on && "invisible")} />
-                </CommandShortcut>
-              </CommandItem>
-            )
-          })}
-        </CommandGroup>
+    <Command shouldFilter={false} label="Put on Today for">
+      <div className="flex items-center gap-1 pr-2 pl-3">
+        <TodayOnNavIcon size={15} className="mt-1 shrink-0 text-today" />
+        <div className="min-w-0 flex-1">
+          <CommandInput placeholder="Put on Today for…" value={search} onValueChange={setSearch} />
+        </div>
+        <Kbd className="mt-1">T</Kbd>
+      </div>
+      <CommandList className="max-h-75">
+        <CommandEmpty>Nobody by that name</CommandEmpty>
+        {first.length > 0 ? <CommandGroup>{first.map(rowOf)}</CommandGroup> : null}
+        {first.length > 0 && rest.length > 0 ? <CommandSeparator /> : null}
+        {rest.length > 0 ? <CommandGroup>{rest.map(rowOf)}</CommandGroup> : null}
       </CommandList>
     </Command>
   )

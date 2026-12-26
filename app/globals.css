@@ -97,8 +97,8 @@
   --success: oklch(0.517 0.174 142.495);
   --warning: oklch(0.555 0.13 62);
   --info: oklch(0.565 0.161 252.33);
-  /* The sun: a task planned for today. */
-  --today: oklch(0.681 0.162 75.834);
+  /* The star: a task on somebody's Today. */
+  --today: oklch(0.76 0.165 74);
   /* The scrim under dialogs and sheets. */
   --overlay: oklch(0 0 0 / 50%);
   /* Behind a full-screen photo. */

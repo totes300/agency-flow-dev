@@ -10,7 +10,7 @@ import { overlayOpen } from "@/lib/overlay-open"
  * itself: C new task, J/K (and ↓/↑) move focus, Enter opens the focused task
  * (drawer or full page, per the user's setting), Space peeks it in the
  * drawer, X select, S/P/A/L property
- * menus, T today (the sun on the focused task or the selection; on My Tasks
+ * menus, T Today (the star of the selection or the focused task; on My Tasks
  * Today, the line to write the next task on), Y timer,
  * F filter, / search, Z undo the last status change while its toast is up (or
  * the last check-off, which has none),
@@ -90,7 +90,7 @@ export const TASK_LIST_SHORTCUTS: readonly Shortcut[] = [
   { keys: ["P"], label: "Change priority (then 0–4)" },
   { keys: ["A"], label: "Assign (then 0–9)" },
   { keys: ["L"], label: "Labels (then 1–9)" },
-  { keys: ["T"], label: "Add to today" },
+  { keys: ["T"], label: "Put on Today for…" },
   { keys: ["Y"], label: "Start / stop timer" },
   { keys: ["D"], label: "Mark the open task done" },
   { keys: ["M"], label: "Comment on the open task" },

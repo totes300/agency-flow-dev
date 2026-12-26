@@ -5,41 +5,29 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { assertCanManagePlanFor, personIdOf, type AuthContext } from "../lib/auth";
 import { getOrgSettings } from "../lib/orgHelpers";
 import { getDateInTimezone, ORG_TIMEZONE_FALLBACK } from "../lib/timer";
-import {
-  addPiece,
-  changePiece,
-  daysOf,
-  dropDaysThrough,
-  removePiece,
-  setTodaySortKey,
-  type PieceDays,
-} from "../lib/planCore";
-import { FULL_DAY_MINUTES, MIN_PIECE_MINUTES, minutesLeft, plannedMinutes } from "../lib/planHours";
-import { onlyOrgMembers } from "../lib/task_helpers";
+import { addMark, putBack, removeMark, setTodaySortKey, takeOff } from "../lib/planCore";
 import { addDaysToDateString, putsOnToday, todayEntries } from "../lib/todayPlan";
 import type { ClosedTaskTimer } from "../timer";
-import { loadTaskForRead, loadTaskForReadOrNull, loadTaskForWrite } from "./access";
+import { loadTaskForReadOrNull, loadTaskForWrite, TASK_NOT_FOUND } from "./access";
 import { categoryOfStatus, isClosedCategory } from "./model";
+import { assignForPlan, unassignAgain } from "./planning";
 import { loadTodayPieces } from "./read";
 import { defaultStatusFor, postTask, updateTask } from "./write";
 
 /**
- * The writes of My Tasks "Today" (docs/prd-my-tasks-journal.md §2), behind
- * the app's mutations (`today.ts`) and MCP `save_today`.
+ * The writes of Today (docs/prd-today.md), behind the app's mutations
+ * (`today.ts`) and MCP `save_today`.
  *
- * Who a plan is for (docs/prd-tasks-refactor.md D9): the sun changes the day
- * of one named person, never of others along with them. A member can name only
- * themselves, an admin any assignee. A task without assignees cannot be
- * planned. The list itself (add, write, check off, reorder) always acts on the
- * caller's own day; for a coworker agent that is its person's (`personIdOf`).
- * Planning somebody else's day sends no notification (§11.4) and writes no
- * activity: their list says who it is from (`by`).
+ * Today is a person's list: a task stays on it until it is done or taken off.
+ * Every write is about one named person. A member can name only themselves, an
+ * admin anybody in the organization. Putting a task on somebody's Today also
+ * assigns them, with the notification of any assignment; the mark itself
+ * sends none, their list says who it is from (`by`).
  *
- * A sub-task is planned on its own, independent of its parent
- * (docs/prd-subtasks.md §1). Archived and closed tasks cannot be planned.
- * Every plan write goes through `lib/planCore.ts`, which the Planner board
- * uses too: a day added here brings hours when the estimate has some left,
- * and "Not today" takes that day's hours with it.
+ * It never plans or changes hours: those come from the Planner. Taking off
+ * leaves the planned days as they are, and a day planned for later brings the
+ * task back. A sub-task is on Today on its own, independent of its parent
+ * (docs/prd-subtasks.md §1). Archived and closed tasks cannot be put on.
  */
 
 /** Pieces read of one task. */
@@ -54,29 +42,17 @@ type Piece = Doc<"planSegments">;
 
 // ─── Whose day, which day ───────────────────────────────────────────────────
 
-/**
- * Whose day the caller can put a task on (D9): a member → their own; an admin
- * → any assignee's. Empty when the task has no assignee (the caller rejects it).
- */
-export function planTargets(
-  auth: Pick<AuthContext, "userId" | "isAdmin">,
-  assigneeIds: readonly Id<"users">[],
-): Id<"users">[] {
-  if (assigneeIds.length === 0) return [];
-  return auth.isAdmin ? [...new Set(assigneeIds)] : [auth.userId];
-}
-
-/** Why a task cannot be planned, or null when it can. */
-export function unplannableReason(task: Pick<Doc<"tasks">, "archivedAt" | "statusCategory">): string | null {
-  if (task.archivedAt) return "Archived tasks cannot be planned";
-  if (task.statusCategory && isClosedCategory(task.statusCategory)) return "Closed tasks cannot be planned";
+/** Why a task cannot be on Today, or null when it can. */
+export function offTodayReason(task: Pick<Doc<"tasks">, "archivedAt" | "statusCategory">): string | null {
+  if (task.archivedAt) return "Archived tasks cannot be on Today";
+  if (task.statusCategory && isClosedCategory(task.statusCategory)) return "Closed tasks cannot be on Today";
   return null;
 }
 
 /**
  * The date a mutation plans on: the client's calendar day when it is within a
  * day of the org's (time zones), else the org's. Keeps "today" honest without
- * letting a caller plan arbitrary dates through the sun.
+ * letting a caller mark arbitrary dates.
  */
 export async function resolvePlanDay(ctx: MutationCtx, orgId: string, today?: string): Promise<string> {
   const settings = await getOrgSettings(ctx, orgId);
@@ -95,130 +71,83 @@ export async function taskPieces(ctx: Ctx, orgId: string, taskId: Id<"tasks">): 
     .take(TASK_PIECE_CAP);
 }
 
-/** The people on the task, from the edge table (source of truth, D1): an agent has no day to plan. */
-export async function assigneesOf(ctx: Ctx, taskId: Id<"tasks">, orgId: string): Promise<Id<"users">[]> {
-  const edges = await ctx.db
-    .query("taskAssignees")
-    .withIndex("by_taskId_userId", (q) => q.eq("taskId", taskId))
-    .take(100);
-  const people = [];
-  for (const edge of edges) {
-    if (edge.orgId === orgId && !(await ctx.db.get(edge.userId))?.isAgent) people.push(edge.userId);
-  }
-  return people;
-}
+// ─── Onto and off somebody's Today ──────────────────────────────────────────
 
-/** Who the sun can plan for: the assignees who still are in the org (someone who left stays on old tasks). */
-export async function plannableAssignees(ctx: Ctx, taskId: Id<"tasks">, orgId: string): Promise<Id<"users">[]> {
-  return await onlyOrgMembers(ctx, orgId, await assigneesOf(ctx, taskId, orgId));
-}
+export type PutOn =
+  | { ok: false; reason: string }
+  /** `mark` is null when the task was on their Today already. `assigned`: they were not on the task before. */
+  | { ok: true; task: Doc<"tasks">; mark: Id<"planSegments"> | null; assigned: boolean };
 
-// ─── Onto and off a day ─────────────────────────────────────────────────────
-
-/**
- * Plans the task for `day` on somebody's row unless a piece of theirs covers
- * it already; null then. It takes what is left of the estimate, a full day at
- * most. Without an estimate, or with all of it planned, it has no hours. A
- * task that had moved along to today keeps its place on the list.
- */
-async function planDay(
+/** Puts one task on one person's Today and assigns them. */
+export async function putOnTodayForAuth(
   ctx: MutationCtx,
   auth: AuthContext,
-  input: { task: Doc<"tasks">; userId: Id<"users">; day: string },
-  existing: readonly Piece[],
-): Promise<Piece | null> {
-  const { task, userId, day } = input;
-  const [entry] = todayEntries(existing.filter((p) => p.userId === userId), day);
-  if (entry && entry.from === null) return null;
-  const left = minutesLeft(task.estimateMinutes, plannedMinutes(existing));
-  const minutes = left ? Math.max(MIN_PIECE_MINUTES, Math.min(Math.round(left), FULL_DAY_MINUTES)) : null;
-  return await addPiece(ctx, auth, {
-    taskId: task._id,
-    userId,
-    startDate: day,
-    endDate: day,
-    minutes,
-    todaySortKey: entry?.todaySortKey ?? undefined,
-  });
-}
-
-const pieceDays = { startDate: v.string(), endDate: v.string(), minutes: v.union(v.number(), v.null()) };
-
-/** A piece the sun added, as it was then: all that an undo needs. */
-export const addedPieceValidator = v.object({ id: v.id("planSegments"), userId: v.id("users"), ...pieceDays });
-export type AddedPiece = Infer<typeof addedPieceValidator>;
-
-/** Plans the task for `day` for each of `targets` who does not have it yet. */
-export async function addForTargets(
-  ctx: MutationCtx,
-  auth: AuthContext,
-  task: Doc<"tasks">,
-  targets: readonly Id<"users">[],
+  taskId: Id<"tasks">,
   day: string,
-): Promise<AddedPiece[]> {
-  const existing = await taskPieces(ctx, auth.orgId, task._id);
-  const added: AddedPiece[] = [];
-  for (const userId of targets) {
-    const created = await planDay(ctx, auth, { task, userId, day }, existing);
-    if (!created) continue;
-    // The next person gets what is left after this one.
-    existing.push(created);
-    added.push({ id: created._id, userId, ...daysOf(created) });
-  }
-  return added;
+  person: Id<"users"> = personIdOf(auth),
+): Promise<PutOn> {
+  assertCanManagePlanFor(auth, person);
+  const access = await loadTaskForReadOrNull(ctx, taskId, auth);
+  if (!access) return { ok: false, reason: TASK_NOT_FOUND };
+  const { task } = access;
+  const reason = offTodayReason(task);
+  if (reason) return { ok: false, reason };
+  const isOn = (await taskPieces(ctx, auth.orgId, taskId)).some((p) => p.userId === person && putsOnToday(p, day));
+  // The mark first: it refuses who has no Today (an agent, somebody of another organization).
+  const mark = isOn ? null : (await addMark(ctx, auth, { taskId, userId: person, day }))._id;
+  return { ok: true, task, mark, assigned: await assignForPlan(ctx, auth, taskId, person) };
 }
 
-/** Takes back what the sun added. A piece somebody has changed or removed since stays as it is. */
-export async function undoAdded(ctx: MutationCtx, auth: AuthContext, added: readonly AddedPiece[]): Promise<number> {
-  let removed = 0;
-  for (const { id, userId, ...days } of added) {
-    const piece = await ctx.db.get(id);
-    if (!piece || piece.orgId !== auth.orgId || piece.userId !== userId || !sameDays(daysOf(piece), days)) continue;
-    await removePiece(ctx, auth, id);
-    removed++;
-  }
-  return removed;
+/** Takes back what putting on added: the marks, and the assignments that came with them. */
+export async function undoPutOnForAuth(
+  ctx: MutationCtx,
+  auth: AuthContext,
+  person: Id<"users">,
+  { marks, assigned }: { marks: readonly Id<"planSegments">[]; assigned: readonly Id<"tasks">[] },
+): Promise<void> {
+  assertCanManagePlanFor(auth, person);
+  for (const id of marks) await removeMark(ctx, auth, id);
+  for (const taskId of assigned) await unassignAgain(ctx, auth, taskId, person);
 }
 
-/** A piece as it was before "Not today", and what stayed of it: all that an undo needs. */
-export const takenPieceValidator = v.object({
+/** A piece that was taken off Today: goes back into the undo as it is. */
+export const takenOffValidator = v.object({
   id: v.id("planSegments"),
-  ...pieceDays,
-  /** Its days after the list's day, which stayed planned; null when the whole piece went. */
-  left: v.union(v.object(pieceDays), v.null()),
-  todaySortKey: v.union(v.string(), v.null()),
-  laneOrder: v.union(v.number(), v.null()),
-  createdAt: v.number(),
-  createdBy: v.id("users"),
+  day: v.string(),
+  before: v.union(v.string(), v.null()),
 });
-export type TakenPiece = Infer<typeof takenPieceValidator>;
+export type TakenOffToday = {
+  /** Empty when the task was not on their Today. */
+  taken: Infer<typeof takenOffValidator>[];
+  /** They are planned for it on a later day too, and it is back then. */
+  laterDaysStay: boolean;
+};
 
-/**
- * Takes one person's pieces of a task (`pieces`: all of theirs) off the list
- * of `day`: every piece that puts it there loses the day and the days before
- * it, or the task would move along to today again. Days planned after `day`
- * stay, in the same piece or in one of their own (`laterDaysStay`).
- */
-export async function takeOffToday(
+/** Takes one task off one person's Today, the caller's own unless an admin names another. */
+export async function takeOffTodayForAuth(
   ctx: MutationCtx,
   auth: AuthContext,
-  pieces: readonly Piece[],
+  taskId: Id<"tasks">,
   day: string,
-): Promise<{ taken: TakenPiece[]; laterDaysStay: boolean }> {
-  const taken: TakenPiece[] = [];
-  for (const piece of pieces.filter((p) => putsOnToday(p, day))) {
-    const { was, left } = await dropDaysThrough(ctx, auth, piece._id, day);
-    taken.push({
-      id: was._id,
-      ...daysOf(was),
-      left,
-      todaySortKey: was.todaySortKey ?? null,
-      laneOrder: was.laneOrder ?? null,
-      createdAt: was.createdAt,
-      createdBy: was.createdBy,
-    });
-  }
-  return { taken, laterDaysStay: taken.length > 0 && pieces.some((piece) => piece.endDate > day) };
+  person: Id<"users"> = personIdOf(auth),
+): Promise<TakenOffToday> {
+  assertCanManagePlanFor(auth, person);
+  if (!(await loadTaskForReadOrNull(ctx, taskId, auth))) throw new ConvexError(TASK_NOT_FOUND);
+  const pieces = (await taskPieces(ctx, auth.orgId, taskId)).filter((p) => p.userId === person);
+  const taken = await takeOff(ctx, auth, pieces, day);
+  return { taken, laterDaysStay: taken.length > 0 && pieces.some((p) => !p.mark && p.endDate > day) };
+}
+
+/** Puts back exactly what was taken off. Twice changes nothing. */
+export async function undoTakeOffForAuth(
+  ctx: MutationCtx,
+  auth: AuthContext,
+  person: Id<"users">,
+  taken: readonly Infer<typeof takenOffValidator>[],
+): Promise<number> {
+  let restored = 0;
+  for (const piece of taken) if (await putBack(ctx, auth, person, piece)) restored++;
+  return restored;
 }
 
 // ─── The caller's own day ───────────────────────────────────────────────────
@@ -233,104 +162,23 @@ export async function isTheirs(ctx: Ctx, person: Id<"users">, taskId: Id<"tasks"
   return edge !== null;
 }
 
-export type AddToMyToday = { ok: true; added: boolean } | { ok: false; reason: string };
-
-/** An existing task onto the person's day; `added` is false when it was planned for today already. */
-export async function addToMyTodayForAuth(
-  ctx: MutationCtx,
-  auth: AuthContext,
-  taskId: Id<"tasks">,
-  day: string,
-): Promise<AddToMyToday> {
-  const access = await loadTaskForReadOrNull(ctx, taskId, auth);
-  if (!access) return { ok: false, reason: "Task not found" };
-  const reason = unplannableReason(access.task);
-  if (reason) return { ok: false, reason };
-  const person = personIdOf(auth);
-  const pieces = await taskPieces(ctx, auth.orgId, taskId);
-  if (!(await isTheirs(ctx, person, taskId, pieces))) return { ok: false, reason: "Only a task assigned to you can be on your day" };
-  return { ok: true, added: (await planDay(ctx, auth, { task: access.task, userId: person, day }, pieces)) !== null };
-}
-
-/** A title becomes a task assigned to the person and planned for the day. */
+/** A title becomes a task on the person's Today, the caller's own unless an admin names another. */
 export async function createOnTodayForAuth(
   ctx: MutationCtx,
   auth: AuthContext,
   title: string,
   day: string,
+  person: Id<"users"> = personIdOf(auth),
 ): Promise<{ task: Doc<"tasks"> }> {
-  const person = personIdOf(auth);
+  assertCanManagePlanFor(auth, person);
   // Work for today is planned work, never an idea in Backlog.
   const { taskId } = await postTask(ctx, auth, {
     title,
     assigneeIds: [person],
     defaultCategories: ["unstarted", "started", "backlog"],
   });
-  const task = (await ctx.db.get(taskId))!;
-  await planDay(ctx, auth, { task, userId: person, day }, []);
-  return { task };
-}
-
-/** "Not today", and the sun switched off: off one person's list, the caller's own unless an admin names another. */
-export async function notTodayForAuth(
-  ctx: MutationCtx,
-  auth: AuthContext,
-  taskId: Id<"tasks">,
-  day: string,
-  person: Id<"users"> = personIdOf(auth),
-): Promise<{ taken: TakenPiece[]; laterDaysStay: boolean }> {
-  assertCanManagePlanFor(auth, person);
-  await loadTaskForRead(ctx, taskId, auth);
-  const pieces = (await taskPieces(ctx, auth.orgId, taskId)).filter((p) => p.userId === person);
-  return await takeOffToday(ctx, auth, pieces, day);
-}
-
-const sameDays = (a: PieceDays, b: PieceDays) =>
-  a.startDate === b.startDate && a.endDate === b.endDate && a.minutes === b.minutes;
-
-/**
- * Puts back what "Not today" took, on that one person's row only. A piece that
- * kept its later days gets its earlier ones back; one that was removed is
- * planned again with its hours, place and age. What was planned since wins:
- * a piece whose rest is no longer as it was left stays as it is, and days
- * the task is planned on again are not planned twice. So a second undo finds
- * nothing to do.
- */
-export async function undoNotTodayForAuth(
-  ctx: MutationCtx,
-  auth: AuthContext,
-  taskId: Id<"tasks">,
-  taken: readonly TakenPiece[],
-  person: Id<"users"> = personIdOf(auth),
-): Promise<number> {
-  assertCanManagePlanFor(auth, person);
-  await loadTaskForRead(ctx, taskId, auth);
-  const mine = (await taskPieces(ctx, auth.orgId, taskId)).filter((p) => p.userId === person);
-  let restored = 0;
-  for (const { id, left, startDate, endDate, minutes, ...was } of taken) {
-    const lastGivenBack = left ? addDaysToDateString(left.startDate, -1) : endDate;
-    if (mine.some((p) => p._id !== id && p.startDate <= lastGivenBack && p.endDate >= startDate)) continue;
-    const kept = mine.find((p) => p._id === id);
-    if (left) {
-      if (!kept || !sameDays(daysOf(kept), left)) continue;
-      await changePiece(ctx, auth, id, { startDate, endDate, minutes });
-    } else {
-      if (kept) continue;
-      await addPiece(ctx, auth, {
-        taskId,
-        userId: person,
-        startDate,
-        endDate,
-        minutes,
-        laneOrder: was.laneOrder ?? undefined,
-        todaySortKey: was.todaySortKey ?? undefined,
-        createdAt: was.createdAt,
-        createdBy: was.createdBy,
-      });
-    }
-    restored++;
-  }
-  return restored;
+  await addMark(ctx, auth, { taskId, userId: person, day });
+  return { task: (await ctx.db.get(taskId))! };
 }
 
 /**
@@ -410,11 +258,7 @@ export async function uncheckForAuth(
   const closed = task.statusCategory !== undefined && isClosedCategory(task.statusCategory);
   const statusId = closed ? await statusBefore(ctx, task) : task.statusId;
   if (closed) await updateTask(ctx, access, { statusId });
-  const person = personIdOf(auth);
-  const pieces = await taskPieces(ctx, auth.orgId, taskId);
-  if (todayEntries(pieces.filter((p) => p.userId === person), day).length === 0) {
-    const added = await addToMyTodayForAuth(ctx, auth, taskId, day);
-    if (!added.ok) throw new ConvexError(added.reason);
-  }
+  const put = await putOnTodayForAuth(ctx, auth, taskId, day);
+  if (!put.ok) throw new ConvexError(put.reason);
   return { statusId, changed: closed };
 }

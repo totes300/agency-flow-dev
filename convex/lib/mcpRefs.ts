@@ -287,7 +287,7 @@ export function createRefResolver(ctx: QueryCtx, auth: AuthContext) {
         // As planner.taskSegments / weekGrid: every member of the org reads every bar.
         const id = ctx.db.normalizeId("planSegments", raw);
         const segment = id ? await ctx.db.get(id) : null;
-        return segment && segment.orgId === orgId ? { type: "plan_segment", segment } : null;
+        return segment && segment.orgId === orgId && !segment.mark ? { type: "plan_segment", segment } : null;
       }
       case "timeOff": {
         const id = ctx.db.normalizeId("timeOff", raw);

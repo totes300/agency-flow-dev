@@ -4,9 +4,11 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { getAuthContext } from "./lib/auth";
 import type { ClientColorName } from "./lib/constants";
 import { assertValidDateString } from "./lib/dateValidation";
-import { addPiece, changePiece, removePiece } from "./lib/planCore";
+import { removePiece } from "./lib/planCore";
 import { plannedMinutes, workingDays } from "./lib/planHours";
-import { loadPieces, loadPlanPeople, loadTaskPieces, loadTimeOff, PLAN_READ_CAP, type PlanPerson } from "./lib/planReads";
+import { loadPieces, loadPlanPeople, loadTaskPieces, loadTimeOff, PLAN_READ_CAP, withoutMarks, type PlanPerson } from "./lib/planReads";
+import { changePlan, planTask, unassignAgain, type Planned } from "./tasks/planning";
+import { loadTeamToday } from "./tasks/read";
 import { createTask } from "./tasks/write";
 import type { TaskCategory } from "./tasks/model";
 import {
@@ -232,6 +234,35 @@ export const weekGrid = query({
   },
 });
 
+export type OnTodayRow = {
+  userId: Id<"users">;
+  taskId: Id<"tasks">;
+  title: string;
+  categoryId: Id<"workCategories"> | null;
+};
+
+/**
+ * What is on everybody's Today, for the board: a task without a bar for today
+ * is a quiet line under the day. Like the bars, every member sees everybody's.
+ */
+export const onToday = query({
+  args: { today: v.string() },
+  handler: async (ctx, { today }): Promise<OnTodayRow[]> => {
+    assertValidDateString(today, "today");
+    const { orgId } = await getAuthContext(ctx);
+    const pieces = (await loadTeamToday(ctx, orgId, today)).sort((a, b) => a.createdAt - b.createdAt);
+    const tasks = new Map<Id<"tasks">, Doc<"tasks"> | null>();
+    const rows = new Map<string, OnTodayRow>();
+    for (const { taskId, userId } of pieces) {
+      if (!tasks.has(taskId)) tasks.set(taskId, await ctx.db.get(taskId));
+      const task = tasks.get(taskId);
+      if (!task || task.orgId !== orgId) continue;
+      rows.set(`${userId} ${taskId}`, { userId, taskId, title: task.title, categoryId: task.workCategoryId ?? null });
+    }
+    return [...rows.values()];
+  },
+});
+
 export type TaskPlanStats = {
   taskId: Id<"tasks">;
   /** Sum of day-spans across ALL of the task's segments. */
@@ -264,7 +295,7 @@ export const planStats = query({
       );
     }
     const byTask = new Map<Id<"tasks">, TaskPlanStats>();
-    for (const s of segments) {
+    for (const s of withoutMarks(segments)) {
       const stats = byTask.get(s.taskId) ?? {
         taskId: s.taskId,
         plannedDays: 0,
@@ -413,33 +444,42 @@ const planOpValidator = v.union(
     laneOrder: v.optional(v.number()),
   }),
   v.object({ op: v.literal("remove"), id: v.id("planSegments") }),
+  // Only in an undo: takes off again who an earlier change assigned.
+  v.object({ op: v.literal("unassign"), taskId: v.id("tasks"), userId: v.id("users") }),
 );
 
 export type PlanOp = Infer<typeof planOpValidator>;
 
+export type PlanSaved = {
+  /** The ids of the added pieces, in the order they were asked for. */
+  added: Id<"planSegments">[];
+  /** Who was not on the task before, and is now that they are planned for it. */
+  assigned: { taskId: Id<"tasks">; userId: Id<"users"> }[];
+};
+
 /**
  * One gesture on the board (a move, a cut, an ⌥-drag, an undo): the changes
- * run in order and save all or nothing. Returns the ids of the added pieces,
- * in the order they were asked for.
+ * run in order and save all or nothing. Planning somebody also assigns them.
  */
 export const applyPlan = mutation({
   args: { ops: v.array(planOpValidator) },
-  handler: async (ctx, { ops }): Promise<Id<"planSegments">[]> => {
+  handler: async (ctx, { ops }): Promise<PlanSaved> => {
     const auth = await getAuthContext(ctx);
     if (ops.length < 1 || ops.length > PLAN_OPS_MAX) {
       throw new ConvexError(`Between 1 and ${PLAN_OPS_MAX} changes at once`);
     }
-    const added: Id<"planSegments">[] = [];
+    const saved: PlanSaved = { added: [], assigned: [] };
+    const note = ({ piece, assigned }: Planned) => {
+      if (assigned) saved.assigned.push({ taskId: piece.taskId, userId: piece.userId });
+      return piece._id;
+    };
     for (const change of ops) {
-      if (change.op === "add") {
-        added.push((await addPiece(ctx, auth, change))._id);
-      } else if (change.op === "change") {
-        await changePiece(ctx, auth, change.id, change);
-      } else {
-        await removePiece(ctx, auth, change.id);
-      }
+      if (change.op === "add") saved.added.push(note(await planTask(ctx, auth, change)));
+      else if (change.op === "change") note(await changePlan(ctx, auth, change.id, change));
+      else if (change.op === "remove") await removePiece(ctx, auth, change.id);
+      else await unassignAgain(ctx, auth, change.taskId, change.userId);
     }
-    return added;
+    return saved;
   },
 });
 
@@ -447,7 +487,7 @@ export const applyPlan = mutation({
 export const createSegment = mutation({
   args: createSegmentArgs,
   handler: async (ctx, args): Promise<Id<"planSegments">> => {
-    return (await addPiece(ctx, await getAuthContext(ctx), args))._id;
+    return (await planTask(ctx, await getAuthContext(ctx), args)).piece._id;
   },
 });
 
@@ -461,7 +501,7 @@ export const updateSegment = mutation({
     laneOrder: v.optional(v.number()),
   },
   handler: async (ctx, { id, ...patch }): Promise<null> => {
-    await changePiece(ctx, await getAuthContext(ctx), id, patch);
+    await changePlan(ctx, await getAuthContext(ctx), id, patch);
     return null;
   },
 });
@@ -482,9 +522,7 @@ export const removeSegment = mutation({
  *
  * The task goes through the one write path (tasks/write.ts createTask) with
  * the /tasks inline-add defaults: default backlog status, no due date,
- * billable, appended sort key. Assignees: none for an admin; a member is
- * assigned to what they create (§5.3; their own row is the only one they may
- * draw on). The row's user is otherwise NOT assigned: a piece carries its own.
+ * billable, appended sort key. The row's person is its assignee.
  */
 export const createTaskWithSegment = mutation({
   args: {
@@ -499,8 +537,8 @@ export const createTaskWithSegment = mutation({
   },
   handler: async (ctx, { title, projectId, workCategoryId, ...piece }) => {
     const auth = await getAuthContext(ctx);
-    const taskId = await createTask(ctx, auth, { title, projectId, workCategoryId });
-    const { _id: segmentId } = await addPiece(ctx, auth, { ...piece, taskId });
+    const taskId = await createTask(ctx, auth, { title, projectId, workCategoryId, assigneeIds: [piece.userId] });
+    const { piece: { _id: segmentId } } = await planTask(ctx, auth, { ...piece, taskId });
     return { taskId, segmentId };
   },
 });

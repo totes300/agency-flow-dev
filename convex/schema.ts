@@ -1137,16 +1137,26 @@ export default defineSchema({
     // key, same mechanism as tasks.sortKey). Unset = segment
     // createdAt (arrival order, new entrants append at the bottom).
     todaySortKey: v.optional(v.string()),
+    // Put on somebody's Today by hand: a mark, not a plan. It never has hours,
+    // its one day is the day it was put on, and the Planner reads leave it out
+    // (convex/lib/todayPlan.ts).
+    mark: v.optional(v.literal(true)),
+    // The last day it was taken off Today. The planned days stay as they are.
+    offOn: v.optional(v.string()),
+    // The task is closed or archived, so nobody has it on Today. Only bounds
+    // the reads of Today to open work: whoever reads still checks the task.
+    taskClosed: v.optional(v.literal(true)),
     createdAt: v.number(),
     updatedAt: v.number(),
     createdBy: v.id("users"),
   })
     .index("by_orgId_taskId", ["orgId", "taskId"])
     .index("by_orgId_startDate", ["orgId", "startDate"])
-    // Covering-today lookup for the derived My Tasks Today group. Queries
-    // bound startDate below by today − SEGMENT_SCAN_WINDOW_DAYS as a scan
-    // guard (see convex/lib/todayPlan.ts).
-    .index("by_orgId_userId_startDate", ["orgId", "userId", "startDate"]),
+    // One person's bars in a range (planReads.ts).
+    .index("by_orgId_userId_startDate", ["orgId", "userId", "startDate"])
+    // Today of one person, and of everybody.
+    .index("by_orgId_userId_taskClosed_startDate", ["orgId", "userId", "taskClosed", "startDate"])
+    .index("by_orgId_taskClosed_startDate", ["orgId", "taskClosed", "startDate"]),
 
   // ─── Time off (docs/prd-planner-v3.md §2) ─────────────────────────────────
   // Whole days, at most 366 of them. `userId` unset = everyone, a public

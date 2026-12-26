@@ -1,15 +1,13 @@
-// @vitest-environment edge-runtime
-//
-// My Tasks Today with planned hours (docs/prd-planner-v3.md §4): the sun
-// brings hours from the estimate, "Not today" takes that day's hours away.
-// Who and which day is tasksToday.test.ts's job.
+// The Planner and Today (docs/prd-today.md): planning somebody assigns them and
+// puts the task on their Today on those days. tasks/planning.ts, lib/planCore.ts.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { convexTest } from "convex-test";
 import schema from "../schema";
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { as, nov, ORG, planWorld, storedLog, storedPieces } from "./helpers/planWorld";
+import type { PlanOp } from "../planner";
+import { as, nov, planWorld, storedLog, storedPieces, type Caller } from "./helpers/planWorld";
 
 // See invoiceTransitions.test.ts for why the explicit module map is needed.
 const modules = (
@@ -20,7 +18,7 @@ const modules = (
 const createT = () => convexTest(schema, modules);
 type T = ReturnType<typeof createT>;
 
-// A Wednesday, so the days around it are working days whenever this runs.
+// A Wednesday.
 const TODAY = nov(4);
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -29,94 +27,94 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 const range = (from: number, to: number = from) => ({ startDate: nov(from), endDate: nov(to) });
-const assign = (t: T, taskId: Id<"tasks">, ...userIds: Id<"users">[]) =>
-  t.run(async (ctx) => {
-    for (const userId of userIds) {
-      await ctx.db.insert("taskAssignees", { orgId: ORG, taskId, userId, assignedAt: Date.now(), assignedBy: userId });
-    }
-  });
-const add = async (t: T, taskId: Id<"tasks">, ...userIds: Id<"users">[]) => {
-  for (const userId of userIds) await as(t, "admin").mutation(api.tasks.today.addToToday, { taskId, userId, today: TODAY });
-};
-const notToday = (t: T, taskId: Id<"tasks">, userId: Id<"users">) =>
-  as(t, "admin").mutation(api.tasks.today.notToday, { taskId, userId, today: TODAY });
-const plan = (t: T, taskId: Id<"tasks">, userId: Id<"users">, from: number, to: number, minutes: number | null) =>
-  as(t, "admin").mutation(api.planner.applyPlan, { ops: [{ op: "add", taskId, userId, ...range(from, to), minutes }] });
+const save = (t: T, caller: Caller, ...ops: PlanOp[]) => as(t, caller).mutation(api.planner.applyPlan, { ops });
+const assignees = (t: T, id: Id<"tasks">) => t.run(async (ctx) => (await ctx.db.get(id))!.assigneeIds);
+const today = async (t: T, caller: Caller, day = TODAY) =>
+  (await as(t, caller).query(api.tasks.today.listToday, { today: day })).today.map((e) => e.taskId);
+const takeOff = (t: T, caller: Caller, taskId: Id<"tasks">, userId: Id<"users">) =>
+  as(t, caller).mutation(api.tasks.today.takeOffToday, { taskIds: [taskId], userId, today: TODAY });
 
-describe("adding to Today", () => {
-  it("takes what is left of the estimate, a full day at most, none without an estimate", async () => {
+describe("planning somebody", () => {
+  it("assigns them, says so, and the task is on their Today on that day", async () => {
     const t = createT();
     const w = await planWorld(t);
-    await assign(t, w.estimated, w.alice);
-    await assign(t, w.open, w.alice);
-    await add(t, w.estimated, w.alice); // 10 hours left
-    await add(t, w.open, w.alice);
-    expect(await storedPieces(t, w.estimated)).toEqual([{ userId: w.alice, ...range(4), minutes: 480 }]);
-    expect(await storedPieces(t, w.open)).toEqual([{ userId: w.alice, ...range(4), minutes: null }]);
+    const { added, assigned } = await save(t, "admin", { op: "add", taskId: w.open, userId: w.alice, ...range(5, 6), minutes: 60 });
+    expect(assigned).toEqual([{ taskId: w.open, userId: w.alice }]);
+    expect(await assignees(t, w.open)).toEqual([w.alice]);
+    expect(await today(t, "alice")).toEqual([]);
+    expect(await today(t, "alice", nov(5))).toEqual([w.open]);
+    // Not finished by then: it stays.
+    expect(await today(t, "alice", nov(30))).toEqual([w.open]);
+
+    // On it already: nothing to say. Handed over: the other one is assigned too.
+    expect((await save(t, "admin", { op: "add", taskId: w.open, userId: w.alice, ...range(9), minutes: 60 })).assigned).toEqual([]);
+    expect((await save(t, "admin", { op: "change", id: added[0], userId: w.bob })).assigned).toEqual([{ taskId: w.open, userId: w.bob }]);
+    expect(await assignees(t, w.open)).toEqual([w.alice, w.bob]);
   });
 
-  it("two assignees share what is left, and with nothing left there are no hours", async () => {
+  it("the undo takes the bar and the assignment back", async () => {
     const t = createT();
     const w = await planWorld(t);
-    await assign(t, w.estimated, w.admin, w.alice, w.bob);
-    await add(t, w.estimated, w.admin, w.alice, w.bob);
-    expect((await storedPieces(t, w.estimated)).map((p) => p.minutes)).toEqual([480, 120, null]);
+    const { added } = await save(t, "admin", { op: "add", taskId: w.open, userId: w.alice, ...range(4), minutes: 60 });
+    await save(t, "admin", { op: "remove", id: added[0] }, { op: "unassign", taskId: w.open, userId: w.alice });
+    expect([await assignees(t, w.open), await storedPieces(t), await today(t, "alice")]).toEqual([[], [], []]);
   });
 
-  it("somebody who left the organization is passed over", async () => {
+  it("a member cannot reach a task they cannot open by planning themselves for it", async () => {
     const t = createT();
     const w = await planWorld(t);
-    await assign(t, w.open, w.alice, w.bob);
-    await t.run(async (ctx) => {
-      const membership = await ctx.db.query("orgMembers").withIndex("by_userId", (q) => q.eq("userId", w.bob)).unique();
-      await ctx.db.delete(membership!._id);
-    });
-    await expect(add(t, w.open, w.bob)).rejects.toThrow();
-    await as(t, "admin").mutation(api.tasks.today.bulkAddToToday, { taskIds: [w.open], today: TODAY });
-    expect((await storedPieces(t, w.open)).map((p) => p.userId)).toEqual([w.alice]);
+    await expect(save(t, "alice", { op: "add", taskId: w.open, userId: w.alice, ...range(4), minutes: 60 })).rejects.toThrow("Task not found");
+    expect([await assignees(t, w.open), await storedPieces(t)]).toEqual([[], []]);
+    await expect(save(t, "alice", { op: "unassign", taskId: w.open, userId: w.bob })).resolves.toEqual({ added: [], assigned: [] });
+  });
+
+  it("a task made on the board belongs to the person of the row", async () => {
+    const t = createT();
+    const w = await planWorld(t);
+    const { taskId } = await as(t, "admin").mutation(api.planner.createTaskWithSegment, { title: "New", userId: w.bob, ...range(4) });
+    expect(await assignees(t, taskId)).toEqual([w.bob]);
+    expect(await today(t, "bob")).toEqual([taskId]);
   });
 });
 
-describe("not today", () => {
-  it("a one-day piece goes with its hours", async () => {
+describe("taking off a planned task", () => {
+  it("changes neither days nor hours; moved to later days it is on again when they come", async () => {
     const t = createT();
     const w = await planWorld(t);
-    await assign(t, w.estimated, w.alice);
-    await add(t, w.estimated, w.alice);
-    await notToday(t, w.estimated, w.alice);
-    expect(await storedPieces(t)).toEqual([]);
-    expect((await storedLog(t)).map((row) => row.type)).toEqual(["plan_added", "plan_removed"]);
+    const { added: [id] } = await save(t, "admin", { op: "add", taskId: w.open, userId: w.alice, ...range(3, 4), minutes: 600 });
+    const before = await storedPieces(t);
+    await takeOff(t, "alice", w.open, w.alice);
+    expect(await storedPieces(t)).toEqual(before);
+    expect(await today(t, "alice", nov(9))).toEqual([]);
+    await save(t, "admin", { op: "change", id, ...range(9, 10) });
+    expect(await today(t, "alice", nov(9))).toEqual([w.open]);
+    expect((await storedLog(t)).map((row) => row.type)).toEqual(["plan_added", "today_removed", "plan_changed"]);
   });
 
-  it("the first day of a longer piece takes its share, the rest keeps its hours per day", async () => {
+  it("the plan's own functions do not touch a mark", async () => {
     const t = createT();
     const w = await planWorld(t);
-    await assign(t, w.estimated, w.alice);
-    await plan(t, w.estimated, w.alice, 4, 6, 600);
-    await notToday(t, w.estimated, w.alice);
-    expect(await storedPieces(t)).toEqual([{ userId: w.alice, ...range(5, 6), minutes: 400 }]);
-    expect((await storedLog(t))[1]).toMatchObject({
-      type: "plan_changed", before: { minutes: 600 }, after: { startDate: nov(5), minutes: 400 },
-    });
+    const { marks: [mark] } = await as(t, "admin").mutation(api.tasks.today.putOnToday, { taskIds: [w.open], userId: w.alice, today: TODAY });
+    await expect(save(t, "admin", { op: "change", id: mark, minutes: 60 })).rejects.toThrow("Segment not found");
+    await expect(save(t, "admin", { op: "remove", id: mark })).rejects.toThrow("Segment not found");
   });
+});
 
-  it("a day in the middle keeps the days after it, with their own hours", async () => {
+describe("the one-off for plans made before", () => {
+  it("what had dropped out of Today stays out; recent plans stay on; closed tasks are marked", async () => {
     const t = createT();
     const w = await planWorld(t);
-    await assign(t, w.estimated, w.alice);
-    await as(t, "admin").mutation(api.timeOff.save, { userId: null, kind: "holiday", ...range(5) });
-    await plan(t, w.estimated, w.alice, 2, 6, 400); // Mon, Tue, Wed, Fri
-    await notToday(t, w.estimated, w.alice);
-    // The days before go too, or the task would move along to today again.
-    expect(await storedPieces(t)).toEqual([{ userId: w.alice, ...range(5, 6), minutes: 100 }]);
-  });
-
-  it("a piece without hours stays without", async () => {
-    const t = createT();
-    const w = await planWorld(t);
-    await assign(t, w.open, w.alice);
-    await plan(t, w.open, w.alice, 3, 5, null);
-    await notToday(t, w.open, w.alice);
-    expect((await storedPieces(t)).map((p) => [p.startDate, p.minutes])).toEqual([[nov(5), null]]);
+    const addDays = (start: string, end: string) =>
+      t.run((ctx) =>
+        ctx.db.insert("planSegments", { orgId: "org_plan", taskId: w.open, userId: w.alice, startDate: start, endDate: end, createdAt: 1, updatedAt: 1, createdBy: w.admin }),
+      );
+    const old = await addDays("2026-10-01", "2026-10-20");
+    const recent = await addDays("2026-10-01", "2026-10-21");
+    const closed = await t.run((ctx) =>
+      ctx.db.insert("planSegments", { orgId: "org_plan", taskId: w.archived, userId: w.alice, ...range(4), createdAt: 1, updatedAt: 1, createdBy: w.admin }),
+    );
+    for (let run = 0; run < 2; run++) await t.mutation(internal.planBackfill.today, { cursor: null });
+    const stored = await t.run(async (ctx) => [await ctx.db.get(old), await ctx.db.get(recent), await ctx.db.get(closed)]);
+    expect(stored.map((p) => [p?.offOn, p?.taskClosed])).toEqual([["2026-10-20", undefined], [undefined, undefined], [undefined, true]]);
   });
 });

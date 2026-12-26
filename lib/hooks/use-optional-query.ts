@@ -7,8 +7,8 @@ import { getFunctionName, makeFunctionReference, type FunctionArgs, type Functio
 /**
  * `useQuery` that returns a failure instead of throwing into the error
  * boundary: `{ data }` (undefined while loading or skipped) and `{ error }`.
- * For secondary data a page must survive without — a sidebar badge, the sun
- * state on rows — and for functions a deployment may not have yet.
+ * For secondary data a page must survive without — a sidebar badge, the star
+ * on rows — and for functions a deployment may not have yet.
  */
 export function useOptionalQuery<Query extends FunctionReference<"query">>(
   query: Query,

@@ -4,17 +4,21 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation } from "./_generated/server";
 import { nextClientColor } from "./lib/clientColor";
 import { maxPieceMinutes, MIN_PIECE_MINUTES, plannedMinutes, workingDays } from "./lib/planHours";
+import { noteTaskClosed } from "./lib/planCore";
 import { loadTaskPieces, loadTimeOffOf } from "./lib/planReads";
+import { getDateInTimezone } from "./lib/timer";
+import { addDaysToDateString } from "./lib/todayPlan";
 
 /**
- * One-off for Planner v3 (docs/prd-planner-v3.md §2): colours for the clients
- * and hours for the pieces that were made before v3.
+ * One-off for Planner v3 (docs/prd-planner-v3.md §2) and the Today that came
+ * with it (docs/prd-today.md): colours for the clients, hours for the pieces
+ * that were made before v3, and what of the old plan is on Today.
  *
  *   npx convex run planBackfill:run '{"orgId":"org_..."}'   one workspace
  *   npx convex run planBackfill:run '{}'                    every workspace
  *
  * It works through the tables in batches that schedule each other, and skips
- * what already has a colour or hours, so running it twice is safe. Nobody
+ * what already has a colour or hours or was taken off Today, so running it twice is safe. Nobody
  * changed the plan here, so it writes the hours straight to the pieces and
  * leaves no trace in the changes feed.
  */
@@ -27,6 +31,7 @@ export const run = internalMutation({
   handler: async (ctx, { orgId }): Promise<null> => {
     await ctx.scheduler.runAfter(0, internal.planBackfill.clientColors, { orgId, cursor: null });
     await ctx.scheduler.runAfter(0, internal.planBackfill.pieceHours, { orgId, cursor: null });
+    await ctx.scheduler.runAfter(0, internal.planBackfill.today, { orgId, cursor: null });
     return null;
   },
 });
@@ -90,6 +95,33 @@ export const pieceHours = internalMutation({
       }
     }
     if (!isDone) await ctx.scheduler.runAfter(0, internal.planBackfill.pieceHours, { orgId, cursor: continueCursor });
+    return null;
+  },
+});
+
+/** An old plan stayed on Today for this long; what ended before that is off it, not back on. */
+const OLD_TODAY_DAYS = 14;
+
+/**
+ * Today now keeps a task until it is done or taken off. So that nobody finds
+ * months of old plans on theirs, what had dropped out by the old rule is
+ * taken off; pieces of closed and archived tasks are marked as such.
+ */
+export const today = internalMutation({
+  args: batchArgs,
+  handler: async (ctx, { orgId, cursor }): Promise<null> => {
+    const query =
+      orgId === undefined
+        ? ctx.db.query("planSegments")
+        : ctx.db.query("planSegments").withIndex("by_orgId_startDate", (q) => q.eq("orgId", orgId));
+    const { page, isDone, continueCursor } = await query.paginate({ numItems: BATCH, cursor });
+    // UTC will do: the edge is two weeks away.
+    const lastOff = addDaysToDateString(getDateInTimezone(Date.now(), "UTC"), -OLD_TODAY_DAYS - 1);
+    for (const taskId of new Set(page.map((piece) => piece.taskId))) await noteTaskClosed(ctx, taskId);
+    for (const { _id, endDate, mark, offOn } of page) {
+      if (!mark && offOn === undefined && endDate <= lastOff) await ctx.db.patch(_id, { offOn: endDate });
+    }
+    if (!isDone) await ctx.scheduler.runAfter(0, internal.planBackfill.today, { orgId, cursor: continueCursor });
     return null;
   },
 });

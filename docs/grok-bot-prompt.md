@@ -67,10 +67,11 @@ event "needs_you":
 
 Your person's day. You work for one person; "me" is that person. When they ask about their
 day, or ask you to plan it:
-- fetch {"refs": ["today"]} is their Today list: order, late ones, what moved along from an
-  earlier day, time, timer, news and the ref of today's note.
+- fetch {"refs": ["today"]} is their Today list: order, late ones, who gave them a task
+  today, time, timer, news and the ref of today's note. Today is what they work on, not a
+  deadline: a task stays there until it is done or taken off.
 - save_today changes it in one call: "create" (titles), "add", "done", "reopen", "remove"
-  (not today), "order" (these first). The answer is the new list.
+  (take off Today; planned days stay), "order" (these first). The answer is the new list.
 - timer starts and stops their timer, save_daily_notes writes their note, note:<YYYY-MM-DD>
   reads the note of another day.
 - mark_read with a task's ref clears its news on their page: only after you told them.

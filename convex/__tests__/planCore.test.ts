@@ -22,7 +22,8 @@ const modules = (
 const createT = () => convexTest(schema, modules);
 type T = ReturnType<typeof createT>;
 
-const apply = (t: T, caller: Caller, ...ops: PlanOp[]) => as(t, caller).mutation(api.planner.applyPlan, { ops });
+const save = (t: T, caller: Caller, ...ops: PlanOp[]) => as(t, caller).mutation(api.planner.applyPlan, { ops });
+const apply = async (t: T, caller: Caller, ...ops: PlanOp[]) => (await save(t, caller, ...ops)).added;
 const range = (from: number, to: number = from) => ({ startDate: nov(from), endDate: nov(to) });
 const get = (t: T, id: Id<"planSegments">) => t.run(async (ctx) => await ctx.db.get(id));
 
@@ -206,8 +207,8 @@ describe("planLog", () => {
       { ...base, type: "plan_removed", actorId: w.admin, userId: w.bob, before: handed, after: null },
     ]);
     expect(log.every((row) => row.via === undefined)).toBe(true);
-    // Not in the task's activity.
-    expect(await t.run(async (ctx) => await ctx.db.query("activityLog").collect())).toEqual([]);
+    // The task's activity has who was assigned with it, not the plan.
+    expect((await t.run(async (ctx) => await ctx.db.query("activityLog").collect())).map((row) => row.type)).toEqual(["assignee_added", "assignee_added"]);
   });
 
   it("a change that changes nothing writes nothing; restacking is saved but not logged", async () => {
@@ -237,7 +238,7 @@ describe("planLog", () => {
     const log = await storedLog(t);
     expect(log.map((row) => row.type)).toEqual(["plan_added", "plan_changed", "plan_removed"]);
     for (const row of log) expect(row).toMatchObject({ actorId: w.admin, via: { kind: "mcp", clientId: "client_x", clientName: "Claude" } });
-    expect(log[0].after).toMatchObject({ minutes: 600 });
+    expect(log[0]).toMatchObject({ after: { minutes: 600 } });
   });
 });
 

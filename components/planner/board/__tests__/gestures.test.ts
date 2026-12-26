@@ -40,7 +40,7 @@ describe("moving a card", () => {
     const result = ops(move, { column: 5, takeOff: true })
     expect(result.map((op) => op.op)).toEqual(["change", "add", "add"])
     expect(result.at(-1)).toMatchObject({ startDate: "2027-01-04", endDate: "2027-01-04", minutes: 240 })
-    expect(result.reduce((sum, op) => sum + (op.op === "remove" ? 0 : (op.minutes ?? 0)), 0)).toBe(720)
+    expect(result.reduce((sum, op) => sum + ("minutes" in op ? (op.minutes ?? 0) : 0), 0)).toBe(720)
   })
 })
 

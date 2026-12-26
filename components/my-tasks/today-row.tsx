@@ -3,7 +3,7 @@
 import type { Ref } from "react"
 import { CloseNavIcon } from "@/components/icons/nav-icons"
 import { TaskNews } from "@/components/my-tasks/task-news"
-import { rowHint, type TodayNews } from "@/components/my-tasks/today-model"
+import { dueHint, type TodayNews } from "@/components/my-tasks/today-model"
 import type { TaskRowModel } from "@/components/task-view/row-model"
 import { TimeToggle } from "@/components/tasks/time-toggle"
 import { Button } from "@/components/ui/button"
@@ -16,9 +16,7 @@ export const NO_DRAG = { "data-no-drag": true } as const
 
 export type TodayRowProps = {
   row: TaskRowModel
-  /** The day it was last planned for, when it moved along to today. */
-  from: string | null
-  /** Who put it on today for the user; null when they did. */
+  /** Who gave it to the user today; null when nobody else did. */
   by: string | null
   news: TodayNews | undefined
   today: string
@@ -32,19 +30,18 @@ export type TodayRowProps = {
   draft: boolean
   onToggleDone: () => void
   onOpen: () => void
-  onNotToday: (element: HTMLElement) => void
+  onTakeOff: (element: HTMLElement) => void
   /** The keyboard came onto it with Tab. */
   onFocus: () => void
 }
 
 /**
  * One line of the day (docs/prd-my-tasks-journal.md §4): at rest a checkbox, a
- * title and two quiet facts; what you can do to it shows where you point. The
+ * title and what is worth knowing (who gave it today, when it is due); what you can do to it shows where you point. The
  * title's button covers the line, the other controls sit above it.
  */
 export function TodayRow({
   row,
-  from,
   by,
   news,
   today,
@@ -55,14 +52,16 @@ export function TodayRow({
   draft,
   onToggleDone,
   onOpen,
-  onNotToday,
+  onTakeOff,
   onFocus,
   ref,
   isDragging = false,
 }: TodayRowProps & { ref?: Ref<HTMLLIElement>; isDragging?: boolean }) {
   const { task, client } = row
-  const hint = done ? null : rowHint({ dueDate: task.dueDate, from, by, hasNews: news !== undefined }, today)
-  const label = [task.title, hint?.text, hint?.late ? "late" : null].filter(Boolean).join(", ")
+  const due = done ? null : dueHint(task.dueDate, today)
+  // News says more than who it came from.
+  const given = by && !done && !news ? `from ${by}` : null
+  const label = [task.title, given, due?.text, due?.late ? "late" : null].filter(Boolean).join(", ")
 
   return (
     <li
@@ -97,11 +96,9 @@ export function TodayRow({
             {task.title}
           </span>
         </button>
-        {hint ? (
-          <span className={cn("shrink-0 text-xs", hint.late ? "text-destructive" : "text-muted-foreground max-md:hidden")}>
-            {hint.text}
-          </span>
-        ) : null}
+        {/* On a phone there is room for one: the date. */}
+        {given ? <span className={cn("shrink-0 text-xs text-muted-foreground", due && "max-md:hidden")}>{given}</span> : null}
+        {due ? <span className={cn("shrink-0 text-xs", due.late ? "text-destructive" : "text-muted-foreground")}>{due.text}</span> : null}
         {news ? <TaskNews news={news} narrow={narrow} onOpen={onOpen} /> : null}
       </div>
 
@@ -116,24 +113,24 @@ export function TodayRow({
         />
       </div>
       {/* Its place stays on a done line, so the hours stand in one column. */}
-      <div className="relative z-1 mr-0.5 w-7 shrink-0 max-md:hidden" {...NO_DRAG}>
+      <div className="relative z-1 mr-0.5 w-7 shrink-0" {...NO_DRAG}>
         {done ? null : (
           <Tooltip delayDuration={500}>
             <TooltipTrigger asChild>
               <Button
                 variant="quiet"
                 size="icon-sm"
-                aria-label={`Take ${task.title} off today`}
+                aria-label={`Take ${task.title} off Today`}
                 className="reveal group-hover/row:opacity-100"
                 onClick={(e) => {
                   const line = e.currentTarget.closest("li")
-                  if (line) onNotToday(line)
+                  if (line) onTakeOff(line)
                 }}
               >
                 <CloseNavIcon />
               </Button>
             </TooltipTrigger>
-            <TooltipContent sideOffset={4}>Not today</TooltipContent>
+            <TooltipContent sideOffset={4}>Take off Today</TooltipContent>
           </Tooltip>
         )}
       </div>

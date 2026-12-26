@@ -10,12 +10,13 @@ import { Tag } from "@/components/ui/tag"
 import { InlineTimeCell } from "@/components/tasks/inline-time-cell"
 import { InlineSubtaskRing } from "@/components/tasks/activity-indicators"
 import { PriorityIcon } from "@/components/icons/priority-icon"
-import { CalendarNavIcon, CommentNavIcon, SunNavIcon } from "@/components/icons/nav-icons"
+import { CalendarNavIcon, CommentNavIcon } from "@/components/icons/nav-icons"
 import { useTimerActions } from "@/lib/hooks/use-timer"
 import { formatHoursShort } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { AssigneeAvatars, CELL_RENDERERS, formatDue, type CellContext, type ColumnKey } from "@/components/task-view/columns"
 import type { TaskRowModel } from "@/components/task-view/row-model"
+import { TodayMark } from "@/components/task-view/today-mark"
 import { useActiveRun } from "@/components/task-view/task-run-labels"
 import { RunLabel } from "@/components/agents/runs"
 import { Dot } from "@/components/ui/dot"
@@ -44,15 +45,15 @@ function Chip({ asChild, className, ...props }: React.ComponentProps<"span"> & {
  * A board card, laid out like Linear's / Notion's: a vertical stack where
  * every row has one job, generous padding, the title as the largest element.
  *
- *   Arlo Coffee                                   (photos)   ← where + who (a sub-task: its parent)
+ *   Arlo Coffee                                 ★ (photos)   ← where + who (a sub-task: its parent)
  *   ○ Summer campaign landing page redesign                  ← what
  *   [▂▄]  [Design]  [▢ Oct 21]                             ← properties, one chip each
  *   ▶ 01:30                                        💬 2      ← activity, an agent at work (only when there is any)
  *
  * Only values that are set and visible render; never the column's own
- * property (U3 rules decide `keys`) and no task ID. A task in today leads the
- * chips with the sun. Status shows as an icon
- * before the title unless the columns are statuses.
+ * property (U3 rules decide `keys`) and no task ID. The star stands right before
+ * the photos, as in the list. Status shows as an icon before the title unless
+ * the columns are statuses.
  */
 export const BoardCard = memo(function BoardCard({
   row,
@@ -85,36 +86,15 @@ export const BoardCard = memo(function BoardCard({
   const running = isRunningOn(taskId)
 
   // A sub-task has a card only where its parent has none, so it says what it belongs to.
-  const place = row.parentTitle ?? (keys.has("client") ? row.client?.name : null)
+  const place = row.parentTitle ?? (keys.has("client") ? (row.client?.name ?? null) : null)
   const assignees = keys.has("assignee") ? row.assignees : []
   const showStatus = (keys.has("status") || keys.has("statusIcon")) && row.status
   const overdue = !!task.dueDate && !row.isClosed && task.dueDate < ctx.today
   const unread = perUser.unreadComments
+  const mark = ctx.marks ? <TodayMark row={row} marks={ctx.marks} /> : null
+  const hasTopRow = place !== null || assignees.length > 0
 
   const chips: ReactNode[] = []
-  // The sun shows on a card only while the task is in today (a quiet chip that
-  // takes it out again, or asks for whom); adding happens with T on the focused card or in the detail.
-  const sun = ctx.sun?.stateFor(row)
-  if (sun?.kind === "on") {
-    chips.push(
-      <Chip key="today" asChild className="shrink-0 hover:bg-accent focus-ring">
-        <button
-          type="button"
-          data-menu-anchor="today"
-          aria-label={sun.label}
-          aria-haspopup={sun.menu ? "dialog" : undefined}
-          title={sun.label}
-          onClick={(e) => {
-            e.stopPropagation()
-            ctx.sun?.press(row, sun, e.currentTarget)
-          }}
-        >
-          <SunNavIcon size={12} strokeWidth={1.8} className="text-today" />
-          Today
-        </button>
-      </Chip>,
-    )
-  }
   if (keys.has("priority") && task.priority !== PRIORITY.none) {
     chips.push(
       <Button
@@ -182,7 +162,7 @@ export const BoardCard = memo(function BoardCard({
       data-task-id={taskId}
       data-focused={isFocused || undefined}
       className={cn(
-        "flex cursor-default flex-col gap-2.5 rounded-xl surface-raised bg-background p-3.5 ring-1 ring-border transition-[box-shadow,opacity] outline-none",
+        "group/card flex cursor-default flex-col gap-2.5 rounded-xl surface-raised bg-background p-3.5 ring-1 ring-border transition-[box-shadow,opacity] outline-none",
         "shadow-xs hover:shadow-sm",
         isFocused && "ring-ring",
         isOpen && "ring-primary/40",
@@ -190,9 +170,10 @@ export const BoardCard = memo(function BoardCard({
       )}
       onClick={() => onOpen(taskId)}
     >
-      {place || assignees.length > 0 ? (
-        <div className="-mb-1 flex h-5 min-w-0 items-center gap-2">
+      {hasTopRow ? (
+        <div className="-mb-1 flex h-5 min-w-0 items-center gap-0.5">
           <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{place ?? ""}</span>
+          {mark}
           {assignees.length > 0 ? <AssigneeAvatars assignees={assignees} className="shrink-0" /> : null}
         </div>
       ) : null}
@@ -205,6 +186,7 @@ export const BoardCard = memo(function BoardCard({
           ) : null}
           {task.title}
         </span>
+        {hasTopRow ? null : <span className="-my-1 flex shrink-0">{mark}</span>}
       </div>
 
       {chips.length > 0 ? <div className="flex min-w-0 flex-wrap items-center gap-1.5">{chips}</div> : null}

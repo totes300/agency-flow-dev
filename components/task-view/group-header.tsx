@@ -5,12 +5,12 @@ import { TableCell, TableRow } from "@/components/ui/table"
 import { UserAvatar } from "@/components/user-avatar"
 import { StatusIcon } from "@/components/icons/status-icon"
 import { PriorityIcon } from "@/components/icons/priority-icon"
-import { ChevronDownNavIcon, ChevronRightNavIcon, NoAssigneeNavIcon, PlusNavIcon, SunNavIcon } from "@/components/icons/nav-icons"
+import { ChevronDownNavIcon, ChevronRightNavIcon, NoAssigneeNavIcon, PlusNavIcon, TodayOnNavIcon } from "@/components/icons/nav-icons"
 import { cn } from "@/lib/utils"
 import type { GroupHeader as GroupHeaderData, NestedGroup } from "@/components/task-view/row-model"
 import { Dot } from "@/components/ui/dot"
 
-/** The icon a group shows in its header (status, priority, avatar, colour dot, the sun). */
+/** The icon a group shows in its header (status, priority, avatar, colour dot, the star). */
 export function GroupIcon({ header }: { header: GroupHeaderData }) {
   switch (header.kind) {
     case "status":
@@ -32,7 +32,7 @@ export function GroupIcon({ header }: { header: GroupHeaderData }) {
         <Dot hue={header.label.color} />
       ) : null
     case "today":
-      return <SunNavIcon size={14} strokeWidth={1.8} className="text-today" />
+      return <TodayOnNavIcon size={14} className="text-today" />
     default:
       return null
   }
@@ -78,7 +78,8 @@ export function GroupHeader({
 
 type GroupHeaderRowProps = {
   label: string
-  count: number
+  /** Null = none is said. */
+  count: number | null
   icon?: React.ReactNode
   note?: string
   collapsed?: boolean
@@ -162,7 +163,7 @@ export function GroupHeaderContent({ label, count, icon, note, collapsed = false
       ) : null}
       {onToggle || !icon ? icon : <span className="flex size-6 shrink-0 items-center justify-center">{icon}</span>}
       <span className="min-w-0 truncate first:pl-2.5">{label}</span>
-      <span className="font-normal text-muted-foreground tabular-nums">{count}</span>
+      {count === null ? null : <span className="font-normal text-muted-foreground tabular-nums">{count}</span>}
       {note ? <span className="hidden truncate font-normal text-muted-foreground sm:inline">· {note}</span> : null}
       <span className="flex-1" />
       {children}

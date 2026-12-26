@@ -59,6 +59,8 @@ export const CHANGE_TYPES = [
   "plan_added",
   "plan_changed",
   "plan_removed",
+  "today_added",
+  "today_removed",
   "time_off_added",
   "time_off_changed",
   "time_off_removed",

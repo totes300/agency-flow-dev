@@ -279,27 +279,3 @@ export function takeDay(
   const parts = shareOut(piece, spans, weights);
   return parts && { taken: parts[0], rest: parts.slice(1) };
 }
-
-/**
- * "Not today": the hours of what remains of a piece once `day` and its share
- * are gone, for the ranges in `parts` (together the piece without that day).
- * The rest keeps its hours per day. A part the piece had no hours on (only a
- * weekend) gets null: no hours, not a guess.
- */
-export function minutesWithoutDay(
-  piece: PlanPiece,
-  timeOff: readonly TimeOffSpan[],
-  day: string,
-  parts: readonly DaySpan[],
-): (number | null)[] {
-  if (piece.minutes == null) return parts.map(() => null);
-  const days = workingDays(piece, timeOff);
-  const weights = parts.map((part) => days.filter((d) => segmentCoversDate(part, d)).length);
-  const withHours = weights.filter((weight) => weight > 0);
-  const share = days.includes(day) ? Math.round(piece.minutes / days.length) : 0;
-  // Never below the smallest piece: the day may go, the rest of the plan stays.
-  const rest = Math.max(piece.minutes - share, MIN_PIECE_MINUTES * withHours.length);
-  const minutes = splitMinutes(rest, withHours) ?? [];
-  let next = 0;
-  return weights.map((weight) => (weight > 0 ? minutes[next++] : null));
-}

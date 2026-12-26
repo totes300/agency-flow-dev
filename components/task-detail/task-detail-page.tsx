@@ -89,7 +89,7 @@ export function TaskDetailPage({ identifier }: { identifier: string }) {
   useTaskDetailKeys({
     enabled: !!task,
     onStep: step,
-    onToday: () => controller.sun.press(),
+    onToday: () => controller.onToday.press(),
     onTimer: controller.toggleTimer,
     onAddSubtask: addSubtask,
   })
@@ -190,7 +190,7 @@ export function TaskDetailPage({ identifier }: { identifier: string }) {
               memberById={controller.memberById}
               isAdmin={isAdmin}
               layout="sidebar"
-              sun={controller.sun}
+              onToday={controller.onToday}
               openMenu={controller.openMenu}
             />
           </aside>

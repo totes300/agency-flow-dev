@@ -7,7 +7,10 @@ import type { TaskViewSpec } from "@/convex/tasks/model"
  * visible columns, so each property sits on one vertical line.
  */
 
-export type ColumnKey = TaskViewSpec["visibleProperties"][number]
+type ViewProperty = TaskViewSpec["visibleProperties"][number]
+
+/** The view properties, plus the star: no property of its own, it stands before the people on every list. */
+export type ColumnKey = ViewProperty | "today"
 
 export type ColumnMeta = {
   key: ColumnKey
@@ -33,6 +36,7 @@ export const COLUMNS: readonly ColumnMeta[] = [
   { key: "client", track: "minmax(100px,132px)", minWidth: 100, header: "Client" },
   { key: "category", track: "minmax(96px,108px)", minWidth: 96, header: "Category" },
   { key: "labels", track: "minmax(140px,200px)", minWidth: 140, header: "Labels" },
+  { key: "today", track: "28px", minWidth: 28, header: "Today" },
   { key: "assignee", track: "52px", minWidth: 52, header: "Assignee" },
   { key: "due", track: "78px", minWidth: 78, header: "Due date" },
   { key: "estimate", track: "64px", minWidth: 64, header: "Estimate" },
@@ -70,7 +74,7 @@ const COLUMN_SHOWN_BY_GROUP: Partial<Record<TaskViewSpec["groupBy"], ColumnKey>>
 
 /**
  * The visible columns, in registry order (U2/U3):
- * - Title is always shown.
+ * - The title and the star (Today) are always shown, the star before the assignees or where they would be.
  * - A column is shown when its property is in `visibleProperties`, unless the
  *   list is grouped by that property (by project/client → no Client column,
  *   by assignee → no Assignee column, …).
@@ -86,7 +90,7 @@ const COLUMN_SHOWN_BY_GROUP: Partial<Record<TaskViewSpec["groupBy"], ColumnKey>>
 export type ViewContext = { projectScoped?: boolean }
 
 export const PROJECT_CONTEXT_HIDDEN_GROUPS: ReadonlySet<TaskViewSpec["groupBy"]> = new Set(["project", "client"])
-export const PROJECT_CONTEXT_HIDDEN_COLUMNS: ReadonlySet<ColumnKey> = new Set(["client"])
+export const PROJECT_CONTEXT_HIDDEN_COLUMNS: ReadonlySet<ViewProperty> = new Set(["client"])
 
 export function visibleColumnKeys(
   spec: Pick<TaskViewSpec, "visibleProperties" | "groupBy">,
@@ -97,7 +101,7 @@ export function visibleColumnKeys(
   const statusAsIcon = spec.groupBy === "status" && visible.has("status")
 
   return COLUMNS.map((c) => c.key).filter((key) => {
-    if (key === "title") return true
+    if (key === "title" || key === "today") return true
     if (key === "statusIcon") return statusAsIcon
     if (key === "status") return visible.has("status") && !statusAsIcon
     if (context.projectScoped && PROJECT_CONTEXT_HIDDEN_COLUMNS.has(key)) return false
@@ -115,6 +119,7 @@ const COMPACT_TRACKS: Partial<Record<ColumnKey, string>> = {
   priority: "22px",
   statusIcon: "18px",
   title: "minmax(0,1fr)",
+  today: "28px",
   assignee: "52px",
   due: "70px",
   time: "84px",

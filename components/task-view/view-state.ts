@@ -83,13 +83,13 @@ export type ViewOption = {
   canEdit: boolean
   spec: TaskViewSpec
   /**
-   * A plan, not a filter (My Tasks Today, U8): served by `tasks/today.ts`,
-   * fixed layout in the user's manual order; only the visible properties change.
+   * A plan, not a filter: people's own lists, served by `tasks/today.ts` with a
+   * fixed look (My Tasks Today; on Tasks the admins' Today, person by person).
    */
   plan?: true
 }
 
-/** My Tasks "Today" (U8, §5.6). Not a `listView` system view. */
+/** "Today" on My Tasks and, for admins, on Tasks (docs/prd-today.md). Not a `listView` system view. */
 export const TODAY_VIEW_KEY = "today"
 
 /** Today's display (prototype v4): no grouping, the hand-made order, My Tasks columns. */
@@ -110,6 +110,12 @@ const TODAY_OPTION: ViewOption = {
   canEdit: false,
   spec: TODAY_SPEC,
   plan: true,
+}
+
+/** Everybody's Today, for admins on Tasks: grouped by person, each in their own order. */
+const TEAM_TODAY_OPTION: ViewOption = {
+  ...TODAY_OPTION,
+  spec: { ...TODAY_SPEC, visibleProperties: ["priority", "title", "status", "client", "assignee", "due", "time"] },
 }
 
 /** The URL param naming the view on a surface. */
@@ -135,11 +141,13 @@ export type SavedViewInput = {
 
 /**
  * System views in order, with the org's "Set default for everyone" applied
- * when known. My Tasks starts with its Today plan.
+ * when known. My Tasks starts with its Today plan; on Tasks an admin
+ * (`seesTeam`) has everybody's right after Active.
  */
 export function systemViewOptions(
   surface: ListViewSurface,
   defaults?: Readonly<Record<string, TaskViewSpec>>,
+  seesTeam = false,
 ): ViewOption[] {
   const views: ViewOption[] = Object.entries(SYSTEM_VIEWS[surface]).map(([key, view]) => ({
     key,
@@ -148,6 +156,7 @@ export function systemViewOptions(
     canEdit: false,
     spec: defaults?.[key] ?? view.spec,
   }))
+  if (surface === "tasks" && seesTeam) return views.toSpliced(1, 0, TEAM_TODAY_OPTION)
   return surface === "myTasks" ? [TODAY_OPTION, ...views] : views
 }
 
@@ -156,9 +165,10 @@ export function buildViewOptions(
   surface: ListViewSurface,
   saved?: readonly SavedViewInput[],
   defaults?: Readonly<Record<string, TaskViewSpec>>,
+  seesTeam = false,
 ): ViewOption[] {
   return [
-    ...systemViewOptions(surface, defaults),
+    ...systemViewOptions(surface, defaults, seesTeam),
     ...(saved ?? []).map((v) => ({ key: v._id, name: v.name, scope: v.scope, canEdit: v.canEdit, spec: v.spec })),
   ]
 }

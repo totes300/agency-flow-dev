@@ -1,9 +1,7 @@
 // @vitest-environment edge-runtime
 //
 // Today × Planner slice 02 gate: the admin-or-self permission matrix on the
-// generic segment mutations. The sun itself (add,
-// remove, carried, reorder) moved to `tasks/today.ts` (tasks refactor slice 5,
-// convex/__tests__/tasksToday.test.ts).
+// generic segment mutations. Today itself is tasksToday.test.ts's job.
 
 import { describe, it, expect } from "vitest";
 import { convexTest } from "convex-test";
@@ -78,6 +76,12 @@ async function seed(t: T): Promise<Seed> {
     const taskA = await mkTask("Task A");
     const taskB = await mkTask("Task B");
     const archivedTask = await mkTask("Archived", now);
+
+    for (const [taskId, userId] of [[taskA, member], [taskB, member], [taskA, admin]] as const) {
+      await ctx.db.insert("taskAssignees", { orgId: ORG_ID, taskId, userId, assignedAt: now, assignedBy: admin });
+    }
+    await ctx.db.patch(taskA, { assigneeIds: [member, admin] });
+    await ctx.db.patch(taskB, { assigneeIds: [member] });
 
     const memberSegment = await ctx.db.insert("planSegments", {
       orgId: ORG_ID, taskId: taskB, userId: member,

@@ -20,6 +20,8 @@ type PlanTask = PlanData["tasks"]["rows"][number];
 type TimeOffKind = PlanData["timeOff"][number]["kind"];
 
 const TITLE_MAX = 80;
+/** Tasks named of the ones on a person's Today that have no bar for today. */
+const TODAY_SHOWN = 10;
 
 const hours = (minutes: number): string => (Math.round(minutes) > 0 ? formatDuration(Math.round(minutes)) : "0h");
 const count = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -132,6 +134,14 @@ function personLines(person: Person, year: number, barsShown: number): string[] 
           bar.task?.pastDue && `runs past its due date ${bar.task.pastDue}`,
         )}`,
     ),
+    ...(person.today.length > 0
+      ? [
+          `  - on Today without a bar for today: ${person.today
+            .slice(0, TODAY_SHOWN)
+            .map((task) => (task ? `${task.identifier} · ${title(task.title)}` : "a task you cannot open"))
+            .join("; ")}${person.today.length > TODAY_SHOWN ? `; and ${person.today.length - TODAY_SHOWN} more` : ""}`,
+        ]
+      : []),
     ...(hidden > 0
       ? [`  (${count(hidden, "more bar")}; narrow with plan.members ["${person.email ?? person.id}"] or fewer days. The hours above count them.)`]
       : []),
@@ -212,7 +222,7 @@ export function renderPlan(data: PlanData, ctx: RenderContext): string {
 
 // ─── Changes feed ───────────────────────────────────────────────────────────
 
-type PlanChange = Extract<ChangesData["changes"][number], { bar: unknown } | { timeOff: unknown }>;
+type PlanChange = Extract<ChangesData["changes"][number], { bar: unknown } | { timeOff: unknown } | { todayOf: unknown }>;
 
 /** What it says of one state; the same places before and after, so a change shows only what differs as `a → b`. */
 function difference(before: readonly string[] | null, after: readonly string[] | null): string {
@@ -224,6 +234,8 @@ const PLAN_CHANGE: Record<PlanChange["type"], string> = {
   plan_added: "planned",
   plan_changed: "plan changed",
   plan_removed: "taken off the plan",
+  today_added: "put on Today",
+  today_removed: "taken off Today",
   time_off_added: "time off added",
   time_off_changed: "time off changed",
   time_off_removed: "time off removed",
@@ -237,6 +249,7 @@ export function planChangeText(change: PlanChange): string {
       entry && [entry.member ? oneLine(entry.member) : "everyone", statedKind({ kind: entry.kind, name: null }), entry.name ? `"${oneLine(entry.name)}"` : "", dateSpan(entry)];
     return dot(PLAN_CHANGE[change.type], difference(state(timeOff.before), state(timeOff.after)), `ref ${timeOff.ref}`);
   }
+  if (!change.bar) return dot(PLAN_CHANGE[change.type], oneLine(change.todayOf ?? ""));
   const state = (bar: typeof change.bar.after) => bar && [oneLine(bar.member), dateSpan(bar), barAmount(bar.minutes)];
   return dot(PLAN_CHANGE[change.type], difference(state(change.bar.before), state(change.bar.after)), `bar ${change.bar.ref}`);
 }

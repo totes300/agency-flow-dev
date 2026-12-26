@@ -23,6 +23,7 @@ const alice: Person = {
     { id: id("s2"), task: null, startDate: "2026-11-06", endDate: "2026-11-06", minutes: null, workingDays: 1 },
   ],
   moreBars: 0,
+  today: [{ identifier: "ARLO-9", title: "Alt texts" }, null],
 };
 const task: PlanData["tasks"]["rows"][number] = {
   identifier: "ARLO-2", title: "Copy", estimateMinutes: 600, plannedMinutes: 200, minutesLeft: 400, createdAt: Date.UTC(2026, 10, 1),
@@ -50,6 +51,7 @@ describe("renderPlan", () => {
     );
     expect(lines).toContain("  - bar s1 · ARLO-1 · Hero · Arlow · 2026-11-02 – 2026-11-04 · 7h 20m (2h 27m × 3 days) · runs past its due date 2026-11-03");
     expect(lines).toContain("  - bar s2 · a task you cannot open · 2026-11-06 · no hours yet");
+    expect(lines).toContain("  - on Today without a bar for today: ARLO-9 · Alt texts; a task you cannot open");
     expect(lines).toContain('- time off o1 · everyone · holiday "Founders" · 2026-11-06 · 1 working day');
     expect(lines).toContain(
       "- ARLO-2 · Copy · 6h 40m left of 10h (3h 20m planned) · due 2026-11-01 (overdue) · created 2026-11-01 · Arlow · Design · Next up · Alice",

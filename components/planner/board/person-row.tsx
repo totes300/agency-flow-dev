@@ -1,19 +1,19 @@
 "use client"
 
 import { memo, useMemo, useState, type PointerEvent as ReactPointerEvent } from "react"
-import { ChevronDownNavIcon, PlusNavIcon } from "@/components/icons/nav-icons"
+import { ChevronDownNavIcon, PlusNavIcon, TodayOnNavIcon } from "@/components/icons/nav-icons"
 import { UserAvatar } from "@/components/user-avatar"
 import type { Id } from "@/convex/_generated/dataModel"
 import { dayLoads, workingDays, type DayLoad } from "@/convex/lib/planHours"
 import type { VisibleTimeOff } from "@/convex/lib/timeOffVisibility"
-import type { PlannerUserRow } from "@/convex/planner"
+import type { OnTodayRow, PlannerUserRow } from "@/convex/planner"
 import type { PlannerZoom } from "@/lib/hooks/use-planner-query-args"
 import type { DateSpan } from "@/lib/planner"
 import { cn } from "@/lib/utils"
 import { visibleSpan, type TimeAxis } from "./axis"
 import { HoursLine } from "./hours-line"
 import { pieceAmount, pieceAriaLabel, weekSummary } from "./labels"
-import { CARD_HEIGHT, CARD_INSET, CARDS_TOP, FOLDED_HEIGHT, HEADER_HEIGHT } from "./measures"
+import { CARD_HEIGHT, CARD_INSET, CARDS_BOTTOM, CARDS_TOP, FOLDED_HEIGHT, HEADER_HEIGHT, TODAY_LINE_HEIGHT } from "./measures"
 import { freeTop, stack, stackHeight } from "./packing"
 import { PendingCard } from "./pending-card"
 import { PlanCard } from "./plan-card"
@@ -36,6 +36,8 @@ export type PersonRowProps = {
   columnWidth: number
   zoom: PlannerZoom
   todayYmd: string
+  /** What is on this person's Today. A task with a card for the day is not said twice. */
+  onToday: readonly OnTodayRow[]
   /** The Monday of the week the total is for. */
   monday: string
   /** Empty = every category. */
@@ -66,6 +68,7 @@ export const PersonRow = memo(function PersonRow({
   columnWidth,
   zoom,
   todayYmd,
+  onToday,
   monday,
   categoryIds,
   focusedClientId,
@@ -111,12 +114,33 @@ export const PersonRow = memo(function PersonRow({
     const cards = pieces.map((piece) => ({ ...spanOf(piece), _id: piece._id, laneOrder: piece.laneOrder, piece }))
     return stack(axis, waiting ? [...cards, waiting] : cards)
   }, [axis, pieces, drawn])
+  const todayColumn = visibleSpan(axis, { startDate: todayYmd, endDate: todayYmd })?.from ?? null
+  const todayLines = useMemo(
+    () =>
+      todayColumn === null || days[todayColumn] !== todayYmd
+        ? []
+        : shownPieces(onToday, categoryIds).filter(
+            ({ taskId }) =>
+              !all.some((piece) => piece.taskId === taskId && piece.startDate <= todayYmd && piece.endDate >= todayYmd),
+          ),
+    [all, categoryIds, days, onToday, todayColumn, todayYmd],
+  )
+  const linesHeight = todayLines.length * TODAY_LINE_HEIGHT
+  /** Where the next thing under a day's cards and lines would start. */
+  const freeAt = (column: number) =>
+    CARDS_TOP + freeTop(placed, column) + (column === todayColumn ? linesHeight : 0)
   // The row never gets lower under the pointer while something is held.
   const savedHeight = useMemo(
     () => (isAsSaved ? 0 : stackHeight(stack(axis, savedPieces))),
     [isAsSaved, axis, savedPieces],
   )
-  const height = isFolded ? FOLDED_HEIGHT : Math.max(stackHeight(placed), savedHeight)
+  const height = isFolded
+    ? FOLDED_HEIGHT
+    : Math.max(
+        stackHeight(placed),
+        savedHeight,
+        todayColumn !== null && linesHeight > 0 ? freeAt(todayColumn) + CARDS_BOTTOM : 0,
+      )
 
   const total = weekSummary({
     userId: user._id,
@@ -169,7 +193,7 @@ export const PersonRow = memo(function PersonRow({
         plusAt={
           canEdit && !isFolded && !drawn
             ? (column) => {
-                const top = CARDS_TOP + freeTop(placed, column)
+                const top = freeAt(column)
                 const free = Math.min(CARD_HEIGHT, height - top - 4)
                 return free < MIN_PLUS_HEIGHT ? null : { top, height: free }
               }
@@ -217,6 +241,27 @@ export const PersonRow = memo(function PersonRow({
                 />
               ),
             )}
+        {isFolded || todayColumn === null
+          ? null
+          : todayLines.map(({ taskId, title }, i) => (
+              <button
+                key={taskId}
+                type="button"
+                data-today-task={taskId}
+                title={title}
+                aria-label={`${title}, on ${user.name}’s Today`}
+                className="focus-ring absolute flex items-center gap-1.5 rounded-md px-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                style={{
+                  left: todayColumn * columnWidth + CARD_INSET,
+                  width: columnWidth - 2 * CARD_INSET,
+                  top: CARDS_TOP + freeTop(placed, todayColumn) + i * TODAY_LINE_HEIGHT,
+                  height: TODAY_LINE_HEIGHT - 4,
+                }}
+              >
+                <TodayOnNavIcon size={13} className="shrink-0 text-today" />
+                <span className="min-w-0 truncate">{title}</span>
+              </button>
+            ))}
       </RowCanvas>
     </section>
   )

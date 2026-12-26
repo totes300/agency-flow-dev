@@ -1,7 +1,7 @@
 import { isDayOff, isToPlan, minutesLeft, timeOffDays, type TimeOffSpan } from "@/convex/lib/planHours"
 import type { VisibleTimeOffKind } from "@/convex/lib/timeOffVisibility"
 import { isClosedCategory } from "@/convex/tasks/model"
-import { daysBetweenYMD, formatHoursShort, formatWeekday, pluralize } from "@/lib/format"
+import { daysBetweenYMD, formatHoursShort, formatShortDate, formatWeekday, pluralize } from "@/lib/format"
 import { addDaysYmd, type DateSpan, type TaskPanelItem } from "@/lib/planner"
 
 /**
@@ -204,6 +204,21 @@ const weekdayAndDay = (ymd: string) => `${formatWeekday(ymd, "short")} ${Number(
 /** "Mon 5", "Mon 5 – Fri 9". */
 export function formatWeekdaySpan({ startDate, endDate }: DateSpan): string {
   return startDate === endDate ? weekdayAndDay(startDate) : `${weekdayAndDay(startDate)} – ${weekdayAndDay(endDate)}`
+}
+
+/**
+ * What a piece just planned says: "Assigned to Bence, planned for Wed, Jan 13",
+ * or "Planned for …" when they were on the task already. Planned for today, it
+ * is on their Today by that alone.
+ */
+export function plannedMessage(
+  { startDate, endDate }: DateSpan,
+  { assignedTo, todayYmd }: { assignedTo: string | null; todayYmd: string },
+): string {
+  const date = (ymd: string) => `${formatWeekday(ymd, "short")}, ${formatShortDate(ymd)}`
+  const days = startDate === endDate ? date(startDate) : `${date(startDate)} – ${date(endDate)}`
+  const onToday = startDate <= todayYmd && todayYmd <= endDate ? ", on Today" : ""
+  return `${assignedTo === null ? "Planned" : `Assigned to ${assignedTo}, planned`} for ${days}${onToday}`
 }
 
 /** "Lili Szabó is off Mon 5 – Fri 9. 2 planned tasks fall on those days." */

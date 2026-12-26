@@ -88,7 +88,9 @@ import { TASK_LIST_SHORTCUTS, TODAY_SHORTCUTS, useTaskKeyboard, visibleFocus } f
 import { useTaskOpener } from "@/components/task-view/use-task-opener"
 import { useViewActions, useViewState } from "@/components/task-view/use-view-state"
 import { ViewTabs, type ViewTabCount } from "@/components/task-view/view-tabs"
-import { sunStateFor, type SunViewer } from "@/components/task-view/sun"
+import { TeamToday } from "@/components/task-view/team-today"
+import type { TodayMarks } from "@/components/task-view/today-mark"
+import { todayStateFor } from "@/components/task-view/today-state"
 import { useTodayActions } from "@/components/task-view/use-today-actions"
 import { TodayJournal, type TodayJournalHandle } from "@/components/my-tasks/today-journal"
 import { useTodayList } from "@/components/my-tasks/use-today-list"
@@ -102,6 +104,9 @@ const CLOSED_ROW_MAX = 2000
 
 /** Columns a board card never shows: the ID (U3) and the long list-only cells. */
 const BOARD_HIDDEN_KEYS: ReadonlySet<ColumnKey> = new Set(["id", "created", "activity"])
+
+/** The selection bar's Today button: T opens its menu there. */
+const SELECTION_TODAY = "[role='toolbar'] [data-menu-anchor='today']"
 
 /** The project Overview's Work list (docs/prd-project-billing-redesign.md §7.2): every status, period columns. */
 const WORK_COLUMNS: TaskViewSpec["visibleProperties"] = ["priority", "id", "status", "title", "assignee", "time"]
@@ -140,8 +145,8 @@ const PROJECT_CONTEXT_HIDDEN_FIELDS: ReadonlySet<FilterField> = new Set(["projec
  * My Tasks (`surface: "myTasks"`, slice 5) is the same container: its tabs are
  * Today | Assigned | Created + saved views (`?tab=`). Assigned/Created are
  * `listView` presets; Today is a day's list with its own data, look and writes
- * (`TodayJournal`): this container gives it the tabs, the panel and the keyboard. The sun (§5.6, D9) is on every list row, board card, the
- * selection bar and T.
+ * (`TodayJournal`): this container gives it the tabs, the panel and the keyboard. The star (docs/prd-today.md) is on every list row, board card,
+ * the selection bar and T; on Tasks, admins have a Today tab with everybody's (`TeamToday`).
  *
  * The project Tasks tab (`surface: "project"`, slice 7b) is the same
  * container scoped to one project (`listView` reads
@@ -192,8 +197,10 @@ export function TaskView({
   const canManageViews = view.canManageWorkspace || isAdmin
   const today = useToday()
   const [timezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
-  /** My Tasks → Today: a plan, not a `listView` view (U8). */
-  const isToday = view.view.plan === true
+  /** Today is people's own lists, not a `listView` view: mine on My Tasks, everybody's for admins on Tasks. */
+  const isPlan = view.view.plan === true
+  const isToday = isPlan && surface === "myTasks"
+  const isTeamToday = isPlan && !isToday
 
   // "Load more" for completed/canceled rows, per view.
   const [closedLimits, setClosedLimits] = useState<Record<string, number>>({})
@@ -213,12 +220,13 @@ export function TaskView({
   const canList = !projectScoped || scopedProjectId !== undefined
   const liveResult = useQuery(
     api.tasks.queries.listView,
-    isAuthenticated && view.ready && !isToday && canList ? listArgs : "skip",
+    isAuthenticated && view.ready && !isPlan && canList ? listArgs : "skip",
   )
   const result = useLastDefined(liveResult)
   const refs = useQuery(api.workspaceRefs.get, isAuthenticated ? {} : "skip")
-  // Who has each row planned today (the sun's state on lists and cards).
-  // Optional: without it the sun falls back to the row's own `inMyToday`.
+  const team = useLastDefined(useQuery(api.tasks.today.teamToday, isAuthenticated && isTeamToday ? { today } : "skip"))
+  // Who has each task on their Today (the star on lists and cards).
+  // Optional: without it the star falls back to the row's own `inMyToday`.
   const { data: planned } = useOptionalQuery(api.tasks.today.plannedToday, isAuthenticated && !isToday ? { today } : "skip")
   // My Tasks tab counts (§11.11): one small bounded query, since only the active tab's rows load.
   const { data: tabCounts } = useOptionalQuery(
@@ -246,14 +254,18 @@ export function TaskView({
     const rows = worked ? result.rows.map((r) => ({ ...r, trackedMinutes: worked[r._id] ?? 0 })) : result.rows
     return sortRows(buildRowModels(rows, result.perUser, index, result.parents), spec.orderBy)
   }, [result, index, spec.orderBy])
-  const allRows = isToday ? todayList.rows : listRows
+  const teamRows = useMemo(
+    () => (team && index ? buildRowModels(team.rows, team.perUser, index, team.parents) : []),
+    [index, team],
+  )
+  const allRows = isToday ? todayList.rows : isTeamToday ? teamRows : listRows
   const searched = useMemo(() => applySearch(allRows, view.search), [allRows, view.search])
   const rows = useMemo(() => applyChips(searched, draft.chips, me), [searched, draft.chips, me])
   const rowById = useMemo(() => new Map(allRows.map((r) => [r.task._id, r])), [allRows])
   // Before search and chips: a parent they hide still names its matching sub-tasks.
   const parentRefs = useMemo(
-    () => buildParentRefs(allRows, (isToday ? todayList.result?.parents : result?.parents) ?? []),
-    [allRows, isToday, result, todayList.result],
+    () => buildParentRefs(allRows, (isToday ? todayList.result : isTeamToday ? team : result)?.parents ?? []),
+    [allRows, isTeamToday, isToday, result, team, todayList.result],
   )
 
   const board = spec.layout === "board"
@@ -310,9 +322,13 @@ export function TaskView({
     }
     return [...seen]
   }, [boardColumns, listGroups, grouped, isCollapsed])
-  const orderedIds = isToday ? todayList.orderedIds : listOrder
+  const teamOrder = useMemo(
+    () => [...new Set((team?.people ?? []).flatMap((p) => p.taskIds))].filter((id) => rowById.has(id)),
+    [rowById, team],
+  )
+  const orderedIds = isToday ? todayList.orderedIds : isTeamToday ? teamOrder : listOrder
   /** What there is still to decide on: on Today the done tasks are only there to look at. */
-  const undecidedIds = isToday ? todayList.openIds : listOrder
+  const undecidedIds = isToday ? todayList.openIds : orderedIds
 
   // ─── Selection, focus, detail ───────────────────────────────────────────────
   const selection = useRowSelection(orderedIds)
@@ -409,18 +425,37 @@ export function TaskView({
     [menu, rowById],
   )
 
-  // ─── Today (the sun, §5.6) ──────────────────────────────────────────────────
+  // ─── Today (docs/prd-today.md) ──────────────────────────────────────────────
   const memberById = useMemo(() => index?.memberById ?? new Map(), [index])
   const todayActions = useTodayActions({ today, me: refs?.me ?? null, memberById })
-  const viewer: SunViewer | null = useMemo(() => (refs ? { me: refs.me, isAdmin } : null), [isAdmin, refs])
-  const sun = useMemo<CellContext["sun"]>(() => {
-    if (!viewer) return undefined
+  const myId = refs?.me
+  const marks = useMemo<TodayMarks | undefined>(() => {
+    if (!myId) return undefined
+    const viewer = { me: myId, isAdmin }
     return {
-      stateFor: (row) => sunStateFor(row, viewer, planned, memberById),
+      stateFor: (row) => todayStateFor(row, viewer, planned, memberById),
       press: (row, state, anchor) =>
-        todayActions.pressSun(row.task._id, state, () => toggleMenu("today", [row.task._id], anchor)),
+        todayActions.press(row.task._id, state, () => toggleMenu("today", [row.task._id], anchor)),
     }
-  }, [memberById, planned, todayActions, toggleMenu, viewer])
+  }, [isAdmin, memberById, myId, planned, todayActions, toggleMenu])
+  const takeOffToday = useCallback(
+    (taskId: Id<"tasks">, userId: Id<"users">) => void todayActions.setOn([taskId], userId, false),
+    [todayActions],
+  )
+  const { clear: clearSelection } = selection
+  /** The selection's Today: an admin picks whose; a member has only their own. */
+  const handOutSelection = (anchor: HTMLElement | null) => {
+    const ids = [...selection.selectedIds]
+    if (isAdmin) return anchor ? toggleMenu("today", ids, anchor) : undefined
+    if (!myId) return
+    void todayActions.setOn(ids, myId, !ids.every((id) => planned?.[id]?.includes(myId)))
+    clearSelection()
+  }
+  /** One pick hands the selection out, and it is dealt with. */
+  const onTodayPicked = () => {
+    if (menu?.taskIds.every((id) => selection.isSelected(id))) clearSelection()
+    closeMenu()
+  }
   const journalRef = useRef<TodayJournalHandle>(null)
   const [notesOpen, setNotesOpen] = useSidePanelPreference()
   // Daily Notes sit beside every My Tasks tab, as on the old My Tasks page
@@ -465,15 +500,13 @@ export function TaskView({
     return panel?.querySelector<HTMLElement>(control) ?? panel?.querySelector<HTMLElement>("[data-menu-anchor='status']") ?? null
   }
 
-  /** T: the sun on the focused row (or the selection); on Today, the line to write the next task on. */
+  /** T: the selection's Today, else the focused task's; on My Tasks Today, the line to write the next task on. */
   const onTodayKey = (focused: Id<"tasks"> | null) => {
     if (isToday) return journalRef.current?.write()
-    if (focused && selection.size > 0 && selection.isSelected(focused)) {
-      return void todayActions.addManyToToday([...selection.selectedIds])
-    }
+    if (selection.size > 0) return handOutSelection(document.querySelector<HTMLElement>(SELECTION_TODAY))
     const row = focused ? rowById.get(focused) : undefined
     const anchor = focused ? menuAnchorFor("today", focused) : null
-    if (row && sun && anchor) sun.press(row, sun.stateFor(row), anchor)
+    if (row && marks && anchor) marks.press(row, marks.stateFor(row), anchor)
   }
 
   const cellContext: CellContext = useMemo(
@@ -482,10 +515,10 @@ export function TaskView({
       memberById,
       openMenu: (kind, taskId, anchor) => toggleMenu(kind, [taskId], anchor),
       canEditBilling: isAdmin,
-      sun,
+      marks,
       titleDetails: !fitted.details ? "none" : compact && columns.includes("client") ? "client" : undefined,
     }),
-    [today, memberById, toggleMenu, isAdmin, sun, compact, columns, fitted.details],
+    [today, memberById, toggleMenu, isAdmin, marks, compact, columns, fitted.details],
   )
 
   const [createDefaults, setCreateDefaults] = useState<TaskFormDefaults | null>(null)
@@ -668,7 +701,7 @@ export function TaskView({
     hasSelection: selection.size > 0,
     onOpen: openTask,
     onPeek: peekTask,
-    onToggleSelect: (id) => { if (!isToday) selection.toggle(id) },
+    onToggleSelect: (id) => { if (!isPlan) selection.toggle(id) },
     onClearSelection: selection.clear,
     onOpenMenu: (kind, id) => {
       const anchor = menuAnchorFor(kind, id)
@@ -686,12 +719,12 @@ export function TaskView({
     timesPointedRow: isToday,
     onNewTask: () => openCreate(),
     onShowShortcuts: () => setShortcutsOpen(true),
-    onFilter: () => { if (!isToday) setFilterOpen(true) },
-    onSearch: () => { if (!isToday) searchRef.current?.focus() },
+    onFilter: () => { if (!isPlan) setFilterOpen(true) },
+    onSearch: () => { if (!isPlan) searchRef.current?.focus() },
     onUndo: undoLastStatusChange,
   })
 
-  const loaded = result !== undefined && index !== null
+  const loaded = (isTeamToday ? team : result) !== undefined && index !== null
   const narrowed = draft.chips.length > 0 || view.search !== ""
 
   return (
@@ -732,11 +765,15 @@ export function TaskView({
             counts={viewCounts}
             actions={{
               onSelect: (key) => { selection.clear(); view.setView(key) },
-              // From Today (a plan), a new view starts from the Assigned preset.
+              // From Today (a plan), a new view starts from the surface's own preset.
               onNew: () =>
                 setViewDialog(
-                  isToday
-                    ? { mode: "create", filterCount: 0, spec: SYSTEM_VIEWS.myTasks.assigned.spec }
+                  isPlan
+                    ? {
+                        mode: "create",
+                        filterCount: 0,
+                        spec: isToday ? SYSTEM_VIEWS.myTasks.assigned.spec : SYSTEM_VIEWS.tasks.active.spec,
+                      }
                     : { mode: "create", filterCount: draft.chips.length },
                 ),
               onRename: (target) => setViewDialog({ mode: "rename", initialName: target.name, target }),
@@ -753,7 +790,7 @@ export function TaskView({
             }}
           />
           <span className="flex-1" />
-          {isToday ? null : (
+          {isPlan ? null : (
             <>
               <SearchBox ref={searchRef} value={view.search} onChange={view.setSearch} shortcut="/" />
               {facetCtx ? <FilterButton open={filterOpen} onOpenChange={setFilterOpen} ctx={facetCtx} /> : null}
@@ -798,11 +835,11 @@ export function TaskView({
           </Button>
         </div>
         )}
-        {facetCtx && !isToday ? <FilterChips ctx={facetCtx} /> : null}
+        {facetCtx && !isPlan ? <FilterChips ctx={facetCtx} /> : null}
 
-        {!isToday && result?.truncated ? (
+        {(isTeamToday ? team : isToday ? null : result)?.truncated ? (
           <p className="shrink-0 border-t border-border-subtle px-4 py-2 text-xs text-muted-foreground">
-            Showing the first 1,000 open tasks. Refine with filters.
+            Showing the first 1,000 {isTeamToday ? "tasks." : "open tasks. Refine with filters."}
           </p>
         ) : null}
 
@@ -812,7 +849,7 @@ export function TaskView({
           className={cn("relative flex min-h-0 flex-1", panel.dock === "bottom" && "flex-col")}
         >
         <div className="flex min-h-0 min-w-0 flex-1">
-        <div ref={listRef} className={workList ? "min-w-0 flex-1 overflow-x-auto" : board && !isToday ? "min-w-0 flex-1 overflow-auto" : "min-w-0 flex-1 overflow-auto pb-20"}>
+        <div ref={listRef} className={workList ? "min-w-0 flex-1 overflow-x-auto" : board && !isPlan ? "min-w-0 flex-1 overflow-auto" : "min-w-0 flex-1 overflow-auto pb-20"}>
           {isToday ? (
             <TodayJournal
               ref={journalRef}
@@ -828,6 +865,19 @@ export function TaskView({
             />
           ) : !loaded ? (
             <TaskTableSkeleton />
+          ) : isTeamToday && team ? (
+            <TeamToday
+              people={team.people}
+              rowById={rowById}
+              columns={listColumns}
+              layout={listLayout}
+              ctx={cellContext}
+              me={myId ?? null}
+              takeOff={takeOffToday}
+              focusedId={activeId}
+              openId={detailId}
+              onOpen={openTask}
+            />
           ) : rows.length === 0 && !board && workList && !narrowed && workEmpty ? (
             workEmpty
           ) : rows.length === 0 && !board ? (
@@ -934,12 +984,13 @@ export function TaskView({
       </div>
 
       <SelectionBar
-        count={isToday ? 0 : selection.size}
+        count={isPlan ? 0 : selection.size}
         state={selection.headerState}
         onToggleAll={selection.toggleAllVisible}
         onClear={selection.clear}
-        onAddToToday={() => void todayActions.addManyToToday([...selection.selectedIds])}
-        onOpenMenu={(kind, anchor) => toggleMenu(kind, [...selection.selectedIds], anchor)}
+        onOpenMenu={(kind, anchor) =>
+          kind === "today" ? handOutSelection(anchor) : toggleMenu(kind, [...selection.selectedIds], anchor)
+        }
         onArchive={() => {
           const ids = [...selection.selectedIds]
           selection.clear()
@@ -948,7 +999,7 @@ export function TaskView({
       />
 
       {index ? (
-        <PropertyMenu request={menu} tasks={menuTasks} index={index} actions={menuActions} onClose={closeMenu} />
+        <PropertyMenu request={menu} tasks={menuTasks} index={index} actions={menuActions} onClose={closeMenu} onTodayPicked={onTodayPicked} />
       ) : null}
 
       <ViewDialog
@@ -979,7 +1030,7 @@ export function TaskView({
         onOpenChange={(open) => { if (!open) setCreateDefaults(null) }}
         defaults={createDefaults ?? undefined}
         // On the list at once when it is mine; somebody else's is not for my day.
-        onCreated={isToday ? (id) => void todayActions.planMyDay([id], null) : undefined}
+        onCreated={isToday ? (id) => void todayActions.putOnMine(id) : undefined}
       />
       <ShortcutsDialog
         shortcuts={isToday ? TODAY_SHORTCUTS : TASK_LIST_SHORTCUTS}

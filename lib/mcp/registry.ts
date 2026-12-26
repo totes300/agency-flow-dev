@@ -1515,11 +1515,12 @@ const saveTimeOffTool: McpTool = {
 const todayRefs = (max: number) => z.array(ref).max(max).optional();
 
 const saveTodayInput = z.object({
-  create: z.array(z.string().min(1).max(500)).max(MCP_BATCH_MAX).optional().describe("Titles of new tasks of yours. No project, so no timer until one is set."),
-  add: todayRefs(MCP_BATCH_MAX).describe("Your tasks."),
-  done: todayRefs(MCP_BATCH_MAX).describe("Own tasks only; stops your timer and saves it."),
-  reopen: todayRefs(MCP_BATCH_MAX).describe("Own tasks only; undoes done."),
-  remove: todayRefs(MCP_BATCH_MAX).describe("Not today."),
+  member: ref.optional().describe("Whose Today (admins)."),
+  create: z.array(z.string().min(1).max(500)).max(MCP_BATCH_MAX).optional().describe("New task titles."),
+  add: todayRefs(MCP_BATCH_MAX).describe("Assigns the person too."),
+  done: todayRefs(MCP_BATCH_MAX).describe("Own tasks; saves your timer."),
+  reopen: todayRefs(MCP_BATCH_MAX).describe("Undoes done."),
+  remove: todayRefs(MCP_BATCH_MAX).describe("Planned days stay."),
   order: todayRefs(TODAY_ROWS_MAX).describe("These first, the rest after."),
   idempotencyKey,
 });
@@ -1530,8 +1531,8 @@ const saveTodayTool: McpTool = {
   name: "save_today",
   title: "Change your Agency Flow day",
   description: [
-    'Change your Today list (fetch "today"); returns the new one. Applied in the order create, add, done, reopen,',
-    "remove, order; all or nothing. Unfinished tasks move to the next day by themselves.",
+    'Change your Today list (fetch "today"); returns the new one. Runs create, add, done, reopen, remove, order;',
+    "all or nothing. A task stays until done or removed.",
     'Example: {"done": ["ARLO-21"]}',
   ].join(" "),
   inputSchema: saveTodayInput,
@@ -1540,9 +1541,12 @@ const saveTodayTool: McpTool = {
   execute: async (raw, ctx) => {
     const input = saveTodayInput.parse(raw);
     const problem = refInputProblem(
-      (["add", "done", "reopen", "remove", "order"] as const).flatMap((name) =>
-        (input[name] ?? []).map((value, i) => [`${name} ${i + 1}`, value] as const),
-      ),
+      [
+        ["member", input.member] as const,
+        ...(["add", "done", "reopen", "remove", "order"] as const).flatMap((name) =>
+          (input[name] ?? []).map((value, i) => [`${name} ${i + 1}`, value] as const),
+        ),
+      ],
       ctx.appOrigin,
     );
     if (problem) return { text: `Error: ${problem}`, isError: true };

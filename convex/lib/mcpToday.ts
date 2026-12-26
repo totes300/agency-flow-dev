@@ -5,19 +5,19 @@ import { personIdOf, type McpAuthContext } from "./mcpAuth";
 import { referenceClientPrefix } from "./helpers";
 import { createRefResolver } from "./mcpRefs";
 import { orgClock } from "./mcpRecords";
-import { requireTask } from "./mcpSaveTasks";
+import { requireMember, requireTask } from "./mcpSaveTasks";
 import { timerState } from "./mcpTimer";
 import { runItem } from "./mcpWrites";
 import type { SaveTodayResult } from "./mcpWriteResults";
 import { isClosedCategory } from "../tasks/model";
 import { listTodayForAuth } from "../tasks/today";
 import {
-  addToMyTodayForAuth,
   checkOffForAuth,
   createOnTodayForAuth,
   isTheirs,
-  notTodayForAuth,
+  putOnTodayForAuth,
   reorderTodayForAuth,
+  takeOffTodayForAuth,
   taskPieces,
   uncheckForAuth,
 } from "../tasks/todayWrites";
@@ -34,6 +34,8 @@ import { MCP_BATCH_MAX, TODAY_ROWS_MAX } from "../../lib/mcp/limits";
  *   sequence in one transaction (I5). It stores what changed; the list it
  *   answers with is read afterwards, so a replayed call shows the list as it
  *   is now.
+ * - With `member`, an admin hands work out: create, add and remove act on that
+ *   person's Today, and the answer is their list. Adding assigns them.
  * - "done" and "reopen" are the checkbox of a row, so they take the
  *   person's own tasks; any other task is closed with `save_tasks`.
  *
@@ -44,11 +46,18 @@ import { MCP_BATCH_MAX, TODAY_ROWS_MAX } from "../../lib/mcp/limits";
 type Row = Awaited<ReturnType<typeof listTodayForAuth>>["rows"][number];
 
 /** `fetch("today")`: the list in the person's order, the done ones, the day's numbers, timer and note. */
-export async function todayData(ctx: QueryCtx | MutationCtx, auth: McpAuthContext, now: number) {
+export async function todayData(
+  ctx: QueryCtx | MutationCtx,
+  auth: McpAuthContext,
+  now: number,
+  /** Somebody else's, which only an admin's write asks for. */
+  member?: { id: Id<"users">; name: string },
+) {
   const clock = await orgClock(ctx, auth.orgId, now);
-  const list = await listTodayForAuth(ctx, auth, { today: clock.today, timezone: clock.timezone });
-  const timer = await timerState(ctx, auth, now);
-  const timed = timer.state === "running" || timer.state === "paused" ? timer : null;
+  const list = await listTodayForAuth(ctx, auth, { today: clock.today, timezone: clock.timezone, person: member?.id });
+  // Their timer, note and news are their own.
+  const timer = member ? null : await timerState(ctx, auth, now);
+  const timed = timer?.state === "running" || timer?.state === "paused" ? timer : null;
   const byId = new Map(list.rows.map((row) => [row._id, row]));
 
   const statuses = new Map<Id<"statuses">, string | null>();
@@ -64,13 +73,12 @@ export async function todayData(ctx: QueryCtx | MutationCtx, auth: McpAuthContex
     return client ? { name: client.name, prefix: referenceClientPrefix(client) } : null;
   };
 
-  const rowOf = async (row: Row, from: string | null, by: Id<"users"> | null) => {
+  const rowOf = async (row: Row, by: Id<"users"> | null) => {
     const identifier = row.identifier ?? row._id;
     return {
       identifier,
       title: row.title,
-      from,
-      /** Who put it on today for the person; null when they did. */
+      /** Who gave it to the person today; null when they put it on themselves, and from the next day on. */
       by: by ? ((await ctx.db.get(by))?.name ?? null) : null,
       status: await statusName(row.statusId),
       dueDate: row.dueDate,
@@ -78,20 +86,20 @@ export async function todayData(ctx: QueryCtx | MutationCtx, auth: McpAuthContex
       client: await clientOf(row.clientId),
       minutes: row.trackedMinutes,
       timer: timed?.task?.identifier === identifier ? timed.state : null,
-      news: list.news[row._id] ?? null,
+      news: member ? null : (list.news[row._id] ?? null),
     };
   };
-  const open = list.today.flatMap(({ taskId, from, by }) => {
+  const open = list.today.flatMap(({ taskId, by }) => {
     const row = byId.get(taskId);
-    return row ? [{ row, from, by }] : [];
+    return row ? [{ row, by }] : [];
   });
   const done = list.doneToday.flatMap((id) => byId.get(id) ?? []);
   const rows = [];
-  for (const { row, from, by } of open.slice(0, TODAY_ROWS_MAX)) rows.push(await rowOf(row, from, by));
+  for (const { row, by } of open.slice(0, TODAY_ROWS_MAX)) rows.push(await rowOf(row, by));
   const doneRows = [];
-  for (const row of done.slice(0, TODAY_ROWS_MAX)) doneRows.push(await rowOf(row, null, null));
+  for (const row of done.slice(0, TODAY_ROWS_MAX)) doneRows.push(await rowOf(row, null));
 
-  const note = (
+  const note = member ? undefined : (
     await ctx.db
       .query("dailyNotes")
       .withIndex("by_userId_date", (q) => q.eq("userId", personIdOf(auth)).eq("date", clock.today))
@@ -101,6 +109,8 @@ export async function todayData(ctx: QueryCtx | MutationCtx, auth: McpAuthContex
   return {
     date: clock.today,
     timezone: clock.timezone,
+    /** Whose list, when it is not the caller's. */
+    member: member?.name ?? null,
     open: { rows, total: open.length },
     done: { rows: doneRows, total: done.length },
     /** Open tasks of the person that the agent cannot open. */
@@ -115,6 +125,8 @@ export async function todayData(ctx: QueryCtx | MutationCtx, auth: McpAuthContex
 }
 
 export type SaveTodayArgs = {
+  /** Whose Today, for admins; the caller's own when left out. */
+  member?: string;
   /** Titles of new tasks. */
   create?: string[];
   /** Task refs, each list. */
@@ -129,7 +141,7 @@ type Item = SaveTodayResult["items"][number];
 
 const isClosedTask = (task: Doc<"tasks">) => task.statusCategory !== undefined && isClosedCategory(task.statusCategory);
 
-const NOT_THEIRS = "This task is not yours: it is neither assigned to you nor planned by you. Use save_tasks to change its status.";
+const NOT_THEIRS = "This task is not yours: it is neither assigned to you nor on your Today. Use save_tasks to change its status.";
 
 export async function saveToday(ctx: MutationCtx, auth: McpAuthContext, args: SaveTodayArgs, now: number): Promise<SaveTodayResult> {
   const { create = [], add = [], done = [], reopen = [], remove = [], order = [] } = args;
@@ -140,6 +152,14 @@ export async function saveToday(ctx: MutationCtx, auth: McpAuthContext, args: Sa
 
   const { today } = await orgClock(ctx, auth.orgId, now);
   const resolver = createRefResolver(ctx, auth);
+  const person = args.member === undefined ? personIdOf(auth) : await requireMember(resolver, args.member);
+  const isOther = person !== personIdOf(auth);
+  if (isOther) {
+    if (!auth.isAdmin) throw new ConvexError("Only admins can change somebody else's Today.");
+    if (done.length + reopen.length + order.length > 0) {
+      throw new ConvexError("done, reopen and order are for your own Today: leave out member, or close the task with save_tasks.");
+    }
+  }
   const items: Item[] = [];
   const run = async (label: string, change: () => Promise<{ task: Doc<"tasks"> } & Omit<Item, "identifier" | "title">>) => {
     const { task, ...item } = await runItem(items.length, label, change);
@@ -152,16 +172,16 @@ export async function saveToday(ctx: MutationCtx, auth: McpAuthContext, args: Sa
 
   for (const title of create) {
     await run(`create "${title.slice(0, 60)}"`, async () => ({
-      ...(await createOnTodayForAuth(ctx, auth, title, today)),
+      ...(await createOnTodayForAuth(ctx, auth, title, today, person)),
       action: "created",
     }));
   }
   for (const ref of add) {
     await run(`add ${ref}`, async () => {
       const task = await requireTask(resolver, ref);
-      const result = await addToMyTodayForAuth(ctx, auth, task._id, today);
-      if (!result.ok) throw new ConvexError(result.reason);
-      return { task, action: result.added ? "added" : "already_on_today" };
+      const put = await putOnTodayForAuth(ctx, auth, task._id, today, person);
+      if (!put.ok) throw new ConvexError(put.reason);
+      return { task, action: put.mark ? "added" : "already_on_today", ...(put.assigned ? { assigned: true } : {}) };
     });
   }
   for (const ref of done) {
@@ -190,7 +210,7 @@ export async function saveToday(ctx: MutationCtx, auth: McpAuthContext, args: Sa
       const task = await requireTask(resolver, ref);
       // A done task stays under "Done today" whatever its plan is.
       if (isClosedTask(task)) return { task, action: "already_closed" };
-      const { taken, laterDaysStay } = await notTodayForAuth(ctx, auth, task._id, today);
+      const { taken, laterDaysStay } = await takeOffTodayForAuth(ctx, auth, task._id, today, person);
       return {
         task,
         action: taken.length > 0 ? "removed" : "not_on_today",
@@ -214,5 +234,6 @@ export async function saveToday(ctx: MutationCtx, auth: McpAuthContext, args: Sa
       throw new ConvexError(`order: ${names} ${ignored.length === 1 ? "is" : "are"} not on today's list. Add ${ignored.length === 1 ? "it" : "them"} first. Nothing was saved.`);
     }
   }
-  return { tool: "save_today", date: today, items, ...(order.length > 0 ? { ordered: new Set(order).size } : {}) };
+  const name = isOther ? ((await ctx.db.get(person))?.name ?? "Member") : null;
+  return { tool: "save_today", date: today, ...(name ? { member: { id: person, name } } : {}), items, ...(order.length > 0 ? { ordered: new Set(order).size } : {}) };
 }

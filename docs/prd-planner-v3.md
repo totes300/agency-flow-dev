@@ -51,7 +51,7 @@ split by working days, rounded to 15, at least 15). No estimate, or all of it pl
 - Vacation days of a person in a year: distinct weekdays covered by their vacation, public holidays left out.
 - Pulling an edge, moving, handing over, adding time off: the total stays. Changing hours changes hours per day
   (total = per day × working days). Cutting at a day gives each side its own days' share. Cutting a one-day piece
-  gives half to each, to 15 minutes. "Not today" in My Tasks takes that day's share away with the day.
+  gives half to each, to 15 minutes. "Take off Today" leaves the bar and its hours as they are (`docs/prd-today.md`).
 
 ## 4. Who may do what (enforced in Convex)
 

@@ -54,10 +54,9 @@ const ORDER_BY_ORDER: OrderBy[] = ["priority", "manual", "dueDate", "startDate",
 const PROPERTY_LABELS: Partial<Record<ViewProperty, string>> = { priority: "Priority" }
 
 /** Toggleable display properties (title is always shown; the status icon is derived). */
-const DISPLAY_PROPERTIES = COLUMNS.filter((c) => c.key !== "title" && c.key !== "statusIcon").map((c) => ({
-  key: c.key,
-  label: PROPERTY_LABELS[c.key] ?? c.header,
-}))
+const DISPLAY_PROPERTIES = COLUMNS.flatMap(({ key, header }) =>
+  key === "title" || key === "statusIcon" || key === "today" ? [] : [{ key, label: PROPERTY_LABELS[key] ?? header }],
+)
 
 /** The board needs a grouping; "No grouping" shows status columns. */
 export function boardGroupBy(groupBy: GroupBy): Exclude<GroupBy, "none"> {

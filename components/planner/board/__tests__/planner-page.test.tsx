@@ -1,5 +1,6 @@
 // The Planner page end to end in the browser half: presses, keys and menus become the right calls to the server.
 
+import { Toaster } from "sonner"
 import type { PointerEvent } from "react"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { getFunctionName, type FunctionReference } from "convex/server"
@@ -32,6 +33,9 @@ vi.mock("convex/react", () => ({
     const run = (args: unknown) => call(getFunctionName(mutation))(args)
     return Object.assign(run, { withOptimisticUpdate: () => run })
   },
+}))
+vi.mock("@/lib/hooks/use-optional-query", () => ({
+  useOptionalQuery: (query: FunctionReference<"query">) => ({ data: server.queries[getFunctionName(query)], error: null }),
 }))
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }))
 vi.mock("@/lib/hooks/use-is-admin", () => ({ useIsAdmin: () => server.isAdmin }))
@@ -95,7 +99,7 @@ beforeEach(() => {
   vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(RAIL_WIDTH + 10 * DAY)
   vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(100_000)
   server.isAdmin = true
-  server.calls = {}
+  server.calls = { "planner:applyPlan": vi.fn().mockResolvedValue({ added: [], assigned: [] }) }
   server.queries = {
     "users:current": { _id: "dora" },
     "workspaceRefs:get": { workCategories: [{ _id: "design", name: "Design", archived: false }] },
@@ -171,6 +175,30 @@ describe("dragging", () => {
     })
   })
 
+  it("says who a task from the side panel was assigned to, and Undo takes both back", async () => {
+    applyPlan().mockResolvedValue({ added: [pieceId("n1")], assigned: [{ taskId: "news", userId: "bence" }] })
+    render(<><PlannerPage /><Toaster /></>)
+    drag(screen.getByText("Drag me in"), { ...at(0, 0), clientX: PANEL_LEFT }, at(4, 0))
+    await drop()
+    await screen.findByText("Assigned to bence, planned for Fri, Jan 1")
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Undo" })) })
+    expect(applyPlan()).toHaveBeenLastCalledWith({
+      ops: [{ op: "remove", id: "n1" }, { op: "unassign", taskId: "news", userId: "bence" }],
+    })
+  })
+
+  it("shows what is on somebody's Today without a card for the day", () => {
+    server.queries["planner:onToday"] = [
+      { userId: "bence", taskId: "alt", title: "Alt texts", categoryId: null },
+      { userId: "bence", taskId: "homepage", title: "Homepage build", categoryId: null },
+    ]
+    render(<PlannerPage />)
+    const bence = within(screen.getByRole("region", { name: "bence" }))
+    fireEvent.click(bence.getByRole("button", { name: "Alt texts, on bence’s Today" }))
+    expect(window.location.search).toBe("?detail=alt")
+    expect(bence.queryByRole("button", { name: /^Homepage build, on/ })).toBeNull()
+  })
+
   it("does not plan a task that is let go over the panel, also where the panel lies over the days", async () => {
     render(<PlannerPage />)
     panelLeft = RAIL_WIDTH + 2 * DAY
@@ -222,7 +250,7 @@ describe("clicking", () => {
   })
 
   it("plans a picked task on the days that were drawn, and asks for hours nobody estimated", async () => {
-    applyPlan().mockResolvedValue([pieceId("b")])
+    applyPlan().mockResolvedValue({ added: [pieceId("b")], assigned: [] })
     render(<PlannerPage />)
     const canvas = screen.getByRole("region", { name: "bence" }).querySelector("[data-canvas]")!
     drag(canvas, at(3, 0), at(4, 0))
@@ -245,7 +273,7 @@ describe("the keyboard", () => {
     expect(applyPlan()).toHaveBeenLastCalledWith({ ops: [{ op: "change", id: "a", startDate: "2026-12-29", endDate: "2026-12-30" }] })
     await act(async () => { fireEvent.keyDown(focused, { key: "Delete" }) })
     expect(applyPlan()).toHaveBeenLastCalledWith({ ops: [{ op: "remove", id: "a" }] })
-    applyPlan().mockResolvedValue([pieceId("a2")])
+    applyPlan().mockResolvedValue({ added: [pieceId("a2")], assigned: [] })
     await act(async () => { fireEvent.keyDown(document.body, { key: "z", metaKey: true }) })
     expect(applyPlan()).toHaveBeenLastCalledWith({
       ops: [expect.objectContaining({ op: "add", userId: "bence", minutes: 480, laneOrder: 1 })],

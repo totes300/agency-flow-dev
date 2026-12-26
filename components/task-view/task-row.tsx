@@ -55,7 +55,8 @@ export type TaskRowProps = {
   hasSelection: boolean
   isFocused: boolean
   isOpen: boolean
-  onToggleSelect: (taskId: Id<"tasks">, opts: { shiftKey: boolean }) => void
+  /** Absent = the list has no selection. */
+  onToggleSelect?: (taskId: Id<"tasks">, opts: { shiftKey: boolean }) => void
   onOpen: (taskId: Id<"tasks">) => void
   /** The row's place in a nested list. */
   nesting?: RowNesting
@@ -163,7 +164,7 @@ function TaskRowView({
           <GripNavIcon size={12} />
         </button>
       ) : null}
-      <div
+      {onToggleSelect ? <div
         className={cn(
           ROW_CHECKBOX_CLASS,
           "transition-opacity",
@@ -178,7 +179,7 @@ function TaskRowView({
             onToggleSelect(taskId, { shiftKey: e.shiftKey })
           }}
         />
-      </div>
+      </div> : null}
       {columns.map((key) => (
         <div
           key={key}

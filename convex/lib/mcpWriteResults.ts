@@ -302,6 +302,8 @@ export const savePlanResultValidator = v.object({
       amount: v.optional(v.union(v.literal("estimate"), v.literal("estimate_part"), v.literal("default"))),
       /** The bar this one was split from. */
       splitFrom: v.optional(v.id("planSegments")),
+      /** The member was not on the task before, and is assigned to it now. */
+      assigned: v.optional(v.boolean()),
       action: savedAction,
     }),
   ),
@@ -332,6 +334,8 @@ export const saveTimeOffResultValidator = v.object({
 export const saveTodayResultValidator = v.object({
   tool: v.literal("save_today"),
   date: v.string(),
+  /** Whose Today, when it is not the caller's. */
+  member: v.optional(v.object({ id: v.id("users"), name: v.string() })),
   items: v.array(
     v.object({
       ...namedTaskFields,
@@ -349,7 +353,9 @@ export const saveTodayResultValidator = v.object({
       /** done: sub-tasks that stay open. */
       openSubtasks: v.optional(v.number()),
       timer: closedTaskTimer,
-      /** removed: days planned after today stay on the Planner. */
+      /** added: they were not on the task before, and are assigned to it now. */
+      assigned: v.optional(v.boolean()),
+      /** removed: they are planned for it on a later day too, and it is back then. */
       laterDaysStay: v.optional(v.boolean()),
     }),
   ),

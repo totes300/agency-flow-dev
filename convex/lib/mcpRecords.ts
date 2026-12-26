@@ -15,7 +15,7 @@ import { compareBySortKey, isClosedCategory } from "../tasks/model";
 import { loadSubtasksOf } from "../tasks/read";
 import { plannedMinutes, timeOffDays, workingDays } from "./planHours";
 import { rankTaskSegments } from "./plannerMath";
-import { loadTimeOffOf } from "./planReads";
+import { loadTaskPieces, loadTimeOffOf } from "./planReads";
 import { visibleKind } from "./timeOffVisibility";
 import { visibleTimeEntries } from "../timeEntries";
 import type { Resolved } from "./mcpRefs";
@@ -322,10 +322,7 @@ async function taskTime(ctx: QueryCtx, auth: AuthContext, taskId: Id<"tasks">) {
  * badges the board shows (1/2, 2/2).
  */
 async function taskPlan(ctx: QueryCtx, auth: AuthContext, taskId: Id<"tasks">) {
-  const segments = await ctx.db
-    .query("planSegments")
-    .withIndex("by_orgId_taskId", (q) => q.eq("orgId", auth.orgId).eq("taskId", taskId))
-    .take(PLAN_ROWS_MAX + 1);
+  const segments = await loadTaskPieces(ctx, auth.orgId, taskId);
   const shown = segments.slice(0, PLAN_ROWS_MAX);
   const rank = rankTaskSegments(shown);
   const nameOf = userNames(ctx);
@@ -661,12 +658,7 @@ async function recordFor(
     case "plan_segment": {
       const { segment } = resolved;
       const task = (await agentTaskCheck(ctx, auth)(segment.taskId)) ? await ctx.db.get(segment.taskId) : null;
-      const rank = rankTaskSegments(
-        await ctx.db
-          .query("planSegments")
-          .withIndex("by_orgId_taskId", (q) => q.eq("orgId", orgId).eq("taskId", segment.taskId))
-          .take(PLAN_ROWS_MAX),
-      ).get(segment._id);
+      const rank = rankTaskSegments((await loadTaskPieces(ctx, orgId, segment.taskId)).slice(0, PLAN_ROWS_MAX)).get(segment._id);
       return {
         type: "plan_segment" as const,
         id: segment._id,

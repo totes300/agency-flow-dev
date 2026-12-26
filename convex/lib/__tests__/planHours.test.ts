@@ -8,7 +8,6 @@ import {
   isWeekend,
   minutesLeft,
   minutesPerDay,
-  minutesWithoutDay,
   plannedMinutes,
   takeDay,
   timeOffDays,
@@ -27,11 +26,6 @@ const piece = (from: number, to: number, minutes: number | null = null, userId =
   endDate: nov(to),
   minutes,
 });
-/** What is left of a range without `day`: the days before it and the days after it. */
-const partsWithout = ({ startDate, endDate }: Pick<PlanPiece, "startDate" | "endDate">, day: string) => [
-  ...(startDate < day ? [{ startDate, endDate: addDaysToDateString(day, -1) }] : []),
-  ...(endDate > day ? [{ startDate: addDaysToDateString(day, 1), endDate }] : []),
-];
 const off = (from: number, to: number, userId: string | null = null, kind = userId ? "vacation" : "holiday") => ({
   userId,
   kind,
@@ -211,28 +205,6 @@ describe("takeDay", () => {
   });
 });
 
-describe("minutesWithoutDay", () => {
-  const without = (p: PlanPiece, day: string, timeOff = NONE) => minutesWithoutDay(p, timeOff, day, partsWithout(p, day));
-
-  it("takes the day's share, the rest keeps its hours per day", () => {
-    expect(without(piece(2, 6, 1000), nov(2))).toEqual([800]);
-    expect(without(piece(2, 6, 1000), nov(4))).toEqual([400, 400]);
-    expect(without(piece(2, 6, 1000), nov(4), [off(6, 6)])).toEqual([500, 250]);
-    expect(without(piece(2, 2, 60), nov(2))).toEqual([]);
-  });
-
-  it("a day off takes nothing with it, and a part with only days off has no hours", () => {
-    expect(without(piece(5, 9, 300), nov(7))).toEqual([200, 100]);
-    expect(without(piece(5, 7, 300), nov(6))).toEqual([150, null]);
-    expect(without(piece(6, 8, 300), nov(6))).toEqual([null]);
-    expect(without(piece(2, 4), nov(3))).toEqual([null, null]);
-  });
-
-  it("never leaves a part under the smallest piece", () => {
-    expect(without(piece(2, 4, 20), nov(3))).toEqual([15, 15]);
-  });
-});
-
 describe("random plans", () => {
   // A small seeded generator: a failure prints a case that can be run again.
   function randoms(seed: number) {
@@ -285,15 +257,6 @@ describe("random plans", () => {
             expect(Math.abs(perDay - total / days.length), context).toBeLessThanOrEqual(1);
           }
         }
-      }
-
-      const ranges = partsWithout(p, day);
-      const left = minutesWithoutDay(p, timeOff, day, ranges);
-      expect(left, context).toHaveLength(ranges.length);
-      const share = days.includes(day) ? Math.round(total / days.length) : 0;
-      const withHours = left.filter((minutes) => minutes !== null).length;
-      if (withHours > 0) {
-        expect(left.reduce<number>((sum, m) => sum + (m ?? 0), 0), context).toBe(Math.max(total - share, 15 * withHours));
       }
     }
     expect(cuts).toBeGreaterThan(2000);

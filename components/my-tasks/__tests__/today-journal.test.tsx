@@ -80,7 +80,7 @@ const START = {
   date: TODAY,
   rows: [row("Report"), row("Quote", { dueDate: "2026-10-16" }), row("Invoice"), row("Logo", { statusCategory: "completed" })],
   parents: [],
-  today: [{ taskId: "Report", from: "2026-10-17", by: null }, { taskId: "Quote", from: null, by: "adam" }, { taskId: "Invoice", from: null, by: "adam" }],
+  today: [{ taskId: "Report", by: null }, { taskId: "Quote", by: "adam" }, { taskId: "Invoice", by: "adam" }],
   doneToday: ["Logo"],
   perUser: {},
   news: { Report: { headline: "Dana left 2 comments", count: 2, more: false, events: [] } },
@@ -144,8 +144,8 @@ describe("TodayJournal", () => {
     clock.elapsedMs = 0
     const answers: Record<string, unknown> = {
       checkOff: { changed: true, openSubtasks: 0, timer: null },
-      notToday: { taken: ["x"], laterDaysStay: false },
-      undoNotToday: { restored: 1 },
+      takeOffToday: { taken: ["x"], laterDaysStay: false },
+      undoTakeOffToday: { restored: 1 },
     }
     answer = (name) => answers[name] ?? {}
     day = START
@@ -158,14 +158,11 @@ describe("TodayJournal", () => {
     vi.useRealTimers()
   })
 
-  it("lists the open tasks, then the done ones, each with one hint at most", () => {
+  it("lists the open tasks, then the done ones, each with who gave it and when it is due", () => {
     expect(lines()).toEqual(["Report", "Quote", "Invoice", "Logo"])
     expect(box("Logo")).toBeChecked()
-    expect(screen.getByRole("button", { name: "Quote, due Oct 16, late" })).toBeInTheDocument()
-    // News takes the place of "from yesterday".
-    expect(screen.queryByText("from yesterday")).toBeNull()
-    // Who planned it for me, once: Quote is late, and that comes first.
-    expect(screen.getAllByText("from Adam")).toHaveLength(1)
+    expect(screen.getByRole("button", { name: "Quote, from Adam, due Oct 16, late" })).toBeInTheDocument()
+    expect(screen.getAllByText("from Adam")).toHaveLength(2)
     fireEvent.click(screen.getByRole("button", { name: "New: Dana left 2 comments" }))
     expect(onOpen).toHaveBeenCalledWith("Report")
   })
@@ -337,42 +334,42 @@ describe("TodayJournal", () => {
     expect(calls).toHaveLength(1)
   })
 
-  it("Not today takes the task off, and Undo puts it back in its place", async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Take Quote off today" }))
+  it("Take off Today takes the task off, and Undo puts it back in its place", async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Take Quote off Today" }))
     await settle()
     expect(lines()).toEqual(["Report", "Invoice", "Logo"])
     const [message, options] = vi.mocked(toast).mock.calls[0] as unknown as [string, { action: { onClick: () => void } }]
-    expect(message).toBe("Not today. It stays in Assigned.")
+    expect(message).toBe("Off your Today")
     act(() => options.action.onClick())
     await settle()
-    expect(calls.at(-1)).toEqual({ name: "undoNotToday", args: { taskId: "Quote", taken: ["x"] } })
+    expect(calls.at(-1)).toEqual({ name: "undoTakeOffToday", args: { userId: "me", taken: ["x"] } })
     expect(lines()).toEqual(["Report", "Quote", "Invoice", "Logo"])
   })
 
-  it("Not today closes the task when it is the open one", async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Take Quote off today" }))
+  it("Take off Today closes the task when it is the open one", async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Take Quote off Today" }))
     await settle()
     expect(onClose).not.toHaveBeenCalled()
     cleanup()
     page.openId = "Report"
     render(<Harness />)
-    fireEvent.click(screen.getByRole("button", { name: "Take Report off today" }))
+    fireEvent.click(screen.getByRole("button", { name: "Take Report off Today" }))
     await settle()
     expect(onClose).toHaveBeenCalledOnce()
   })
 
-  it("Not today from the keyboard hands the focus to the task that takes the place", async () => {
-    const button = screen.getByRole("button", { name: "Take Quote off today" })
+  it("Take off Today from the keyboard hands the focus to the task that takes the place", async () => {
+    const button = screen.getByRole("button", { name: "Take Quote off Today" })
     button.focus()
     fireEvent.keyDown(button, { key: "Enter" })
     fireEvent.click(button)
     await settle()
-    expect(names()).toEqual(["notToday"])
+    expect(names()).toEqual(["takeOffToday"])
     expect(onFocusRow).toHaveBeenLastCalledWith("Invoice")
   })
 
   it("says so when Undo finds the plan changed and puts nothing back", async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Take Quote off today" }))
+    fireEvent.click(screen.getByRole("button", { name: "Take Quote off Today" }))
     await settle()
     answer = () => ({ restored: 0 })
     const [, options] = vi.mocked(toast).mock.calls[0] as unknown as [string, { action: { onClick: () => void } }]

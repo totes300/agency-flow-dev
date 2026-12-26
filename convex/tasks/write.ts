@@ -15,6 +15,9 @@ import {
   validateAssignees,
   validateWorkCategory,
 } from "../lib/task_helpers";
+import { getOrgSettings } from "../lib/orgHelpers";
+import { noteTaskClosed, takeOff } from "../lib/planCore";
+import { getDateInTimezone, ORG_TIMEZONE_FALLBACK } from "../lib/timer";
 import { autoSaveTimersForTasks } from "../lib/timerEntry";
 import {
   diffMentionIds,
@@ -1321,6 +1324,12 @@ export async function updateTask(
     isClosedCategory(statusChange.to) &&
     !(statusChange.from && isClosedCategory(statusChange.from));
   const openSubtasks = closedNow ? await countOpenSubtasks(ctx, task) : 0;
+
+  // ── Plan ──
+  if (statusChange) await noteTaskClosed(ctx, task._id);
+  const removedAssignees = nextAssignees ? task.assigneeIds.filter((id) => !nextAssignees!.includes(id)) : [];
+  if (removedAssignees.length > 0) await offTodayOf(ctx, auth, task._id, removedAssignees);
+
   const timer = closedNow ? await stopTimerOfClosedTask(ctx, auth, task._id) : null;
 
   // ── Notifications: new assignees + newly added description mentions ──
@@ -1352,6 +1361,18 @@ export async function updateTask(
   }
 
   return { changed: [...changed], assigneesChanged: nextAssignees !== undefined, openSubtasks, activatedSubtasks, timer, wakes };
+}
+
+/** Whoever is taken off a task has it off their Today too. Days planned for later stay in the Planner. */
+async function offTodayOf(ctx: MutationCtx, auth: AuthContext, taskId: Id<"tasks">, userIds: readonly Id<"users">[]): Promise<void> {
+  const pieces = await ctx.db
+    .query("planSegments")
+    .withIndex("by_orgId_taskId", (q) => q.eq("orgId", auth.orgId).eq("taskId", taskId))
+    .collect();
+  if (pieces.length === 0) return;
+  const settings = await getOrgSettings(ctx, auth.orgId);
+  const today = getDateInTimezone(Date.now(), settings?.timezone ?? ORG_TIMEZONE_FALLBACK);
+  for (const userId of userIds) await takeOff(ctx, auth, pieces.filter((piece) => piece.userId === userId), today);
 }
 
 // ─── Archive / restore (T8) ──────────────────────────────────────────────────
@@ -1390,8 +1411,10 @@ export async function archiveTask(ctx: MutationCtx, access: TaskAccess): Promise
       metadata: { viaParent: task._id },
     });
     await taskArchived(ctx, child._id);
+    await noteTaskClosed(ctx, child._id);
   }
   await taskArchived(ctx, task._id);
+  await noteTaskClosed(ctx, task._id);
   if (children.length > 0) await onSubtaskChange(ctx, task._id);
   if (task.parentTaskId) await onSubtaskChange(ctx, task.parentTaskId);
 
@@ -1419,6 +1442,7 @@ export async function restoreTask(ctx: MutationCtx, access: TaskAccess): Promise
   if (blocked) throw new ConvexError(blocked);
   const now = Date.now();
   await ctx.db.patch(task._id, { archivedAt: undefined, updatedAt: now });
+  await noteTaskClosed(ctx, task._id);
   await logActivity(ctx, {
     taskId: task._id,
     orgId: task.orgId,
@@ -1432,6 +1456,7 @@ export async function restoreTask(ctx: MutationCtx, access: TaskAccess): Promise
   for (const child of children) {
     if (child.archivedAt !== task.archivedAt) continue;
     await ctx.db.patch(child._id, { archivedAt: undefined, updatedAt: now });
+    await noteTaskClosed(ctx, child._id);
     await logActivity(ctx, {
       taskId: child._id,
       orgId: task.orgId,

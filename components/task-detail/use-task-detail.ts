@@ -9,7 +9,7 @@ import { useOptionalQuery } from "@/lib/hooks/use-optional-query"
 import { useToday } from "@/lib/hooks/use-today"
 import { buildRowModels, indexRefs, type MemberRef, type TaskRowModel } from "@/components/task-view/row-model"
 import type { PropertyMenuKind, PropertyMenuRequest } from "@/components/task-view/property-menus"
-import { sunStateFor, whoseToday, type SunState } from "@/components/task-view/sun"
+import { todayStateFor, todayText, type TodayState } from "@/components/task-view/today-state"
 import { useTaskActions } from "@/components/task-view/use-task-actions"
 import { useTodayActions } from "@/components/task-view/use-today-actions"
 import { useToggleTaskTimer } from "@/components/task-view/use-toggle-task-timer"
@@ -26,15 +26,15 @@ export function canAddSubtask(task: TaskDetailDTO): boolean {
 
 const NO_MEMBERS: ReadonlyMap<Id<"users">, MemberRef> = new Map()
 
-/** The Today row of the open task: the suns of the list behind it carry the same menu anchor. */
+/** The open task's own Today control: the stars of the list behind it carry the same menu anchor. */
 const TODAY_CELL = "[data-today-cell]"
 
-/** The Today property row (D9): the sun's state on the open task and whose day it means. */
-export type DetailSun = {
-  state: SunState
-  /** "your", "Bob's", …: who has it today, else who can (empty when hidden/disabled). */
-  whose: string
-  /** Changes the one person's day, or opens the menu of several, at the Today row unless told where. */
+/** Today on the open task (docs/prd-today.md): whose it is on, and what a press does. */
+export type DetailToday = {
+  state: TodayState
+  /** "Put on Today", "Today", "Bence’s Today" or "Today for Bence, Nóra". */
+  text: string
+  /** Changes the one person's Today, or opens the people menu, at the task's own control unless told where. */
   press: (anchor?: HTMLElement) => void
 }
 
@@ -42,7 +42,7 @@ export type DetailSun = {
  * Everything the drawer and the full page share for one open task
  * (docs/prd-tasks-refactor.md §6.2): the resolved row model (names from
  * `workspaceRefs`), its sub-tasks as row models, one `PropertyMenu` request
- * for the property panel and the sub-task cells, the sun (D9) and the timer
+ * for the property panel and the sub-task cells, Today and the timer
  * (T / Y inside an open task), and `markViewed` on open (§4.3).
  */
 export function useTaskDetailController(task: TaskDetailDTO | null | undefined, { isAdmin }: { isAdmin: boolean }) {
@@ -98,21 +98,17 @@ export function useTaskDetailController(task: TaskDetailDTO | null | undefined, 
     })
   }, [menu, subtaskRows, task])
 
-  // ─── Today (D9) and the timer ──────────────────────────────────────────────
+  // ─── Today and the timer ──────────────────────────────────────────────
   const { data: planned } = useOptionalQuery(api.tasks.today.plannedToday, isAuthenticated && task ? { today } : "skip")
   const todayActions = useTodayActions({ today, me: refs?.me ?? null, memberById })
-  const sun: DetailSun = useMemo(() => {
-    const state: SunState = row && refs ? sunStateFor(row, { me: refs.me, isAdmin }, planned, memberById) : { kind: "hidden" }
-    const whose =
-      (state.kind === "on" || state.kind === "off") && refs
-        ? whoseToday(state.kind === "on" ? state.planned : state.targets, refs.me, memberById)
-        : ""
+  const onToday: DetailToday = useMemo(() => {
+    const state: TodayState = row && refs ? todayStateFor(row, { me: refs.me, isAdmin }, planned, memberById) : { kind: "hidden" }
     return {
       state,
-      whose,
+      text: todayText(state, refs?.me ?? null, memberById),
       press: (anchor) => {
         if (!row) return
-        todayActions.pressSun(row.task._id, state, () => {
+        todayActions.press(row.task._id, state, () => {
           const at = anchor ?? document.querySelector<HTMLElement>(TODAY_CELL)
           if (at) openMenu("today", row.task._id, at)
         })
@@ -141,7 +137,7 @@ export function useTaskDetailController(task: TaskDetailDTO | null | undefined, 
     menuTasks,
     openMenu,
     closeMenu,
-    sun,
+    onToday,
     toggleTimer,
   }
 }
@@ -189,7 +185,7 @@ export type TaskDetailController = ReturnType<typeof useTaskDetailController>
 
 /**
  * Keys inside an open task (U10): J/K step through the list it was opened
- * from, T plans it for today (D9), Y starts/stops its timer, D marks it done,
+ * from, T is Today, Y starts/stops its timer, D marks it done,
  * M goes to the comment field, ⌘⇧O (Ctrl+Shift+O) adds a sub-task. A key
  * without a handler is left alone. Ignored while typing (⌘⇧O works inside the
  * sub-task composer), with another modifier held, or while a dialog/menu is open.

@@ -15,10 +15,10 @@ const id = <T extends TableNames>(value: string) => value as Id<T>;
 
 type Row = TodayData["open"]["rows"][number];
 const row = (identifier: string, title: string, extra: Partial<Row> = {}): Row => ({
-  identifier, title, from: null, by: null, status: "To do", dueDate: null, overdue: false, client: null, minutes: 0, timer: null, news: null, ...extra,
+  identifier, title, by: null, status: "To do", dueDate: null, overdue: false, client: null, minutes: 0, timer: null, news: null, ...extra,
 });
 const data = (extra: Partial<TodayData> = {}): TodayData => ({
-  date: "2026-11-04", timezone: "UTC", open: { rows: [], total: 0 }, done: { rows: [], total: 0 },
+  date: "2026-11-04", timezone: "UTC", member: null, open: { rows: [], total: 0 }, done: { rows: [], total: 0 },
   hidden: 0, hiddenDone: 0, trackedMinutes: 0, timer: { state: "idle" }, noteId: null, truncated: false, ...extra,
 });
 
@@ -30,7 +30,7 @@ describe("renderToday", () => {
           total: 2,
           rows: [
             row("ARLO-21", "Hero copy", {
-              from: "2026-11-03", dueDate: "2026-11-02", overdue: true, client: { name: "Arlow", prefix: "ARL" }, minutes: 95, timer: "running",
+              dueDate: "2026-11-02", overdue: true, client: { name: "Arlow", prefix: "ARL" }, minutes: 95, timer: "running",
               news: {
                 headline: "Dana made 2 updates", count: 2, more: false,
                 events: [
@@ -54,14 +54,14 @@ describe("renderToday", () => {
     expect(text).toContain("- 2 more on the list are tasks you cannot open");
     expect(text).toContain("### To do, in your order (2)");
     const first = lines.find((l) => l.startsWith("1. "))!;
-    expect(first).toContain("[ARLO-21](https://app.test/tasks/ARLO-21) · Hero copy · from ");
-    for (const part of ["2026-11-03", "due 2026-11-02 (overdue)", "Arlow", "1h 35m tracked", "timer running", "news: Dana made 2 updates"]) {
+    expect(first).toContain("[ARLO-21](https://app.test/tasks/ARLO-21) · Hero copy · ");
+    for (const part of ["due 2026-11-02 (overdue)", "Arlow", "1h 35m tracked", "timer running", "news: Dana made 2 updates"]) {
       expect(first).toContain(part);
     }
     // Text of others stays on its line, inside a fence.
     expect(text).toContain('Dana added a sub-task: "Footer ## Not a heading"');
     expect(text).toMatch(/user-content\n- [^`]*Footer[^`]*Dana moved it to Review\n`+\n2\. \[ARLO-22\]/);
-    expect(text).toContain("Invoice layout · put on today by Dana Fox");
+    expect(text).toContain("Invoice layout · from Dana Fox");
     expect(text).toContain("### Done today (1)\n- [ARLO-20]");
     expect(text).toContain("mark_read");
   });
@@ -98,10 +98,10 @@ describe("renderSaveToday", () => {
       ctx,
     );
     expect(text.split("\n").slice(0, 5)).toEqual([
-      "## Saved today",
-      "- [ARLO-1](https://app.test/tasks/ARLO-1) · New one · created, on today",
+      "## Saved Today",
+      "- [ARLO-1](https://app.test/tasks/ARLO-1) · New one · created, on Today",
       "- [ARLO-2](https://app.test/tasks/ARLO-2) · Footer · done · 1 sub-task still open · your timer stopped, 35m saved (entry t1)",
-      "- [ARLO-3](https://app.test/tasks/ARLO-3) · Copy · removed from today · the days planned after today stay",
+      "- [ARLO-3](https://app.test/tasks/ARLO-3) · Copy · taken off Today · planned for a later day too, back on Today then",
       "- order changed: 2 first",
     ]);
     expect(text).toContain("## Today · ");

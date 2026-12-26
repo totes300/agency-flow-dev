@@ -140,7 +140,7 @@ describe.each(ACTORS)("Today over MCP, %s", (_who, client) => {
     return f;
   }
 
-  it('fetch("today") is the page: order, from, done, time, timer, news, note and the summary', async () => {
+  it('fetch("today") is the page: order, done, time, timer, news, note and the summary', async () => {
     const t = createT();
     const f = await world(t);
     await plan(t, f.a.id, f.alice, TODAY);
@@ -166,8 +166,8 @@ describe.each(ACTORS)("Today over MCP, %s", (_who, client) => {
       open: { total: 2 }, done: { total: 1 },
     });
     expect(data.open.rows).toMatchObject([
-      { identifier: f.a.key, from: null, client: { name: "Arlow", prefix: "ARL" }, timer: "running", news: { headline: "Ada commented", events: [{ who: "Ada", detail: "The copy is in" }] } },
-      { identifier: f.b.key, from: YESTERDAY, dueDate: YESTERDAY, overdue: true, timer: null },
+      { identifier: f.a.key, client: { name: "Arlow", prefix: "ARL" }, timer: "running", news: { headline: "Ada commented", events: [{ who: "Ada", detail: "The copy is in" }] } },
+      { identifier: f.b.key, dueDate: YESTERDAY, overdue: true, timer: null },
     ]);
     expect(data.done.rows).toMatchObject([{ identifier: f.c.key, overdue: false }]);
     // The same list as the page's.
@@ -271,10 +271,24 @@ describe("save_today, the rules", () => {
     expect((await today(t)).open.total).toBe(2);
   });
 
-  it("an admin's list is the admin's own: a task that is somebody else's is not theirs to plan or tick", async () => {
+  it("an admin hands work out with `member`; a member cannot, and nobody ticks or orders for another", async () => {
     const t = createT();
     const f = await setup(t);
-    await expect(save(t, { add: [f.bobs.key] }, "ada")).rejects.toThrow("Only a task assigned to you");
+    const out = await save(t, { member: "alice@x.test", add: [f.bobs.key], create: ["Call the printer"] }, "ada");
+    expect(out).toMatchObject({ member: { name: "Alice Test" } });
+    expect(out.items.find((item) => item.identifier === f.bobs.key)).toMatchObject({ action: "added", assigned: true });
+    expect((await today(t, "alice")).open.total).toBe(2);
+    expect((await today(t, "ada")).open.total).toBe(0);
+    expect((await save(t, { member: "alice@x.test", remove: [f.bobs.key] }, "ada")).items[0].action).toBe("removed");
+    expect((await today(t, "alice")).open.total).toBe(1);
+    await expect(save(t, { member: "alice@x.test", done: [f.a.key] }, "ada")).rejects.toThrow();
+    await expect(save(t, { member: "alice@x.test", order: [f.a.key] }, "ada")).rejects.toThrow();
+    await expect(save(t, { member: "bob@x.test", add: [f.a.key] })).rejects.toThrow();
+  });
+
+  it("an admin's list is the admin's own: a task that is somebody else's is not theirs to tick", async () => {
+    const t = createT();
+    const f = await setup(t);
     await expect(save(t, { done: [f.bobs.key] }, "ada")).rejects.toThrow("Use save_tasks");
     await plan(t, f.bobs.id, f.bob, TODAY);
     expect((await save(t, { remove: [f.bobs.key] }, "ada")).items[0].action).toBe("not_on_today");

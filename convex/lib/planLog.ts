@@ -54,6 +54,14 @@ export const planLogValidator = v.union(
   }),
   v.object({
     ...base,
+    /** Onto or off somebody's Today by hand; what is planned stays as it is. */
+    type: v.union(v.literal("today_added"), v.literal("today_removed")),
+    segmentId: v.id("planSegments"),
+    taskId: v.id("tasks"),
+    userId: v.id("users"),
+  }),
+  v.object({
+    ...base,
     type: v.union(v.literal("time_off_added"), v.literal("time_off_changed"), v.literal("time_off_removed")),
     timeOffId: v.id("timeOff"),
     /** Null = everyone, a public holiday. */

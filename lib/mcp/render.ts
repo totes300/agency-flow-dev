@@ -1730,6 +1730,7 @@ export function renderSavePlan(data: SavePlanData, ctx: RenderContext): string {
         i.amount ? AMOUNT_NOTE[i.amount] : null,
         SAVE_ACTION[i.action],
         i.splitFrom ? `split from bar ${i.splitFrom}` : null,
+        i.assigned ? "assigned to the task" : null,
         `[planner](${plannerLink(ctx.appOrigin, i.startDate, i.member.id)})`,
       )}`,
   );
@@ -1761,8 +1762,7 @@ function todayRow(row: TodayRow, bullet: string, timezone: string, ctx: RenderCo
     `${bullet} ${fields(
       `[${row.identifier}](${taskLink(ctx.appOrigin, row.identifier)})`,
       oneLine(row.title),
-      row.from ? `from ${withWeekday(row.from)}` : null,
-      row.by ? `put on today by ${oneLine(row.by)}` : null,
+      row.by ? `from ${oneLine(row.by)}` : null,
       row.status ? oneLine(row.status) : null,
       due(row.dueDate, row.overdue),
       row.client ? clientLabel(row.client) : null,
@@ -1796,29 +1796,29 @@ export function renderToday(data: TodayData, ctx: RenderContext): string {
   const total = data.open.total + data.done.total;
   const hasNews = [...data.open.rows, ...data.done.rows].some((row) => row.news);
   return [
-    `## Today · ${withWeekday(data.date)}`,
+    data.member ? `## ${oneLine(data.member)}'s Today · ${withWeekday(data.date)}` : `## Today · ${withWeekday(data.date)}`,
     `- ${total === 0 ? "Nothing on the list yet" : `${data.done.total} of ${total} done`} · ${formatDuration(data.trackedMinutes)} tracked`,
-    ...timerLines(data.timer, data.timezone, ctx),
-    data.noteId ? `- Daily note: ref note:${data.date}` : "- Daily note: empty (save_daily_notes writes it)",
+    ...(data.timer ? timerLines(data.timer, data.timezone, ctx) : []),
+    ...(data.member ? [] : [data.noteId ? `- Daily note: ref note:${data.date}` : "- Daily note: empty (save_daily_notes writes it)"]),
     ...(data.hidden > 0 ? [`- ${data.hidden} more on the list ${data.hidden === 1 ? "is a task" : "are tasks"} you cannot open`] : []),
     ...(data.hiddenDone > 0 ? [`- ${data.hiddenDone} more done today ${data.hiddenDone === 1 ? "is a task" : "are tasks"} you cannot open`] : []),
     ...(data.truncated ? ["- The day has more tasks than can be read at once, so this list is not complete"] : []),
-    ...(data.open.total > 0 ? todaySection("To do, in your order", data.open, data, (i) => `${i + 1}.`, ctx) : []),
+    ...(data.open.total > 0 ? todaySection(data.member ? "To do" : "To do, in your order", data.open, data, (i) => `${i + 1}.`, ctx) : []),
     ...(data.done.total > 0 ? todaySection("Done today", data.done, data, () => "-", ctx) : []),
     ...(hasNews ? ["News stays until the task is opened or marked read (mark_read with its ref)."] : []),
   ].join("\n");
 }
 
 const TODAY_ACTION: Record<SaveTodayData["items"][number]["action"], string> = {
-  created: "created, on today",
-  added: "added to today",
-  already_on_today: "was on today already",
+  created: "created, on Today",
+  added: "put on Today",
+  already_on_today: "was on Today already",
   done: "done",
   already_closed: "was closed already",
-  reopened: "open again, on today",
-  already_open: "was open, on today",
-  removed: "removed from today",
-  not_on_today: "was not on today",
+  reopened: "open again, on Today",
+  already_open: "was open, on Today",
+  removed: "taken off Today",
+  not_on_today: "was not on Today",
 };
 
 export function renderSaveToday(data: SaveTodayData, ctx: RenderContext): string {
@@ -1830,11 +1830,12 @@ export function renderSaveToday(data: SaveTodayData, ctx: RenderContext): string
         TODAY_ACTION[i.action],
         i.openSubtasks ? `${subtaskCountText(i.openSubtasks)} still open` : null,
         closedTimerNote(i.timer),
-        i.laterDaysStay ? "the days planned after today stay" : null,
+        i.assigned ? "assigned to them" : null,
+        i.laterDaysStay ? "planned for a later day too, back on Today then" : null,
       )}`,
   );
   return [
-    writeHeader("Saved today", data.replayed),
+    writeHeader(data.member ? `Saved ${oneLine(data.member.name)}'s Today` : "Saved Today", data.replayed),
     ...lines,
     ...(data.ordered ? [`- order changed: ${data.ordered} first`] : []),
     "",

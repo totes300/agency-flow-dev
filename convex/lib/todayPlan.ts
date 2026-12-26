@@ -2,22 +2,10 @@ import type { Doc, Id } from "../_generated/dataModel";
 
 /**
  * Pure date math for plans (`planSegments`), and the one rule of what is on
- * somebody's Today list (docs/prd-my-tasks-journal.md §2.1).
+ * somebody's Today list (docs/prd-today.md).
  *
  * No Convex ctx dependency (convex/lib/__tests__/todayPlan.test.ts).
  */
-
-// ─── Constants ──────────────────────────────────────────────────────────────
-
-/**
- * Scan guard for the covering-today segment query: a piece is at most
- * MAX_RANGE_DAYS (planHours.ts) long, so one that started earlier than this
- * cannot reach today. Bounds the by_orgId_userId_startDate index range.
- */
-export const SEGMENT_SCAN_WINDOW_DAYS = 365;
-
-/** How many days an unfinished task keeps moving to today after its last planned day. */
-export const CARRIED_WINDOW_DAYS = 14;
 
 // ─── Date string math ───────────────────────────────────────────────────────
 
@@ -40,35 +28,43 @@ export function segmentCoversDate(
 
 // ─── The Today list ─────────────────────────────────────────────────────────
 
+type OnToday = Pick<Doc<"planSegments">, "startDate" | "endDate" | "mark" | "offOn">;
+
 /**
- * Whether a piece puts its task on the list of `today`: it covers the day, or
- * it ended in the last 14 days, so the unfinished task moved along by itself.
- * Lists, counts, the sun and "Not today" all ask this one question. Whether
- * the task is still open is the caller's to check.
+ * Whether a piece puts its task on the person's list of `today`. The one rule:
+ * a task stays on Today until it is done or taken off.
+ *
+ * - A mark (put on by hand) is on until it is taken off, whatever the date.
+ * - A planned bar is on from its first day. It does not end with its last day:
+ *   what was not finished is still there the next morning.
+ * - Taken off during its days, a bar is back on the next day it is planned
+ *   for. Taken off on its last day or later, it is off for good.
+ *
+ * Lists, counts and the star all ask this one question. Whether the task is
+ * still open is the caller's to check.
  */
-export function putsOnToday(piece: { startDate: string; endDate: string }, today: string): boolean {
-  return piece.startDate <= today && piece.endDate >= addDaysToDateString(today, -CARRIED_WINDOW_DAYS);
+export function putsOnToday({ startDate, endDate, mark, offOn }: OnToday, today: string): boolean {
+  if (mark) return offOn === undefined;
+  if (startDate > today) return false;
+  return offOn === undefined || offOn < (today < endDate ? today : endDate);
 }
 
-export type TodayPiece = Pick<
-  Doc<"planSegments">,
-  "taskId" | "startDate" | "endDate" | "createdAt" | "todaySortKey"
-> & { _creationTime?: number };
+export type TodayPiece = OnToday &
+  Pick<Doc<"planSegments">, "taskId" | "createdAt" | "todaySortKey"> & { _creationTime?: number };
 
 export type TodayEntry<P extends TodayPiece = TodayPiece> = {
   taskId: Id<"tasks">;
-  /** The day it was last planned for, when it moved to today by itself; null when it is planned for today. */
-  from: string | null;
+  /** The day it came on the list. */
+  since: string;
   todaySortKey: string | null;
-  /** The pieces that put it on the list: its place is written on these. */
+  /** The pieces that put it on the list, oldest first: its place is written on these. */
   pieces: P[];
 };
 
 /**
- * One person's Today list out of their pieces: planned for today and moved
- * along from earlier days, in one order. The person's own order first (the
- * smallest key of a task counts), then what has no place yet, in the order it
- * was planned.
+ * One person's Today list out of their pieces. The person's own order first
+ * (the smallest key of a task counts), then what has no place yet, in the
+ * order it was put there.
  */
 export function todayEntries<P extends TodayPiece>(pieces: readonly P[], today: string): TodayEntry<P>[] {
   const byTask = new Map<Id<"tasks">, P[]>();
@@ -76,18 +72,12 @@ export function todayEntries<P extends TodayPiece>(pieces: readonly P[], today: 
     if (!putsOnToday(piece, today)) continue;
     byTask.set(piece.taskId, [...(byTask.get(piece.taskId) ?? []), piece]);
   }
-  const entries = [...byTask].map(([taskId, own]): TodayEntry<P> => {
-    const covering = own.filter((piece) => segmentCoversDate(piece, today));
-    const lastDay = own.reduce((last, piece) => (piece.endDate > last ? piece.endDate : last), "");
-    const deciding = covering.length > 0 ? covering : own.filter((piece) => piece.endDate === lastDay);
-    const keys = deciding.flatMap((piece) => piece.todaySortKey ?? []).sort(compareKeys);
-    return {
-      taskId,
-      from: covering.length > 0 ? null : lastDay,
-      todaySortKey: keys[0] ?? null,
-      pieces: deciding.sort(byAge),
-    };
-  });
+  const entries = [...byTask].map(([taskId, own]): TodayEntry<P> => ({
+    taskId,
+    since: own.reduce((first, piece) => (piece.startDate < first ? piece.startDate : first), own[0].startDate),
+    todaySortKey: own.flatMap((piece) => piece.todaySortKey ?? []).sort(compareKeys)[0] ?? null,
+    pieces: own.sort(byAge),
+  }));
   return entries.sort((a, b) => {
     if (a.todaySortKey !== null && b.todaySortKey !== null) {
       return compareKeys(a.todaySortKey, b.todaySortKey) || byAge(a.pieces[0], b.pieces[0]);

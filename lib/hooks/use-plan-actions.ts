@@ -1,10 +1,10 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { useMutation } from "convex/react"
 import type { OptimisticLocalStore } from "convex/browser"
 import { toast } from "sonner"
-import type { PlanActionOptions, PlanActions, TimeOffDraft } from "@/components/planner/contract"
+import type { PlanActions, TimeOffDraft } from "@/components/planner/contract"
 import {
   applyDeltasToStats,
   applyOps,
@@ -26,6 +26,9 @@ import type { PlanOp } from "@/convex/planner"
 import { useLatest } from "@/lib/hooks/use-latest"
 import type { DateSpan, TaskPanelItem } from "@/lib/planner"
 import { toastError } from "@/lib/toast-helpers"
+
+/** `PlanActionOptions`, where the message may wait for the answer of the server. */
+type TrackOptions<T> = { message?: string | ((result: T) => string | undefined); tag?: string }
 
 type SavedTimeOff = TimeOffDraft & { id?: Id<"timeOff"> }
 
@@ -134,6 +137,8 @@ export function usePlanActions({
   const [notice] = useState(() => new PlannerToast())
   /** An undone removal comes back under a new id. */
   const [newIds] = useState(() => new Map<string, string>())
+  /** Goes up with every change and undo: a message that comes later than the next one is not shown. */
+  const steps = useRef(0)
 
   return useMemo(() => {
     const currentId = <T extends string>(id: T): T => {
@@ -197,15 +202,19 @@ export function usePlanActions({
     const track = async <T,>(
       change: Promise<T>,
       inverseOf: (result: T) => Inverse | null,
-      { message, tag }: PlanActionOptions,
+      { message, tag }: TrackOptions<T>,
       failed: string,
     ): Promise<T | null> => {
       history.add(change.then(inverseOf, () => null), tag)
-      if (message) notice.show(message, () => undo())
+      const step = ++steps.current
+      if (typeof message === "string") notice.show(message, () => undo())
       // Undo would no longer mean what an older message says.
       else notice.hide()
       try {
-        return await change
+        const result = await change
+        const said = typeof message === "function" && step === steps.current ? message(result) : undefined
+        if (said) notice.show(said, () => undo())
+        return result
       } catch (error) {
         notice.hide()
         toastError(error, failed)
@@ -218,12 +227,12 @@ export function usePlanActions({
         if (inverse.kind === "pieces") {
           const ops = withCurrentIds(inverse.plan.ops, currentId)
           if (ops.length === 0) return
-          const added = await savePieces(ops)
+          const { added } = await savePieces(ops)
           inverse.plan.restores.forEach((id, i) => newIds.set(currentId(id), added[i]))
           const changed = ops.flatMap((op) => (op.op === "change" ? [op.id] : []))
-          const back = ops.find((op) => op.op !== "remove" && op.startDate && op.endDate)
+          const back = ops.find((op) => (op.op === "add" || op.op === "change") && op.startDate && op.endDate)
           const span =
-            back && back.op !== "remove" && back.startDate && back.endDate
+            back && (back.op === "add" || back.op === "change") && back.startDate && back.endDate
               ? { startDate: back.startDate, endDate: back.endDate }
               : null
           latest.current.onRestored({ pieceIds: [...changed, ...added], span })
@@ -241,6 +250,7 @@ export function usePlanActions({
     }
 
     const undo = () => {
+      steps.current++
       notice.hide()
       void history.undo(takeBack)
     }
@@ -249,12 +259,13 @@ export function usePlanActions({
       applyPieces: async (ops, options = {}) => {
         if (ops.length === 0) return []
         const before = latest.current.rows ?? []
-        return await track(
+        const saved = await track(
           savePieces(ops),
-          (added) => ({ kind: "pieces", plan: inverseOps(before, ops, added) }),
+          ({ added, assigned }) => ({ kind: "pieces", plan: inverseOps(before, ops, added, assigned) }),
           options,
           "Couldn't change the plan",
         )
+        return saved && saved.added
       },
       planNewTask: async (task) => {
         const created = await track(

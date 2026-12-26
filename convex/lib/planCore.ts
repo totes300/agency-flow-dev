@@ -7,7 +7,6 @@ import {
   defaultMinutes,
   maxPieceMinutes,
   minutesLeft,
-  minutesWithoutDay,
   plannedMinutes,
   MAX_RANGE_DAYS,
   MIN_PIECE_MINUTES,
@@ -16,15 +15,18 @@ import {
 import { logPlanChange, type PieceSnapshot, type TimeOffSnapshot } from "./planLog";
 import { loadTaskPieces, loadTimeOffOf } from "./planReads";
 import { segmentSpanDays } from "./plannerMath";
-import { assertPerson, onlyOrgMembers } from "./task_helpers";
-import { addDaysToDateString } from "./todayPlan";
+import { assertPerson } from "./task_helpers";
+import { putsOnToday } from "./todayPlan";
 import type { TimeOffKind } from "./validators";
+import { isClosedCategory } from "../tasks/model";
 
 /**
  * The one write path of the plan (docs/prd-planner-v3.md §5): nothing else
  * inserts, patches or deletes `planSegments` and `timeOff` (a task delete
  * takes its pieces along itself, and the v3 backfill fills in hours). The
  * Planner's mutations, My Tasks Today and the MCP tools are thin callers.
+ * Planning somebody also assigns them: callers go through `tasks/planning.ts`
+ * for a new piece or a new person.
  *
  * Every function takes the caller's context and checks: rights (admins plan
  * anyone, a member only their own row, before and after the change), that
@@ -64,9 +66,6 @@ function sameFields<T extends object>(a: T, b: T): boolean {
 
 // ─── Pieces ─────────────────────────────────────────────────────────────────
 
-/** Longer than any key a list of real length gets. */
-const TODAY_SORT_KEY_MAX = 200;
-
 export type PieceInput = {
   taskId: Id<"tasks">;
   userId: Id<"users">;
@@ -75,12 +74,6 @@ export type PieceInput = {
   /** The total. Left out = what is left of the estimate, else 2 hours a day; null = no hours yet. */
   minutes?: number | null;
   laneOrder?: number;
-  /** Its place on the person's Today list. */
-  todaySortKey?: string;
-  /** When it was first planned (undo): the Today list and the Planner's lanes go by a piece's age. */
-  createdAt?: number;
-  /** Who planned it first (undo); the caller unless it is a member of the org. The log always names the caller. */
-  createdBy?: Id<"users">;
 };
 
 export type PiecePatch = {
@@ -91,8 +84,6 @@ export type PiecePatch = {
   minutes?: number | null;
   laneOrder?: number;
 };
-
-type NewPieceFields = PieceSnapshot & Pick<PieceInput, "laneOrder" | "todaySortKey" | "createdAt" | "createdBy">;
 
 function pieceFields(piece: Doc<"planSegments">): PieceSnapshot {
   return {
@@ -121,31 +112,9 @@ async function loadPieceForWrite(
   id: Id<"planSegments">,
 ): Promise<Doc<"planSegments">> {
   const piece = await ctx.db.get(id);
-  if (!piece || piece.orgId !== auth.orgId) throw new ConvexError("Segment not found");
+  if (!piece || piece.orgId !== auth.orgId || piece.mark) throw new ConvexError("Segment not found");
   assertCanManagePlanFor(auth, piece.userId);
   return piece;
-}
-
-async function insertPiece(
-  ctx: MutationCtx,
-  auth: AuthContext,
-  taskId: Id<"tasks">,
-  { laneOrder, todaySortKey, createdAt, createdBy, ...after }: NewPieceFields,
-): Promise<Doc<"planSegments">> {
-  const now = Date.now();
-  const segmentId = await ctx.db.insert("planSegments", {
-    orgId: auth.orgId,
-    taskId,
-    ...after,
-    minutes: after.minutes ?? undefined,
-    laneOrder,
-    todaySortKey,
-    createdAt: createdAt ?? now,
-    updatedAt: now,
-    createdBy: createdBy ?? auth.userId,
-  });
-  await logPlanChange(ctx, auth, { type: "plan_added", segmentId, taskId, userId: after.userId, before: null, after });
-  return (await ctx.db.get(segmentId))!;
 }
 
 /** Writes what differs. Restacking within a row is saved but is not a change of the plan, so not logged. */
@@ -161,6 +130,10 @@ async function patchPiece(
   if (samePlan && laneOrder === piece.laneOrder) return piece;
   await ctx.db.patch(piece._id, {
     ...after,
+    // Planned for later days or somebody else, it is on Today again when they come.
+    ...(after.userId !== before.userId || after.startDate > before.startDate ? { offOn: undefined } : {}),
+    // Its place on the list was the other person's.
+    ...(after.userId !== before.userId ? { todaySortKey: undefined } : {}),
     minutes: after.minutes ?? undefined,
     laneOrder,
     updatedAt: Date.now(),
@@ -178,18 +151,22 @@ async function patchPiece(
   return (await ctx.db.get(piece._id))!;
 }
 
+/** The task of a new piece; an archived one cannot be planned. */
+async function loadTaskToPlan(ctx: MutationCtx, orgId: string, taskId: Id<"tasks">): Promise<Doc<"tasks">> {
+  const task = await ctx.db.get(taskId);
+  if (!task || task.orgId !== orgId) throw new ConvexError("Task not found");
+  if (task.archivedAt) throw new ConvexError("Archived tasks cannot be scheduled");
+  return task;
+}
+
 /** Plans a task on somebody's row. A task may have many pieces; it is never duplicated. */
 export async function addPiece(ctx: MutationCtx, auth: AuthContext, input: PieceInput): Promise<Doc<"planSegments">> {
-  const { taskId, userId, startDate, endDate, laneOrder, todaySortKey, createdAt } = input;
+  const { taskId, userId, startDate, endDate, laneOrder } = input;
   assertCanManagePlanFor(auth, userId);
-  const task = await ctx.db.get(taskId);
-  if (!task || task.orgId !== auth.orgId) throw new ConvexError("Task not found");
-  if (task.archivedAt) throw new ConvexError("Archived tasks cannot be scheduled");
+  const task = await loadTaskToPlan(ctx, auth.orgId, taskId);
   await assertHasRow(ctx, auth.orgId, userId);
   assertSegmentRange(startDate, endDate);
   assertLaneOrder(laneOrder);
-  if (todaySortKey !== undefined) validateStringLength(todaySortKey, TODAY_SORT_KEY_MAX, "Today order");
-  if (createdAt !== undefined && !(createdAt > 0 && createdAt <= Date.now())) throw new ConvexError("Invalid createdAt");
 
   let minutes = input.minutes;
   if (minutes === undefined) {
@@ -198,10 +175,23 @@ export async function addPiece(ctx: MutationCtx, auth: AuthContext, input: Piece
     minutes = defaultMinutes(input, timeOff, minutesLeft(task.estimateMinutes, planned));
   }
   assertPieceMinutes(minutes, input);
-  const [createdBy] = input.createdBy ? await onlyOrgMembers(ctx, auth.orgId, [input.createdBy]) : [];
-  return await insertPiece(ctx, auth, taskId, {
-    userId, startDate, endDate, minutes, laneOrder, todaySortKey, createdAt, createdBy,
+  const now = Date.now();
+  const segmentId = await ctx.db.insert("planSegments", {
+    orgId: auth.orgId,
+    taskId,
+    userId,
+    startDate,
+    endDate,
+    minutes: minutes ?? undefined,
+    laneOrder,
+    taskClosed: isOffLists(task) || undefined,
+    createdAt: now,
+    updatedAt: now,
+    createdBy: auth.userId,
   });
+  const after = { userId, startDate, endDate, minutes };
+  await logPlanChange(ctx, auth, { type: "plan_added", segmentId, taskId, userId, before: null, after });
+  return (await ctx.db.get(segmentId))!;
 }
 
 /** Moves, pulls, hands over, restacks a piece or changes its hours. What is left out stays, the total too. */
@@ -248,34 +238,102 @@ export async function removePiece(
   return piece;
 }
 
-/** What a piece plans: its days and its hours (null = none given). */
-export type PieceDays = { startDate: string; endDate: string; minutes: number | null };
+// ─── Today ──────────────────────────────────────────────────────────────────
+//
+// What is on somebody's Today is read from their pieces (todayPlan.ts). These
+// are the writes of it: a mark, and "taken off". Neither changes a planned day
+// or an hour.
 
-export function daysOf({ startDate, endDate, minutes }: Doc<"planSegments">): PieceDays {
-  return { startDate, endDate, minutes: minutes ?? null };
-}
+const isOffLists = (task: Pick<Doc<"tasks">, "archivedAt" | "statusCategory">) =>
+  task.archivedAt !== undefined || (task.statusCategory !== undefined && isClosedCategory(task.statusCategory));
 
-/**
- * "Not today" in My Tasks: takes `day` and the days before it off a piece,
- * together with their hours, so the task does not move along to today again.
- * The days after it stay, with their hours per day. Works on an archived task
- * too: it only takes away. Returns the piece as it was and what is left of it.
- */
-export async function dropDaysThrough(
+/** Puts the task on the person's Today by hand. The caller has checked that it is not on it already. */
+export async function addMark(
   ctx: MutationCtx,
   auth: AuthContext,
-  id: Id<"planSegments">,
+  { taskId, userId, day }: { taskId: Id<"tasks">; userId: Id<"users">; day: string },
+): Promise<Doc<"planSegments">> {
+  assertCanManagePlanFor(auth, userId);
+  const task = await loadTaskToPlan(ctx, auth.orgId, taskId);
+  await assertHasRow(ctx, auth.orgId, userId);
+  assertValidDateString(day, "day");
+  const now = Date.now();
+  const id = await ctx.db.insert("planSegments", {
+    orgId: auth.orgId,
+    taskId,
+    userId,
+    startDate: day,
+    endDate: day,
+    mark: true,
+    taskClosed: isOffLists(task) || undefined,
+    createdAt: now,
+    updatedAt: now,
+    createdBy: auth.userId,
+  });
+  await logPlanChange(ctx, auth, { type: "today_added", segmentId: id, taskId, userId });
+  return (await ctx.db.get(id))!;
+}
+
+/** The undo of `addMark`. False when it is gone already. */
+export async function removeMark(ctx: MutationCtx, auth: AuthContext, id: Id<"planSegments">): Promise<boolean> {
+  const piece = await ctx.db.get(id);
+  if (!piece || piece.orgId !== auth.orgId || !piece.mark) return false;
+  assertCanManagePlanFor(auth, piece.userId);
+  await ctx.db.delete(id);
+  if (piece.offOn === undefined) {
+    await logPlanChange(ctx, auth, { type: "today_removed", segmentId: id, taskId: piece.taskId, userId: piece.userId });
+  }
+  return true;
+}
+
+/** One piece that was taken off Today, and what an undo writes back. */
+export type TakenOff = { id: Id<"planSegments">; day: string; before: string | null };
+
+/**
+ * Takes the pieces that put a task on one person's list of `day` off it.
+ * Whether the caller may do that is checked by who calls this: also taking a
+ * person off a task takes the task off their Today.
+ */
+export async function takeOff(
+  ctx: MutationCtx,
+  auth: AuthContext,
+  pieces: readonly Doc<"planSegments">[],
   day: string,
-): Promise<{ was: Doc<"planSegments">; left: PieceDays | null }> {
-  const piece = await loadPieceForWrite(ctx, auth, id);
-  if (piece.endDate <= day) return { was: await removePiece(ctx, auth, id), left: null };
-  if (piece.startDate > day) return { was: piece, left: daysOf(piece) };
-  const later = { startDate: addDaysToDateString(day, 1), endDate: piece.endDate };
-  const earlier = { startDate: piece.startDate, endDate: addDaysToDateString(day, -1) };
-  const timeOff = await loadTimeOffOf(ctx, auth.orgId, piece.userId, piece);
-  const minutes = minutesWithoutDay(piece, timeOff, day, piece.startDate < day ? [earlier, later] : [later]).at(-1)!;
-  await patchPiece(ctx, auth, piece, { userId: piece.userId, ...later, minutes });
-  return { was: piece, left: { ...later, minutes: minutes ?? null } };
+): Promise<TakenOff[]> {
+  const on = pieces.filter((piece) => putsOnToday(piece, day));
+  for (const piece of on) await ctx.db.patch(piece._id, { offOn: day, updatedAt: Date.now() });
+  if (on.length > 0) {
+    const [{ _id: segmentId, taskId, userId }] = on;
+    await logPlanChange(ctx, auth, { type: "today_removed", segmentId, taskId, userId });
+  }
+  return on.map((piece) => ({ id: piece._id, day, before: piece.offOn ?? null }));
+}
+
+/** The undo of `takeOff`. False when the piece is gone, somebody else's now, or was taken off again since. */
+export async function putBack(
+  ctx: MutationCtx,
+  auth: AuthContext,
+  userId: Id<"users">,
+  { id, day, before }: TakenOff,
+): Promise<boolean> {
+  assertCanManagePlanFor(auth, userId);
+  const piece = await ctx.db.get(id);
+  if (!piece || piece.orgId !== auth.orgId || piece.userId !== userId || piece.offOn !== day) return false;
+  await ctx.db.patch(id, { offOn: before ?? undefined, updatedAt: Date.now() });
+  await logPlanChange(ctx, auth, { type: "today_added", segmentId: id, taskId: piece.taskId, userId });
+  return true;
+}
+
+/** After a task was closed, reopened, archived or restored: keeps `taskClosed` true to it. */
+export async function noteTaskClosed(ctx: MutationCtx, taskId: Id<"tasks">): Promise<void> {
+  const task = await ctx.db.get(taskId);
+  if (!task) return;
+  const taskClosed = isOffLists(task) || undefined;
+  const pieces = await ctx.db
+    .query("planSegments")
+    .withIndex("by_orgId_taskId", (q) => q.eq("orgId", task.orgId).eq("taskId", taskId))
+    .collect();
+  for (const piece of pieces) if (piece.taskClosed !== taskClosed) await ctx.db.patch(piece._id, { taskClosed });
 }
 
 /** The person's own order of their Today list. Not a change of the plan, so not logged. */
@@ -285,7 +343,9 @@ export async function setTodaySortKey(
   id: Id<"planSegments">,
   todaySortKey: string,
 ): Promise<void> {
-  const piece = await loadPieceForWrite(ctx, auth, id);
+  const piece = await ctx.db.get(id);
+  if (!piece || piece.orgId !== auth.orgId) throw new ConvexError("Segment not found");
+  assertCanManagePlanFor(auth, piece.userId);
   if (piece.todaySortKey === todaySortKey) return;
   await ctx.db.patch(id, { todaySortKey, updatedAt: Date.now() });
 }

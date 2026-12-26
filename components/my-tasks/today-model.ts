@@ -2,14 +2,13 @@ import type { FunctionReturnType } from "convex/server"
 import type { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { PRIORITY } from "@/convex/tasks/model"
-import { addDaysToDateString } from "@/convex/lib/todayPlan"
 import {
   buildRowModels,
   type RefIndex,
   type TaskRowDTO,
   type TaskRowModel,
 } from "@/components/task-view/row-model"
-import { firstName, formatHoursShort, formatShortDate, formatWeekday } from "@/lib/format"
+import { firstName, formatHoursShort, formatShortDate } from "@/lib/format"
 
 /**
  * My Tasks Today (docs/prd-my-tasks-journal.md): the client model of
@@ -18,29 +17,26 @@ import { firstName, formatHoursShort, formatShortDate, formatWeekday } from "@/l
  */
 
 export type TodayListResult = FunctionReturnType<typeof api.tasks.today.listToday>
-/** A line of the open list: the task, and the day it moved along from. */
+/** A line of the open list: the task, and who gave it today. */
 export type TodayEntry = TodayListResult["today"][number]
 export type TodayNews = NonNullable<TodayListResult["news"][Id<"tasks">]>
 
 export type TodaySections = {
-  /** The open tasks in the user's order, those that moved along from an earlier day among them. */
+  /** The open tasks in the user's order. */
   today: TaskRowModel[]
-  /** The day such a task was last planned for. */
-  from: ReadonlyMap<Id<"tasks">, string>
-  /** Who put such a task on today for the user: their first name. */
+  /** Who put it there for the user today: their first name. */
   by: ReadonlyMap<Id<"tasks">, string>
   /** Completed today, most recent first. */
   done: TaskRowModel[]
 }
 
-export const EMPTY_SECTIONS: TodaySections = { today: [], from: new Map(), by: new Map(), done: [] }
+export const EMPTY_SECTIONS: TodaySections = { today: [], by: new Map(), done: [] }
 
 export function buildTodaySections(result: TodayListResult, index: RefIndex): TodaySections {
   const rows = buildRowModels(result.rows, result.perUser, index, result.parents)
   const byId = new Map(rows.map((r) => [r.task._id, r]))
   return {
     today: result.today.flatMap((e) => byId.get(e.taskId) ?? []),
-    from: new Map(result.today.flatMap((e) => (e.from ? [[e.taskId, e.from] as const] : []))),
     by: new Map(
       result.today.flatMap((e) => {
         const name = e.by ? index.memberById.get(e.by)?.name : undefined
@@ -62,27 +58,12 @@ export function moveInOrder<T>(ids: readonly T[], from: number, to: number): T[]
 
 // ─── What it says ────────────────────────────────────────────────────────────
 
-/** "yesterday", "Thu" (this past week) or "Oct 9" — when a task that moved along to today was last planned. */
-function plannedOnLabel(plannedOn: string, today: string): string {
-  if (plannedOn === addDaysToDateString(today, -1)) return "yesterday"
-  return plannedOn >= addDaysToDateString(today, -6) ? formatWeekday(plannedOn, "short") : formatShortDate(plannedOn)
-}
+export type DueHint = { text: string; late: boolean }
 
-export type RowHint = { text: string; late: boolean }
-
-/**
- * The one hint of an open row: that it is due (today or before), who put it on
- * today, when it is due later, or the day it came from. News takes the place
- * of who and of the day.
- */
-export function rowHint(
-  { dueDate, from, by = null, hasNews }: { dueDate: string | null; from: string | null; by?: string | null; hasNews: boolean },
-  today: string,
-): RowHint | null {
-  if (by && !hasNews && !(dueDate && dueDate <= today)) return { text: `from ${by}`, late: false }
-  if (dueDate) return { text: `due ${dueDate === today ? "today" : formatShortDate(dueDate)}`, late: dueDate < today }
-  if (from && !hasNews) return { text: `from ${plannedOnLabel(from, today)}`, late: false }
-  return null
+/** "due today" or "due Jan 13", late once that day is over. */
+export function dueHint(dueDate: string | null, today: string): DueHint | null {
+  if (!dueDate) return null
+  return { text: `due ${dueDate === today ? "today" : formatShortDate(dueDate)}`, late: dueDate < today }
 }
 
 /** The line in place of the open tasks when there are none. */
@@ -171,7 +152,7 @@ export function withUnchecked(result: TodayListResult, taskId: Id<"tasks">, plac
   }
 }
 
-/** Not today: gone from the list. */
+/** Off Today: gone from the list. */
 export function withoutTask(result: TodayListResult, taskId: Id<"tasks">): TodayListResult {
   if (!result.today.some((e) => e.taskId === taskId)) return result
   return {
@@ -186,13 +167,13 @@ export function withoutTask(result: TodayListResult, taskId: Id<"tasks">): Today
 export function withTask(
   result: TodayListResult,
   row: TaskRowDTO,
-  { place, from = null, by = null }: { place?: number } & Partial<Pick<TodayEntry, "from" | "by">> = {},
+  { place, by = null }: { place?: number } & Partial<Pick<TodayEntry, "by">> = {},
 ): TodayListResult {
   if (result.rows.some((r) => r._id === row._id)) return result
   return {
     ...result,
     rows: [...result.rows, row],
-    today: result.today.toSpliced(place ?? result.today.length, 0, { taskId: row._id, from, by }),
+    today: result.today.toSpliced(place ?? result.today.length, 0, { taskId: row._id, by }),
     summary: { ...result.summary, total: result.summary.total + 1 },
   }
 }

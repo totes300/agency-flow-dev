@@ -194,6 +194,7 @@ import type * as tasks_filters from "../tasks/filters.js";
 import type * as tasks_lookup from "../tasks/lookup.js";
 import type * as tasks_model from "../tasks/model.js";
 import type * as tasks_news from "../tasks/news.js";
+import type * as tasks_planning from "../tasks/planning.js";
 import type * as tasks_queries from "../tasks/queries.js";
 import type * as tasks_read from "../tasks/read.js";
 import type * as tasks_today from "../tasks/today.js";
@@ -408,6 +409,7 @@ declare const fullApi: ApiFromModules<{
   "tasks/lookup": typeof tasks_lookup;
   "tasks/model": typeof tasks_model;
   "tasks/news": typeof tasks_news;
+  "tasks/planning": typeof tasks_planning;
   "tasks/queries": typeof tasks_queries;
   "tasks/read": typeof tasks_read;
   "tasks/today": typeof tasks_today;

@@ -1,6 +1,6 @@
 import type { Id } from "@/convex/_generated/dataModel"
 import { defaultMinutes, minutesLeft, type TimeOffSpan } from "@/convex/lib/planHours"
-import type { PlannerPiece, PlannerUserRow, PlanOp, TaskPlanStats } from "@/convex/planner"
+import type { PlannerPiece, PlannerUserRow, PlanOp, PlanSaved, TaskPlanStats } from "@/convex/planner"
 import type { TaskPanelItem } from "@/lib/planner"
 
 /**
@@ -98,6 +98,8 @@ export function applyOps(rows: PlanRows, ops: readonly PlanOp[], context: ApplyC
 
   let added = 0
   for (const op of ops) {
+    // Who is on the task is not on the board.
+    if (op.op === "unassign") continue
     if (op.op === "add") {
       const id = context.addedIds[added++]
       const sibling = rows.flatMap((row) => row.segments).find((piece) => piece.taskId === op.taskId)
@@ -205,13 +207,19 @@ export type InversePlan = {
 /**
  * The changes that put the plan back as it was in `before`. A changed piece
  * gets back only what these ops changed on it: somebody else may have given it
- * other hours or days since, and those are not ours to undo.
+ * other hours or days since, and those are not ours to undo. Who got assigned
+ * by it (`assigned`) comes off the task again, last.
  */
-export function inverseOps(before: PlanRows, ops: readonly PlanOp[], addedIds: readonly PieceId[]): InversePlan {
+export function inverseOps(
+  before: PlanRows,
+  ops: readonly PlanOp[],
+  addedIds: readonly PieceId[],
+  assigned: PlanSaved["assigned"] = [],
+): InversePlan {
   const inverse: PlanOp[] = addedIds.map((id) => ({ op: "remove", id }))
   const restores: PieceId[] = []
   const removed = new Set(ops.flatMap((op) => (op.op === "remove" ? [op.id] : [])))
-  const touched = new Set(ops.flatMap((op) => (op.op === "add" ? [] : [op.id])))
+  const touched = new Set(ops.flatMap((op) => (op.op === "change" || op.op === "remove" ? [op.id] : [])))
   for (const id of touched) {
     const piece = findPiece(before, id)
     if (!piece) continue
@@ -233,6 +241,7 @@ export function inverseOps(before: PlanRows, ops: readonly PlanOp[], addedIds: r
       })
     }
   }
+  inverse.push(...assigned.map(({ taskId, userId }) => ({ op: "unassign" as const, taskId, userId })))
   return { ops: inverse, restores }
 }
 
@@ -253,5 +262,5 @@ export function joinInverse(newer: InversePlan, older: InversePlan): InversePlan
 
 /** A piece brought back by an undo has a new id; older steps still name the old one. */
 export function withCurrentIds(ops: readonly PlanOp[], currentId: (id: PieceId) => PieceId): PlanOp[] {
-  return ops.map((op) => (op.op === "add" ? op : { ...op, id: currentId(op.id) }))
+  return ops.map((op) => (op.op === "change" || op.op === "remove" ? { ...op, id: currentId(op.id) } : op))
 }

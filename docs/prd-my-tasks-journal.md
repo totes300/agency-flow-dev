@@ -37,6 +37,9 @@ public functions into `…ForAuth(ctx, auth, …)` functions that the app and MC
 call. "Me" is `personIdOf(auth)`, so a coworker agent acts on its person's day. All
 plan writes go through `convex/lib/planCore.ts`; no second write path.
 
+> **Changed 2026-12-26:** `docs/prd-today.md` replaces 2.1 to 2.3 (no 14-day window, no "from
+> yesterday", taking off keeps the planned days) and the wording "Not today".
+
 **2.1 One list.** Today = pieces covering today + the carried ones (`todayEntries`,
 ended in the last 14 days, task open, no piece today), as one ordered list. Each entry
 has `from: string | null` (the day it was last planned for) and `by` (who put it on today

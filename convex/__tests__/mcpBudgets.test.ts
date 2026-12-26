@@ -372,9 +372,10 @@ describe("MCP read budgets", () => {
     expect(holiday.result.hours!.morePeople).toBeGreaterThan(0);
 
     // Measured 2026-12-26: 2,109 for the plan (one read per task with a bar, one
-    // range per open task for its bars), 768 and 458 for the writes.
+    // range per open task for its bars), 1,837 and 458 for the writes: each of the
+    // 25 people is new on the task, so each is assigned too (docs/prd-today.md).
     expect(plan.ranges).toBeLessThan(2_800);
-    expect(bars.ranges).toBeLessThan(1_000);
+    expect(bars.ranges).toBeLessThan(2_400);
     expect(holiday.ranges).toBeLessThan(600);
   }, 30_000);
 });

@@ -349,9 +349,10 @@ export const saveTimeOff = mutation({
   },
 });
 
-/** The caller's own Today list: convex/lib/mcpToday.ts. `list` is read after the write, so a replay shows it as it is now. */
+/** The caller's Today, or for an admin a named member's: convex/lib/mcpToday.ts. `list` is read after the write, so a replay shows it as it is now. */
 export const saveToday = mutation({
   args: {
+    member: v.optional(v.string()),
     create: v.optional(v.array(v.string())),
     add: v.optional(v.array(v.string())),
     done: v.optional(v.array(v.string())),
@@ -364,14 +365,14 @@ export const saveToday = mutation({
   handler: async (ctx, args) => {
     const auth = mcpActor(await getMcpAuthContext(ctx), args.clientName);
     const now = Date.now();
-    const { create, add, done, reopen, remove, order } = args;
-    const request = { create, add, done, reopen, remove, order };
+    const { member, create, add, done, reopen, remove, order } = args;
+    const request = { member, create, add, done, reopen, remove, order };
     const fingerprint = requestFingerprint("save_today", request);
     const replay = await replayIdempotent(ctx, auth, "save_today", args.idempotencyKey, fingerprint, now);
-    if (replay) return { ...replay, replayed: true, list: await todayData(ctx, auth, now) };
+    if (replay) return { ...replay, replayed: true, list: await todayData(ctx, auth, now, replay.member) };
     const result = await saveTodayChanges(ctx, auth, request, now);
     await recordWrite(ctx, auth, "save_today", args.idempotencyKey, fingerprint, result, now);
-    return { ...result, replayed: false, list: await todayData(ctx, auth, now) };
+    return { ...result, replayed: false, list: await todayData(ctx, auth, now, result.member) };
   },
 });
 

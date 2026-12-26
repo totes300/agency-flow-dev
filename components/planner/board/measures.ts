@@ -13,6 +13,8 @@ export const LANE_HEIGHT = CARD_HEIGHT + 3
 /** The hours line above the cards. */
 export const CARDS_TOP = 25
 export const CARDS_BOTTOM = 7
+/** A task on somebody's Today without a card that day: one quiet line under the cards. */
+export const TODAY_LINE_HEIGHT = 30
 /** A folded person: name, week total and the hours line. */
 export const FOLDED_HEIGHT = 46
 /** Between a card and its day's lines. */

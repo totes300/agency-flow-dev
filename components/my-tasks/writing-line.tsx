@@ -1,8 +1,8 @@
 "use client"
 
 import { useId, useState, type KeyboardEvent, type RefObject } from "react"
-import { PlusNavIcon, SunNavIcon } from "@/components/icons/nav-icons"
-import { rowHint } from "@/components/my-tasks/today-model"
+import { PlusNavIcon, TodayNavIcon } from "@/components/icons/nav-icons"
+import { dueHint } from "@/components/my-tasks/today-model"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { TaskRowDTO } from "@/components/task-view/row-model"
 import { Input } from "@/components/ui/input"
@@ -143,7 +143,7 @@ export function WritingLine({
         </p>
         <div id={listId} role="listbox" aria-labelledby={`${listId}-label`}>
           {suggestions.map(({ task, client }, i) => {
-            const due = rowHint({ dueDate: task.dueDate, from: null, hasNews: false }, today)
+            const due = dueHint(task.dueDate, today)
             return (
               <Option
                 key={task._id}
@@ -155,7 +155,7 @@ export function WritingLine({
                 className="gap-2.5"
                 onClick={() => pick(task)}
               >
-                <SunNavIcon />
+                <TodayNavIcon />
                 <span className="min-w-0 flex-1 truncate">{task.title}</span>
                 <span className="w-23 shrink-0 truncate text-xs text-muted-foreground max-md:hidden">{client}</span>
                 <span className={cn("w-19 shrink-0 text-right text-xs", due?.late ? "text-destructive" : "text-muted-foreground")}>

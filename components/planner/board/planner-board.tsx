@@ -10,6 +10,7 @@ import {
 } from "react"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { VisibleTimeOff } from "@/convex/lib/timeOffVisibility"
+import type { OnTodayRow } from "@/convex/planner"
 import type { AnchorRect } from "@/components/planner/contract"
 import type { PlannerZoom } from "@/lib/hooks/use-planner-query-args"
 import { overlayOpen } from "@/lib/overlay-open"
@@ -28,11 +29,14 @@ import type { ShownPlan, TimeOffByPerson } from "./use-shown-plan"
 import "./planner-board.css"
 
 const NO_TIME_OFF: readonly VisibleTimeOff[] = []
+const NOTHING_ON_TODAY: readonly OnTodayRow[] = []
 /** The time off editor is twice this wide: on a longer entry it opens around the click. */
 const EDITOR_HALF_WIDTH = 134
 
 export type BoardHandlers = {
   onOpenTask: (piece: OwnedPiece) => void
+  /** A line of somebody's Today: a task without a card for the day. */
+  onOpenTodayTask: (taskId: Id<"tasks">) => void
   onOpenHours: (piece: OwnedPiece) => void
   onFocusClient: (piece: OwnedPiece) => void
   onSplit: (piece: OwnedPiece, day?: string) => void
@@ -57,6 +61,7 @@ export function PlannerBoard({
   isShown,
   zoom,
   todayYmd,
+  onToday,
   categoryIds,
   categoryNameOf,
   focusedClientId,
@@ -83,6 +88,8 @@ export function PlannerBoard({
   isShown: (userId: string) => boolean
   zoom: PlannerZoom
   todayYmd: string
+  /** Everybody's Today, per person. */
+  onToday: ReadonlyMap<string, readonly OnTodayRow[]>
   categoryIds: ReadonlySet<string>
   categoryNameOf: (id: string | null) => string | null
   focusedClientId: Id<"clients"> | null
@@ -182,6 +189,8 @@ export function PlannerBoard({
 
   // Presses that are never a drag, and clicks without a pointer (screen readers).
   const onClick = (event: ReactMouseEvent<HTMLElement>) => {
+    const todayTask = (event.target as Element).closest<HTMLElement>("[data-today-task]")?.dataset.todayTask
+    if (todayTask) return handlers.onOpenTodayTask(todayTask as Id<"tasks">)
     const at = hit(event)
     if (!at) return
     const { piece, entry, part, cutColumn, timeOffElement } = at
@@ -254,6 +263,7 @@ export function PlannerBoard({
               columnWidth={columnWidth}
               zoom={zoom}
               todayYmd={todayYmd}
+              onToday={onToday.get(userId) ?? NOTHING_ON_TODAY}
               monday={monday}
               categoryIds={categoryIds}
               focusedClientId={focusedClientId}

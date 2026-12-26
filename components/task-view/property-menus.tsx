@@ -28,7 +28,7 @@ import { Dot } from "@/components/ui/dot"
  * priority, work category and project close on pick; assignees and labels are
  * multi-value and stay open. The due and start dates open the existing date
  * panel (presets + calendar) in the same popover (start date: task detail),
- * "today" the people whose day the task can be on (`TodayMenu`). Category, project and due date
+ * "today" the people to hand the tasks to (`TodayMenu`). Category, project and due date
  * have no list shortcut (U10); they open from their row cells (slice 4b).
  */
 
@@ -226,6 +226,7 @@ export function PropertyMenu({
   index,
   actions,
   onClose,
+  onTodayPicked,
 }: {
   request: PropertyMenuRequest | null
   /** The rows `request.taskIds` points at (current values drive the checkmarks). */
@@ -233,6 +234,8 @@ export function PropertyMenu({
   index: RefIndex
   actions: TaskActions
   onClose: () => void
+  /** After a person was picked on "Put on Today for…"; closes the menu when absent. */
+  onTodayPicked?: () => void
 }) {
   // A virtual anchor follows the opener; if a pick re-renders it away (the row
   // moves to another group), the menu stays where it opened instead of jumping.
@@ -252,7 +255,7 @@ export function PropertyMenu({
       {request ? (
         <PopoverContent
           align={isDateKind(request.kind) ? "end" : "start"}
-          className={cn("gap-0 p-0", isDateKind(request.kind) ? "w-95" : "w-64")}
+          className={cn("gap-0 p-0", isDateKind(request.kind) ? "w-95" : request.kind === "today" ? "w-66" : "w-64")}
           onCloseAutoFocus={(e) => e.preventDefault()}
           onInteractOutside={(e) => {
             // The opener toggles the menu itself.
@@ -269,7 +272,7 @@ export function PropertyMenu({
               }}
             />
           ) : request.kind === "today" ? (
-            tasks[0] ? <TodayMenu key={tasks[0]._id} task={tasks[0]} index={index} /> : null
+            <TodayMenu key={request.taskIds.join(",")} tasks={tasks} index={index} onPicked={onTodayPicked ?? onClose} />
           ) : (
             <PropertyMenuBody
               key={`${request.kind}:${request.taskIds.join(",")}`}

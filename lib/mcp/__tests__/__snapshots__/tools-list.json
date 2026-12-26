@@ -266,6 +266,8 @@
                   "plan_added",
                   "plan_changed",
                   "plan_removed",
+                  "today_added",
+                  "today_removed",
                   "time_off_added",
                   "time_off_changed",
                   "time_off_removed"
@@ -1218,40 +1220,44 @@
   {
     "name": "save_today",
     "title": "Change your Agency Flow day",
-    "description": "Change your Today list (fetch \"today\"); returns the new one. Applied in the order create, add, done, reopen, remove, order; all or nothing. Unfinished tasks move to the next day by themselves. Example: {\"done\": [\"ARLO-21\"]}",
+    "description": "Change your Today list (fetch \"today\"); returns the new one. Runs create, add, done, reopen, remove, order; all or nothing. A task stays until done or removed. Example: {\"done\": [\"ARLO-21\"]}",
     "inputSchema": {
       "type": "object",
       "properties": {
+        "member": {
+          "description": "Whose Today (admins).",
+          "type": "string"
+        },
         "create": {
-          "description": "Titles of new tasks of yours. No project, so no timer until one is set.",
+          "description": "New task titles.",
           "type": "array",
           "items": {
             "type": "string"
           }
         },
         "add": {
-          "description": "Your tasks.",
+          "description": "Assigns the person too.",
           "type": "array",
           "items": {
             "type": "string"
           }
         },
         "done": {
-          "description": "Own tasks only; stops your timer and saves it.",
+          "description": "Own tasks; saves your timer.",
           "type": "array",
           "items": {
             "type": "string"
           }
         },
         "reopen": {
-          "description": "Own tasks only; undoes done.",
+          "description": "Undoes done.",
           "type": "array",
           "items": {
             "type": "string"
           }
         },
         "remove": {
-          "description": "Not today.",
+          "description": "Planned days stay.",
           "type": "array",
           "items": {
             "type": "string"

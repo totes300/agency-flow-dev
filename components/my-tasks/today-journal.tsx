@@ -185,10 +185,9 @@ function LoadedJournal({
     onFocusRow(staying[place + 1] ?? staying[place - 1] ?? null)
   }
 
-  const notToday = async (row: TaskRowModel, line: HTMLElement) => {
+  const takeOff = async (row: TaskRowModel, line: HTMLElement) => {
     const at = {
       place: result.today.findIndex((e) => e.taskId === row.task._id),
-      from: sections.from.get(row.task._id) ?? null,
       by: result.today.find((e) => e.taskId === row.task._id)?.by ?? null,
     }
     if (lastInputWasKey()) passFocus(row.task._id)
@@ -199,7 +198,7 @@ function LoadedJournal({
       hold: true,
     })
     armGlide()
-    void writes.notToday(row.task, at, armGlide)
+    void writes.takeOff(row.task, at, armGlide)
   }
 
   useImperativeHandle(ref, () => ({
@@ -237,7 +236,6 @@ function LoadedJournal({
     const taskId = row.task._id
     return {
       row,
-      from: sections.from.get(taskId) ?? null,
       by: sections.by.get(taskId) ?? null,
       news: result.news[taskId],
       today: result.date,
@@ -248,7 +246,7 @@ function LoadedJournal({
       draft: isDraft(taskId),
       onToggleDone: () => toggleDone(row),
       onOpen: () => onOpen(taskId),
-      onNotToday: (line) => void notToday(row, line),
+      onTakeOff: (line) => void takeOff(row, line),
       onFocus: () => onFocusRow(taskId),
     }
   }

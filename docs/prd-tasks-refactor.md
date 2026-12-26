@@ -87,7 +87,7 @@ board layout, display options, a full-page task view, keyboard-first operation.
 | D6 | Sub-tasks stay **one level** deep. |
 | D7 | Priority: `0 none, 1 urgent, 2 high, 3 medium, 4 low` (Linear ordering). |
 | D8 | Labels are org-level, multi-value, non-billing. Work category stays a separate single-value billing property. |
-| D9 | Sun / Today plans for the task's **assignees**, never for the presser (carried over from the July map, ticket 03). Members plan only their own day. An admin can plan any assignee, **one named person at a time** (changed 2026-12-26: one press used to change everybody's day): with one person on the task the sun does it at once, with more it opens a "Today for" menu with their hours of the day. Every change says whose day it was and has an Undo. With zero assignees the sun is disabled ("Assign first"). The selection bar plans all assignees except those who are off today, and says so. |
+| D9 | **Replaced by `docs/prd-today.md`.** Sun / Today plans for the task's **assignees**, never for the presser (carried over from the July map, ticket 03). Members plan only their own day. An admin can plan any assignee, **one named person at a time** (changed 2026-12-26: one press used to change everybody's day): with one person on the task the sun does it at once, with more it opens a "Today for" menu with their hours of the day. Every change says whose day it was and has an Undo. With zero assignees the sun is disabled ("Assign first"). The selection bar plans all assignees except those who are off today, and says so. |
 
 ## 4. Data model (target `convex/schema.ts`)
 
@@ -310,6 +310,8 @@ They never touch tables directly.
 - **Activity:** every write appends typed `activityLog` rows and updates `lastActivity`.
 
 ### 5.6 Today (sun) semantics
+
+> **Replaced 2026-12-26 by `docs/prd-today.md`**, with D9 and the Today half of U8. Kept as history.
 > Carried over and its Keep / Remove are replaced since 2026-12-26: unfinished tasks move to
 > today by themselves (`docs/prd-my-tasks-journal.md` §2).
 

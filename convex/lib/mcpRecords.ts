@@ -13,7 +13,10 @@ import { agentTaskCheck } from "../tasks/access";
 import { getTaskDetailForAuth } from "../tasks/lookup";
 import { compareBySortKey, isClosedCategory } from "../tasks/model";
 import { loadSubtasksOf } from "../tasks/read";
+import { plannedMinutes, timeOffDays, workingDays } from "./planHours";
 import { rankTaskSegments } from "./plannerMath";
+import { loadTimeOffOf } from "./planReads";
+import { visibleKind } from "./timeOffVisibility";
 import { visibleTimeEntries } from "../timeEntries";
 import type { Resolved } from "./mcpRefs";
 import { listTaskExternalRefs } from "./mcpExternalRefs";
@@ -334,11 +337,13 @@ async function taskPlan(ctx: QueryCtx, auth: AuthContext, taskId: Id<"tasks">) {
       mine: s.userId === personIdOf(auth),
       startDate: s.startDate,
       endDate: s.endDate,
+      minutes: s.minutes ?? null,
       partIndex: rank.get(s._id)?.partIndex ?? 1,
       partCount: rank.get(s._id)?.partCount ?? 1,
     });
   }
-  return { rows, truncated: segments.length > PLAN_ROWS_MAX };
+  const truncated = segments.length > PLAN_ROWS_MAX;
+  return { rows, truncated, /** Null when not every bar was read. */ plannedMinutes: truncated ? null : plannedMinutes(segments) };
 }
 
 /** A single file of a task to read (fetch `file`): by attachment id or file name, from `offset`. */
@@ -591,6 +596,7 @@ async function recordFor(
         id: client._id,
         name: client.name,
         prefix: referenceClientPrefix(client),
+        ...(client.color ? { color: client.color } : {}),
         archived: client.archivedAt !== undefined,
         projects: inOrg.slice(0, CLIENT_PROJECTS_MAX).map((p) => ({
           id: p._id,
@@ -669,8 +675,26 @@ async function recordFor(
         mine: segment.userId === personIdOf(auth),
         startDate: segment.startDate,
         endDate: segment.endDate,
+        minutes: segment.minutes ?? null,
+        workingDays: workingDays(segment, await loadTimeOffOf(ctx, orgId, segment.userId, segment)).length,
         partIndex: rank?.partIndex ?? 1,
         partCount: rank?.partCount ?? 1,
+      };
+    }
+
+    case "time_off": {
+      const { entry } = resolved;
+      return {
+        type: "time_off" as const,
+        id: entry._id,
+        /** Null = everyone, a public holiday. */
+        member: entry.userId ? await userNames(ctx)(entry.userId) : null,
+        mine: entry.userId === personIdOf(auth),
+        kind: visibleKind(auth, entry),
+        name: entry.name ?? null,
+        startDate: entry.startDate,
+        endDate: entry.endDate,
+        workingDays: timeOffDays(entry, entry.userId ? await loadTimeOffOf(ctx, orgId, entry.userId, entry) : []),
       };
     }
 

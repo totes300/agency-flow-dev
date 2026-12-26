@@ -51,6 +51,7 @@ export function DatePicker({
       <PopoverContent className="w-auto p-0" align="start">
         <Calendar
           mode="single"
+          defaultMonth={value}
           selected={value}
           onSelect={onChange}
         />

@@ -1,20 +1,17 @@
 "use client"
 
 import { useCallback, useMemo, useState } from "react"
-import { useRouter, usePathname, useSearchParams } from "next/navigation"
+import { useSearchParams } from "next/navigation"
 import type { Id } from "@/convex/_generated/dataModel"
 import { startOfTodayInTimezone } from "@/lib/workday"
-import { addDaysYmd, eachDateYmd, mondayOfYmd, ymdToLocalDate } from "@/lib/planner"
-import {
-  formatIsoWeek,
-  formatYMD,
-  parseIsoWeek,
-  startOfWeek,
-} from "./use-week-picker"
+import { addDaysYmd, mondayOfYmd, ymdToLocalDate, type DateSpan } from "@/lib/planner"
+import { replaceQuery } from "./url-query"
+import { formatIsoWeek, formatYMD, parseIsoWeek, startOfWeek } from "./use-week-picker"
 
 const WEEK_PARAM = "week"
 const ZOOM_PARAM = "zoom"
 const USERS_PARAM = "users"
+const CATEGORIES_PARAM = "cats"
 const PANEL_PARAM = "panel"
 
 const ID_PATTERN = /^[a-zA-Z0-9]+$/
@@ -24,185 +21,105 @@ export type PlannerZoom = "1w" | "2w" | "1m"
 /** 2 weeks is the Planner's default zoom; dropped from the URL. */
 const DEFAULT_ZOOM: PlannerZoom = "2w"
 
-/** Initial loaded window around the anchor Monday (days). */
+/** Initial loaded window around the anchor Monday (days). Whole weeks, Monday to Sunday. */
 const WINDOW_BACK = 28
 const WINDOW_FORWARD = 55 // anchor + 8 weeks − 1
 /** Each edge extension adds this many days. */
 const WINDOW_EXTEND = 28
 
-export type PlannerQueryArgs = {
-  startDate: string
-  endDate: string
-  userIds?: Id<"users">[]
-}
-
-export type UsePlannerQueryArgsResult = {
-  queryArgs: PlannerQueryArgs
-  /** Every loaded day (the scrollable canvas), always Mon-aligned at start. */
-  days: string[]
-  zoom: PlannerZoom
-  /** Monday the view should scroll to on first render (from URL or today). */
-  anchorYmd: string
-  selectedUserIds: Id<"users">[]
-  /** Tasks panel visibility (URL-persisted; open by default). */
-  panelOpen: boolean
-  /** Grow the loaded window when scrolling near an edge. */
-  extendBack: () => void
-  extendForward: () => void
-  /** Debounced by the caller: persist the leftmost visible week to the URL. */
-  commitAnchor: (leftmostYmd: string) => void
-  setZoom: (next: PlannerZoom) => void
-  setUserIds: (ids: Id<"users">[]) => void
-  setPanelOpen: (open: boolean) => void
-}
+const windowAround = (monday: string): DateSpan => ({
+  startDate: addDaysYmd(monday, -WINDOW_BACK),
+  endDate: addDaysYmd(monday, WINDOW_FORWARD),
+})
 
 /**
- * Planner timeline state for the continuous (Toggl Plan-style) board.
+ * What the Planner shows, kept in the URL: week, zoom, people, categories and
+ * whether the side panel is open.
  *
  * The timeline is one wide scrollable canvas over a loaded window of days
- * (state, grows at the edges as the user pans). Zoom is a density preset —
- * it changes day width, never the loaded range. The URL keeps a `week`
- * anchor (leftmost visible week, replace-mode, current week dropped) so
- * links stay shareable; hand-rolled useSearchParams convention as
- * everywhere (no nuqs).
+ * (state, grows at the edges as the user pans). Zoom is a density preset: it
+ * changes the day width, never the loaded range. The URL keeps a `week` anchor
+ * (leftmost visible week, current week dropped) so links stay shareable.
  */
-export function usePlannerQueryArgs(
-  options: { orgTimezone?: string } = {},
-): UsePlannerQueryArgsResult {
-  const { orgTimezone } = options
-  const router = useRouter()
-  const pathname = usePathname()
+export function usePlannerQueryArgs({ orgTimezone }: { orgTimezone?: string } = {}) {
   const searchParams = useSearchParams()
 
-  const weekToken = searchParams.get(WEEK_PARAM)
   const zoomToken = searchParams.get(ZOOM_PARAM)
-  const usersToken = searchParams.get(USERS_PARAM)
+  const zoom: PlannerZoom = zoomToken === "1w" || zoomToken === "1m" ? zoomToken : DEFAULT_ZOOM
 
-  const zoom: PlannerZoom =
-    zoomToken === "1w" || zoomToken === "1m" ? zoomToken : DEFAULT_ZOOM
-
-  // Panel default: open — dropped from the URL. (The panel's Unscheduled/
-  // All state is a regular filter now, owned by usePlannerPanelFilters.)
-  const panelOpen = searchParams.get(PANEL_PARAM) !== "0"
+  const panelToken = searchParams.get(PANEL_PARAM)
 
   const currentMonday = useMemo(
     () => formatYMD(startOfWeek(startOfTodayInTimezone(orgTimezone))),
     [orgTimezone],
   )
-
+  const weekToken = searchParams.get(WEEK_PARAM)
   const anchorYmd = useMemo(() => {
-    if (weekToken) {
-      const parsed = parseIsoWeek(weekToken)
-      if (parsed) return formatYMD(parsed)
-    }
-    return currentMonday
+    const parsed = weekToken ? parseIsoWeek(weekToken) : null
+    return parsed ? formatYMD(parsed) : currentMonday
   }, [weekToken, currentMonday])
 
-  // Loaded window — initialized around the first-render anchor, then only
-  // ever grows. Deliberately NOT reset when the URL anchor changes later:
-  // our own scroll-commit writes would otherwise loop back into the state.
-  const [window, setWindow] = useState(() => ({
-    start: addDaysYmd(anchorYmd, -WINDOW_BACK),
-    end: addDaysYmd(anchorYmd, WINDOW_FORWARD),
-  }))
-
-  const extendBack = useCallback(() => {
-    setWindow((w) => ({ ...w, start: addDaysYmd(w.start, -WINDOW_EXTEND) }))
-  }, [])
-
-  const extendForward = useCallback(() => {
-    setWindow((w) => ({ ...w, end: addDaysYmd(w.end, WINDOW_EXTEND) }))
-  }, [])
-
-  const days = useMemo(
-    () => eachDateYmd(window.start, window.end),
-    [window.start, window.end],
+  // Initialized around the first-render anchor. Deliberately NOT reset when the
+  // URL anchor changes later: our own scroll-commit writes would loop back.
+  const [window, setWindow] = useState<DateSpan>(() => windowAround(anchorYmd))
+  const extendBack = useCallback(
+    () => setWindow((w) => ({ ...w, startDate: addDaysYmd(w.startDate, -WINDOW_EXTEND) })),
+    [],
   )
-
-  const selectedUserIds = useMemo<Id<"users">[]>(() => {
-    if (!usersToken) return []
-    return usersToken
-      .split(",")
-      .map((s) => s.trim())
-      .filter((s) => s.length > 0 && ID_PATTERN.test(s)) as Id<"users">[]
-  }, [usersToken])
-
-  const writeParams = useCallback(
-    (
-      entries: Record<string, string | null>,
-      mode: "push" | "replace" = "replace",
-    ) => {
-      const next = new URLSearchParams(searchParams.toString())
-      for (const [key, value] of Object.entries(entries)) {
-        if (value) next.set(key, value)
-        else next.delete(key)
-      }
-      const qs = next.toString()
-      const url = qs ? `${pathname}?${qs}` : pathname
-      if (mode === "replace") router.replace(url)
-      else router.push(url)
-    },
-    [pathname, router, searchParams],
+  const extendForward = useCallback(
+    () => setWindow((w) => ({ ...w, endDate: addDaysYmd(w.endDate, WINDOW_EXTEND) })),
+    [],
   )
+  /** Loads the weeks around a day that is not on the board, instead of everything up to it. */
+  const loadAround = useCallback((day: string) => setWindow(windowAround(mondayOfYmd(day))), [])
 
-  // Scroll-position commits are replace-mode: panning must not spam history.
+  const usersToken = searchParams.get(USERS_PARAM)
+  const userIds = useMemo(() => parseIds(usersToken) as Id<"users">[], [usersToken])
+  const categoriesToken = searchParams.get(CATEGORIES_PARAM)
+  const categoryIds = useMemo<ReadonlySet<string>>(() => new Set(parseIds(categoriesToken)), [categoriesToken])
+
+  // Scroll-position commits replace: panning must not spam history.
   const commitAnchor = useCallback(
     (leftmostYmd: string) => {
       const monday = mondayOfYmd(leftmostYmd)
-      writeParams({
-        [WEEK_PARAM]:
-          monday === currentMonday
-            ? null
-            : formatIsoWeek(startOfWeek(ymdToLocalDate(monday))),
-      })
+      const isCurrent = monday === currentMonday
+      replaceQuery({ [WEEK_PARAM]: isCurrent ? null : formatIsoWeek(startOfWeek(ymdToLocalDate(monday))) })
     },
-    [currentMonday, writeParams],
+    [currentMonday],
   )
-
   const setZoom = useCallback(
-    (next: PlannerZoom) => {
-      // Density only — the grid re-anchors its own scroll position.
-      writeParams({ [ZOOM_PARAM]: next === DEFAULT_ZOOM ? null : next })
-    },
-    [writeParams],
+    (next: PlannerZoom) => replaceQuery({ [ZOOM_PARAM]: next === DEFAULT_ZOOM ? null : next }),
+    [],
   )
-
-  const setUserIds = useCallback(
-    (ids: Id<"users">[]) => {
-      writeParams({ [USERS_PARAM]: ids.length > 0 ? ids.join(",") : null })
-    },
-    [writeParams],
+  const setUserIds = useCallback((ids: readonly string[]) => replaceQuery({ [USERS_PARAM]: ids.join(",") }), [])
+  const setCategoryIds = useCallback(
+    (ids: readonly string[]) => replaceQuery({ [CATEGORIES_PARAM]: ids.join(",") }),
+    [],
   )
-
-  const setPanelOpen = useCallback(
-    (open: boolean) => {
-      writeParams({ [PANEL_PARAM]: open ? null : "0" })
-    },
-    [writeParams],
-  )
-
-
-  const queryArgs = useMemo<PlannerQueryArgs>(
-    () => ({
-      startDate: window.start,
-      endDate: window.end,
-      ...(selectedUserIds.length > 0 ? { userIds: selectedUserIds } : {}),
-    }),
-    [window.start, window.end, selectedUserIds],
-  )
+  const setPanelOpen = useCallback((open: boolean) => replaceQuery({ [PANEL_PARAM]: open ? "1" : "0" }), [])
 
   return {
-    queryArgs,
-    days,
-    zoom,
-    anchorYmd,
-    selectedUserIds,
-    panelOpen,
+    window,
     extendBack,
     extendForward,
-    commitAnchor,
+    loadAround,
+    zoom,
     setZoom,
+    /** Monday the board starts on (from the URL, or today's). */
+    anchorYmd,
+    commitAnchor,
+    /** Empty = everybody. */
+    userIds,
     setUserIds,
+    /** Empty = every category. */
+    categoryIds,
+    setCategoryIds,
+    /** Null = nobody chose yet: open where there is room for it. */
+    panelOpen: panelToken === null ? null : panelToken !== "0",
     setPanelOpen,
   }
+}
+
+function parseIds(token: string | null): string[] {
+  return (token ?? "").split(",").filter((id) => ID_PATTERN.test(id))
 }

@@ -66,6 +66,7 @@ export function TaskDetailDrawer({
   isAdmin,
   identifierOf,
   panel,
+  listHasKeys = true,
   hasSelection = false,
   setStatus,
   finished = false,
@@ -76,6 +77,8 @@ export function TaskDetailDrawer({
   identifierOf?: (taskId: string) => string | null
   /** The list's docked panel (`useTaskPanel`); the drawer must then sit in its split. */
   panel?: TaskPanel
+  /** False = what it is docked beside has no J/K, T and Y of its own: they stay here. */
+  listHasKeys?: boolean
   /** Rows are selected in the list: a docked panel leaves Escape to clear them first. */
   hasSelection?: boolean
   /** Replaces the plain status write (`useStatusAdvance`: the list moves on to the next task). */
@@ -154,9 +157,9 @@ export function TaskDetailDrawer({
   useTaskDetailKeys({
     enabled: isOpen && !!task && !finished,
     // Docked, the list's own keyboard covers these keys.
-    onStep: docked ? undefined : route.step,
-    onToday: docked ? undefined : controller.sun.toggle,
-    onTimer: docked ? undefined : controller.toggleTimer,
+    onStep: docked && listHasKeys ? undefined : route.step,
+    onToday: docked && listHasKeys ? undefined : controller.sun.toggle,
+    onTimer: docked && listHasKeys ? undefined : controller.toggleTimer,
     onDone: markDone,
     onComment: () => bodyRef.current?.focusComment(),
     onAddSubtask: addSubtask,

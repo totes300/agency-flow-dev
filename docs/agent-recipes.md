@@ -193,3 +193,60 @@ For a person's own agent. `fetch("today")` and `save_today` are the Today list o
 5. save_daily_notes({"content": "- …"}) with what they want to remember. An older day:
    fetch({"refs": ["note:2026-10-20"]}).
 ```
+
+## 9. Planning
+
+`fetch("plan")` before and `save_plan` after; the answer to every write already holds the new
+hours, so no second read is needed. Amounts are whole minutes (a full day is 480). The server
+spreads a bar evenly over the person's working days and skips weekends and days off: give it the
+range, do not work around them. Over 8h is allowed and always said. A member's connection plans
+only that member; an admin's plans everybody.
+
+**Plan the week from the open tasks**
+
+```text
+1. fetch({"refs": ["plan"], "plan": {"from": "2026-11-09", "to": "2026-11-13"}})
+   Tasks still to plan are listed overdue and due soon first, with the hours left.
+   Only some clients: "clients": ["client:ARLO"]. The hours per day still count everything.
+2. Go down the list. For each task pick a person who is assigned to it (or does that kind of
+   work) and has free hours before the due date.
+3. One call for the whole week, so it saves all or nothing:
+   save_plan({"items": [
+     {"task": "ARLO-21", "member": "eva@…", "startDate": "2026-11-09", "endDate": "2026-11-11", "minutes": 720},
+     {"task": "ARLO-30", "member": "csaba@…", "startDate": "2026-11-12"}],
+     "idempotencyKey": "<uuid>"})
+   Without minutes a bar gets what is left of the estimate, else 2h a day; the result says which.
+4. Read "Hours per day now". Where a day is over 8h, spread, split or move, or report it.
+```
+
+**Who has room?** `fetch("plan")` for the days in question: every person's line starts with
+"… planned, … free", then day by day. To compare fewer people: `"members": ["eva@…", "csaba@…"]`.
+
+**Spread over more days** Move an edge; the total stays: `save_plan({"items": [{"ref": "<bar>",
+"endDate": "2026-11-13"}]})`. For a fixed pace: `{"ref": "<bar>", "endDate": "2026-11-13",
+"minutesPerDay": 120}`.
+
+**Split between people** `{"ref": "<bar>", "split": {"minutes": 240, "member": "csaba@…"}}` gives
+Csaba 4 hours on the same days and leaves the rest where it was. `"split": {"date": "2026-11-11",
+"member": "csaba@…"}` hands over everything from that day on. The two bars always add up to the
+old one.
+
+**Somebody is sick**
+
+```text
+1. save_time_off({"items": [{"member": "eva@…", "kind": "sick", "startDate": "2026-11-10", "endDate": "2026-11-11"}]})
+   Her bars stay; their hours move to her other working days, and the answer shows how full those are.
+2. Where that is too much or a due date is missed: split the bar or change its member, as above.
+3. In comments write "Eva is off until Thursday", never why.
+```
+
+**Vacation and holidays** `{"member": "eva@…", "kind": "vacation", "startDate": …, "endDate": …}`;
+a public holiday for all: `{"everyone": true, "name": "Christmas", "startDate": "2026-12-25"}`.
+Change one with its `ref` from `fetch("plan")`; `delete` its ref takes it away. "3 vacation days
+in 2026" on a person's line counts working days only.
+
+**Notice what changed** `fetch({"refs": ["changes"], "changes": {"cursor": "<last cursor>",
+"exclude_self": true, "types": ["plan_added", "plan_changed", "plan_removed", "time_off_added",
+"time_off_changed", "time_off_removed"]}})`. New time off on days with work, or a bar somebody moved
+past its due date, is worth a word to the person who plans. There is no webhook for the plan: ask
+on a schedule.

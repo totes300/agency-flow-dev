@@ -106,6 +106,18 @@ describe("planBackfill", () => {
     expect({ pieces: await storedPieces(t), clients: await clients(t) }).toEqual(after);
   });
 
+  it("leaves a piece without hours alone when the task is planned in full", async () => {
+    const t = createT();
+    const w = await planWorld(t);
+    await t.run(async (ctx) => {
+      const piece = { orgId: ORG, taskId: w.estimated, userId: w.alice, createdAt: 1, updatedAt: 1, createdBy: w.admin };
+      await ctx.db.insert("planSegments", { ...piece, ...range(2, 3), minutes: 600 });
+      await ctx.db.insert("planSegments", { ...piece, ...range(4) });
+    });
+    await backfill(t, ORG);
+    expect(await hours(t)).toEqual([600, null]);
+  });
+
   it("without an org it does them all, each with its own palette", async () => {
     const t = createT();
     await oldWorld(t);

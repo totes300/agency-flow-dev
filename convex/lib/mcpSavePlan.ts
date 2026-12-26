@@ -1,53 +1,78 @@
 import { ConvexError } from "convex/values";
 import type { MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
+import { assertCanManagePlanFor } from "./auth";
 import { personIdOf, type McpAuthContext } from "./mcpAuth";
+import { planHoursAfter, type PlanHoursAfter } from "./mcpPlanHours";
 import { createRefResolver, type RefResolver } from "./mcpRefs";
 import { runItem } from "./mcpWrites";
 import { requireMember, requireTask } from "./mcpSaveTasks";
 import type { SavePlanResult } from "./mcpWriteResults";
 import { agentTaskCheck } from "../tasks/access";
-import { addPiece, changePiece, type PiecePatch } from "./planCore";
+import { addPiece, assertSegmentRange, changePiece, type PiecePatch } from "./planCore";
+import { cutPiece, minutesLeft, MIN_PIECE_MINUTES, plannedMinutes, workingDays, type PiecePart, type PieceSpan } from "./planHours";
+import { loadTaskPieces, loadTimeOffOf } from "./planReads";
 
 /**
- * MCP `save_plan` (docs/prd-mcp.md §6): Planner bars (plan segments: one
- * member × one task × one date range) in ONE mutation, all-or-nothing (I5),
- * through the Planner's own write path (convex/lib/planCore.ts):
+ * MCP `save_plan` (docs/prd-mcp.md §6, docs/prd-planner-v3.md §6): Planner
+ * bars (plan segments: one member × one task × one date range × an amount of
+ * time) in ONE mutation, all-or-nothing (I5), through the Planner's own write
+ * path (convex/lib/planCore.ts) and its one calculation (planHours.ts):
  *
  * - Create (no `ref`) = scheduling a task on a member's row: `task`,
  *   `startDate`, optional `endDate` (default: the start, one day) and
  *   `member` (default: you). A task may have many bars (split sittings).
- * - Edit (`ref` = a bar's ID, from fetch include ["plan"] or an earlier
- *   save_plan) = move / resize / move to another member's row. A bar's task
- *   never changes. Unscheduling is `delete` with the bar's ref (destructive,
- *   so it lives on the destructive tool).
+ * - Edit (`ref` = a bar's ID, from fetch("plan") or an earlier save_plan) =
+ *   move / resize / move to another member's row. A bar's task never
+ *   changes. Unscheduling is `delete` with the bar's ref (destructive, so it
+ *   lives on the destructive tool).
+ * - Amount: `minutes` is the bar's total, `minutesPerDay` that much on every
+ *   working day of its (new) range and person. A new bar without one gets
+ *   what is left of the estimate, else 2 hours a working day, and the result
+ *   says which; an edited bar keeps its total.
+ * - `split` cuts an existing bar in two and keeps the total: before `date`,
+ *   or `minutes` of it on the same days, else in the middle. The new part may
+ *   go to another member or other dates.
  * - Who: admins plan every row; members only their own row (create on it,
  *   touch their own bars, never move a bar to someone else), exactly
  *   `assertCanManagePlanFor`. Members schedule tasks they can open.
  * - The Planner records no activity and sends no notifications, so neither
- *   does this tool. Lane order is untouched: a bar keeps its stacking
- *   priority (manual order, else creation time) when its dates change, and
- *   a new bar stacks by its creation time — no capacity checks, as in the
- *   app.
+ *   does this tool; agents see the change in fetch("changes") (planLog).
+ *   Lane order is untouched, as in the app.
+ * - The result carries the hours of every person and day the call touched
+ *   (mcpPlanHours.ts): information, never a refusal.
  *
  * Read budget per item (at most MCP_BATCH_MAX = 25): the task ref ~5, a
  * member email one range per org member once per call, then the core — the
- * task or segment, the member's memberships: under 15 ranges an item.
+ * task or segment, the member's memberships, the task's bars and the days
+ * off: under 25 ranges an item.
  */
 
 export type SavePlanItem = {
-  /** A bar's ID: edit or remove it. Omit to schedule a new bar. */
+  /** A bar's ID: edit or split it. Omit to schedule a new bar. */
   ref?: string;
   task?: string;
   /** The row: a member email or "me". */
   member?: string;
   startDate?: string;
   endDate?: string;
+  minutes?: number;
+  minutesPerDay?: number;
+  split?: { date?: string; minutes?: number; member?: string; startDate?: string; endDate?: string };
 };
 
 type Row = SavePlanResult["items"][number];
+type Segment = Doc<"planSegments">;
 
-async function row(ctx: MutationCtx, auth: McpAuthContext, segment: Doc<"planSegments">, action: Row["action"]): Promise<Row> {
+/** One call: what it reads once and the hours it will report. */
+type Call = { ctx: MutationCtx; auth: McpAuthContext; resolver: RefResolver; hours: PlanHoursAfter };
+
+async function daysOf(call: Call, piece: PieceSpan & { userId: Id<"users"> }): Promise<string[]> {
+  return workingDays(piece, await loadTimeOffOf(call.ctx, call.auth.orgId, piece.userId, piece));
+}
+
+async function row(call: Call, segment: Segment, action: Row["action"], more: Pick<Row, "amount" | "splitFrom"> = {}): Promise<Row> {
+  const { ctx, auth } = call;
   const mayOpen = await agentTaskCheck(ctx, auth)(segment.taskId);
   const task = await ctx.db.get(segment.taskId);
   const member = await ctx.db.get(segment.userId);
@@ -57,60 +82,146 @@ async function row(ctx: MutationCtx, auth: McpAuthContext, segment: Doc<"planSeg
     member: { id: segment.userId, name: member?.name ?? "Former member" },
     startDate: segment.startDate,
     endDate: segment.endDate,
+    minutes: segment.minutes ?? null,
+    workingDays: (await daysOf(call, segment)).length,
+    ...more,
     action,
   };
 }
 
-async function editItem(
-  ctx: MutationCtx,
-  auth: McpAuthContext,
-  resolver: RefResolver,
-  item: SavePlanItem & { ref: string },
-): Promise<Row> {
-  const resolved = await resolver.require(item.ref, "plan_segment");
+/** The total an item asks for; undefined when it names no amount. */
+async function askedMinutes(
+  call: Call,
+  item: SavePlanItem,
+  piece: PieceSpan & { userId: Id<"users"> },
+): Promise<number | undefined> {
+  if (item.minutesPerDay === undefined) return item.minutes;
+  if (item.minutes !== undefined) throw new ConvexError("Pass minutes (the total) or minutesPerDay, not both.");
+  assertSegmentRange(piece.startDate, piece.endDate);
+  return item.minutesPerDay * (await daysOf(call, piece)).length;
+}
+
+/** Saves a change of a bar and notes the days before and after it. */
+async function change(call: Call, segment: Segment, patch: PiecePatch): Promise<Segment> {
+  const saved = await changePiece(call.ctx, call.auth, segment._id, patch);
+  call.hours.piece(segment);
+  call.hours.piece(saved);
+  return saved;
+}
+
+async function editItem(call: Call, item: SavePlanItem & { ref: string }): Promise<Row[]> {
+  const resolved = await call.resolver.require(item.ref, "plan_segment");
   if (resolved.type !== "plan_segment") throw new Error(`Expected a planner bar, resolved a ${resolved.type}`);
   const segment = resolved.segment;
   if (item.task !== undefined) {
     throw new ConvexError("A bar's task cannot change: delete the bar and schedule the other task.");
   }
+  assertCanManagePlanFor(call.auth, segment.userId);
+  if (item.split !== undefined) return await splitItem(call, item, segment, item.split);
+
   // Partial merge onto the stored bar, like the Planner's drag / resize.
-  const update: PiecePatch = {};
-  if (item.member !== undefined) {
-    const userId: Id<"users"> = await requireMember(resolver, item.member);
-    if (userId !== segment.userId) update.userId = userId;
-  }
-  if (item.startDate !== undefined && item.startDate !== segment.startDate) update.startDate = item.startDate;
-  if (item.endDate !== undefined && item.endDate !== segment.endDate) update.endDate = item.endDate;
-  if (Object.keys(update).length === 0) return await row(ctx, auth, segment, "unchanged");
-  return await row(ctx, auth, await changePiece(ctx, auth, segment._id, update), "updated");
+  const after = {
+    userId: item.member !== undefined ? await requireMember(call.resolver, item.member) : segment.userId,
+    startDate: item.startDate ?? segment.startDate,
+    endDate: item.endDate ?? segment.endDate,
+  };
+  const minutes = await askedMinutes(call, item, after);
+  const unchanged =
+    after.userId === segment.userId &&
+    after.startDate === segment.startDate &&
+    after.endDate === segment.endDate &&
+    (minutes === undefined || minutes === segment.minutes);
+  return [await row(call, await change(call, segment, { ...after, minutes }), unchanged ? "unchanged" : "updated")];
 }
 
-async function createItem(ctx: MutationCtx, auth: McpAuthContext, resolver: RefResolver, item: SavePlanItem): Promise<Row> {
+/** The two parts of a split before anybody else or other dates come in: together exactly the bar's total. */
+function cut(segment: Segment, days: readonly string[], parts: [PiecePart, PiecePart] | null, split: NonNullable<SavePlanItem["split"]>): [PiecePart, PiecePart] {
+  const total = segment.minutes ?? null;
+  if (total !== null && total < 2 * MIN_PIECE_MINUTES) {
+    throw new ConvexError(`This bar holds ${total} minutes; each part needs at least ${MIN_PIECE_MINUTES}`);
+  }
+  if (split.date !== undefined && days.length === 1) {
+    throw new ConvexError(`This bar has only one working day (${days[0]}), so it cannot be cut before a date: split it by minutes`);
+  }
+  // With 30 minutes or more, only a date can leave one side without work.
+  if (!parts) {
+    throw new ConvexError(`There is no work on one side of ${split.date}: this bar's working days run from ${days[0]} to ${days[days.length - 1]}`);
+  }
+  if (split.minutes === undefined) return parts;
+  if (total === null) throw new ConvexError("This bar has no hours to share out: set its minutes first");
+  if (!Number.isInteger(split.minutes) || split.minutes < MIN_PIECE_MINUTES || split.minutes > total - MIN_PIECE_MINUTES) {
+    throw new ConvexError(`split.minutes must be ${MIN_PIECE_MINUTES}–${total - MIN_PIECE_MINUTES}: this bar holds ${total} minutes`);
+  }
+  const [first, second] = split.date !== undefined ? parts : [segment, segment];
+  return [
+    { startDate: first.startDate, endDate: first.endDate, minutes: total - split.minutes },
+    { startDate: second.startDate, endDate: second.endDate, minutes: split.minutes },
+  ];
+}
+
+async function splitItem(call: Call, item: SavePlanItem, segment: Segment, split: NonNullable<SavePlanItem["split"]>): Promise<Row[]> {
+  const others = [item.member, item.startDate, item.endDate, item.minutes, item.minutesPerDay];
+  if (others.some((value) => value !== undefined)) {
+    throw new ConvexError("split goes alone with ref: member, dates and minutes of the new part go inside split. Change the rest in another item");
+  }
+  if (split.endDate !== undefined && split.startDate === undefined) throw new ConvexError("split.endDate needs split.startDate");
+  const { ctx, auth } = call;
+  const timeOff = await loadTimeOffOf(ctx, auth.orgId, segment.userId, segment);
+  if (split.date !== undefined) assertSegmentRange(split.date, split.date);
+  const [keeps, goes] = cut(segment, workingDays(segment, timeOff), cutPiece(segment, timeOff, split.date), split);
+  const userId = split.member !== undefined ? await requireMember(call.resolver, split.member) : segment.userId;
+  const kept = await change(call, segment, keeps);
+  const added = await addPiece(ctx, auth, {
+    taskId: segment.taskId,
+    userId,
+    startDate: split.startDate ?? goes.startDate,
+    endDate: split.endDate ?? split.startDate ?? goes.endDate,
+    minutes: goes.minutes,
+    // On the same row the new part keeps the lane, so nothing reshuffles.
+    laneOrder: userId === segment.userId ? (segment.laneOrder ?? segment.createdAt) : undefined,
+  });
+  call.hours.piece(added);
+  return [await row(call, kept, "updated"), await row(call, added, "created", { splitFrom: segment._id })];
+}
+
+/** Which amount a bar got when nobody gave one: a day holds at most 24h, so a big estimate may not fit whole. */
+function givenAmount(left: number | null, minutes: number | undefined): "estimate" | "estimate_part" | "default" {
+  if (!left) return "default";
+  return minutes !== undefined && minutes < Math.round(left) ? "estimate_part" : "estimate";
+}
+
+async function createItem(call: Call, item: SavePlanItem): Promise<Row[]> {
+  const { ctx, auth, resolver } = call;
+  if (item.split !== undefined) throw new ConvexError("split cuts an existing bar: pass its ref.");
   if (item.task === undefined || item.startDate === undefined) {
     throw new ConvexError("task and startDate are required to schedule a bar (or pass ref to change one).");
   }
   const task = await requireTask(resolver, item.task);
-  const userId = item.member !== undefined ? await requireMember(resolver, item.member) : personIdOf(auth);
-  const segment = await addPiece(ctx, auth, {
-    taskId: task._id,
-    userId,
+  const piece = {
+    userId: item.member !== undefined ? await requireMember(resolver, item.member) : personIdOf(auth),
     startDate: item.startDate,
     endDate: item.endDate ?? item.startDate,
-  });
-  return await row(ctx, auth, segment, "created");
+  };
+  assertCanManagePlanFor(auth, piece.userId);
+  const minutes = await askedMinutes(call, item, piece);
+  // The core picks the amount nobody gave; here only which one it was.
+  const left = minutes === undefined ? minutesLeft(task.estimateMinutes, plannedMinutes(await loadTaskPieces(ctx, auth.orgId, task._id))) : null;
+  const segment = await addPiece(ctx, auth, { taskId: task._id, ...piece, minutes });
+  call.hours.piece(segment);
+  return [await row(call, segment, "created", minutes === undefined ? { amount: givenAmount(left, segment.minutes) } : {})];
 }
 
 /** Runs every item in order; the first failing item aborts the whole call (I5). */
 export async function savePlan(ctx: MutationCtx, auth: McpAuthContext, items: readonly SavePlanItem[]): Promise<SavePlanResult> {
-  const resolver = createRefResolver(ctx, auth);
+  const call: Call = { ctx, auth, resolver: createRefResolver(ctx, auth), hours: planHoursAfter(ctx, auth.orgId) };
   const results: Row[] = [];
   for (const [index, item] of items.entries()) {
     const label = item.ref ?? item.task ?? null;
     results.push(
-      await runItem(index, label, () =>
-        item.ref !== undefined ? editItem(ctx, auth, resolver, { ...item, ref: item.ref }) : createItem(ctx, auth, resolver, item),
-      ),
+      ...(await runItem(index, label, () =>
+        item.ref !== undefined ? editItem(call, { ...item, ref: item.ref }) : createItem(call, item),
+      )),
     );
   }
-  return { tool: "save_plan", items: results };
+  return { tool: "save_plan", items: results, ...(await call.hours.result()) };
 }

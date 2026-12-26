@@ -5,7 +5,7 @@ import type { McpAuthContext } from "./mcpAuth";
 import { createRefResolver, type RefResolver } from "./mcpRefs";
 import { runItem } from "./mcpWrites";
 import type { SaveClientsResult } from "./mcpWriteResults";
-import { CURRENCIES, type Currency } from "./constants";
+import { CLIENT_COLOR_NAMES, CURRENCIES, type ClientColorName, type Currency } from "./constants";
 import { clientPrefixKey, effectiveClientPrefix, referenceClientPrefix } from "./helpers";
 import {
   archiveClientForAuth,
@@ -27,6 +27,8 @@ import {
  * - Edit: only fields that differ are sent (the form's diff); the currency
  *   never changes after creation and the prefix cannot be cleared, as in the
  *   app. `null` or "" clears a billing field.
+ * - `color`: a client colour by its name on screen (orange, brown) or as
+ *   stored (amber, coral); a new client gets the one used least.
  * - `archived: true | false` archives / restores (the app's buttons; no
  *   cascade, as in the app).
  * - The logo is a file: not part of this tool.
@@ -64,6 +66,7 @@ export type SaveClientItem = {
   prefix?: string;
   /** Show the prefix instead of the name in task lists. */
   usePrefix?: boolean;
+  color?: string;
   archived?: boolean;
 } & Partial<Record<ClientTextField, string | null>>;
 
@@ -75,11 +78,24 @@ function isCurrency(value: string): value is Currency {
   return (CURRENCIES as readonly string[]).includes(value);
 }
 
+/** The two colours whose name on screen (lib/hues.ts) is not the stored one. */
+const COLOR_SHOWN_AS: Partial<Record<ClientColorName, string>> = { amber: "orange", coral: "brown" };
+
+function clientColor(value: string | undefined): ClientColorName | undefined {
+  if (value === undefined) return undefined;
+  const wanted = value.trim().toLowerCase();
+  const color = CLIENT_COLOR_NAMES.find((name) => name === wanted || COLOR_SHOWN_AS[name] === wanted);
+  if (color) return color;
+  const names = CLIENT_COLOR_NAMES.map((name) => COLOR_SHOWN_AS[name] ?? name).join(", ");
+  throw new ConvexError(`Unknown color "${value}". Use one of ${names}.`);
+}
+
 function row(client: Doc<"clients">, action: Row["action"]): Row {
   return {
     clientId: client._id,
     name: client.name,
     prefix: referenceClientPrefix(client),
+    ...(client.color ? { color: client.color } : {}),
     archived: client.archivedAt !== undefined,
     action,
   };
@@ -108,6 +124,7 @@ async function createItem(ctx: MutationCtx, auth: McpAuthContext, item: SaveClie
     currency,
     prefix: item.prefix,
     usePrefix: item.usePrefix,
+    color: clientColor(item.color),
     ...Object.fromEntries(CLIENT_TEXT_FIELDS.map((f) => [f, stored(item[f])])),
   });
   return row((await ctx.db.get(clientId))!, "created");
@@ -145,6 +162,8 @@ async function editItem(
     }
   }
   if (item.usePrefix !== undefined && item.usePrefix !== (client.usePrefix ?? false)) update.usePrefix = item.usePrefix;
+  const color = clientColor(item.color);
+  if (color !== undefined && color !== client.color) update.color = color;
   for (const field of CLIENT_TEXT_FIELDS) {
     const value = item[field];
     if (value === undefined) continue;

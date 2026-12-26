@@ -337,6 +337,15 @@ describe("listToday", () => {
     expect(list.perUser[f.aliceTask]?.inMyToday).toBe(true);
   });
 
+  it("a plan that started months ago and still runs is on today", async () => {
+    const t = createT();
+    const f = await setup(t);
+    await insertSegment(t, f.aliceTask, f.alice, addDaysToDateString(TODAY, -300), addDaysToDateString(TODAY, 20));
+    const list = await as(t, "alice").query(api.tasks.today.listToday, { today: TODAY });
+    expect(list.today.map((e) => e.taskId)).toEqual([f.aliceTask]);
+    expect(list.perUser[f.aliceTask]?.inMyToday).toBe(true);
+  });
+
   it("closed tasks and plans older than 14 days do not move along", async () => {
     const t = createT();
     const f = await setup(t);

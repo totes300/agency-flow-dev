@@ -24,7 +24,7 @@ export type FetchInclude = (typeof FETCH_INCLUDES)[number];
  * Activity types the changes feed reports and filters on (`fetch("changes")`
  * `types[]`, docs/prd-mcp.md D22): every activity type the app writes
  * (convex/tasks/model.ts activityLogValidator) except the legacy
- * `description_changed`. A test keeps the two lists equal.
+ * `description_changed`, and every type of `planLog`. A test keeps the lists equal.
  */
 export const CHANGE_TYPES = [
   "task_created",
@@ -56,6 +56,12 @@ export const CHANGE_TYPES = [
   "time_entry_logged",
   "time_entry_edited",
   "time_entry_deleted",
+  "plan_added",
+  "plan_changed",
+  "plan_removed",
+  "time_off_added",
+  "time_off_changed",
+  "time_off_removed",
 ] as const;
 export type ChangeType = (typeof CHANGE_TYPES)[number];
 
@@ -64,6 +70,19 @@ export const CHANGES_LIMIT_DEFAULT = 50;
 export const CHANGES_LIMIT_MAX = 100;
 /** Comment text shown per `comment_added` change (D29); longer text ends with "…" and the comment ref. */
 export const CHANGE_COMMENT_TEXT_MAX = 500;
+
+/** `fetch("plan")` (docs/prd-planner-v3.md §6): the longest range, which tasks it lists and in what order. */
+export const PLAN_RANGE_DAYS_MAX = 62;
+export const PLAN_TASKS = ["to_plan", "open"] as const;
+export type PlanTasks = (typeof PLAN_TASKS)[number];
+export const PLAN_ORDERS = ["newest", "oldest", "client"] as const;
+export type PlanOrder = (typeof PLAN_ORDERS)[number];
+/** Bars and tasks one plan lists at most; the hours always cover every bar. */
+export const PLAN_BARS_MAX = 200;
+export const PLAN_TASK_ROWS_MAX = 100;
+/** Hours in a write result: at most this many people, and days each. */
+export const PLAN_HOURS_PEOPLE_MAX = 20;
+export const PLAN_HOURS_DAYS_MAX = 20;
 
 /** Inbox items per `fetch("inbox")` page (default / max). */
 export const INBOX_LIMIT_DEFAULT = 25;

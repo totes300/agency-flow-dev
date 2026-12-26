@@ -5,11 +5,12 @@ import { createRefResolver, type RefCandidate } from "../lib/mcpRefs";
 import { buildRecord, orgClock } from "../lib/mcpRecords";
 import { agentPages } from "../lib/mcpDocs";
 import { listChanges } from "../lib/mcpChanges";
+import { readPlan } from "../lib/mcpPlan";
 import { listInbox } from "../lib/mcpInbox";
 import { timerState } from "../lib/mcpTimer";
 import { todayData } from "../lib/mcpToday";
 import { isValidClientPrefix } from "../lib/clientPrefix";
-import { FETCH_INCLUDES, MAX_REFS, type FetchInclude } from "../../lib/mcp/limits";
+import { FETCH_INCLUDES, MAX_REFS, PLAN_ORDERS, PLAN_TASKS, type FetchInclude } from "../../lib/mcp/limits";
 import { runsToTell, type RunItem } from "../agents/runs";
 import type { Id } from "../_generated/dataModel";
 import { mcpActor } from "../lib/mcpWrites";
@@ -204,6 +205,29 @@ export const changes = query({
   handler: async (ctx, args) => {
     const auth = await getMcpAuthContext(ctx);
     return await listChanges(ctx, auth, args);
+  },
+});
+
+/**
+ * `fetch("plan")` (docs/prd-planner-v3.md §6): people's days, bars, time off
+ * and the tasks to plan in a date range (convex/lib/mcpPlan.ts). `now` is the
+ * caller's clock.
+ */
+export const plan = query({
+  args: {
+    from: v.optional(v.string()),
+    to: v.optional(v.string()),
+    members: v.optional(v.array(v.string())),
+    clients: v.optional(v.array(v.string())),
+    categories: v.optional(v.array(v.string())),
+    search: v.optional(v.string()),
+    order: v.union(...PLAN_ORDERS.map((o) => v.literal(o))),
+    tasks: v.union(...PLAN_TASKS.map((t) => v.literal(t))),
+    now: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const auth = await getMcpAuthContext(ctx);
+    return await readPlan(ctx, auth, args);
   },
 });
 

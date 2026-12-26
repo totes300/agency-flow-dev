@@ -77,7 +77,8 @@ export const pieceHours = internalMutation({
             return { piece, days: workingDays(piece, timeOff).length };
           }),
       );
-      const rest = Math.max(0, task.estimateMinutes - plannedMinutes(pieces));
+      const rest = task.estimateMinutes - plannedMinutes(pieces);
+      if (rest <= 0) continue; // all planned already: a piece without hours is meant that way
       const allDays = empty.reduce((total, { days }) => total + days, 0);
       for (const { piece, days } of empty) {
         const share = Math.max(MIN_PIECE_MINUTES, Math.round((rest * days) / allDays / 15) * 15);

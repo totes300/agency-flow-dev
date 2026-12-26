@@ -29,7 +29,7 @@ const timeToggleVariants = cva(
 
 type Size = NonNullable<VariantProps<typeof timeToggleVariants>["size"]>
 
-const HOURS_CLASS: Record<Size, string> = { row: "flex w-9 justify-end", header: "flex min-w-7 justify-end" }
+const HOURS_CLASS: Record<Size, string> = { row: "flex w-11 justify-end", header: "flex min-w-7 justify-end" }
 const SECONDS_CLASS: Record<Size, string> = { row: "w-7 max-md:w-6", header: "w-5" }
 
 /**

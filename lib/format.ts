@@ -141,6 +141,11 @@ export function formatMinutes(minutes: number): string {
   return negative ? `-${formatted}` : formatted
 }
 
+/** Minutes as a clock without a leading zero: 95 → "1:35", 5 → "0:05". For the time that is itself the timer button. */
+export function formatMinutesPlain(minutes: number): string {
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`
+}
+
 /**
  * Format an invoice number with prefix and zero-padded number.
  * Used to compose both the displayed invoice number ("INV-003") and the

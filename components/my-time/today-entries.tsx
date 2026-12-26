@@ -1,12 +1,10 @@
 "use client"
 
-import { useTimer } from "@/lib/hooks/use-timer"
 import { useUser } from "@clerk/nextjs"
 import { formatHoursShort } from "@/lib/format"
-import { CircleDotIcon, ClockIcon } from "lucide-react"
+import { ClockIcon } from "lucide-react"
 import { EmptyState } from "@/components/empty-state"
 import { UserAvatar } from "@/components/user-avatar"
-import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert"
 
 type TodayEntry = {
   _id: string
@@ -14,22 +12,6 @@ type TodayEntry = {
   durationMinutes: number
   note?: string
   isBillable: boolean
-}
-
-export function ActiveTimerBanner() {
-  const { timerState, formattedTime } = useTimer()
-  if (!timerState) return null
-
-  return (
-    <Alert variant="destructive" role="status">
-      <CircleDotIcon aria-hidden />
-      <AlertDescription>
-        <span className="mr-2 font-medium text-destructive">Recording</span>
-        {timerState.taskName}
-      </AlertDescription>
-      <AlertAction className="tabular-nums">{formattedTime}</AlertAction>
-    </Alert>
-  )
 }
 
 export function TodayEntries({ entries }: { entries: TodayEntry[] }) {

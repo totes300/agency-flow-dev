@@ -9,8 +9,7 @@ import { HeaderActionsSlot } from "@/components/header-actions"
 import { BreadcrumbTitleProvider } from "@/components/breadcrumb-title-provider"
 import { SearchProvider } from "@/components/search/search-provider"
 import { TimerProvider } from "@/components/timer-provider"
-import { FloatingTimerWidget } from "@/components/timer/floating-timer-widget"
-import { StaleTimerDialog } from "@/components/timer/stale-timer-dialog"
+import { HeaderTimer } from "@/components/timer/header-timer"
 import { Toaster } from "@/components/ui/sonner"
 
 export default function DashboardLayout({
@@ -22,7 +21,6 @@ export default function DashboardLayout({
     // InboxSidebarProvider renders SidebarProvider in controlled mode —
     // it owns the inbox ⇄ nav-rail choreography
     <InboxSidebarProvider>
-      {/* The timer state also feeds the sidebar's running-timer row (U4). */}
       <SearchProvider>
       <TimerProvider>
         {/* U1 shell (§11.6): the sidebar is the grey canvas; the page sits in
@@ -47,7 +45,10 @@ export default function DashboardLayout({
                 />
                 <DashboardBreadcrumb />
               </div>
-              <HeaderActionsSlot />
+              <div className="ml-auto flex shrink-0 items-center gap-2 pr-3">
+                <HeaderActionsSlot />
+                <HeaderTimer />
+              </div>
             </header>
             {/* The page scroller — the one place a page scrolls; sticky
                 elements stick to its top. A full-bleed page (data-full-bleed)
@@ -59,11 +60,7 @@ export default function DashboardLayout({
               className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain has-[[data-fill]]:overflow-hidden"
             >
               <div className="flex flex-1 flex-col gap-4 px-4 pb-6 pt-6 md:px-12 has-[[data-full-bleed]]:p-0 md:has-[[data-full-bleed]]:p-0 has-[[data-fill]]:min-h-0">
-                <OnboardingGate>
-                  {children}
-                  <FloatingTimerWidget />
-                  <StaleTimerDialog />
-                </OnboardingGate>
+                <OnboardingGate>{children}</OnboardingGate>
               </div>
             </div>
           </BreadcrumbTitleProvider>

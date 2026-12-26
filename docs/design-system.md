@@ -92,7 +92,9 @@ URLs. Sentence case everywhere ("New client",
 | Date | `DatePicker` in forms, `DatePanel` in a popover with presets, `DueDatePanel` for tasks |
 | Menu | `DropdownMenu`; `Command` when searchable; `Option` for a popover list that can be neither |
 | State or category label | `Tag`: `tone` for meaning, `hue` for a picked colour. In list rows plain muted text comes first |
-| Coloured dot | `Dot` |
+| Coloured dot | `Dot`; `breathing` while something runs |
+| Time on a task | `InlineTimeCell`: timer button and total. `HeaderTimer` is the running timer itself |
+| Log time | `TimeLogForm`: one line, the time first, then the note |
 | Number on a nav item or tab | `CountBadge` |
 | Person | `UserAvatar` (`xs` 20, `sm` 24, default 32), `AvatarGroup` |
 | Callout | `Alert` |
@@ -111,6 +113,11 @@ properties for `FacetFilterButton` / `FacetFilterChips` (`lib/facet-filter.ts`).
 **Icons.** `components/icons/nav-icons` for navigation and toolbars, lucide
 elsewhere. Components size their icons, so don't add `size-*` inside a `Button`,
 menu item or `Tag`. An icon-only button needs an `aria-label`.
+
+**The running timer.** A breathing blue dot, never red: red means something is
+wrong. Seconds tick in one place, the header timer; a task shows its total by
+the minute. A stopped timer is already saved, so what follows is optional and
+closes by itself.
 
 **Dates, money, time.** Through `lib/format.ts`, never `toLocaleString` at the
 call site: `Jun 5, 2026`, `Sunday, October 18`, `4:05 pm`,

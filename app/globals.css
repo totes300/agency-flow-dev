@@ -52,6 +52,8 @@
   --text-2xs--line-height: 1rem;
   --text-ui: 0.8125rem;
   --text-ui--line-height: 1.25rem;
+  /* Something is running: the timer's dot. */
+  --animate-breathe: breathe 2.4s ease-in-out infinite;
   --radius-xs: calc(var(--radius) * 0.4);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
@@ -158,8 +160,8 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
-@keyframes timer-spin {
-  to { transform: rotate(360deg); }
+@keyframes breathe {
+  50% { opacity: 0.35; }
 }
 
 /* A soft fill with readable text of the same hue, both derived from --tint.

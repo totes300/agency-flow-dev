@@ -76,6 +76,12 @@ export function getHMSInTimezone(
   return { hour: o.hour, minute: o.minute, second: o.second }
 }
 
+/** A moment as "HH:MM" on the 24-hour clock of the given timezone. */
+export function formatClock(timestampMs: number, timezone: string): string {
+  const { hour, minute } = getHMSInTimezone(timestampMs, timezone)
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`
+}
+
 /** Anchor `startedAt` onto `selectedDate` in the org timezone.
  *  Today → real `Date.now()`; past date → noon in org tz. Clamp to
  *  midnight-of-selectedDate so a large duration can't push `startedAt`

@@ -1152,6 +1152,8 @@ export default defineSchema({
   })
     .index("by_orgId_taskId", ["orgId", "taskId"])
     .index("by_orgId_startDate", ["orgId", "startDate"])
+    // Everybody's bars without the marks of Today (planReads.ts).
+    .index("by_orgId_mark_startDate", ["orgId", "mark", "startDate"])
     // One person's bars in a range (planReads.ts).
     .index("by_orgId_userId_startDate", ["orgId", "userId", "startDate"])
     // Today of one person, and of everybody.

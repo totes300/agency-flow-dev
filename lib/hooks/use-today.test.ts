@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { act, cleanup, renderHook } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useDailyNotes } from "@/lib/hooks/use-daily-notes"
@@ -37,8 +38,12 @@ describe("useToday", () => {
 })
 
 describe("useDailyNotes over midnight", () => {
-  const upsertNote = vi.fn(async () => undefined)
-  const setup = () => renderHook(() => useDailyNotes({ noteTargetUserId: "me" as never, upsertNote }))
+  const upsertNote = vi.fn(async (): Promise<unknown> => undefined)
+  const setup = () =>
+    renderHook(() => {
+      const [earlier, setEarlier] = useState<string | null>(null)
+      return useDailyNotes({ noteTargetUserId: "me" as never, earlier, setEarlier, upsertNote })
+    })
   const midnight = () => act(() => vi.advanceTimersByTimeAsync(10 * 60_000))
   beforeEach(() => upsertNote.mockClear())
 
@@ -62,5 +67,28 @@ describe("useDailyNotes over midnight", () => {
     await act(() => vi.advanceTimersByTimeAsync(500))
     expect(upsertNote).toHaveBeenLastCalledWith({ userId: "me", date: "2026-10-19", content: "new day" })
     expect(upsertNote).toHaveBeenCalledTimes(2)
+  })
+
+  it("text whose save failed stays with its day, and is sent again when that day is opened", async () => {
+    const { result } = setup()
+    upsertNote.mockRejectedValueOnce(new Error("too long"))
+    act(() => result.current.handleNoteChange("kept"))
+    await act(() => vi.advanceTimersByTimeAsync(500))
+    expect(result.current).toMatchObject({ saveStatus: "error", unsaved: "kept" })
+
+    act(() => result.current.setNoteDate("2026-10-17"))
+    expect(result.current).toMatchObject({ saveStatus: "idle", unsaved: null })
+    await act(async () => result.current.setNoteDate("2026-10-18"))
+    expect(upsertNote).toHaveBeenLastCalledWith({ userId: "me", date: "2026-10-18", content: "kept" })
+    expect(result.current).toMatchObject({ saveStatus: "saved", unsaved: null })
+  })
+
+  it("closing the tab sends what was just typed, once", async () => {
+    const { result, unmount } = setup()
+    act(() => result.current.handleNoteChange("last words"))
+    act(() => void window.dispatchEvent(new Event("pagehide")))
+    unmount()
+    await act(() => vi.advanceTimersByTimeAsync(500))
+    expect(upsertNote).toHaveBeenCalledExactlyOnceWith({ userId: "me", date: "2026-10-18", content: "last words" })
   })
 })

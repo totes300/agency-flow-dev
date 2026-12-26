@@ -444,7 +444,9 @@ export function TaskView({
   const { clear: clearSelection } = selection
   /** The selection's Today: an admin picks whose; a member has only their own. */
   const handOutSelection = (anchor: HTMLElement | null) => {
-    const ids = [...selection.selectedIds]
+    // A closed task has no Today: one in the selection must not keep the rest from being "all on it".
+    const ids = [...selection.selectedIds].filter((id) => !rowById.get(id)?.isClosed)
+    if (ids.length === 0) return void toast.info("Closed tasks can’t be on Today")
     if (isAdmin) return anchor ? toggleMenu("today", ids, anchor) : undefined
     if (!myId) return
     void todayActions.setOn(ids, myId, !ids.every((id) => planned?.[id]?.includes(myId)))
@@ -457,6 +459,7 @@ export function TaskView({
   }
   const journalRef = useRef<TodayJournalHandle>(null)
   const [notesOpen, setNotesOpen] = useSidePanelPreference()
+  const [notesDay, setNotesDay] = useState<string | null>(null)
   // Daily Notes sit beside every My Tasks tab, as on the old My Tasks page
   // (owner, 2026-10-18). An admin reads a member's notes via `?user=`.
   const isMyTasks = surface === "myTasks"
@@ -480,6 +483,8 @@ export function TaskView({
     showNotes && !notesCovered ? (
       <TodayNotes
         placement={isToday ? "page" : "side"}
+        earlier={notesDay}
+        setEarlier={setNotesDay}
         myId={myId ?? null}
         viewingUserId={viewingUserId}
         viewingUserName={viewingUserId ? (index?.memberById.get(viewingUserId)?.name ?? null) : null}
@@ -1034,7 +1039,13 @@ export function TaskView({
         onOpenChange={(open) => { if (!open) setCreateDefaults(null) }}
         defaults={createDefaults ?? undefined}
         // On the list at once when it is mine; somebody else's is not for my day.
-        onCreated={isToday ? (id) => void todayActions.putOnMine(id) : undefined}
+        onCreated={
+          isToday
+            ? (id, assigneeIds) => {
+                if (myId && assigneeIds.includes(myId)) void todayActions.putOnMine(id)
+              }
+            : undefined
+        }
       />
       <ShortcutsDialog
         shortcuts={isToday ? TODAY_SHORTCUTS : TASK_LIST_SHORTCUTS}

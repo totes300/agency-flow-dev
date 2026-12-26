@@ -25,7 +25,9 @@ unfinished and go back next week.
 ## Data
 
 `planSegments` holds both kinds: a bar, or a mark (`mark: true`, no minutes). `offOn` is the day it
-was taken off; `taskClosed` mirrors the task, so a list is read without its tasks. The one question
+was taken off; a person has one mark per task, which goes off and on again. Taken off the task
+itself, a person's bars get their last day as `offOn`, so the days planned for later do not bring it
+back; assigned again, those days count again. `taskClosed` mirrors the task, so a list is read without its tasks. The one question
 "is it on Today" is `putsOnToday` in `convex/lib/todayPlan.ts`; lists, counts and the star all ask it.
 
 | Call (`convex/tasks/today.ts`) | For |
@@ -37,6 +39,9 @@ was taken off; `taskClosed` mirrors the task, so a list is read without its task
 | `putOnToday`, `undoPutOnToday` | one person, up to 50 tasks a call |
 | `takeOffToday`, `undoTakeOffToday` | the same |
 | `createOnToday`, `reorderToday`, `checkOff`, `uncheck` | one's own list |
+
+`addToToday`, `bulkAddToToday` and `removeFromToday` are the calls of the version before, for pages
+opened before the deploy. They can go in the release after.
 
 The app splits a bigger selection into calls of 50 and shows one message with one Undo.
 

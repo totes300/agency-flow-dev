@@ -130,10 +130,9 @@ async function patchPiece(
   if (samePlan && laneOrder === piece.laneOrder) return piece;
   await ctx.db.patch(piece._id, {
     ...after,
-    // Planned for later days or somebody else, it is on Today again when they come.
-    ...(after.userId !== before.userId || after.startDate > before.startDate ? { offOn: undefined } : {}),
-    // Its place on the list was the other person's.
-    ...(after.userId !== before.userId ? { todaySortKey: undefined } : {}),
+    // Its place on the list, and that it was taken off, were the other person's. On other days of
+    // the same person `offOn` stays: a day planned after it puts the task on again by itself.
+    ...(after.userId !== before.userId ? { offOn: undefined, todaySortKey: undefined } : {}),
     minutes: after.minutes ?? undefined,
     laneOrder,
     updatedAt: Date.now(),
@@ -247,7 +246,10 @@ export async function removePiece(
 const isOffLists = (task: Pick<Doc<"tasks">, "archivedAt" | "statusCategory">) =>
   task.archivedAt !== undefined || (task.statusCategory !== undefined && isClosedCategory(task.statusCategory));
 
-/** Puts the task on the person's Today by hand. The caller has checked that it is not on it already. */
+/**
+ * Puts the task on the person's Today by hand. The caller has checked that it is not on it already.
+ * A person has one mark per task: one that was taken off is put on again, as if new.
+ */
 export async function addMark(
   ctx: MutationCtx,
   auth: AuthContext,
@@ -258,31 +260,36 @@ export async function addMark(
   await assertHasRow(ctx, auth.orgId, userId);
   assertValidDateString(day, "day");
   const now = Date.now();
-  const id = await ctx.db.insert("planSegments", {
-    orgId: auth.orgId,
-    taskId,
-    userId,
+  const fields = {
     startDate: day,
     endDate: day,
-    mark: true,
+    offOn: undefined,
+    todaySortKey: undefined,
     taskClosed: isOffLists(task) || undefined,
     createdAt: now,
     updatedAt: now,
     createdBy: auth.userId,
-  });
+  };
+  const old = (
+    await ctx.db
+      .query("planSegments")
+      .withIndex("by_orgId_taskId", (q) => q.eq("orgId", auth.orgId).eq("taskId", taskId))
+      .collect()
+  ).find((piece) => piece.mark && piece.userId === userId);
+  if (old) await ctx.db.patch(old._id, fields);
+  const id = old?._id ?? (await ctx.db.insert("planSegments", { orgId: auth.orgId, taskId, userId, mark: true, ...fields }));
   await logPlanChange(ctx, auth, { type: "today_added", segmentId: id, taskId, userId });
   return (await ctx.db.get(id))!;
 }
 
-/** The undo of `addMark`. False when it is gone already. */
+/** The undo of `addMark`: off again. False when it is off or gone already. */
 export async function removeMark(ctx: MutationCtx, auth: AuthContext, id: Id<"planSegments">): Promise<boolean> {
   const piece = await ctx.db.get(id);
   if (!piece || piece.orgId !== auth.orgId || !piece.mark) return false;
   assertCanManagePlanFor(auth, piece.userId);
-  await ctx.db.delete(id);
-  if (piece.offOn === undefined) {
-    await logPlanChange(ctx, auth, { type: "today_removed", segmentId: id, taskId: piece.taskId, userId: piece.userId });
-  }
+  if (piece.offOn !== undefined) return false;
+  await ctx.db.patch(id, { offOn: piece.startDate, updatedAt: Date.now() });
+  await logPlanChange(ctx, auth, { type: "today_removed", segmentId: id, taskId: piece.taskId, userId: piece.userId });
   return true;
 }
 
@@ -291,8 +298,7 @@ export type TakenOff = { id: Id<"planSegments">; day: string; before: string | n
 
 /**
  * Takes the pieces that put a task on one person's list of `day` off it.
- * Whether the caller may do that is checked by who calls this: also taking a
- * person off a task takes the task off their Today.
+ * Whether the caller may do that is checked by who calls this.
  */
 export async function takeOff(
   ctx: MutationCtx,
@@ -307,6 +313,30 @@ export async function takeOff(
     await logPlanChange(ctx, auth, { type: "today_removed", segmentId, taskId, userId });
   }
   return on.map((piece) => ({ id: piece._id, day, before: piece.offOn ?? null }));
+}
+
+/**
+ * After a person was taken off a task: it is off their Today, and the days
+ * planned for later do not bring it back. The days stay in the Planner. Only
+ * this writes an `offOn` that is still to come, so `rejoinToday` knows it.
+ */
+export async function leaveToday(
+  ctx: MutationCtx,
+  auth: AuthContext,
+  pieces: readonly Doc<"planSegments">[],
+  day: string,
+): Promise<void> {
+  await takeOff(ctx, auth, pieces, day);
+  for (const { _id, mark, endDate } of pieces) {
+    if (!mark && endDate > day) await ctx.db.patch(_id, { offOn: endDate, updatedAt: Date.now() });
+  }
+}
+
+/** Back on the task: the days still planned count again. */
+export async function rejoinToday(ctx: MutationCtx, pieces: readonly Doc<"planSegments">[], day: string): Promise<void> {
+  for (const { _id, offOn } of pieces) {
+    if (offOn !== undefined && offOn > day) await ctx.db.patch(_id, { offOn: undefined, updatedAt: Date.now() });
+  }
 }
 
 /** The undo of `takeOff`. False when the piece is gone, somebody else's now, or was taken off again since. */

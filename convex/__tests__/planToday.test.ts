@@ -91,6 +91,33 @@ describe("taking off a planned task", () => {
     expect((await storedLog(t)).map((row) => row.type)).toEqual(["plan_added", "today_removed", "plan_changed"]);
   });
 
+  it("changing its days does not put it back on the day it was taken off", async () => {
+    const t = createT();
+    const w = await planWorld(t);
+    const { added: [id] } = await save(t, "admin", { op: "add", taskId: w.open, userId: w.alice, ...range(3, 4), minutes: 600 });
+    await takeOff(t, "alice", w.open, w.alice);
+    await save(t, "admin", { op: "change", id, ...range(9, 10) });
+    await save(t, "admin", { op: "change", id, ...range(3, 4) });
+    await save(t, "admin", { op: "change", id, ...range(4) });
+    expect(await today(t, "alice")).toEqual([]);
+  });
+
+  it("somebody taken off the task does not get it back on a later planned day, until they are on it again", async () => {
+    const t = createT();
+    const w = await planWorld(t);
+    await save(t, "admin", { op: "add", taskId: w.open, userId: w.alice, ...range(3, 6), minutes: 600 });
+    await save(t, "admin", { op: "add", taskId: w.open, userId: w.alice, ...range(9, 10), minutes: 60 });
+    const stays = await storedPieces(t);
+    const onTheirs = async (date: string) => (await as(t, "admin").query(api.planner.onToday, { today: date })).map((row) => row.userId);
+    const assign = (assigneeIds: Id<"users">[]) => as(t, "admin").mutation(api.tasks.update, { id: w.open, assigneeIds });
+    expect(await onTheirs(TODAY)).toEqual([w.alice]);
+    await assign([]);
+    for (const date of [TODAY, nov(5), nov(9), nov(20)]) expect(await onTheirs(date)).toEqual([]);
+    expect(await storedPieces(t)).toEqual(stays);
+    await assign([w.alice]);
+    for (const date of [TODAY, nov(9)]) expect(await onTheirs(date)).toEqual([w.alice]);
+  });
+
   it("the plan's own functions do not touch a mark", async () => {
     const t = createT();
     const w = await planWorld(t);

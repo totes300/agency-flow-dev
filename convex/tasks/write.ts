@@ -16,7 +16,7 @@ import {
   validateWorkCategory,
 } from "../lib/task_helpers";
 import { getOrgSettings } from "../lib/orgHelpers";
-import { noteTaskClosed, takeOff } from "../lib/planCore";
+import { leaveToday, noteTaskClosed, rejoinToday } from "../lib/planCore";
 import { getDateInTimezone, ORG_TIMEZONE_FALLBACK } from "../lib/timer";
 import { autoSaveTimersForTasks } from "../lib/timerEntry";
 import {
@@ -1328,7 +1328,9 @@ export async function updateTask(
   // ── Plan ──
   if (statusChange) await noteTaskClosed(ctx, task._id);
   const removedAssignees = nextAssignees ? task.assigneeIds.filter((id) => !nextAssignees!.includes(id)) : [];
-  if (removedAssignees.length > 0) await offTodayOf(ctx, auth, task._id, removedAssignees);
+  if (removedAssignees.length + addedAssignees.length > 0) {
+    await todayOfAssignees(ctx, auth, task._id, { removed: removedAssignees, added: addedAssignees });
+  }
 
   const timer = closedNow ? await stopTimerOfClosedTask(ctx, auth, task._id) : null;
 
@@ -1363,16 +1365,24 @@ export async function updateTask(
   return { changed: [...changed], assigneesChanged: nextAssignees !== undefined, openSubtasks, activatedSubtasks, timer, wakes };
 }
 
-/** Whoever is taken off a task has it off their Today too. Days planned for later stay in the Planner. */
-async function offTodayOf(ctx: MutationCtx, auth: AuthContext, taskId: Id<"tasks">, userIds: readonly Id<"users">[]): Promise<void> {
-  const pieces = await ctx.db
-    .query("planSegments")
-    .withIndex("by_orgId_taskId", (q) => q.eq("orgId", auth.orgId).eq("taskId", taskId))
-    .collect();
+/** Whoever is taken off a task has it off their Today too, for good; put back on it, the days still planned count again. */
+async function todayOfAssignees(
+  ctx: MutationCtx,
+  auth: AuthContext,
+  taskId: Id<"tasks">,
+  { removed, added }: { removed: readonly Id<"users">[]; added: readonly Id<"users">[] },
+): Promise<void> {
+  const pieces = (
+    await ctx.db
+      .query("planSegments")
+      .withIndex("by_orgId_taskId", (q) => q.eq("orgId", auth.orgId).eq("taskId", taskId))
+      .collect()
+  ).filter((piece) => removed.includes(piece.userId) || (added.includes(piece.userId) && piece.offOn !== undefined));
   if (pieces.length === 0) return;
   const settings = await getOrgSettings(ctx, auth.orgId);
   const today = getDateInTimezone(Date.now(), settings?.timezone ?? ORG_TIMEZONE_FALLBACK);
-  for (const userId of userIds) await takeOff(ctx, auth, pieces.filter((piece) => piece.userId === userId), today);
+  for (const userId of removed) await leaveToday(ctx, auth, pieces.filter((piece) => piece.userId === userId), today);
+  await rejoinToday(ctx, pieces.filter((piece) => added.includes(piece.userId)), today);
 }
 
 // ─── Archive / restore (T8) ──────────────────────────────────────────────────

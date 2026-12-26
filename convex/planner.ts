@@ -6,7 +6,7 @@ import type { ClientColorName } from "./lib/constants";
 import { assertValidDateString } from "./lib/dateValidation";
 import { removePiece } from "./lib/planCore";
 import { plannedMinutes, workingDays } from "./lib/planHours";
-import { loadPieces, loadPlanPeople, loadTaskPieces, loadTimeOff, PLAN_READ_CAP, withoutMarks, type PlanPerson } from "./lib/planReads";
+import { loadPieces, loadPlanPeople, loadTaskPieces, loadTimeOff, PLAN_READ_CAP, type PlanPerson } from "./lib/planReads";
 import { changePlan, planTask, unassignAgain, type Planned } from "./tasks/planning";
 import { loadTeamToday } from "./tasks/read";
 import { createTask } from "./tasks/write";
@@ -287,7 +287,7 @@ export const planStats = query({
     const { orgId } = await getAuthContext(ctx);
     const segments = await ctx.db
       .query("planSegments")
-      .withIndex("by_orgId_startDate", (q) => q.eq("orgId", orgId))
+      .withIndex("by_orgId_mark_startDate", (q) => q.eq("orgId", orgId).eq("mark", undefined))
       .take(PLAN_READ_CAP + 1);
     if (segments.length > PLAN_READ_CAP) {
       throw new ConvexError(
@@ -295,7 +295,7 @@ export const planStats = query({
       );
     }
     const byTask = new Map<Id<"tasks">, TaskPlanStats>();
-    for (const s of withoutMarks(segments)) {
+    for (const s of segments) {
       const stats = byTask.get(s.taskId) ?? {
         taskId: s.taskId,
         plannedDays: 0,

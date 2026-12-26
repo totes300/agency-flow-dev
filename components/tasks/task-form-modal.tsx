@@ -67,7 +67,7 @@ export function TaskFormModal({
   onOpenChange: (open: boolean) => void
   /** Prefill applied each time the modal opens (e.g. "+" on a group header). */
   defaults?: TaskFormDefaults
-  onCreated?: (taskId: Id<"tasks">) => void
+  onCreated?: (taskId: Id<"tasks">, assigneeIds: readonly Id<"users">[]) => void
 }) {
   const titleRef = useRef<HTMLInputElement>(null)
   const [title, setTitle] = useState("")
@@ -153,7 +153,7 @@ export function TaskFormModal({
         assigneeIds: assigneeIds.length > 0 ? assigneeIds : undefined,
         workCategoryId,
       })
-      onCreated?.(taskId)
+      onCreated?.(taskId, assigneeIds)
       resetForm()
       if (keepOpen) {
         toast.success("Task created — add another")

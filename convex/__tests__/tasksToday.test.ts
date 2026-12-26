@@ -247,6 +247,18 @@ describe("putOnToday", () => {
     expect(await notified()).toBe(before + 1);
   });
 
+  it("a person has one mark per task, however often it goes on and off, and it comes back as new", async () => {
+    const t = createT();
+    const f = await setup(t);
+    await put(t, "alice", f.alice, f.shared, f.aliceTask);
+    await takeOff(t, "alice", f.alice, f.shared);
+    const again = await put(t, "admin", f.alice, f.shared);
+    expect(await idsOf(t, "alice")).toEqual([f.aliceTask, f.shared]);
+    expect(await t.run(async (ctx) => (await ctx.db.query("planSegments").collect()).length)).toBe(2);
+    await as(t, "admin").mutation(api.tasks.today.undoPutOnToday, { userId: f.alice, marks: again.marks, assigned: [] });
+    expect(await idsOf(t, "alice")).toEqual([f.aliceTask]);
+  });
+
   it("the undo is the person's own or an admin's, and takes nobody else's mark", async () => {
     const t = createT();
     const f = await setup(t);
@@ -654,5 +666,27 @@ describe("tabCounts", () => {
     await setup(t);
     const r = await as(t, "other").query(api.tasks.today.tabCounts, { today: TODAY });
     expect(counts(r)).toEqual({ today: 0, assigned: 0, created: 1 });
+  });
+});
+
+describe("the star of the version before", () => {
+  it("still puts on and takes off, for the people it meant then", async () => {
+    const t = createT();
+    const f = await setup(t);
+    const { addToToday, bulkAddToToday, removeFromToday } = api.tasks.today;
+    expect(await as(t, "admin").mutation(addToToday, { taskId: f.shared, today: TODAY })).toEqual({ added: [f.alice, f.bob], alreadyPlanned: [] });
+    expect(await as(t, "alice").mutation(addToToday, { taskId: f.shared, today: TODAY })).toEqual({ added: [], alreadyPlanned: [f.alice] });
+    expect(await as(t, "alice").mutation(removeFromToday, { taskId: f.shared, today: TODAY })).toEqual({ removed: 1, kind: "deleted" });
+    expect([await idsOf(t, "alice"), await idsOf(t, "bob")]).toEqual([[], [f.shared]]);
+    await expect(as(t, "admin").mutation(addToToday, { taskId: f.orphan, today: TODAY })).rejects.toThrow("Assign somebody first");
+    await expect(as(t, "alice").mutation(addToToday, { taskId: f.bobTask, today: TODAY })).rejects.toThrow("Task not found");
+    expect(await as(t, "admin").mutation(bulkAddToToday, { taskIds: [f.shared, f.bobTask, f.orphan, f.foreign], today: TODAY })).toEqual({
+      added: 2,
+      alreadyPlanned: 0,
+      skippedNoAssignee: 1,
+      skipped: 1,
+    });
+    expect(await as(t, "admin").mutation(removeFromToday, { taskId: f.shared, today: TODAY })).toEqual({ removed: 2, kind: "deleted" });
+    expect(await as(t, "admin").mutation(removeFromToday, { taskId: f.shared, today: TODAY })).toEqual({ removed: 0, kind: null });
   });
 });

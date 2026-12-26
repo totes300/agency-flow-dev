@@ -10,7 +10,7 @@ import { hasTimeOff } from "../lib/planHours";
 import { loadPlanPeople, loadTimeOff } from "../lib/planReads";
 import { sumOwnMinutes } from "../timeEntries";
 import type { TaskNews } from "../../lib/task-news";
-import { filterReadableTasks } from "./access";
+import { filterReadableTasks, loadTaskForReadOrNull, loadTaskForWrite } from "./access";
 import { isClosedCategory } from "./model";
 import { loadNews } from "./news";
 import {
@@ -293,6 +293,9 @@ export const tabCounts = query({
   },
 });
 
+/** Tasks in `plannedToday`, newest first: Convex sends at most 1024 fields in an object. */
+const PLANNED_TODAY_TASK_CAP = 1000;
+
 /**
  * Who has each open task on their Today: the star on lists. Admins get
  * everybody's, a member their own.
@@ -306,7 +309,9 @@ export const plannedToday = query({
       ? await loadTeamToday(ctx, auth.orgId, today)
       : (await loadTodayPieces(ctx, auth.orgId, auth.userId, today)).pieces;
     const out: Record<Id<"tasks">, Id<"users">[]> = {};
+    let tasks = 0;
     for (const piece of pieces) {
+      if (!out[piece.taskId] && ++tasks > PLANNED_TODAY_TASK_CAP) continue;
       const users = (out[piece.taskId] ??= []);
       if (!users.includes(piece.userId)) users.push(piece.userId);
     }
@@ -460,6 +465,76 @@ export const undoTakeOffToday = mutation({
     const auth = await getAuthContext(ctx);
     if (args.taken.length > UNDO_TAKEN_MAX) throw new ConvexError("Too many tasks to undo at once");
     return { restored: await undoTakeOffForAuth(ctx, auth, args.userId, args.taken) };
+  },
+});
+
+// ─── The star of the version before (pages opened before the deploy) ────────
+//
+// Thin callers with the old answers, so such a page, or a rolled back app,
+// keeps working. Can go in the release after.
+
+/** Whose Today the old star meant: a member's own, for an admin every assignee's. */
+async function oldTargets(ctx: Ctx, auth: AuthContext, task: Doc<"tasks">): Promise<Id<"users">[]> {
+  const people: Id<"users">[] = [];
+  for (const id of task.assigneeIds) if (!(await ctx.db.get(id))?.isAgent) people.push(id);
+  return auth.isAdmin || people.length === 0 ? people : [auth.userId];
+}
+
+async function oldPutOn(ctx: MutationCtx, auth: AuthContext, task: Doc<"tasks">, day: string) {
+  const result: { added: Id<"users">[]; alreadyPlanned: Id<"users">[] } = { added: [], alreadyPlanned: [] };
+  for (const userId of await oldTargets(ctx, auth, task)) {
+    const put = await putOnTodayForAuth(ctx, auth, task._id, day, userId);
+    if (!put.ok) throw new ConvexError(put.reason);
+    (put.mark ? result.added : result.alreadyPlanned).push(userId);
+  }
+  return result;
+}
+
+/** @deprecated `putOnToday` */
+export const addToToday = mutation({
+  args: { taskId: v.id("tasks"), today: todayArg },
+  handler: async (ctx, args) => {
+    const auth = await getAuthContext(ctx);
+    const { task } = await loadTaskForWrite(ctx, args.taskId, auth);
+    const result = await oldPutOn(ctx, auth, task, await resolvePlanDay(ctx, auth.orgId, args.today));
+    if (result.added.length + result.alreadyPlanned.length === 0) throw new ConvexError("Assign somebody first");
+    return result;
+  },
+});
+
+/** @deprecated `putOnToday` */
+export const bulkAddToToday = mutation({
+  args: { taskIds: v.array(v.id("tasks")), today: todayArg },
+  handler: async (ctx, args) => {
+    const auth = await getAuthContext(ctx);
+    assertBulk(args.taskIds);
+    const day = await resolvePlanDay(ctx, auth.orgId, args.today);
+    const counts = { added: 0, alreadyPlanned: 0, skippedNoAssignee: 0, skipped: 0 };
+    for (const taskId of new Set(args.taskIds)) {
+      const task = (await loadTaskForReadOrNull(ctx, taskId, auth))?.task;
+      if (!task || offTodayReason(task)) {
+        counts.skipped++;
+        continue;
+      }
+      const { added, alreadyPlanned } = await oldPutOn(ctx, auth, task, day);
+      counts[added.length > 0 ? "added" : alreadyPlanned.length > 0 ? "alreadyPlanned" : "skippedNoAssignee"]++;
+    }
+    return counts;
+  },
+});
+
+/** @deprecated `takeOffToday` */
+export const removeFromToday = mutation({
+  args: { taskId: v.id("tasks"), mine: v.optional(v.boolean()), today: todayArg },
+  handler: async (ctx, args) => {
+    const auth = await getAuthContext(ctx);
+    const { task } = await loadTaskForWrite(ctx, args.taskId, auth);
+    const day = await resolvePlanDay(ctx, auth.orgId, args.today);
+    let removed = 0;
+    for (const userId of new Set([auth.userId, ...(args.mine ? [] : await oldTargets(ctx, auth, task))])) {
+      if ((await takeOffTodayForAuth(ctx, auth, task._id, day, userId)).taken.length > 0) removed++;
+    }
+    return { removed, kind: removed > 0 ? ("deleted" as const) : null };
   },
 });
 

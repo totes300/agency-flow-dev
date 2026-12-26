@@ -1,6 +1,7 @@
 import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
+import { assertCanManagePlanFor } from "./auth";
 import { personIdOf, type McpAuthContext } from "./mcpAuth";
 import { referenceClientPrefix } from "./helpers";
 import { createRefResolver } from "./mcpRefs";
@@ -53,6 +54,8 @@ export async function todayData(
   /** Somebody else's, which only an admin's write asks for. */
   member?: { id: Id<"users">; name: string },
 ) {
+  // Also when a save is replayed: they may not be an admin any more.
+  if (member) assertCanManagePlanFor(auth, member.id);
   const clock = await orgClock(ctx, auth.orgId, now);
   const list = await listTodayForAuth(ctx, auth, { today: clock.today, timezone: clock.timezone, person: member?.id });
   // Their timer, note and news are their own.

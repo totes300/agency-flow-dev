@@ -34,11 +34,15 @@ export function withoutMarks<T extends { mark?: true }>(pieces: readonly T[]): T
 export async function loadPieces(ctx: Ctx, orgId: string, span: DaySpan): Promise<Doc<"planSegments">[]> {
   const rows = await ctx.db
     .query("planSegments")
-    .withIndex("by_orgId_startDate", (q) =>
-      q.eq("orgId", orgId).gte("startDate", earliestStart(span.startDate)).lte("startDate", span.endDate),
+    .withIndex("by_orgId_mark_startDate", (q) =>
+      q
+        .eq("orgId", orgId)
+        .eq("mark", undefined)
+        .gte("startDate", earliestStart(span.startDate))
+        .lte("startDate", span.endDate),
     )
     .take(PLAN_READ_CAP + 1);
-  return withoutMarks(underCap(rows, "planned pieces")).filter((piece) => piece.endDate >= span.startDate);
+  return underCap(rows, "planned pieces").filter((piece) => piece.endDate >= span.startDate);
 }
 
 /** All pieces of one task, whenever and whoever they are for. */

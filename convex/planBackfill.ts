@@ -17,8 +17,10 @@ import { addDaysToDateString } from "./lib/todayPlan";
  *   npx convex run planBackfill:run '{"orgId":"org_..."}'   one workspace
  *   npx convex run planBackfill:run '{}'                    every workspace
  *
- * It works through the tables in batches that schedule each other, and skips
- * what already has a colour or hours or was taken off Today, so running it twice is safe. Nobody
+ * Run it once, right after the deploy. It works through the tables in batches
+ * that schedule each other, and skips what already has a colour or hours or
+ * was taken off Today, so a run that broke off can be run again the same day.
+ * Not weeks later: it would take off what is rightly still on Today. Nobody
  * changed the plan here, so it writes the hours straight to the pieces and
  * leaves no trace in the changes feed.
  */

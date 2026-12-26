@@ -4,10 +4,11 @@ import { useMemo } from "react"
 import { useConvexAuth, useMutation, useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import type { OptimisticLocalStore } from "convex/browser"
 import { DailyNotesPanel } from "@/components/my-tasks/daily-notes-panel"
 import { NOTES_PAGE_CLASS } from "@/components/my-tasks/today-page"
 import { useDailyNotes } from "@/lib/hooks/use-daily-notes"
-import { mondayOfYmd } from "@/lib/planner"
+import { addDaysYmd, mondayOfYmd } from "@/lib/planner"
 import { isTiptapEmpty } from "@/lib/tiptap-utils"
 import { cn } from "@/lib/utils"
 
@@ -21,6 +22,18 @@ function isWritten(content: string | null): boolean {
   }
 }
 
+/** The week shows what was written at once: turned away from and back to, a day must not show its old text. */
+function writeInWeek(
+  store: OptimisticLocalStore,
+  { userId, date, content }: { userId: Id<"users">; date: string; content?: string },
+) {
+  for (const { args, value } of store.getAllQueries(api.dailyNotes.week)) {
+    if (!value || args.userId !== userId || date < args.from || date > addDaysYmd(args.from, 6)) continue
+    const others = value.filter((note) => note.date !== date)
+    store.setQuery(api.dailyNotes.week, args, [...others, { date, content: content ?? null }])
+  }
+}
+
 /**
  * My Tasks' daily notes, a white page (toolbar panel button, open by default).
  * On Today it stands beside the list, as tall as the screen; on the other tabs
@@ -29,12 +42,17 @@ function isWritten(content: string | null): boolean {
  */
 export function TodayNotes({
   placement,
+  earlier,
+  setEarlier,
   myId,
   viewingUserId,
   viewingUserName,
 }: {
   /** `page`: inside the scrolling Today page. `side`: beside a list that scrolls by itself. */
   placement: "page" | "side"
+  /** The earlier day that was turned to, null = today. Kept by the page: a task opened over the notes closes them. */
+  earlier: string | null
+  setEarlier: (date: string | null) => void
   myId: Id<"users"> | null
   /** Admin only: another member's notes (`?user=`). */
   viewingUserId: Id<"users"> | null
@@ -42,8 +60,14 @@ export function TodayNotes({
 }) {
   const { isAuthenticated } = useConvexAuth()
   const noteTargetUserId = viewingUserId ?? myId ?? undefined
-  const upsertNote = useMutation(api.dailyNotes.upsert)
-  const { today, noteDate, setNoteDate, saveStatus, handleNoteChange } = useDailyNotes({ noteTargetUserId, upsertNote })
+  const upsert = useMutation(api.dailyNotes.upsert)
+  const upsertNote = useMemo(() => upsert.withOptimisticUpdate(writeInWeek), [upsert])
+  const { today, noteDate, setNoteDate, saveStatus, unsaved, handleNoteChange } = useDailyNotes({
+    noteTargetUserId,
+    earlier,
+    setEarlier,
+    upsertNote,
+  })
   const week = useQuery(
     api.dailyNotes.week,
     isAuthenticated && noteTargetUserId ? { userId: noteTargetUserId, from: mondayOfYmd(noteDate) } : "skip",
@@ -62,7 +86,7 @@ export function TodayNotes({
         today={today}
         date={noteDate}
         written={written}
-        content={week?.find((n) => n.date === noteDate)?.content ?? null}
+        content={unsaved ?? week?.find((n) => n.date === noteDate)?.content ?? null}
         isLoading={week === undefined}
         ownerName={viewingUserId ? (viewingUserName ?? "Team member") : null}
         saveStatus={saveStatus}

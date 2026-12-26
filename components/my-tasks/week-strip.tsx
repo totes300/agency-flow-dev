@@ -39,7 +39,8 @@ export function WeekStrip({
   const goTo = (day: string) => onDateChange(day > today ? today : day)
   const onKeyDown = (e: KeyboardEvent) => {
     const step = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0
-    if (!step) return
+    // With a modifier it is the browser's: back, forward.
+    if (!step || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return
     e.preventDefault()
     const day = addDaysYmd(date, step)
     if (day > today) return

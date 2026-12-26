@@ -178,7 +178,7 @@ function DateRow({ label, value, onChange }: { label: string; value: string; onC
       <DatePicker
         id={id}
         size="sm"
-        className="tabular-nums"
+        className="w-auto min-w-0 flex-1 tabular-nums"
         value={parseYMDToLocalDate(value)}
         // Picking the chosen day again keeps it.
         onChange={(date) => { if (date) onChange(formatDateToYMD(date)) }}

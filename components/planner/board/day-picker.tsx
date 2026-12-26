@@ -56,9 +56,11 @@ export function DayPicker({
     const { dueSoon, rest } = groupSideTasks(sideTasks(tasks, { preview: null, categoryIds }), { order: "new", todayYmd })
     return [...dueSoon, ...rest]
   }, [tasks, categoryIds, todayYmd])
-  const found = title
-    ? listedTasks(openTasks, { toPlanOnly: false, clientIds: [], search: title, draggedTaskId: null }).slice(0, MAX_FOUND)
-    : openTasks.filter(({ leftMinutes }) => leftMinutes !== 0).slice(0, MAX_TASKS)
+  // What is still to plan is offered; a task that is planned already is found by its name.
+  const found = listedTasks(openTasks, { toPlanOnly: !title, clientIds: [], search: title, draggedTaskId: null }).slice(
+    0,
+    title ? MAX_FOUND : MAX_TASKS,
+  )
 
   const pick = (choose: () => void) => () => {
     onClose()

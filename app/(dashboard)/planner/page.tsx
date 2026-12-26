@@ -108,7 +108,7 @@ export default function PlannerPage() {
     extendForward: query.extendForward,
     loadAround: query.loadAround,
   })
-  const { axis, leftDay, rightDay } = view
+  const { axis, leftDay, rightDay, revealDay, columnWidth } = view
 
   useEffect(() => {
     const timer = window.setTimeout(() => commitAnchor(leftDay), SETTLE_MS)
@@ -180,8 +180,19 @@ export default function PlannerPage() {
 
   const openPiece = (piece: OwnedPiece) => {
     setSelectedId(piece._id)
+    openedDay.current = piece.startDate > leftDay ? piece.startDate : leftDay
     showTask(piece.taskId)
   }
+  // The task panel takes days away from the board: the card it was opened from stays in view.
+  const openedDay = useRef<string | null>(null)
+  useEffect(() => {
+    if (!isDocked || openedDay.current === null) return
+    const timer = window.setTimeout(() => {
+      if (openedDay.current) revealDay(openedDay.current)
+      openedDay.current = null
+    }, 50)
+    return () => window.clearTimeout(timer)
+  }, [isDocked, columnWidth, revealDay])
   const toggleSide = () => {
     if (isTaskOpen) showTask(null)
     query.setPanelOpen(!isSideOpen)

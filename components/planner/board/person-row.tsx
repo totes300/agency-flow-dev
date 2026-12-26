@@ -153,7 +153,9 @@ export const PersonRow = memo(function PersonRow({
                 isFolded ? "-rotate-90" : "opacity-0 group-hover/name:opacity-100 group-focus-visible/name:opacity-100",
               )}
             />
-            <span className="col-span-2 col-start-2 truncate text-xs text-muted-foreground tabular-nums">{total}</span>
+            <span title={total} className="col-span-2 col-start-2 truncate text-xs text-muted-foreground tabular-nums">
+              {total}
+            </span>
           </button>
         </div>
         <HoursLine days={dayHours} columnWidth={columnWidth} zoom={zoom} />

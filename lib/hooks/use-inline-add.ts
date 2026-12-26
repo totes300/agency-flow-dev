@@ -3,33 +3,31 @@
 import { useState, useRef, useEffect, useCallback } from "react"
 
 /**
- * Shared hook for the "+ Add task…" inline-add pattern.
+ * The open title field of an inline add row, mounted on demand.
  *
- * Handles: active/inactive toggle, title state, auto-focus,
- * Enter → submit, Escape → deactivate, blur-with-delay, rapid-fire.
+ * Handles: title state, auto-focus, Enter → submit and stay open, Escape →
+ * close (only the field, not what is around it), and closing an empty field
+ * on blur, with a delay.
  */
-export function useInlineAdd(onSubmit: (title: string) => void) {
-  const [active, setActive] = useState(false)
+export function useInlineAdd(onSubmit: (title: string) => void, onClose: () => void) {
   const [title, setTitle] = useState("")
   const inputRef = useRef<HTMLInputElement>(null)
-  const closingRef = useRef(false)
+  const blurTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
-  // Auto-focus when activated
   useEffect(() => {
-    if (active) inputRef.current?.focus()
-  }, [active])
-
-  const activate = useCallback(() => {
-    closingRef.current = false
-    setActive(true)
+    inputRef.current?.focus()
+    // A field that is already gone must not close the one opened after it.
+    return () => clearTimeout(blurTimer.current)
   }, [])
 
-  const deactivate = useCallback(() => {
+  const close = useCallback(() => {
     setTitle("")
-    setActive(false)
-  }, [])
+    onClose()
+  }, [onClose])
 
   function handleKeyDown(e: React.KeyboardEvent) {
+    // These keys belong to an IME candidate that is being typed.
+    if (e.nativeEvent.isComposing) return
     if (e.key === "Enter") {
       e.preventDefault()
       const trimmed = title.trim()
@@ -38,27 +36,23 @@ export function useInlineAdd(onSubmit: (title: string) => void) {
       onSubmit(trimmed)
       requestAnimationFrame(() => inputRef.current?.focus())
     } else if (e.key === "Escape") {
-      deactivate()
+      e.preventDefault()
+      close()
     }
   }
 
   function handleBlur() {
-    closingRef.current = true
-    setTimeout(() => {
-      if (closingRef.current && !title.trim()) {
-        deactivate()
-      }
-      closingRef.current = false
+    clearTimeout(blurTimer.current)
+    blurTimer.current = setTimeout(() => {
+      const input = inputRef.current
+      if (input && input !== document.activeElement && !input.value.trim()) close()
     }, 150)
   }
 
   return {
-    active,
     title,
     setTitle,
     inputRef,
-    activate,
-    deactivate,
     handleKeyDown,
     handleBlur,
   }

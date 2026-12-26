@@ -15,15 +15,16 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { formatDuration } from "@/lib/duration"
+import { formatHoursShort } from "@/lib/format"
+import { useReturnFocus } from "@/lib/hooks/use-return-focus"
 import { toastArchiveSuccess, toastError } from "@/lib/toast-helpers"
 
 type DeleteTaskDialogProps = {
   taskId: Id<"tasks"> | null
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** Copy variant — "subtask" adjusts the title and descriptions. */
-  entityLabel?: "task" | "subtask"
+  /** What the title and descriptions call it. */
+  entityLabel?: "task" | "sub-task"
   /** Called after a successful delete (e.g. close the detail view). */
   onDeleted?: () => void
   /** Called after a successful archive from within the dialog. */
@@ -52,6 +53,7 @@ export function DeleteTaskDialog({
   )
   const removeTask = useMutation(api.tasks.remove)
   const archiveTask = useMutation(api.tasks.archive)
+  const returnFocus = useReturnFocus()
 
   async function handleDelete() {
     if (!taskId) return
@@ -61,7 +63,7 @@ export function DeleteTaskDialog({
         deleteEntries: impact && impact.entryCount > 0 ? true : undefined,
       })
       onOpenChange(false)
-      toast.success(entityLabel === "subtask" ? "Subtask deleted" : "Task deleted")
+      toast.success(entityLabel === "sub-task" ? "Sub-task deleted" : "Task deleted")
       onDeleted?.()
     } catch (err) {
       toastError(err, "Failed to delete")
@@ -73,7 +75,7 @@ export function DeleteTaskDialog({
     try {
       const result = await archiveTask({ id: taskId })
       onOpenChange(false)
-      toastArchiveSuccess(result, entityLabel === "subtask" ? "Subtask archived" : "Task archived")
+      toastArchiveSuccess(result, entityLabel === "sub-task" ? "Sub-task archived" : "Task archived")
       onArchived?.()
     } catch (err) {
       toastError(err, "Failed to archive")
@@ -87,7 +89,7 @@ export function DeleteTaskDialog({
 
   const timerWarning =
     impact && hasTimers
-      ? ` ${impact.runningTimerCount === 1 ? "A running timer" : `${impact.runningTimerCount} running timers`} (${formatDuration(Math.max(1, impact.runningTimerMinutes))}) on this ${entityLabel} will be discarded.`
+      ? ` ${impact.runningTimerCount === 1 ? "A running timer" : `${impact.runningTimerCount} running timers`} (${formatHoursShort(Math.max(1, impact.runningTimerMinutes))}) on this ${entityLabel} will be discarded.`
       : ""
 
   const title = hasLocked
@@ -97,16 +99,16 @@ export function DeleteTaskDialog({
   const description = loading
     ? "Checking logged time…"
     : hasLocked
-      ? `It has ${formatDuration(impact.lockedMinutes)} of invoiced or settled time, which is part of your billing records. Archive it instead — everything stays intact and it disappears from active views.`
+      ? `It has ${formatHoursShort(impact.lockedMinutes)} of invoiced or settled time, which is part of your billing records. Archive it instead — everything stays intact and it disappears from active views.`
       : hasEntries
-        ? `It has ${formatDuration(impact.totalMinutes)} of logged time (${impact.entryCount} ${impact.entryCount === 1 ? "entry" : "entries"}). Deleting the ${entityLabel} permanently deletes that time too. Archiving keeps it.${timerWarning}`
-        : (entityLabel === "subtask"
-            ? "This will permanently delete this subtask. This cannot be undone."
-            : "Permanently delete this task and all subtasks? This cannot be undone.") + timerWarning
+        ? `It has ${formatHoursShort(impact.totalMinutes)} of logged time (${impact.entryCount} ${impact.entryCount === 1 ? "entry" : "entries"}). Deleting the ${entityLabel} permanently deletes that time too. Archiving keeps it.${timerWarning}`
+        : (entityLabel === "sub-task"
+            ? "This will permanently delete this sub-task. This cannot be undone."
+            : "Permanently delete this task and all its sub-tasks? This cannot be undone.") + timerWarning
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent {...returnFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>

@@ -254,6 +254,21 @@ describe("fetch records: task references (I3, T1)", () => {
     expect(r.record.time).toBeNull();
   });
 
+  it("sub-task rows carry due date and overdue; a sub-task names its parent", async () => {
+    const t = createT();
+    const f = await setup(t);
+    await t.run((ctx) => ctx.db.patch(f.S, { dueDate: "2026-10-23" }));
+    const rows = async () => {
+      const [r] = (await records(t, "admin", [f.id.P], ["subtasks"])).results;
+      return r.ok && r.record.type === "task" ? r.record.subtasks!.rows : [];
+    };
+    expect(await rows()).toMatchObject([{ identifier: f.id.S, dueDate: "2026-10-23", overdue: true }]);
+    await t.run((ctx) => ctx.db.patch(f.S, { dueDate: "2026-10-24" }));
+    expect(await rows()).toMatchObject([{ dueDate: "2026-10-24", overdue: false }]);
+    const [step] = (await records(t, "admin", [f.id.S])).results;
+    expect(step.ok && step.record.type === "task" && step.record.parent).toEqual({ identifier: f.id.P, title: "Parent hero" });
+  });
+
   it("time: admins see every entry, members only their own (no rates)", async () => {
     const t = createT();
     const f = await setup(t);

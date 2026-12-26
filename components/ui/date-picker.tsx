@@ -1,7 +1,7 @@
 "use client"
 
-import { format } from "date-fns"
 import { CalendarIcon } from "lucide-react"
+import { formatTimestampDate } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
@@ -16,6 +16,7 @@ type DatePickerProps = {
   onChange: (date: Date | undefined) => void
   placeholder?: string
   className?: string
+  size?: "default" | "sm"
   id?: string
   disabled?: boolean
   "aria-invalid"?: boolean
@@ -26,6 +27,7 @@ export function DatePicker({
   onChange,
   placeholder = "Pick a date",
   className,
+  size = "default",
   id,
   disabled,
   "aria-invalid": ariaInvalid,
@@ -35,17 +37,15 @@ export function DatePicker({
       <PopoverTrigger asChild>
         <Button
           id={id}
-          variant="outline"
+          variant="field"
+          size={size === "sm" ? "sm" : "lg"}
+          data-placeholder={value ? undefined : ""}
           disabled={disabled}
           aria-invalid={ariaInvalid}
-          className={cn(
-            "h-10 w-full justify-start px-3 text-left font-normal",
-            !value && "text-muted-foreground",
-            className
-          )}
+          className={cn("w-full justify-start", className)}
         >
-          <CalendarIcon className="size-4" />
-          {value ? format(value, "MMM d, yyyy") : placeholder}
+          <CalendarIcon data-icon="inline-start" />
+          {value ? formatTimestampDate(value.getTime()) : placeholder}
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0" align="start">

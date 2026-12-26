@@ -302,7 +302,7 @@ describe("fetch(inbox) and mark_read", () => {
     expect(all.items).toHaveLength(5);
     expect(all.unreadCount).toBe(5);
     expect(all.cursor).toBeNull();
-    expect(all.items.every((i) => i.task.identifier !== f.id.B)).toBe(true);
+    expect(all.items.every((i) => i.task?.identifier !== f.id.B)).toBe(true);
     const first = all.items.find((i) => i.type === "comment" && i.text?.text.startsWith("Comment 1"))!;
     expect(first.text).toMatchObject({ truncated: true, snapshot: false });
     expect(first.text!.text.length).toBeLessThanOrEqual(501);

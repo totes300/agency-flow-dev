@@ -4,11 +4,11 @@
  * list — status icon, event, task ref, outcome, time. Plain text, no pills.
  */
 import { useQuery } from "convex/react"
-import { format, isToday } from "date-fns"
 import { CircleCheckIcon, CircleXIcon, ClockIcon } from "lucide-react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { Skeleton } from "@/components/ui/skeleton"
+import { formatClockTime, formatDateToYMD, formatShortDate, isSameDay } from "@/lib/format"
 import { webhookEventLabel } from "@/lib/webhook-events"
 
 /** Attempts per event: the first plus three retries (convex/webhooks.ts). */
@@ -22,7 +22,12 @@ type Delivery = {
   nextAttemptAt: number | null
 }
 
-const time = (at: number) => format(at, isToday(at) ? "HH:mm" : "d MMM HH:mm")
+/** A past attempt or the next one: only the clock today, with the day otherwise. */
+const time = (at: number) => {
+  const date = new Date(at)
+  const clock = formatClockTime(at)
+  return isSameDay(date, new Date()) ? clock : `${formatShortDate(formatDateToYMD(date))}, ${clock}`
+}
 
 /** What happened, in a few words: the HTTP code or error, the attempt, the next retry. */
 export function deliveryOutcome(d: Delivery): string {
@@ -47,7 +52,7 @@ export function WebhookDeliveries({ endpointId }: { endpointId: Id<"webhookEndpo
         {deliveries === undefined ? (
           <div className="flex flex-col">
             {Array.from({ length: 3 }).map((_, i) => (
-              <div key={i} className="flex h-[38px] items-center gap-3 border-t px-4 first:border-t-0">
+              <div key={i} className="flex h-9.5 items-center gap-3 border-t px-4 first:border-t-0">
                 <Skeleton className="size-4 rounded-full" />
                 <Skeleton className="h-4 w-32" />
               </div>
@@ -61,7 +66,7 @@ export function WebhookDeliveries({ endpointId }: { endpointId: Id<"webhookEndpo
           deliveries.map((d) => (
             <div
               key={d._id}
-              className="grid h-[38px] grid-cols-[16px_minmax(0,1fr)_56px] items-center gap-3 border-t px-4 text-sm first:border-t-0 hover:bg-muted sm:grid-cols-[16px_minmax(0,1.3fr)_84px_minmax(0,1fr)_72px]"
+              className="grid h-9.5 grid-cols-[16px_minmax(0,1fr)_56px] items-center gap-3 border-t px-4 text-sm first:border-t-0 hover:bg-muted sm:grid-cols-[16px_minmax(0,1.3fr)_84px_minmax(0,1fr)_72px]"
             >
               {d.status === "ok" ? (
                 <CircleCheckIcon className="size-4 text-success" aria-label="Delivered" />

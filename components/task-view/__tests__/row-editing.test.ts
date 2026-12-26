@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest"
 import { generateKeyBetween } from "fractional-indexing"
 import type { Id, TableNames } from "@/convex/_generated/dataModel"
 import { SYSTEM_VIEWS, type TaskViewSpec } from "@/convex/tasks/model"
-import { type StatusRef, type TaskGroup } from "@/components/task-view/row-model"
+import type { ListFilter } from "@/convex/tasks/filters"
+import type { StatusRef, TaskGroup, TaskRowModel } from "@/components/task-view/row-model"
 import {
   canReorderList,
   inlineAddPrefill,
+  newSubtaskShows,
   reorderNeighbours,
   scopeDefaultStatusId,
 } from "@/components/task-view/row-editing"
@@ -134,7 +136,7 @@ describe("scopeDefaultStatusId", () => {
 describe("inlineAddPrefill", () => {
   const admin = { defaultStatusId: id<"statuses">("nextUp"), isAdmin: true }
   const member = { ...admin, isAdmin: false }
-  const member1 = { _id: id<"users">("u1"), name: "Ádám", email: null, imageUrl: null, role: "admin" as const }
+  const member1 = { _id: id<"users">("u1"), name: "Ádám", email: null, imageUrl: null, role: "admin" as const, isAgent: false }
 
   it("ungrouped lists create in the view's default status", () => {
     expect(inlineAddPrefill(group({ kind: "none" }), admin)).toEqual({ statusId: "nextUp" })
@@ -152,6 +154,11 @@ describe("inlineAddPrefill", () => {
       assigneeIds: ["u1"],
     })
     const project = { _id: id<"projects">("p1"), name: "Site", code: "ARLO", clientId: id<"clients">("c1"), archived: false }
+    const bot = { ...member1, _id: id<"users">("bot"), isAgent: true }
+    expect(inlineAddPrefill(group({ kind: "assignee", member: bot }), { ...member, me: id<"users">("u1") })).toEqual({
+      statusId: "nextUp",
+      assigneeIds: ["u1", "bot"],
+    })
     expect(inlineAddPrefill(group({ kind: "project", project, client: null }), member)).toEqual({
       statusId: "nextUp",
       projectId: "p1",
@@ -181,5 +188,41 @@ describe("inlineAddPrefill", () => {
   it("a client group has no single project, so it offers no add row", () => {
     const client = { _id: id<"clients">("c1"), name: "Arlo", prefix: null, usePrefix: false, archived: false }
     expect(inlineAddPrefill(group({ kind: "client", client }), admin)).toBeNull()
+  })
+})
+
+describe("newSubtaskShows", () => {
+  const parent = (task: Partial<TaskRowModel["task"]> = {}) =>
+    ({
+      task: {
+        _id: "p", statusId: "progress", statusCategory: "started", priority: 1, assigneeIds: ["u1"], labelIds: [],
+        projectId: "site", workCategoryId: null, billable: true, createdBy: "u2", startDate: null, dueDate: null, ...task,
+      },
+      client: null,
+      perUser: { unreadComments: 0, hasUnseenChanges: false, inMyToday: false },
+    }) as unknown as TaskRowModel
+  const shows = (row: TaskRowModel, more: Partial<Parameters<typeof newSubtaskShows>[1]> = {}) =>
+    newSubtaskShows(row, { groupBy: "status", filters: [], search: "", status: STATUSES[1], me: id("u1"), ...more })
+  const is = (property: ListFilter["property"], ...values: string[]): ListFilter => ({ property, operator: "is", values })
+  const labelled = parent({ labelIds: [id("bug")], dueDate: "2026-10-21" })
+
+  it("yes for what comes from the parent", () => {
+    expect(shows(labelled)).toBe(true)
+    expect(shows(parent(), { filters: [is("priority", "1"), is("assignee", "me"), is("project", "site")] })).toBe(true)
+  })
+
+  it("no in a label group, or when a filter needs what a new sub-task doesn't have", () => {
+    expect(shows(labelled, { groupBy: "label" })).toBe(false)
+    expect(shows(parent(), { groupBy: "label" })).toBe(true)
+    expect(shows(labelled, { filters: [is("label", "bug")] })).toBe(false)
+    expect(shows(labelled, { filters: [{ property: "dueDate", operator: "before", values: ["2026-11-01"] }] })).toBe(false)
+    expect(shows(parent(), { filters: [is("createdBy", "u2")] })).toBe(false)
+    expect(shows(parent(), { search: "launch" })).toBe(false)
+  })
+
+  it("goes by its own status, not the parent's", () => {
+    expect(shows(parent(), { filters: [is("statusCategory", "started")] })).toBe(false)
+    expect(shows(parent(), { filters: [is("statusCategory", "unstarted", "started")] })).toBe(true)
+    expect(shows(parent(), { filters: [is("status", "progress")] })).toBe(false)
   })
 })

@@ -10,8 +10,14 @@ import { ClientDetailSkeleton } from "@/components/clients/client-detail-skeleto
 import { ClientProjectsSection } from "@/components/clients/client-projects-section"
 import { ClientBillingDetails } from "@/components/clients/client-billing-details"
 import { ContactList } from "@/components/clients/contact-list"
+import { LibraryProvider } from "@/components/docs/library-provider"
+import { TaskDetailDrawer } from "@/components/task-detail/task-detail-drawer"
+import { PlaceDocs } from "@/components/docs/place-docs"
+import { ProjectPages } from "@/components/docs/project-pages"
 import { useBreadcrumbTitle } from "@/lib/hooks/use-breadcrumb-title"
 import type { Id } from "@/convex/_generated/dataModel"
+
+const NO_TASKS: string[] = []
 
 export default function ClientDetailPage() {
   const params = useParams()
@@ -39,35 +45,32 @@ export default function ClientDetailPage() {
   return (
     <div
       data-full-bleed
-      className="flex min-w-0 flex-col border-t border-border/60"
+      className="flex min-w-0 flex-col border-t border-border-subtle"
     >
       <ClientDetailHeader client={client} onEdit={() => setEditOpen(true)} />
 
-      {/* ── Two-column content ──────────────────────── */}
-      <div className="grid min-w-0 lg:grid-cols-[minmax(0,1fr)_340px]">
-        {/* Left column — Projects, Notes */}
-        <div className="flex min-w-0 flex-col gap-8 p-4 md:p-6">
+      <LibraryProvider>
+        <PlaceDocs
+          where={{ place: { kind: "client", clientId }, client, project: null }}
+          noBrief={{ title: `Nothing written about ${client.name} yet`, description: "Who decides, how they like to work, what never changes." }}
+          more={<ProjectPages clientId={clientId} />}
+          after={
+            <>
+              <ClientBillingDetails client={client} />
+              {client.notes ? (
+                <section className="flex flex-col gap-2.5">
+                  <h2 className="text-sm font-semibold">Notes</h2>
+                  <p className="text-ui leading-relaxed whitespace-pre-line text-muted-foreground">{client.notes}</p>
+                </section>
+              ) : null}
+            </>
+          }
+        >
           <ClientProjectsSection projects={projects} />
-
-          {client.notes ? (
-            <section className="flex flex-col gap-2.5">
-              <h2 className="text-sm font-medium">Notes</h2>
-              <p className="whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
-                {client.notes}
-              </p>
-            </section>
-          ) : null}
-        </div>
-
-        {/* Right column — Billing, Contacts */}
-        <div className="flex min-w-0 flex-col gap-6 border-t border-border/60 p-4 md:p-6 lg:border-t-0 lg:border-l">
-          <ClientBillingDetails client={client} />
-
-          <div className="border-t border-border/60 pt-5">
-            <ContactList clientId={clientId} contacts={contacts} />
-          </div>
-        </div>
-      </div>
+          <ContactList clientId={clientId} contacts={contacts} />
+        </PlaceDocs>
+      </LibraryProvider>
+      <TaskDetailDrawer taskIds={NO_TASKS} isAdmin />
 
       <ClientFormModal
         open={editOpen}

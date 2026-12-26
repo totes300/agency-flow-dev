@@ -1,11 +1,13 @@
 import { v, ConvexError } from "convex/values";
 import { query, mutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { Doc, Id } from "./_generated/dataModel";
-import { getAuthContext, type AuthContext } from "./lib/auth";
+import { getAuthContext, isOwnWriting, type AuthContext } from "./lib/auth";
 import { logActivity } from "./activityLog";
 import { onComment } from "./tasks/derived";
 import { loadTaskForReadOrNull, loadTaskForWrite, type TaskAccess } from "./tasks/access";
 import { createNotifications } from "./notifications";
+import { commentRemoved } from "./agents/runs";
+import { wakeForComment, type WakeResult } from "./agents/wake";
 import { deleteContentForStorage } from "./attachmentContents";
 import {
   extractMentionIds,
@@ -40,11 +42,11 @@ export async function listTaskCommentsForAuth(
   const comments = rows.slice(0, cap);
 
   // Build user cache + comment-to-userName map for parentUserName lookup
-  const userCache = new Map<string, { name: string; imageUrl?: string }>();
+  const userCache = new Map<string, { name: string; imageUrl?: string; isAgent?: boolean }>();
   for (const c of comments) {
     if (!userCache.has(c.userId)) {
       const user = await ctx.db.get(c.userId);
-      userCache.set(c.userId, { name: user?.name ?? "Unknown", imageUrl: user?.imageUrl });
+      userCache.set(c.userId, { name: user?.name ?? "Unknown", imageUrl: user?.imageUrl, isAgent: user?.isAgent });
     }
     // Pre-cache resolver users (may not be comment authors)
     if (c.resolvedBy && !userCache.has(c.resolvedBy)) {
@@ -62,7 +64,7 @@ export async function listTaskCommentsForAuth(
   }
 
   const enriched = comments.map((comment) => {
-    const user = userCache.get(comment.userId) ?? { name: "Unknown" };
+    const user: { name: string; imageUrl?: string; isAgent?: boolean } = userCache.get(comment.userId) ?? { name: "Unknown" };
     const resolvedByName = comment.resolvedBy
       ? userCache.get(comment.resolvedBy)?.name ?? "Former member"
       : undefined;
@@ -86,6 +88,7 @@ export async function listTaskCommentsForAuth(
       resolvedBy: comment.resolvedBy,
       resolvedByName,
       viaName: comment.via?.clientName,
+      isAgent: user.isAgent === true,
     };
   });
 
@@ -109,13 +112,14 @@ export const byTask = query({
  * Creates a comment on a task the caller may write (`access` from
  * tasks/access.ts): reply validation and auto re-open, the activity row,
  * counters and the notification fan-out (@mentions, reply-to-author, task
- * participants). `access.auth.via` attributes an agent write (D15).
+ * participants). `access.auth.via` attributes an agent write (D15). `wakes`
+ * says which coworker agents it woke, and which it could not.
  */
-export async function createCommentForAuth(
+export async function postComment(
   ctx: MutationCtx,
   access: TaskAccess,
   args: { content: unknown; parentCommentId?: Id<"comments"> },
-): Promise<Id<"comments">> {
+): Promise<{ commentId: Id<"comments">; wakes: WakeResult }> {
   const { task, auth } = access;
   const { orgId, userId } = auth;
   const taskId = task._id;
@@ -198,7 +202,13 @@ export async function createCommentForAuth(
     });
   }
 
-  return commentId;
+  const wakes = await wakeForComment(ctx, auth, { task, comment: (await ctx.db.get(commentId))! }, content);
+  return { commentId, wakes };
+}
+
+/** `postComment` for who needs the comment only. */
+export async function createCommentForAuth(ctx: MutationCtx, access: TaskAccess, args: Parameters<typeof postComment>[2]): Promise<Id<"comments">> {
+  return (await postComment(ctx, access, args)).commentId;
 }
 
 /** The task access guard (tasks/access.ts): a comment on a task the caller cannot read is not found. */
@@ -212,16 +222,16 @@ async function assertCommentTaskReadable(
   }
 }
 
-/** Replaces the content of the caller's own comment. Returns whether the content differs. */
+/** Replaces the content of the caller's own comment. It tells no person; an agent it newly mentions wakes. */
 export async function updateCommentForAuth(
   ctx: MutationCtx,
   auth: AuthContext,
   commentId: Id<"comments">,
   rawContent: unknown,
-): Promise<boolean> {
+): Promise<{ changed: boolean; wakes: WakeResult }> {
   const comment = await ctx.db.get(commentId);
   if (!comment || comment.orgId !== auth.orgId) throw new ConvexError("Comment not found");
-  if (comment.userId !== auth.userId) throw new ConvexError("You can only edit your own comments");
+  if (!isOwnWriting(auth, comment)) throw new ConvexError("You can only edit your own comments");
   await assertCommentTaskReadable(ctx, auth, comment);
 
   const content = validateTiptapContent(rawContent);
@@ -230,7 +240,9 @@ export async function updateCommentForAuth(
     searchText: commentSearchText(content),
     updatedAt: Date.now(),
   });
-  return JSON.stringify(content) !== JSON.stringify(comment.content);
+  const task = (await ctx.db.get(comment.taskId))!;
+  const wakes = await wakeForComment(ctx, auth, { task, comment }, content, { before: comment.content });
+  return { changed: JSON.stringify(content) !== JSON.stringify(comment.content), wakes };
 }
 
 /**
@@ -244,7 +256,7 @@ export async function removeCommentForAuth(
 ): Promise<Doc<"comments">> {
   const comment = await ctx.db.get(commentId);
   if (!comment || comment.orgId !== auth.orgId) throw new ConvexError("Comment not found");
-  if (!auth.isAdmin && comment.userId !== auth.userId) {
+  if (!auth.isAdmin && !isOwnWriting(auth, comment)) {
     throw new ConvexError("You can only delete your own comments");
   }
   await assertCommentTaskReadable(ctx, auth, comment);
@@ -271,6 +283,7 @@ export async function removeCommentForAuth(
 
   await ctx.db.delete(commentId);
   await onComment(ctx, comment.taskId, { kind: "deleted" });
+  await commentRemoved(ctx, auth, { taskId: comment.taskId }, commentId, { threadCommentId: commentId });
   return comment;
 }
 
@@ -584,11 +597,12 @@ function validateTiptapContent(content: unknown): Doc<"comments">["content"] {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────────
 
+import { cutText } from "../lib/plain-line";
 import { extractPlainText } from "../lib/tiptap-utils";
 
 /** Extract a short plain-text preview from Tiptap JSON content (max ~40 chars). */
 function extractContentPreview(content: unknown, maxLen = 40): string {
   const text = extractPlainText(content)
   if (text.length <= maxLen) return text
-  return text.slice(0, maxLen).trimEnd() + "…"
+  return cutText(text, maxLen).trimEnd() + "…"
 }

@@ -117,18 +117,6 @@ export function formatCurrencyBucketDetail(
 }
 
 /**
- * Format minutes as compact "Xh Ym" (e.g., for stats rows).
- *   0 → "0h 0m", 90 → "1h 30m", 60 → "1h 0m", 59 → "0h 59m"
- */
-export function formatHoursCompact(minutes: number): string {
-  const negative = minutes < 0
-  const abs = Math.abs(minutes)
-  const h = Math.floor(abs / 60)
-  const m = abs % 60
-  return `${negative ? "-" : ""}${h}h ${m}m`
-}
-
-/**
  * Short hours for summaries: 1800 → "30h", 630 → "10h 30m", 45 → "45m", 0 → "0h".
  */
 export function formatHoursShort(minutes: number): string {
@@ -138,16 +126,6 @@ export function formatHoursShort(minutes: number): string {
   const m = abs % 60
   const body = h === 0 ? (m === 0 ? "0h" : `${m}m`) : m === 0 ? `${h}h` : `${h}h ${m}m`
   return negative ? `-${body}` : body
-}
-
-/**
- * "+4h 20m" / "-1h 50m" / "0h 0m" — `formatHoursCompact` with an explicit
- * plus, for running-balance ledgers where the sign carries the arithmetic.
- */
-export function formatSignedHours(minutes: number): string {
-  return minutes > 0
-    ? `+${formatHoursCompact(minutes)}`
-    : formatHoursCompact(minutes)
 }
 
 /**
@@ -226,14 +204,6 @@ export function parseYMDToLocalDate(str: string | undefined): Date | undefined {
   if (!str) return undefined
   const [y, m, d] = str.split("-").map(Number)
   return new Date(y, m - 1, d)
-}
-
-/**
- * Format a YYYY-MM-DD string as US-style MM/DD/YYYY (table cell display).
- */
-export function formatDateToUS(dateStr: string): string {
-  const [y, m, d] = dateStr.split("-")
-  return `${m}/${d}/${y}`
 }
 
 /** Format a timestamp as relative time (e.g., "2m ago", "3h ago", "5d ago"). */
@@ -337,6 +307,26 @@ export function formatShortDate(dateStr: string, locale = "en-US"): string {
   return date.toLocaleDateString(locale, { month: "short", day: "numeric" })
 }
 
+/** A YYYY-MM-DD date as a heading: "Saturday, October 18", or with its year. */
+export function formatLongDate(dateStr: string, { year = false }: { year?: boolean } = {}): string {
+  return new Date(dateStr + "T00:00:00").toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: year ? "numeric" : undefined,
+  })
+}
+
+/** The weekday of a YYYY-MM-DD date: "Thursday" or "Thu". */
+export function formatWeekday(dateStr: string, style: "long" | "short" = "long"): string {
+  return new Date(dateStr + "T00:00:00").toLocaleDateString("en-US", { weekday: style })
+}
+
+/** The name of a month (1 = January): "March" or "Mar". */
+export function formatMonthName(month: number, style: "long" | "short" = "long"): string {
+  return new Date(2000, month - 1, 1).toLocaleDateString("en-US", { month: style })
+}
+
 /**
  * Reconstruct a retainer cycle's month list from its closing month and length.
  * Used by surfaces that carry only the closing month (e.g. Inbox rows) and
@@ -386,7 +376,7 @@ export function formatCycleLabel(
   return `${monthName(first.month)} ${first.year} – ${monthName(last.month)} ${last.year}`
 }
 
-/** Format a YYYY-MM-DD date string for invoice display (e.g., "Mar 20, 2026"). */
+/** Format a YYYY-MM-DD date string with its year (e.g., "Mar 20, 2026"). */
 export function formatInvoiceDate(dateStr: string, locale = "en-US"): string {
   const date = new Date(dateStr + "T00:00:00")
   return date.toLocaleDateString(locale, { month: "short", day: "numeric", year: "numeric" })
@@ -435,6 +425,24 @@ export function isOverdue(dueDate: string | undefined | null, now: Date = new Da
   return dueDate < formatDateToYMD(now)
 }
 
+/** The time of day in the app's one clock format: "4:05 pm". */
+export function formatClockTime(timestamp: number): string {
+  return new Date(timestamp)
+    .toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })
+    .toLowerCase()
+}
+
+/** A timestamp in full, for a tooltip: "Fri, Jun 5, 4:05 pm". */
+export function formatFullTimestamp(timestamp: number): string {
+  const day = new Date(timestamp).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })
+  return `${day}, ${formatClockTime(timestamp)}`
+}
+
+/** A timestamp's date with its year: "Jun 5, 2026". */
+export function formatTimestampDate(timestamp: number): string {
+  return new Date(timestamp).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+}
+
 /**
  * Format a timestamp in ClickUp style:
  * < 1 min:   "Just now"
@@ -455,11 +463,7 @@ export function formatActivityTimestamp(timestamp: number, now: number = Date.no
   const yesterday = new Date(now)
   yesterday.setDate(today.getDate() - 1)
 
-  const timeStr = eventDate.toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  }).toLowerCase()
+  const timeStr = formatClockTime(timestamp)
 
   if (isSameDay(eventDate, today)) return `Today at ${timeStr}`
   if (isSameDay(eventDate, yesterday)) return `Yesterday at ${timeStr}`
@@ -496,14 +500,13 @@ export function pluralize(n: number, singular: string, plural: string): string {
  * Cross-day:   "Mar 22, 8:30 am – Mar 23, 2:15 pm"
  */
 export function formatBatchTimeRange(startMs: number, endMs: number): string {
-  const timeFmt: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit", hour12: true }
   const dateFmt: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" }
 
   const s = new Date(startMs)
   const e = new Date(endMs)
 
-  const sTime = s.toLocaleTimeString("en-US", timeFmt).toLowerCase()
-  const eTime = e.toLocaleTimeString("en-US", timeFmt).toLowerCase()
+  const sTime = formatClockTime(startMs)
+  const eTime = formatClockTime(endMs)
   const sDate = s.toLocaleDateString("en-US", dateFmt)
   const eDate = e.toLocaleDateString("en-US", dateFmt)
 
@@ -551,6 +554,3 @@ export function slugify(name: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
 }
-
-// Re-export duration formatters for discoverability
-export { formatDuration, formatTimerDisplay } from "@/lib/duration"

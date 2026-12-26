@@ -20,6 +20,8 @@ export const listMine = query({
       connectedAt: v.number(),
       lastUsedAt: v.number(),
       revokedAt: v.union(v.number(), v.null()),
+      coworker: v.union(v.string(), v.null()),
+      removed: v.boolean(),
     }),
   ),
   handler: async (ctx) => {

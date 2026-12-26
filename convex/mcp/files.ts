@@ -3,7 +3,7 @@ import { action, internalMutation, mutation, type ActionCtx } from "../_generate
 import type { Id } from "../_generated/dataModel";
 import { internal } from "../_generated/api";
 import { getMcpAuthContext } from "../lib/mcpAuth";
-import { recordIdempotent, replayIdempotent, requestFingerprint } from "../lib/mcpWrites";
+import { recordWrite, replayIdempotent, requestFingerprint } from "../lib/mcpWrites";
 import { attachFile, createUpload as createUploadCore, newUploadId, prepareInlineText } from "../lib/mcpFiles";
 import type { AttachFileResult, CreateUploadResult } from "../lib/mcpWriteResults";
 
@@ -67,7 +67,7 @@ export const recordUpload = internalMutation({
       args.uploadId,
       now,
     );
-    await recordIdempotent(ctx, auth, "create_upload", args.idempotencyKey, fingerprint, result, now);
+    await recordWrite(ctx, auth, "create_upload", args.idempotencyKey, fingerprint, result, now);
     return { ...result, replayed: false };
   },
 });
@@ -86,7 +86,7 @@ export const attach = mutation({
     const replay = await replayIdempotent(ctx, auth, "attach_file", args.idempotencyKey, fingerprint, now);
     if (replay) return { ...replay, replayed: true };
     const result = await attachFile(ctx, auth, args.ref, { kind: "upload", uploadId: args.uploadId }, now);
-    await recordIdempotent(ctx, auth, "attach_file", args.idempotencyKey, fingerprint, result, now);
+    await recordWrite(ctx, auth, "attach_file", args.idempotencyKey, fingerprint, result, now);
     return { ...result, replayed: false };
   },
 });
@@ -163,7 +163,7 @@ export const attachStoredText = internalMutation({
       { kind: "inline", storageId: args.storageId, fileName: args.fileName, mimeType: args.mimeType },
       now,
     );
-    await recordIdempotent(ctx, auth, "attach_file", args.idempotencyKey, args.fingerprint, result, now);
+    await recordWrite(ctx, auth, "attach_file", args.idempotencyKey, args.fingerprint, result, now);
     return { ...result, replayed: false };
   },
 });

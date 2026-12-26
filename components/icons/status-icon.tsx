@@ -1,6 +1,6 @@
 import type { StatusIcon as StatusIconShape } from "@/convex/tasks/model"
-import { getStatusColor } from "@/lib/status-colors"
 import { cn } from "@/lib/utils"
+import { hueColor } from "@/lib/hues"
 
 /**
  * Linear-style status icon (docs/prd-tasks-refactor.md §4.1). The shape is
@@ -24,7 +24,7 @@ export function StatusIcon({
   label?: string
   className?: string
 }) {
-  const c = getStatusColor(color).dot
+  const c = hueColor(color)
   const a11y = label ? { role: "img", "aria-label": label } : { "aria-hidden": true }
 
   return (

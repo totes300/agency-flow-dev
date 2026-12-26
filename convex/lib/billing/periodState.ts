@@ -11,7 +11,6 @@
  *   §5.2  PERIOD_STATE_COPY   chip label, tone and hover meaning
  *   §5.3  periodPrimaryAction one action per state; blocked → disabled + reason
  *   §5.4  periodUndoActions   the ⋯ menu's undo items per state
- *   §5.5  isNeedsAction       ready_to_close · ready_to_invoice · needs_rate · draft
  */
 
 // ─── States ──────────────────────────────────────────────────────────────────
@@ -75,29 +74,24 @@ export function isOpenState(state: PeriodState): boolean {
   return state === "ready_to_close" || state === "ready_to_invoice" || state === "needs_rate";
 }
 
-/** §5.5 — the month-end work queue. Past due is a separate signal. */
-export function isNeedsAction(state: PeriodState): boolean {
-  return isOpenState(state) || state === "draft";
-}
-
 // ─── Vocabulary (§5.2) ───────────────────────────────────────────────────────
 
 export type StateTone = "grey" | "blue" | "amber" | "green" | "red";
 
 export const PERIOD_STATE_COPY: Record<PeriodState, { chip: string; tone: StateTone; meaning: string }> = {
   in_progress: { chip: "In progress", tone: "grey", meaning: "Period not over yet" },
-  ready_to_close: { chip: "Ready to close", tone: "blue", meaning: "Ended within budget — review and close" },
+  ready_to_close: { chip: "Nothing to invoice", tone: "grey", meaning: "Ended with nothing to bill" },
   ready_to_invoice: {
     chip: "Ready to invoice",
     tone: "blue",
-    meaning: "Ended with billable work — review to create the draft",
+    meaning: "Ended with billable work",
   },
-  needs_rate: { chip: "Needs rate", tone: "amber", meaning: "Over budget but no overage rate" },
-  draft: { chip: "Draft", tone: "amber", meaning: "Draft invoice waiting to be finalized" },
-  invoiced: { chip: "Invoiced", tone: "green", meaning: "Finalized, not yet paid" },
+  needs_rate: { chip: "Missing rate", tone: "amber", meaning: "Over the retainer, but the overage has no rate" },
+  draft: { chip: "Draft", tone: "amber", meaning: "Draft invoice waiting to be issued" },
+  invoiced: { chip: "Invoiced", tone: "blue", meaning: "Issued, not yet paid" },
   past_due: { chip: "Past due", tone: "red", meaning: "Invoiced, past the due date" },
   paid: { chip: "Paid", tone: "green", meaning: "Paid" },
-  closed: { chip: "Closed", tone: "green", meaning: "Closed within budget, nothing invoiced" },
+  closed: { chip: "Closed", tone: "grey", meaning: "Closed, nothing invoiced" },
 };
 
 /** Invoice-only statuses (Invoices views). An invoiced invoice past its due date is "Past due" everywhere. */
@@ -105,7 +99,7 @@ export type InvoiceDisplayStatus = "draft" | "invoiced" | "past_due" | "paid" | 
 
 export const INVOICE_STATUS_COPY: Record<InvoiceDisplayStatus, { chip: string; tone: StateTone }> = {
   draft: { chip: "Draft", tone: "amber" },
-  invoiced: { chip: "Invoiced", tone: "green" },
+  invoiced: { chip: "Invoiced", tone: "blue" },
   past_due: { chip: "Past due", tone: "red" },
   paid: { chip: "Paid", tone: "green" },
   void: { chip: "Void", tone: "grey" },
@@ -126,8 +120,8 @@ export type PeriodRef = { key: string; label: string };
 export type PrimaryActionKind = "review_invoice" | "review_close" | "set_rate" | "open_draft" | "mark_paid";
 
 export const PRIMARY_ACTION_LABEL: Record<PrimaryActionKind, string> = {
-  review_invoice: "Review & invoice",
-  review_close: "Review & close",
+  review_invoice: "Review",
+  review_close: "Review",
   set_rate: "Set rate",
   open_draft: "Open draft",
   mark_paid: "Mark as paid",
@@ -136,7 +130,7 @@ export const PRIMARY_ACTION_LABEL: Record<PrimaryActionKind, string> = {
 export type PrimaryAction = {
   kind: PrimaryActionKind;
   label: string;
-  /** Filled button — only an enabled Review & invoice (one primary per view). */
+  /** Filled button — only an enabled review with money to invoice (one primary per view). */
   emphasis: "primary" | "secondary";
   /** Set when the period is not the committable one: the button renders disabled. */
   blocked?: { reason: string; by: PeriodRef };
@@ -241,28 +235,4 @@ export function periodUndoActions(
     case "needs_rate":
       return [];
   }
-}
-
-// ─── Counts (§5.5) ───────────────────────────────────────────────────────────
-
-export function countPeriods(states: PeriodState[]): { needsActionCount: number; pastDueCount: number } {
-  let needsActionCount = 0;
-  let pastDueCount = 0;
-  for (const s of states) {
-    if (isNeedsAction(s)) needsActionCount += 1;
-    if (s === "past_due") pastDueCount += 1;
-  }
-  return { needsActionCount, pastDueCount };
-}
-
-/** Sidebar badge: needs action; past due only when nothing needs action. */
-export function navBadge(counts: { needsActionCount: number; pastDueCount: number }): {
-  count: number;
-  tooltip: string;
-} {
-  const { needsActionCount: n, pastDueCount: m } = counts;
-  return {
-    count: n > 0 ? n : m,
-    tooltip: `${n} ${n === 1 ? "period needs" : "periods need"} action · ${m} past due`,
-  };
 }

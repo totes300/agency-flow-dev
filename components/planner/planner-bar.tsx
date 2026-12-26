@@ -2,8 +2,8 @@
 
 import { useState, type CSSProperties } from "react"
 import { CheckIcon } from "lucide-react"
-import { getCategoryColor } from "@/convex/lib/constants"
 import { cn } from "@/lib/utils"
+import { hueColor } from "@/lib/hues"
 
 /** Two-line bar height per the mockup spec. */
 export const PLANNER_BAR_HEIGHT_PX = 46
@@ -79,7 +79,7 @@ export function PlannerBar({
   /** Edge handles (rendered for draggable bars) start a resize drag. */
   onResizePointerDown?: (edge: "start" | "end", e: React.PointerEvent) => void
 }) {
-  const tint = getCategoryColor(categoryColor ?? "gray").dot
+  const tint = hueColor(categoryColor)
 
   // Hover deepens the tint 15% → 22% (mockup). Held in state because the
   // background is an inline color-mix, not a Tailwind class.
@@ -106,19 +106,19 @@ export function PlannerBar({
         onHoverChange?.(false)
       }}
       className={cn(
-        "group/bar absolute flex flex-col justify-center gap-px overflow-hidden rounded-md px-2.5 py-[5px] text-left text-[12.5px]",
-        "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+        "group/bar absolute flex flex-col justify-center gap-px overflow-hidden rounded-md px-2.5 py-1 text-left text-ui",
+        "focus-ring",
         animateTop
-          ? "transition-[top,background-color,box-shadow] duration-[120ms] ease-out"
+          ? "transition-[top,background-color,box-shadow] duration-100 ease-out"
           : preview === "solid"
             ? "transition-[left,width] duration-100 ease-out"
             : "transition-[background-color,box-shadow] duration-100",
         clippedStart && "rounded-l-none",
         clippedEnd && "rounded-r-none",
-        isDone && "opacity-[0.62]",
+        isDone && "opacity-60",
         canDrag && !preview && "touch-none cursor-grab",
         preview && "pointer-events-none z-10",
-        preview === "ghost" && "shadow-[0_6px_16px_-8px_rgb(0_0_0/0.35)]",
+        preview === "ghost" && "shadow-md",
       )}
       style={{
         ...style,
@@ -137,7 +137,7 @@ export function PlannerBar({
         outlineOffset: isSibling ? "1px" : undefined,
       }}
     >
-      <span className="flex min-w-0 items-center gap-[7px]">
+      <span className="flex min-w-0 items-center gap-1.5">
         {isDone ? (
           <CheckIcon
             aria-label="Done"
@@ -158,7 +158,7 @@ export function PlannerBar({
         </span>
         {partCount > 1 && showLabels ? (
           <span
-            className="flex-none rounded px-[5px] py-px font-mono text-[10px] tabular-nums"
+            className="flex-none rounded-xs px-1 py-px text-3xs tabular-nums"
             style={{
               backgroundColor: `color-mix(in srgb, ${tint} 18%, transparent)`,
             }}
@@ -167,13 +167,13 @@ export function PlannerBar({
           </span>
         ) : null}
         {showLabels ? (
-          <span className="ml-auto flex-none font-mono text-[10.5px] tabular-nums opacity-75">
+          <span className="ml-auto flex-none text-2xs tabular-nums opacity-75">
             {durationDays}d
           </span>
         ) : null}
       </span>
       <span
-        className="truncate pl-[15px] text-[11px] leading-[1.25]"
+        className="truncate pl-3.5 text-2xs leading-tight"
         style={{
           color: `color-mix(in srgb, ${tint} 34%, var(--muted-foreground))`,
         }}
@@ -188,7 +188,7 @@ export function PlannerBar({
             <span
               key={edge}
               className={cn(
-                "absolute inset-y-0 w-[9px] cursor-ew-resize touch-none",
+                "absolute inset-y-0 w-2.5 cursor-ew-resize touch-none",
                 edge === "start" ? "left-0" : "right-0",
               )}
               onPointerDown={(e) => {
@@ -198,8 +198,8 @@ export function PlannerBar({
             >
               <span
                 className={cn(
-                  "absolute bottom-[13px] top-[13px] w-[3px] rounded-[2px] opacity-0 transition-opacity group-hover/bar:opacity-100",
-                  edge === "start" ? "left-[3px]" : "right-[3px]",
+                  "absolute bottom-3 top-3 w-1 rounded-full opacity-0 transition-opacity group-hover/bar:opacity-100",
+                  edge === "start" ? "left-0.5" : "right-0.5",
                 )}
                 style={{
                   backgroundColor: `color-mix(in srgb, ${tint} 55%, transparent)`,

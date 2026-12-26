@@ -2,6 +2,8 @@
 
 import { useMemo } from "react"
 import { SearchIcon } from "lucide-react"
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
+import { Skeleton } from "@/components/ui/skeleton"
 import type { Id } from "@/convex/_generated/dataModel"
 import { isClosedCategory } from "@/convex/tasks/model"
 import type { PlannerDragEngine, PlannerPanelTask } from "@/lib/hooks/use-planner-drag"
@@ -83,24 +85,27 @@ export function PlannerTaskPanel({
   const draggedTaskId = engine.panelDrag?.task.taskId ?? null
 
   return (
-    <aside className="flex min-h-0 w-full flex-none flex-col border-t border-border bg-card md:w-[288px] md:border-l md:border-t-0">
+    <aside className="flex min-h-0 w-full flex-none flex-col border-t border-border bg-card md:w-72 md:border-l md:border-t-0">
       <div className="flex items-baseline gap-2 px-3.5 pb-2 pt-3">
-        <span className="text-[13px] font-semibold text-foreground">Tasks</span>
-        <span className="text-[11.5px] text-muted-foreground">
+        <span className="text-ui font-semibold text-foreground">Tasks</span>
+        <span className="text-xs text-muted-foreground">
           {isAdmin ? "drag onto the board to schedule" : "read-only"}
         </span>
       </div>
 
       <div className="px-3.5 pb-2.5">
-        <div className="relative">
-          <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <input
+        <InputGroup size="sm">
+          <InputGroupAddon>
+            <SearchIcon />
+          </InputGroupAddon>
+          <InputGroupInput
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search tasks, projects, clients…"
-            className="w-full rounded-lg border border-border bg-muted py-1.5 pl-8 pr-2.5 text-[12.5px] text-foreground outline-none placeholder:text-muted-foreground focus:border-primary"
+            aria-label="Search the task panel"
+            inputSize="sm"
           />
-        </div>
+        </InputGroup>
       </div>
 
       <PlannerPanelFilters
@@ -111,7 +116,7 @@ export function PlannerTaskPanel({
         todayYmd={todayYmd}
       />
 
-      <div className="min-h-0 flex-1 overflow-y-auto border-t border-border/60 bg-[color-mix(in_srgb,var(--foreground)_1.5%,var(--card))] px-3 pb-3 pt-2.5 max-md:max-h-[300px]">
+      <div className="min-h-0 flex-1 overflow-y-auto border-t border-border-subtle bg-background px-3 pb-3 pt-2.5 max-md:max-h-75">
         {composerNonce > 0 && isAdmin && onCloseComposer ? (
           <PlannerQuickAdd key={composerNonce} onClose={onCloseComposer} />
         ) : null}
@@ -161,12 +166,12 @@ function PanelSkeleton() {
       {Array.from({ length: 6 }).map((_, i) => (
         <div
           key={i}
-          className="flex items-start gap-2 rounded-[10px] border border-border bg-card px-[11px] py-[9px]"
+          className="flex items-start gap-2 rounded-lg border border-border bg-card px-2.5 py-2"
         >
-          <div className="mt-[4.5px] size-2 animate-pulse rounded-full bg-muted" />
-          <div className="min-w-0 flex-1 space-y-1.5">
-            <div className="h-3.5 w-3/4 animate-pulse rounded bg-muted" />
-            <div className="h-3 w-1/2 animate-pulse rounded bg-muted" />
+          <Skeleton className="mt-1 size-2 rounded-full" />
+          <div className="min-w-0 flex-1 flex flex-col gap-1.5">
+            <Skeleton className="h-3.5 w-3/4" />
+            <Skeleton className="h-3 w-1/2" />
           </div>
         </div>
       ))}
@@ -189,7 +194,7 @@ function PanelEmpty({
       ? "Everything is planned — nothing waiting to be scheduled."
       : "No active tasks yet."
   return (
-    <p className="px-2 py-3.5 text-[12.5px] italic text-muted-foreground">
+    <p className="px-2 py-3.5 text-ui italic text-muted-foreground">
       {message}
     </p>
   )

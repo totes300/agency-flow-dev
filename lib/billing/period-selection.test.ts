@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { PeriodRow } from "@/convex/lib/billing/projectPeriods"
-import { daysLeft, parsePeriodParam, selectPeriod, trendWindow } from "./period-selection"
+import { daysLeft, parsePeriodParam, selectPeriod } from "./period-selection"
 
 function row(key: string, end: string, extra: Partial<PeriodRow> = {}): PeriodRow {
   return {
@@ -24,6 +24,8 @@ function row(key: string, end: string, extra: Partial<PeriodRow> = {}): PeriodRo
     closeId: null,
     closeStatus: null,
     closedAt: null,
+    closedAutomatically: false,
+    autoClosesOn: null,
     invoice: null,
     documents: { monthlyReport: "preview", worksheet: "range" },
     ...extra,
@@ -65,22 +67,6 @@ describe("selectPeriod", () => {
     const s = selectPeriod({ ...base, billingType: "t_and_m", rows: tm, param: "2026-08" })
     expect(s).toMatchObject({ key: "2026-08", row: null, prevKey: "2026-07", nextKey: "2026-09" })
     expect(selectPeriod({ ...base, billingType: "t_and_m", rows: tm, param: "2026-01" }).key).toBe("2026-07")
-  })
-})
-
-describe("trendWindow", () => {
-  it("the selected period and the two before it, never before the first", () => {
-    const s = selectPeriod({ billingType: "retainer", rows: monthly, todayStr: "2026-10-24", param: "2026-09", firstMonthKey: "2026-08" })
-    expect(trendWindow(s, monthly, "2026-08").map((t) => t.key)).toEqual(["2026-08", "2026-09"])
-  })
-
-  it("a rollover cycle shows its months", () => {
-    const s = selectPeriod({ billingType: "retainer", rows: cycles, todayStr: "2026-08-10", param: null, firstMonthKey: "2026-04" })
-    expect(trendWindow(s, cycles, "2026-04").map((t) => [t.key, t.selectKey])).toEqual([
-      ["2026-07", "2026-07"],
-      ["2026-08", "2026-07"],
-      ["2026-09", "2026-07"],
-    ])
   })
 })
 

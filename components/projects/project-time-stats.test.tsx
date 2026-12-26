@@ -64,10 +64,10 @@ describe("ProjectTimeStats — Open figure", () => {
     )
     // Retainer projects show "Open" as the fourth pill.
     expect(getByText("Open")).toBeInTheDocument()
-    // `formatHoursCompact(60)` → "1h 0m". Multiple stats can share the
-    // same minute total (Total = 4h 0m, Open = 1h 0m here), so we
+    // `formatHoursShort(60)` → "1h". Multiple stats can share the
+    // same minute total (Total = 4h, Open = 1h here), so we
     // assert the Open figure is present somewhere in the rendered tree.
-    const openValueMatches = getAllByText("1h 0m")
+    const openValueMatches = getAllByText("1h")
     expect(openValueMatches.length).toBeGreaterThan(0)
   })
 
@@ -94,14 +94,14 @@ describe("ProjectTimeStats — Open figure", () => {
         currency="USD"
       />,
     )
-    // 0h Open across both entries. `formatHoursCompact(0)` → "0h 0m".
+    // 0h Open across both entries. `formatHoursShort(0)` → "0h".
     // Non-billable shares the value (also 0h here), so we just assert
     // the zero figure appears at least once.
-    const openValues = getAllByText("0h 0m")
+    const openValues = getAllByText("0h")
     expect(openValues.length).toBeGreaterThan(0)
   })
 
-  it("renders Open Hours + Open Amount on T&M projects (money-shaped variant)", () => {
+  it("renders Open hours + Open amount on T&M projects (money-shaped variant)", () => {
     // T&M billers care about the revenue side — same `Open` bucket,
     // expressed as both hours and money.
     const entries: TimeEntryRow[] = [
@@ -114,7 +114,7 @@ describe("ProjectTimeStats — Open figure", () => {
         currency="USD"
       />,
     )
-    expect(getByText("Open Hours")).toBeInTheDocument()
-    expect(getByText("Open Amount")).toBeInTheDocument()
+    expect(getByText("Open hours")).toBeInTheDocument()
+    expect(getByText("Open amount")).toBeInTheDocument()
   })
 })

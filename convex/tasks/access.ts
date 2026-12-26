@@ -87,20 +87,43 @@ export async function userCanReadTask(
 }
 
 /**
+ * What a coworker agent may see of its person's rows (Inbox, timer, time,
+ * plan): it reads them for its person, but a task it cannot open itself stays
+ * unnamed. One check per task and call. Always true for everyone else.
+ */
+export function agentTaskCheck(ctx: QueryCtx | MutationCtx, auth: AuthContext): (taskId: Id<"tasks">) => Promise<boolean> {
+  if (!isRestrictedAgent(auth)) return async () => true;
+  const known = new Map<Id<"tasks">, boolean>();
+  return async (taskId) => {
+    if (!known.has(taskId)) known.set(taskId, (await resolveTaskAccess(ctx, taskId, auth)) !== null);
+    return known.get(taskId)!;
+  };
+}
+
+/** A coworker agent with a member's rights, so its person may see more than it does. */
+export function isRestrictedAgent(auth: Pick<AuthContext, "agent" | "isAdmin">): boolean {
+  return auth.agent !== undefined && !auth.isAdmin;
+}
+
+/**
  * Bulk read filter for list loaders (T1): keeps the tasks of the caller's
  * org the caller may read, in input order. Admins pass every org task; a
  * member keeps tasks with an edge on the task or on its parent. Parent edge
- * lookups are memoized, so N sub-tasks of one parent cost one lookup.
+ * lookups are memoized, so N sub-tasks of one parent cost one lookup. A
+ * loader that has read ALL of the member's edges passes them as `ownEdges`
+ * and no edge is looked up again.
  */
 export async function filterReadableTasks(
   ctx: QueryCtx | MutationCtx,
   auth: AuthContext,
   tasks: readonly Doc<"tasks">[],
+  ownEdges?: ReadonlySet<Id<"tasks">>,
 ): Promise<Doc<"tasks">[]> {
   const inOrg = tasks.filter((t) => t.orgId === auth.orgId);
   if (auth.isAdmin) return inOrg;
   const edgeCache = new Map<Id<"tasks">, boolean>();
   const hasEdge = async (taskId: Id<"tasks">) => {
+    if (ownEdges) return ownEdges.has(taskId);
     let known = edgeCache.get(taskId);
     if (known === undefined) {
       known = await hasAssigneeEdge(ctx, auth.orgId, taskId, auth.userId);
@@ -158,8 +181,10 @@ export async function loadTaskForWrite(
 // ─── Field and action policy (§5.3, D5) ──────────────────────────────────────
 
 /**
- * Editable task properties. `subtasks` covers creating/reordering sub-tasks
- * under this task. Assignees have their own rule (`canChangeAssignees`).
+ * Editable task properties. `subtasks` covers creating, moving and reordering
+ * sub-tasks under this task; `parent` is the task's own place, which also
+ * needs `subtasks` on the parents involved (`updateTask`). Assignees have
+ * their own rule (`canChangeAssignees`).
  */
 export type TaskField =
   | "title"
@@ -171,6 +196,7 @@ export type TaskField =
   | "estimate"
   | "labels"
   | "subtasks"
+  | "parent"
   | "project"
   | "workCategory"
   | "billable";
@@ -212,17 +238,19 @@ export type AssigneeChangeDecision =
  * Whether the caller may change the assignee set from `current` to `next`.
  * Admins may make any change, including clearing every assignee. A member
  * with access (assigned, or via the parent) may add anyone, may remove only
- * themselves, and never the last assignee.
+ * themselves and any agent in `agents`, and never the last assignee, unless
+ * that is an agent. That a person stays is write.ts's rule (`personStays`).
  */
 export function canChangeAssignees(
   subject: TaskPolicySubject,
   current: readonly Id<"users">[],
   next: readonly Id<"users">[],
+  agents: ReadonlySet<Id<"users">> = new Set(),
 ): AssigneeChangeDecision {
   if (subject.auth.isAdmin) return { ok: true };
   if (!hasMemberAccess(subject)) return { ok: false, reason: TASK_NOT_FOUND };
   const nextSet = new Set(next);
-  const removed = current.filter((id) => !nextSet.has(id));
+  const removed = current.filter((id) => !nextSet.has(id) && !agents.has(id));
   if (removed.some((id) => id !== subject.auth.userId)) {
     return { ok: false, reason: "Only admins can remove other assignees" };
   }
@@ -258,7 +286,8 @@ export function assertCanChangeAssignees(
   subject: TaskPolicySubject,
   current: readonly Id<"users">[],
   next: readonly Id<"users">[],
+  agents?: ReadonlySet<Id<"users">>,
 ): void {
-  const decision = canChangeAssignees(subject, current, next);
+  const decision = canChangeAssignees(subject, current, next, agents);
   if (!decision.ok) throw new ConvexError(decision.reason);
 }

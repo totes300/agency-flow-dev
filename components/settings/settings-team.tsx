@@ -9,7 +9,7 @@ export function SettingsTeam() {
       appearance={{
         elements: {
           rootBox: "w-full",
-          cardBox: "w-full shadow-none",
+          cardBox: "w-full max-w-full rounded-xl border shadow-none",
         },
       }}
     />

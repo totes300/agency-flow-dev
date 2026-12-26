@@ -8,23 +8,24 @@
  */
 import { useState } from "react"
 import { useAction, useMutation, useQuery } from "convex/react"
-import { ChevronRightIcon, Loader2Icon } from "lucide-react"
+import { ChevronRightIcon } from "lucide-react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { ActivityType } from "@/convex/tasks/model"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+  FormModal,
+  FormModalBody,
+  FormModalDescription,
+  FormModalFooter,
+  FormModalHeader,
+  FormModalTitle,
+} from "@/components/ui/form-modal"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import { Spinner } from "@/components/ui/spinner"
 import { toastError } from "@/lib/toast-helpers"
 import { cn } from "@/lib/utils"
 import { WEBHOOK_EVENT_FAMILIES, WEBHOOK_EVENT_LABELS, WEBHOOK_PICKER_TYPES } from "@/lib/webhook-events"
@@ -61,12 +62,10 @@ export function WebhookEndpointDialog({
   onCreated: (secret: string) => void
 }) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[560px]">
-        {/* Remount per open so the form starts from the saved values. */}
-        {open && <EndpointForm endpoint={endpoint} onDone={() => onOpenChange(false)} onCreated={onCreated} />}
-      </DialogContent>
-    </Dialog>
+    <FormModal open={open} onOpenChange={onOpenChange}>
+      {/* Remount per open so the form starts from the saved values. */}
+      {open && <EndpointForm endpoint={endpoint} onDone={() => onOpenChange(false)} onCreated={onCreated} />}
+    </FormModal>
   )
 }
 
@@ -147,33 +146,31 @@ function EndpointForm({
 
   return (
     <>
-      <DialogHeader>
-        <DialogTitle>{endpoint ? "Edit endpoint" : "Add endpoint"}</DialogTitle>
-        <DialogDescription>
+      <FormModalHeader>
+        <FormModalTitle>{endpoint ? "Edit endpoint" : "Add endpoint"}</FormModalTitle>
+        <FormModalDescription>
           {endpoint ? "Changes apply to the next event." : "Every task change is sent here as a signed POST."}
-        </DialogDescription>
-      </DialogHeader>
+        </FormModalDescription>
+      </FormModalHeader>
 
-      <div className="flex flex-col gap-5">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="webhook-url">Endpoint URL</Label>
+      <FormModalBody>
+        <Field>
+          <FieldLabel htmlFor="webhook-url">Endpoint URL</FieldLabel>
           <Input
             id="webhook-url"
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             placeholder="https://agent.example.com/hooks/agency-flow"
-            className="font-mono text-[12.5px]"
+            className="font-mono"
             autoFocus
           />
-          <p className="text-xs text-muted-foreground">
-            HTTPS with a host name. No IP addresses, localhost or internal hosts.
-          </p>
-        </div>
+          <FieldDescription>HTTPS with a host name. No IP addresses, localhost or internal hosts.</FieldDescription>
+        </Field>
 
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="webhook-auth-key">
+        <Field>
+          <FieldLabel htmlFor="webhook-auth-key">
             Authorization key <span className="font-normal text-muted-foreground">(optional)</span>
-          </Label>
+          </FieldLabel>
           <Input
             id="webhook-auth-key"
             type="password"
@@ -181,53 +178,55 @@ function EndpointForm({
             value={authKey}
             onChange={(e) => setAuthKey(e.target.value)}
             placeholder={hasKey ? `••••••••${endpoint?.authKeyHint ?? ""} · leave empty to keep` : "Paste the key your receiver gave you"}
-            className="font-mono text-[12.5px]"
+            className="font-mono"
           />
-          <p className="text-xs text-muted-foreground">
+          <FieldDescription>
             Only if your receiver asks for one, e.g. a Cursor automation. Sent as{" "}
             <code className="font-mono">Authorization: Bearer &lt;key&gt;</code>.
             {hasKey && !typedKey && (
               <>
                 {" "}
-                <button
+                <Button
                   type="button"
-                  className="font-medium text-foreground underline-offset-2 hover:underline"
+                  variant="link-quiet"
+                  size="inline"
                   onClick={() => setRemoveKey(true)}
                 >
                   Remove key
-                </button>
+                </Button>
               </>
             )}
             {storedKey && removeKey && !typedKey && (
               <>
                 {" "}
                 The key will be removed when you save.{" "}
-                <button
+                <Button
                   type="button"
-                  className="font-medium text-foreground underline-offset-2 hover:underline"
+                  variant="link-quiet"
+                  size="inline"
                   onClick={() => setRemoveKey(false)}
                 >
                   Keep key
-                </button>
+                </Button>
               </>
             )}
-          </p>
-        </div>
+          </FieldDescription>
+        </Field>
 
-        <div className="flex flex-col gap-2">
-          <Label>Events</Label>
-          <RadioGroup value={mode} onValueChange={(v) => setMode(v as "all" | "selected")} className="gap-2">
-            <label className="flex items-center gap-2 text-sm">
-              <RadioGroupItem value="all" />
-              All events
-            </label>
-            <label className="flex items-center gap-2 text-sm">
-              <RadioGroupItem value="selected" />
-              Only selected
-            </label>
+        <FieldSet>
+          <FieldLegend variant="label">Events</FieldLegend>
+          <RadioGroup value={mode} onValueChange={(v) => setMode(v as "all" | "selected")}>
+            <Field orientation="horizontal">
+              <RadioGroupItem value="all" id="webhook-events-all" />
+              <FieldLabel htmlFor="webhook-events-all" className="font-normal">All events</FieldLabel>
+            </Field>
+            <Field orientation="horizontal">
+              <RadioGroupItem value="selected" id="webhook-events-selected" />
+              <FieldLabel htmlFor="webhook-events-selected" className="font-normal">Only selected</FieldLabel>
+            </Field>
           </RadioGroup>
           {mode === "selected" && (
-            <div className="mt-1 overflow-hidden rounded-lg border">
+            <div className="overflow-hidden rounded-lg border">
               {WEBHOOK_EVENT_FAMILIES.map((family) => (
                 <EventFamilyRow
                   key={family.key}
@@ -239,11 +238,11 @@ function EndpointForm({
               ))}
             </div>
           )}
-          {noEvents && <p className="text-xs text-muted-foreground">Choose at least one event.</p>}
-        </div>
+          {noEvents && <FieldDescription>Choose at least one event.</FieldDescription>}
+        </FieldSet>
 
-        <div className="flex flex-col gap-2">
-          <Label>Skip writes by</Label>
+        <FieldSet>
+          <FieldLegend variant="label">Skip writes by</FieldLegend>
           {clients === undefined ? null : clients.length === 0 ? (
             <p className="text-sm text-muted-foreground">No apps have connected to this workspace yet.</p>
           ) : (
@@ -262,21 +261,21 @@ function EndpointForm({
               ))}
             </div>
           )}
-          <p className="text-xs text-muted-foreground">
+          <FieldDescription>
             So your agent isn&apos;t woken by its own writes. Apps from this workspace&apos;s Connected apps.
-          </p>
-        </div>
-      </div>
+          </FieldDescription>
+        </FieldSet>
+      </FormModalBody>
 
-      <DialogFooter>
-        <Button variant="ghost" onClick={onDone}>
+      <FormModalFooter>
+        <Button variant="outline" onClick={onDone}>
           Cancel
         </Button>
         <Button onClick={handleSave} disabled={!canSave}>
-          {pending && <Loader2Icon className="size-3.5 animate-spin" aria-hidden />}
+          {pending && <Spinner />}
           {endpoint ? "Save" : "Add endpoint"}
         </Button>
-      </DialogFooter>
+      </FormModalFooter>
     </>
   )
 }
@@ -304,7 +303,7 @@ function EventFamilyRow({
         <Checkbox checked={state} onCheckedChange={() => onToggle(types, state !== true)} aria-label={label} />
         <button
           type="button"
-          className="flex flex-1 items-center gap-2 text-left font-medium"
+          className="flex flex-1 items-center gap-2 rounded-md text-left font-medium focus-ring"
           onClick={() => (expandable ? setExpanded((e) => !e) : onToggle(types, state !== true))}
         >
           {label}
@@ -320,9 +319,9 @@ function EventFamilyRow({
         </button>
       </div>
       {expandable && expanded && (
-        <div className="grid grid-cols-1 gap-x-3 gap-y-1 pb-2.5 pl-[34px] pr-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-x-3 gap-y-1 pb-2.5 pl-8.5 pr-3 sm:grid-cols-2">
           {types.map((type) => (
-            <label key={type} className="flex items-center gap-2 py-0.5 text-sm text-foreground/80">
+            <label key={type} className="flex items-center gap-2 py-0.5 text-sm text-foreground">
               <Checkbox checked={selected.has(type)} onCheckedChange={(on) => onToggle([type], on === true)} />
               {WEBHOOK_EVENT_LABELS[type]}
             </label>

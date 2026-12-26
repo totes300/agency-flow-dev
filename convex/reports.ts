@@ -23,7 +23,8 @@ import { v, ConvexError } from "convex/values";
 import { internalQuery } from "./_generated/server";
 import type { QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { assertAdmin, getAuthContext, requireAdmin, type AuthContext } from "./lib/auth";
+import { agentTaskCheck, isRestrictedAgent } from "./tasks/access";
+import { assertAdmin, getAuthContext, personIdOf, requireAdmin, type AuthContext } from "./lib/auth";
 import { assertValidDateString } from "./lib/dateValidation";
 import { getOrgSettings } from "./lib/orgHelpers";
 import { ORG_TIMEZONE_FALLBACK, getDateInTimezone } from "./lib/timer";
@@ -90,6 +91,9 @@ function toReportEntry(e: Doc<"timeEntries">): ReportEntryInput {
     rateCurrency: e.rateCurrency,
   };
 }
+
+/** Stands in for the project of tasks a coworker agent cannot open. */
+const UNOPENED_TASKS: TaskProjectRef = { projectId: "unopened", projectName: "Tasks you cannot open", clientId: "", clientName: "", currency: "" };
 
 /**
  * Resolve where each entry's task lives (task → project → client), with
@@ -241,13 +245,13 @@ export async function timeByMemberForAuth(
   const userDocs = await Promise.all(linked.map((id) => ctx.db.get(id)));
   const userNameById = new Map<string, string>();
   for (const u of userDocs) {
-    if (u && !u.deletedAt) userNameById.set(u._id.toString(), u.name);
+    if (u && !u.deletedAt && !u.isAgent) userNameById.set(u._id.toString(), u.name);
   }
 
   // Target selection (D6: members can never widen beyond themselves).
   let targetUserIds: string[];
   if (!auth.isAdmin) {
-    targetUserIds = [auth.userId.toString()];
+    targetUserIds = [personIdOf(auth).toString()];
   } else if (args.userIds && args.userIds.length > 0) {
     targetUserIds = args.userIds.map((raw) => {
       const id = ctx.db.normalizeId("users", raw);
@@ -261,7 +265,7 @@ export async function timeByMemberForAuth(
   } else if (args.allMembers) {
     targetUserIds = [...userNameById.keys()];
   } else {
-    targetUserIds = [auth.userId.toString()];
+    targetUserIds = [personIdOf(auth).toString()];
   }
   targetUserIds = [...new Set(targetUserIds)];
 
@@ -279,6 +283,12 @@ export async function timeByMemberForAuth(
     auth.orgId,
     taskIds,
   );
+
+  // A coworker agent's report keeps its person's minutes on tasks it cannot open, without their project.
+  if (isRestrictedAgent(auth)) {
+    const mayOpen = agentTaskCheck(ctx, auth);
+    for (const id of projectByTaskId.keys()) if (!(await mayOpen(id as Id<"tasks">))) projectByTaskId.set(id, UNOPENED_TASKS);
+  }
 
   const members = aggregateTimeByMember({
     entries: entries.map(toReportEntry),

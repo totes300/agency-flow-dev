@@ -18,6 +18,8 @@ import {
   type TaskCategory,
   type TaskPriority,
 } from "./tasks/model";
+import { getDateInTimezone } from "./lib/timer";
+import { addDaysToDateString } from "./lib/todayPlan";
 import { recomputeTaskCounters } from "./tasks/derived";
 import { recomputeUserStates } from "./tasks/userState";
 import {
@@ -42,8 +44,8 @@ import {
  *     key (legacy "PRJ-042") get a short letter code ("ARLO").
  *  3. Default labels are upserted by name.
  *  4. A few org-level demo tasks (no project → org identifier, a canceled
- *     one, a multi-assignee one) are created once through the write path,
- *     matched by title.
+ *     one, a multi-assignee one, two parents with sub-tasks) are created once
+ *     through the write path, matched by title.
  *  5. Every task gets identifier/number, statusCategory, completedAt,
  *     priority, sortKey, clientId, estimateMinutes, label/assignee caches,
  *     derived counters — and its `taskAssignees`/`taskLabels` edges are
@@ -70,6 +72,15 @@ export const DEFAULT_LABEL_SEED: ReadonlyArray<{ name: string; color: string }> 
   { name: "Quick win", color: "teal" },
 ];
 
+type DemoStep = {
+  title: string;
+  category: TaskCategory;
+  /** The org member to assign, by index (wraps around); null = nobody. */
+  member: number | null;
+  /** Due date in days from today. */
+  dueIn?: number;
+};
+
 type DemoTask = {
   title: string;
   category: TaskCategory;
@@ -77,12 +88,33 @@ type DemoTask = {
   /** How many org members to assign (capped by the member count). */
   assignees: number;
   labels: string[];
+  /** Due date in days from today. */
+  dueIn?: number;
+  steps?: DemoStep[];
 };
 
 export const DEMO_TASKS: readonly DemoTask[] = [
   { title: "Plan the Q4 internal retro", category: "started", priority: 2, assignees: 2, labels: ["Improvement"] },
   { title: "Refresh agency website case studies", category: "backlog", priority: 0, assignees: 1, labels: ["Content"] },
   { title: "Evaluate a new invoicing tool", category: "canceled", priority: 4, assignees: 1, labels: [] },
+  {
+    title: "Launch the new pricing page", category: "started", priority: 1, assignees: 1, labels: ["Content"], dueIn: 6,
+    steps: [
+      { title: "Collect feedback on the old page", category: "completed", member: 0, dueIn: -4 },
+      { title: "Write the plan descriptions", category: "started", member: 1, dueIn: 0 },
+      { title: "Design the comparison table", category: "unstarted", member: 0, dueIn: 2 },
+      { title: "Record a walkthrough video", category: "canceled", member: 1 },
+      { title: "Publish and announce", category: "unstarted", member: null, dueIn: 6 },
+    ],
+  },
+  {
+    title: "Onboard a freelance designer", category: "backlog", priority: 3, assignees: 1, labels: [], dueIn: 21,
+    steps: [
+      { title: "Prepare the contract", category: "backlog", member: 1, dueIn: 14 },
+      { title: "Set up accounts and access", category: "backlog", member: 0 },
+      { title: "Plan the first week", category: "backlog", member: null, dueIn: 20 },
+    ],
+  },
 ];
 
 /** Deterministic, varied priorities for tasks that have none yet. */
@@ -95,6 +127,7 @@ export type SeedTaskFoundationsResult = {
   statusesUpdated: number;
   projectsRecoded: Array<{ projectId: Id<"projects">; from: string; to: string }>;
   labelsCreated: number;
+  /** Entries of `DEMO_TASKS` created, their sub-tasks not counted. */
   demoTasksCreated: number;
   tasksUpdated: number;
   secondAssigneesAdded: number;
@@ -344,15 +377,19 @@ export async function seedTaskFoundations(
     .collect();
   const actor = await ctx.db.get(actorId);
   if (!actor) throw new ConvexError(`Org ${orgId} has no admin user to seed as`);
+  const seedAuth = { orgId, userId: actorId, orgRole: "admin" as const, isAdmin: true, user: actor };
+  const today = getDateInTimezone(now, settings.timezone);
+  const dueDateOf = (dueIn: number | undefined) =>
+    dueIn === undefined ? undefined : addDaysToDateString(today, dueIn);
   for (const demo of DEMO_TASKS) {
     if (tasks.some((t) => t.title === demo.title && !t.projectId)) continue;
-    const status = defaultStatusFor(demo.category);
-    await createTask(
+    const taskId = await createTask(
       ctx,
-      { orgId, userId: actorId, orgRole: "admin", isAdmin: true, user: actor },
+      seedAuth,
       {
         title: demo.title,
-        statusId: status._id,
+        statusId: defaultStatusFor(demo.category)._id,
+        dueDate: dueDateOf(demo.dueIn),
         assigneeIds: memberUserIds.slice(0, demo.assignees),
         billable: false,
         priority: demo.priority,
@@ -360,6 +397,20 @@ export async function seedTaskFoundations(
       },
       { notify: false, now },
     );
+    for (const step of demo.steps ?? []) {
+      await createTask(
+        ctx,
+        seedAuth,
+        {
+          parentTaskId: taskId,
+          title: step.title,
+          statusId: defaultStatusFor(step.category)._id,
+          dueDate: dueDateOf(step.dueIn),
+          assigneeIds: step.member === null ? [] : [memberUserIds[step.member % memberUserIds.length]],
+        },
+        { notify: false, now },
+      );
+    }
     result.demoTasksCreated++;
   }
   if (result.demoTasksCreated > 0) {

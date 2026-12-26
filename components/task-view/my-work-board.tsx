@@ -24,6 +24,7 @@ import { PropertyMenu, type PropertyMenuKind, type PropertyMenuRequest } from "@
 import { buildRowModels, indexRefs } from "@/components/task-view/row-model"
 import { sunStateFor, type SunViewer } from "@/components/task-view/sun"
 import { TaskBoard } from "@/components/task-view/task-board"
+import { ActiveRunsProvider } from "@/components/task-view/task-run-labels"
 import { useTaskActions } from "@/components/task-view/use-task-actions"
 import { useTaskOpener } from "@/components/task-view/use-task-opener"
 import { useTodayActions } from "@/components/task-view/use-today-actions"
@@ -62,7 +63,7 @@ export function MyWorkBoard() {
 
   const board = useMemo(() => {
     if (!index || !list) return null
-    const listRows = buildRowModels(list.rows, list.perUser, index)
+    const listRows = buildRowModels(list.rows, list.perUser, index, list.parents)
     const todayRows = plan ? buildTodaySections(plan, index).today : []
     return buildMyWorkBoard({ listRows, todayRows, statuses: index.refs.statuses, today })
   }, [index, list, plan, today])
@@ -129,7 +130,7 @@ export function MyWorkBoard() {
 
   const dividers = board?.dividers
   return (
-    <>
+    <ActiveRunsProvider>
       {board ? (
         <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
           <TaskBoard
@@ -159,7 +160,7 @@ export function MyWorkBoard() {
         <PropertyMenu request={menu} tasks={menuTasks} index={index} actions={actions} onClose={() => setMenu(null)} />
       ) : null}
       <TaskDetailDrawer taskIds={orderedIds} isAdmin={isAdmin} identifierOf={identifierOf} />
-    </>
+    </ActiveRunsProvider>
   )
 }
 
@@ -167,7 +168,7 @@ function MyWorkBoardSkeleton() {
   return (
     <div className="flex gap-3" aria-busy="true">
       {[0, 1, 2].map((i) => (
-        <div key={i} className="flex min-h-60 w-[17rem] shrink-0 flex-col gap-2 rounded-2xl bg-muted p-2 md:w-auto md:flex-1">
+        <div key={i} className="flex min-h-60 w-68 shrink-0 flex-col gap-2 rounded-2xl bg-muted p-2 md:w-auto md:flex-1">
           <Skeleton className="m-2 h-4 w-28" />
           <Skeleton className="h-24 rounded-xl" />
           <Skeleton className="h-24 rounded-xl" />

@@ -102,7 +102,7 @@ export function ContactFormModal({
       size="md"
     >
       <FormModalHeader>
-        <FormModalTitle>{isEdit ? "Edit Contact" : "Add Contact"}</FormModalTitle>
+        <FormModalTitle>{isEdit ? "Edit contact" : "Add contact"}</FormModalTitle>
         <FormModalDescription srOnly>
           {isEdit ? "Update contact details." : "Add a new contact for this client."}
         </FormModalDescription>
@@ -160,23 +160,17 @@ export function ContactFormModal({
         </FormModalBody>
 
         <FormModalFooter>
+          <DialogClose asChild>
+            <Button type="button" variant="outline" disabled={submitting}>
+              Cancel
+            </Button>
+          </DialogClose>
           <Button
             type="submit"
             disabled={!name.trim() || !email.trim() || submitting}
-            size="lg"
-            className="h-11 w-full text-base"
           >
-            {submitting ? "Saving..." : isEdit ? "Save Changes" : "Add Contact"}
+            {submitting ? "Saving..." : isEdit ? "Save changes" : "Add contact"}
           </Button>
-          <DialogClose asChild>
-            <button
-              type="button"
-              disabled={submitting}
-              className="text-sm text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
-            >
-              Cancel
-            </button>
-          </DialogClose>
         </FormModalFooter>
       </form>
     </FormModal>

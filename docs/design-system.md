@@ -1,0 +1,135 @@
+# Design system
+
+How the app looks and what to build it from. Linear-style: grey sheet, white
+floating panels, few lines, one strong thing per row. Tokens live in
+`app/globals.css`, primitives in `components/ui`, app-wide pieces in
+`components`. ESLint enforces the token rules (see the end).
+
+**When something is missing, extend the shared piece (a token, a variant), never
+the call site.** `className` on a shared component is for layout: width, margin,
+grid placement. If you reach for it to change a colour, height or font size, the
+variant you need is missing or has another name.
+
+## Surfaces
+
+Areas are separated by one step of grey, not by divider lines.
+
+| Token | Use |
+|---|---|
+| `bg-sidebar` | The canvas the app sits on |
+| `bg-background` | The page sheet |
+| `bg-card` | White: cards, fields, menus |
+| `bg-muted` | A fill on a surface: group bars, hover |
+| `bg-muted-subtle` | The quieter fill: footers, read-only blocks |
+| `bg-accent` | Selected or pressed, and hover on something already `bg-muted` |
+
+- `surface-float`: a white panel floating on the sheet (docked task panel, daily notes, hover toolbars, the open row).
+- `surface-raised` + `bg-background`: a white area whose children paint with `bg-background` (sticky bars, avatar rings).
+- Lines: `border` (default colour), `border-border-subtle` inside a surface.
+
+## Colour
+
+| Meaning | Token |
+|---|---|
+| Text | `text-foreground`, `text-muted-foreground` for secondary |
+| Placeholder, idle icon | `text-subtle-foreground` (3:1, so never for information) |
+| Action, focus | `primary`, `ring` |
+| State | `success`, `warning`, `destructive`, `info` |
+| Planned for today | `today` |
+
+- **Soft fill with readable text:** `tint tint-success`, for any colour token.
+- **Colours a person picked** (status, label, category, client) are stored as a
+  name (`gray`, `blue`, …) and rendered through `lib/hues.ts`: `hueColor(name)`,
+  `tintStyle(name)`. Never use a `--hue-*` for meaning.
+- Coloured text pairs are at least 4.5:1. Keep it so when you change a token.
+- The app is light only. Surfaces, text and state colours have a
+  `.dark` value too, so change both; overlays and the `--hue-*` set are shared. The
+  photo viewer uses them today (`className="dark"`).
+
+## Type
+
+| Class | Size | Use |
+|---|---|---|
+| `text-3xl` | 30 | The one amount a billing or invoice page is about |
+| `text-2xl` | 24 | Key figures, titles of a full-screen form or report |
+| `text-xl` | 20 | Page and task titles |
+| `text-lg` | 18 | Titles of a dialog, a document or a review, the new task title |
+| `text-base` | 16 | Detail page name |
+| `text-sm` | 14 | Body, forms, section and card titles (`font-semibold`) |
+| `text-ui` | 13 | Lists, toolbars, small buttons |
+| `text-xs` | 12 | Meta, table heads, field help |
+| `text-2xs` | 11 | Timestamps, dense meta |
+| `text-3xs` | 10 | Counts inside a badge or avatar |
+
+Numbers, times and amounts: `tabular-nums`. `font-mono` is for codes, keys and
+URLs. Sentence case everywhere ("New client",
+"Billing type"), except names of pages (My Tasks) and products.
+
+## Size, radius, motion
+
+- **Controls have two main heights:** 28 (`sm`) in toolbars and rows, 40 (`lg`
+  Button, default Input and Select) in forms. `default` Button (32) is for page
+  and dialog actions, `xs` (24) for inside a row.
+- **Radius:** `rounded-xs` 4 tags, `sm` 6 menu rows, `md` 8 small controls (28 and below), `lg` 10 buttons, fields, rows and bars, `xl` 14 cards and dialogs.
+- **Narrow screens:** a tab strip goes in a `TabsScroller`; a wide table keeps a `min-w-*` and scrolls by itself. The page never scrolls sideways.
+- **Spacing:** `gap-*` on the parent, never `space-*`.
+- **Focus:** Button, Input and co. have it. On your own control: `focus-ring`.
+- **Row actions on hover:** `reveal group-hover/row:opacity-100`. Keyboard focus, an open menu and touch screens show them too.
+- **Toggles:** set `aria-pressed`; `outline` and `quiet` Buttons fill themselves.
+- **Motion:** name the property (`transition-colors`), up to 200 ms. No motion on keyboard actions.
+
+## Which component
+
+| Need | Use |
+|---|---|
+| Action | `Button`: one `default` per area, then `outline`, `ghost`, `quiet` (muted icon), `dashed` (optional value not set yet), `link`; `shape="pill"` for the round toolbar buttons |
+| A picker that looks like a field | `Button variant="field" size="lg"` |
+| Text field | `Input` / `Textarea`; `inputSize="sm"` in toolbars; `variant="cell"` for an editable value in a row or table, `variant="ghost"` for a title or note typed straight onto the page |
+| Form row | `Field` + `FieldLabel` + `FieldDescription` / `FieldError` |
+| Dialog with a form | `FormModal`: title on the left, the body scrolls, Cancel and the primary action stay at the bottom right. `Dialog` for a short one, `ConfirmDialog` for a question |
+| Part of the Settings page | `SettingsSection`: title, one line, its action on the right. `Card` with `CardDescription` / `CardAction` in project settings |
+| Pick one of 2–4 | `Segmented` |
+| Date | `DatePicker` in forms, `DatePanel` in a popover with presets, `DueDatePanel` for tasks |
+| Menu | `DropdownMenu`; `Command` when searchable; `Option` for a popover list that can be neither |
+| State or category label | `Tag`: `tone` for meaning, `hue` for a picked colour. In list rows plain muted text comes first |
+| Coloured dot | `Dot` |
+| Number on a nav item or tab | `CountBadge` |
+| Person | `UserAvatar` (`xs` 20, `sm` 24, default 32), `AvatarGroup` |
+| Callout | `Alert` |
+| Nothing here | `EmptyState`: with an icon for a whole screen or panel, without one (`min-h-64`) in a list |
+| Loading | `Skeleton` for layout, `Spinner` for an action |
+| Page title | `PageHeader`; full-bleed lists have an `sr-only` h1 instead, the breadcrumb names them |
+
+**Lists.** `Table variant="list"` or the task table (the default, ruled `Table`
+is for documents and calculations); `GroupHeaderRow` /
+`GroupHeaderTableRow` for groups (the grey bar stays). Toolbar: views on the
+left (`Tabs` pill), then `SearchBox`, filter, display and create on the right.
+Every list filters with `components/filters/filter-menu.tsx`: one quiet button,
+only active filters show as chips, values carry counts. A new list describes its
+properties for `FacetFilterButton` / `FacetFilterChips` (`lib/facet-filter.ts`).
+
+**Icons.** `components/icons/nav-icons` for navigation and toolbars, lucide
+elsewhere. Components size their icons, so don't add `size-*` inside a `Button`,
+menu item or `Tag`. An icon-only button needs an `aria-label`.
+
+**Dates, money, time.** Through `lib/format.ts`, never `toLocaleString` at the
+call site: `Jun 5, 2026`, `Sunday, October 18`, `4:05 pm`,
+`2h 30m` (`formatHoursShort`, zero is `0h`) for amounts of time, `02:30`
+(`formatMinutes`) in time columns and timers. The Workday grid and its cards use
+the 24-hour clock.
+
+## Enforced by ESLint
+
+`eslint.config.mjs` fails on palette or literal colours, opacity on neutral
+tokens, arbitrary type / spacing / radius / opacity values, `space-*`,
+`transition-all`, heights and font sizes in the `className` of a field, and,
+outside `components/ui`, on literal shadows, `dark:` and hand-made loading
+animations.
+
+## Known exceptions
+
+- Highlight colours (`highlight-popover.tsx`) are saved inside documents, so they stay literal.
+- Brand marks (`brand-icons`) keep their own colours.
+- Planner and Workday compute positions and heights from time, so those are inline styles.
+- A `<button>` stays raw when the whole row or card is the target. It takes `focus-ring`.
+- Rich text styles (`tiptap-editor.css`) target generated markup, with the same tokens.

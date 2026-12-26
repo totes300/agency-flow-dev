@@ -1,5 +1,4 @@
 "use client"
-
 import { useState, useMemo } from "react"
 import { useQuery } from "convex/react"
 import { useConvexAuth } from "convex/react"
@@ -9,10 +8,10 @@ import { TimeEntriesTable } from "@/components/tasks/time-entries-table"
 import { TimeLogForm } from "@/components/tasks/time-log-form"
 import { TimeEntryModal } from "@/components/projects/time-entry-modal"
 import { Button } from "@/components/ui/button"
+import { Segmented, SegmentedItem } from "@/components/ui/segmented"
+import { Skeleton } from "@/components/ui/skeleton"
 
-import { formatMinutesDisplay } from "@/lib/duration"
-import { getWeekBounds } from "@/lib/format"
-import { cn } from "@/lib/utils"
+import { formatHoursShort, getWeekBounds } from "@/lib/format"
 import type { Id } from "@/convex/_generated/dataModel"
 
 // ─── Types ──────────────────────────────────────────────────────────────────────
@@ -32,9 +31,12 @@ const RANGE_OPTIONS: { key: TimeRange; label: string }[] = [
 export function TaskDetailTime({
   taskId,
   isBillable,
+  subtaskMinutes = null,
 }: {
   taskId: Id<"tasks">
   isBillable: boolean
+  /** Everyone's time on the task's sub-tasks. Theirs, so not among the entries here; null when unknown. */
+  subtaskMinutes?: number | null
 }) {
   const { isAuthenticated } = useConvexAuth()
   const { membership } = useOrganization()
@@ -62,7 +64,7 @@ export function TaskDetailTime({
   const projectId = taskDetail?.projectId ?? undefined
 
   // ─── Filter + pagination ────────────────────────────────────────────────────
-  const [range, setRange] = useState<TimeRange>("this_week")
+  const [range, setRange] = useState<TimeRange>("all")
   const [showAll, setShowAll] = useState(false)
   const [editEntryId, setEditEntryId] = useState<Id<"timeEntries"> | null>(null)
   const editEntry = editEntryId
@@ -85,35 +87,37 @@ export function TaskDetailTime({
   return (
     <div className="flex flex-col gap-6">
       {/* ── Shared time-log form (same component as the header popover) ────── */}
-      <div className="-mx-4 max-w-[420px]">
-        <TimeLogForm taskId={taskId} isBillable={isBillable} variant="embedded" />
+      <div className="-mx-4 max-w-105">
+        {/* A fresh form per task: the panel stays mounted from one task to the next, and what was typed
+            (and a hidden Billable switch) must not be saved on another task. */}
+        <TimeLogForm key={taskId} taskId={taskId} isBillable={isBillable} variant="embedded" />
       </div>
 
       {/* ── Filter bar ─────────────────────────────────────────────────────── */}
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-0.5 rounded-lg bg-muted/60 p-0.5">
+        <Segmented
+          size="sm"
+          value={range}
+          onValueChange={(next) => { setRange(next); setShowAll(false) }}
+          aria-label="Period"
+        >
           {RANGE_OPTIONS.map(({ key, label }) => (
-            <button
-              key={key}
-              onClick={() => { setRange(key); setShowAll(false) }}
-              className={cn(
-                "rounded-md px-3 py-1 text-xs font-medium transition-all",
-                range === key
-                  ? "bg-background text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {label}
-            </button>
+            <SegmentedItem key={key} value={key}>{label}</SegmentedItem>
           ))}
-        </div>
+        </Segmented>
         <span className="text-xs text-muted-foreground">
           {filteredEntries.length} {filteredEntries.length === 1 ? "entry" : "entries"} ·{" "}
           <span className="font-semibold text-foreground">
-            {formatMinutesDisplay(filteredTotal)}
+            {formatHoursShort(filteredTotal)}
           </span>
         </span>
       </div>
+
+      {subtaskMinutes ? (
+        <p className="-mt-3 text-xs text-muted-foreground tabular-nums">
+          Sub-tasks: {formatHoursShort(subtaskMinutes)} by everyone, not included above
+        </p>
+      ) : null}
 
       {/* ── Entries table ──────────────────────────────────────────────────── */}
       {visibleEntries.length > 0 ? (
@@ -125,13 +129,13 @@ export function TaskDetailTime({
           onEditEntry={(entry) => setEditEntryId(entry._id)}
         />
       ) : entries ? (
-        <div className="flex items-center justify-center rounded-lg border border-border/40 py-10 text-sm text-muted-foreground/50">
+        <div className="flex items-center justify-center rounded-lg border border-border-subtle py-10 text-sm text-muted-foreground">
           {range === "all" ? "No time entries yet" : "No entries this period"}
         </div>
       ) : (
         <div className="flex flex-col gap-1">
           {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="h-[38px] animate-pulse rounded bg-muted/40" />
+            <Skeleton key={i} className="h-9.5" />
           ))}
         </div>
       )}

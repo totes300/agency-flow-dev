@@ -1,6 +1,7 @@
 import type { Id } from "@/convex/_generated/dataModel"
 import { NONE_FILTER_VALUE, PRIORITY_LABELS, type TaskPriority } from "@/convex/tasks/model"
 import { matchesFilters, resolveFilterValue, type FilterSubject, type ListFilter } from "@/convex/tasks/filters"
+import { peopleFirst } from "@/components/tasks/assignees"
 import type { RefIndex, TaskRowModel } from "@/components/task-view/row-model"
 
 /**
@@ -128,7 +129,7 @@ function candidatesFor(field: FilterField, index: RefIndex): Candidate[] {
     case "assignee":
     case "createdBy": {
       const me = refs.me
-      const members = byName(refs.members).sort((a, b) => Number(b._id === me) - Number(a._id === me))
+      const members = peopleFirst(byName(refs.members).sort((a, b) => Number(b._id === me) - Number(a._id === me)))
       return [
         ...members.map((m) => ({ key: m._id as string, label: m._id === me ? `${m.name} (you)` : m.name })),
         ...(field === "assignee" ? none : []),

@@ -19,27 +19,14 @@ export const DEFAULT_CURRENCY: Currency = "USD";
 export const DEFAULT_TIMEZONE = "America/New_York";
 export const DEFAULT_ROUNDING: RoundingMinutes = 1;
 
-// ─── Work Category color palette (Tailwind badge style) ─────────────────────
+// ─── Work Category colors ────────────────────────────────────────────────────
+// Names only: what each one looks like lives in the frontend (lib/hues.ts).
 
-export const CATEGORY_COLORS = {
-  gray:    { bg: "#f9fafb", text: "#4b5563", ring: "rgba(107,114,128,0.1)", dot: "#9CA3AF" },
-  red:     { bg: "#fef2f2", text: "#b91c1c", ring: "rgba(220,38,38,0.1)", dot: "#d44a4a" },
-  yellow:  { bg: "rgba(224,101,1,0.13)", text: "#d5803b", ring: "rgba(224,101,1,0.1)", dot: "#d5803b" },
-  green:   { bg: "#f0fdf4", text: "#15803d", ring: "rgba(22,163,74,0.2)", dot: "#2d9d5e" },
-  blue:    { bg: "rgba(0,124,215,0.09)", text: "#2783de", ring: "rgba(0,124,215,0.1)", dot: "#2783de" },
-  indigo:  { bg: "#eef2ff", text: "#4338ca", ring: "rgba(67,56,202,0.1)", dot: "#6366F1" },
-  purple:  { bg: "#faf5ff", text: "#7e22ce", ring: "rgba(126,34,206,0.1)", dot: "#7c5cbf" },
-  pink:    { bg: "#fdf2f8", text: "#be185d", ring: "rgba(190,24,93,0.1)", dot: "#d44a80" },
-} as const;
+export const CATEGORY_COLOR_NAMES = [
+  "gray", "red", "yellow", "green", "blue", "indigo", "purple", "pink",
+] as const;
 
-export const CATEGORY_COLOR_NAMES = Object.keys(CATEGORY_COLORS) as (keyof typeof CATEGORY_COLORS)[];
-
-export type CategoryColor = keyof typeof CATEGORY_COLORS;
-
-/** Resolve a category color config with fallback to `gray`. */
-export function getCategoryColor(color: string): (typeof CATEGORY_COLORS)[CategoryColor] {
-  return CATEGORY_COLORS[color as CategoryColor] ?? CATEGORY_COLORS.gray;
-}
+export type CategoryColor = (typeof CATEGORY_COLOR_NAMES)[number];
 
 export const DEFAULT_CATEGORIES: Array<{
   name: string;
@@ -51,7 +38,7 @@ export const DEFAULT_CATEGORIES: Array<{
   { name: "PM", color: "green" },
 ];
 
-// ─── Status color palette ─────────────────────────────────────────────────────
+// ─── Status and label colors ─────────────────────────────────────────────────────
 
 export const STATUS_COLOR_NAMES = [
   "gray", "blue", "amber", "purple", "coral", "red", "green", "teal", "pink", "indigo",

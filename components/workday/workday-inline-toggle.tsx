@@ -17,7 +17,7 @@ export function WorkdayInlineToggle({
   return (
     <label
       htmlFor={id}
-      className="inline-flex cursor-pointer items-center gap-2 px-1.5 text-[13px] font-medium text-foreground select-none"
+      className="inline-flex cursor-pointer items-center gap-2 px-1.5 text-ui font-medium text-foreground select-none"
     >
       <span>{label}</span>
       <Switch id={id} checked={checked} onCheckedChange={onChange} size="sm" />

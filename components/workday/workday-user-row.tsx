@@ -1,7 +1,7 @@
 "use client"
 
 import { UserAvatar } from "@/components/user-avatar"
-import { formatDuration } from "@/lib/duration"
+import { formatHoursShort } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { WORKDAY_HEIGHT_PX } from "@/lib/workday"
 import type { WorkdayBox, WorkdayUserRow as WorkdayUserRowData } from "@/convex/workday"
@@ -24,22 +24,22 @@ export function WorkdayUserRow({
   return (
     <div
       className={cn(
-        "grid overflow-hidden rounded-lg border border-border bg-background",
-        "transition-colors hover:border-foreground/15",
+        "grid overflow-hidden rounded-lg border border-border surface-raised bg-background",
+        "transition-colors",
       )}
       style={{ gridTemplateColumns: gridTemplate }}
     >
       <div
-        className="flex flex-col gap-4 border-r border-border bg-muted/40 px-4 py-[18px]"
+        className="flex flex-col gap-4 border-r border-border bg-muted-subtle px-4 py-4.5"
         style={{ minHeight: `${WORKDAY_HEIGHT_PX + 64}px` }}
       >
         <div className="flex items-center gap-2.5">
           <UserAvatar name={row.user.name} imageUrl={row.user.imageUrl} />
           <div className="flex min-w-0 flex-col gap-px">
-            <span className="truncate text-[14px] font-semibold leading-[1.25] tracking-[-0.005em] text-foreground">
+            <span className="truncate text-sm font-semibold leading-tight text-foreground">
               {row.user.name}
             </span>
-            <span className="text-[12px] capitalize leading-[1.2] text-muted-foreground/70">
+            <span className="text-xs capitalize leading-tight text-muted-foreground">
               {row.user.role}
             </span>
           </div>
@@ -47,14 +47,14 @@ export function WorkdayUserRow({
         <div className="mt-auto flex flex-col gap-px">
           <span
             className={cn(
-              "text-[22px] font-semibold leading-[1.1] tracking-[-0.015em]",
+              "text-xl font-semibold leading-none tracking-tight",
               "tabular-nums",
-              hasTime ? "text-foreground" : "font-normal text-muted-foreground/70",
+              hasTime ? "text-foreground" : "font-normal text-muted-foreground",
             )}
           >
-            {hasTime ? formatDuration(row.totalMinutes) : "0h"}
+            {hasTime ? formatHoursShort(row.totalMinutes) : "0h"}
           </span>
-          <span className="text-[12px] font-normal text-muted-foreground/70">
+          <span className="text-xs font-normal text-muted-foreground">
             this week
           </span>
         </div>

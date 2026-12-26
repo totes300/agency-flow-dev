@@ -10,7 +10,8 @@
 //   D16  assignment and @mention notifications fire exactly as in the app
 //   D22  changes: the cursor resumes exactly, exclude_self drops the caller's
 //   D29  rows, comment rows carry capped text, unreadable tasks never appear
-//   D24  checklist: done, order, next_assignee follows sub-task order
+//   D24  sub-tasks: done, order, next_assignee follows sub-task order; one-call
+//        breakdown, moves, re-runs and the parent lines (docs/prd-subtasks.md §2)
 //   D28  a task without project gets the org key and no client
 //   §5.3 members cannot write what the app would not let them
 
@@ -23,6 +24,7 @@ import type { AuthContext } from "../lib/auth";
 import { DEFAULT_STATUS_SEED } from "../tasks/model";
 import { createTask, updateTask } from "../tasks/write";
 import { loadTaskForWrite } from "../tasks/access";
+import { recomputeUserStates } from "../tasks/userState";
 import { createCommentForAuth } from "../comments";
 import { IDEMPOTENCY_TTL_MS } from "../lib/mcpWrites";
 import { CHANGE_TYPES } from "../../lib/mcp/limits";
@@ -293,7 +295,7 @@ describe("save_tasks: batches, idempotency, leads", () => {
           content: [
             { type: "text", text: "Hero", marks: [{ type: "bold" }] },
             { type: "text", text: " for " },
-            { type: "mention", attrs: { id: f.carol, label: "Carol" } },
+            { type: "mention", attrs: { id: f.carol, label: "Carol", quiet: true } },
           ],
         },
       ],
@@ -319,7 +321,7 @@ describe("save_tasks: access like the app (§5.3)", () => {
   });
 });
 
-describe("save_tasks: checklist (D24)", () => {
+describe("save_tasks: ticks and order (D24)", () => {
   async function checklist(t: T) {
     const f = await setup(t);
     const parent = (await saveTasks(t, "admin", [{ title: "Launch checklist", project: "ARLO", assignees: [email("alice")] }])).items[0].identifier;
@@ -372,6 +374,354 @@ describe("save_tasks: checklist (D24)", () => {
     expect((await taskBy(t, subs[0])).statusCategory).toBe("canceled");
     expect((await saveTasks(t, "admin", [{ ref: subs[0], done: true }])).items[0].action).toBe("unchanged");
     expect((await taskBy(t, subs[0])).statusCategory).toBe("canceled");
+  });
+});
+
+describe("save_tasks: sub-tasks (docs/prd-subtasks.md §2)", () => {
+  async function board(t: T) {
+    const f = await setup(t);
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      await ctx.db.insert("projects", {
+        orgId: ORG, clientId: f.client, name: "Beta", code: "BETA", billingType: "retainer", monthlyFee: 1,
+        createdAt: now, updatedAt: now, createdBy: f.admin,
+      });
+    });
+    return f;
+  }
+  const launch = [
+    { title: "Launch site", project: "ARLO", assignees: [email("alice")], status: "In progress" },
+    { parent: "#1", title: "Collect logos", dueDate: "2026-11-02" },
+    { parent: "#1", title: "Book call", assignees: [email("bob")] },
+  ];
+  /** The one-call breakdown; keys in item order. */
+  async function breakdown(t: T) {
+    const f = await board(t);
+    const result = await saveTasks(t, "admin", launch);
+    const [parent, logos, call] = result.items.map((i) => i.identifier);
+    return { f, result, parent, logos, call };
+  }
+
+  it("breaks work down in one call: #1 is the first item, and the result shows what the defaults made", async () => {
+    const t = createT();
+    const { f, result, parent, logos, call } = await breakdown(t);
+    expect(result.items).toEqual([
+      { identifier: parent, title: "Launch site", action: "created", status: "In progress", assignees: ["Alice"] },
+      { identifier: logos, title: "Collect logos", action: "created", status: "Next up", assignees: ["Alice"] },
+      { identifier: call, title: "Book call", action: "created", status: "Next up", assignees: ["Bob"] },
+    ]);
+    expect(result.parents).toEqual([
+      {
+        identifier: parent, title: "Launch site", status: "In progress", closed: false, done: 0, total: 2,
+        next: { identifier: logos, title: "Collect logos", assignees: ["Alice"] },
+      },
+    ]);
+    const parentId = (await taskBy(t, parent))._id;
+    expect((await taskBy(t, logos)).parentTaskId).toBe(parentId);
+    // Alice hears of the card once, not of the steps she gets with it.
+    expect((await notificationsOf(t, f.alice)).map((n) => n.previewText)).toEqual(["Launch site"]);
+    expect((await notificationsOf(t, f.bob)).map((n) => n.previewText)).toEqual(["Book call"]);
+  });
+
+  it("status never decides who is notified: assigning in Backlog notifies, assignees [] stays quiet", async () => {
+    const t = createT();
+    const f = await setup(t);
+    const { items } = await saveTasks(t, "admin", [
+      { title: "Backlog card", assignees: [email("alice")] },
+      { title: "Quiet card", status: "In progress", assignees: [] },
+      { parent: "#2", title: "Quiet step" },
+    ]);
+    expect(items.map((i) => [i.status, i.assignees])).toEqual([["Inbox", ["Alice"]], ["In progress", []], ["Next up", []]]);
+    expect((await notificationsOf(t, f.alice)).map((n) => n.previewText)).toEqual(["Backlog card"]);
+  });
+
+  it("#n names an earlier item only, in parent only; a sub-task as parent names the real one", async () => {
+    const t = createT();
+    const { parent, logos, call } = await breakdown(t);
+    const fails = (items: Item[], message: string) => expect(saveTasks(t, "admin", items)).rejects.toThrow(message);
+    await fails([{ title: "A" }, { title: "B", parent: "#9" }], "Item 2 (B): parent #9 names no item: this call has 2. For an existing task use its key (ARLO-21). Nothing was saved.");
+    await fails([{ title: "A", parent: "#0" }], "parent #0 names no item");
+    await fails([{ title: "A", parent: "#1" }], "Item 1 (A): parent #1 must name an earlier item of this call. Put the parent before its sub-tasks. Nothing was saved.");
+    await fails([{ title: "A", parent: "#2" }, { title: "B" }], "parent #2 must name an earlier item of this call");
+    await fails([{ ref: logos }, { title: "B", parent: "#1" }], `${logos} is itself a sub-task of ${parent}. Use ${parent} as the parent. Nothing was saved.`);
+    await fails([{ title: "B", parent: logos }], `${logos} is itself a sub-task of ${parent}. Use ${parent} as the parent.`);
+    await fails([{ title: "A" }, { ref: "#1", title: "B" }], "Item 2 (#1): #1 works in parent only. To update a task, pass its key");
+    for (const side of ["after", "before"]) {
+      await fails(
+        [{ title: "P" }, { parent: "#1", title: "a" }, { parent: "#1", title: "b", [side]: "#2" }],
+        "Item 3 (b): #2 works in parent only. New sub-tasks are placed in item order; to place one next to another, give that one an externalRef and use it here. Nothing was saved.",
+      );
+    }
+    // A caller who reads only the step is not told the parent's key.
+    await expect(saveTasks(t, "bob", [{ title: "B", parent: call }])).rejects.toThrow(
+      "is itself a sub-task and sub-tasks are one level deep. Use a top-level task as the parent",
+    );
+  });
+
+  it("ticks report the parent: next step, all closed, closed early", async () => {
+    const t = createT();
+    const { parent, logos, call } = await breakdown(t);
+    const base = { identifier: parent, title: "Launch site", status: "In progress", closed: false, total: 2 };
+    const first = await saveTasks(t, "admin", [{ ref: logos, done: true }]);
+    expect(first.items).toEqual([{ identifier: logos, title: "Collect logos", action: "updated" }]);
+    expect(first.parents).toEqual([{ ...base, done: 1, next: { identifier: call, title: "Book call", assignees: ["Bob"] } }]);
+    // Closed early: the open step is counted, nothing closes by itself.
+    const early = await saveTasks(t, "admin", [{ ref: parent, done: true }]);
+    expect(early.parents).toEqual([{ ...base, status: "Done", closed: true, done: 1 }]);
+    expect((await taskBy(t, call)).statusCategory).toBe("unstarted");
+    await saveTasks(t, "admin", [{ ref: parent, status: "In progress" }]);
+    // One line for a parent touched twice, as it stands after the last item.
+    const last = await saveTasks(t, "admin", [{ ref: call, title: "Book the call" }, { ref: call, done: true }]);
+    expect(last.parents).toEqual([{ ...base, done: 2 }]);
+    // Nothing written, no parent touched; a parent's own rename is not news about its steps.
+    expect((await saveTasks(t, "admin", [{ ref: call, done: true }])).parents).toBeUndefined();
+    expect((await saveTasks(t, "admin", [{ ref: parent, title: "Launch" }])).parents).toBeUndefined();
+  });
+
+  it("a member who can open only the step gets no parent line", async () => {
+    const t = createT();
+    const { call } = await breakdown(t);
+    const result = await saveTasks(t, "bob", [{ ref: call, done: true }]);
+    expect(result.items[0].action).toBe("updated");
+    expect(result.parents).toBeUndefined();
+  });
+
+  it("a Backlog parent takes its Backlog steps along when it starts, and says how many", async () => {
+    const t = createT();
+    await setup(t);
+    const { items } = await saveTasks(t, "admin", [{ title: "Later" }, { parent: "#1", title: "One" }, { parent: "#1", title: "Two" }]);
+    expect(items.map((i) => i.status)).toEqual(["Inbox", "Inbox", "Inbox"]);
+    const started = await saveTasks(t, "admin", [{ ref: items[0].identifier, status: "In progress" }]);
+    expect(started.items[0]).toMatchObject({ action: "updated", activatedSubtasks: 2 });
+    expect(started.parents).toMatchObject([{ status: "In progress", done: 0, total: 2, next: { identifier: items[1].identifier } }]);
+    expect((await taskBy(t, items[1].identifier)).statusCategory).toBe("unstarted");
+  });
+
+  it("an explicit ref moves a task under a parent, between parents and out again", async () => {
+    const t = createT();
+    const { parent, logos, call } = await breakdown(t);
+    const { items } = await saveTasks(t, "admin", [
+      { title: "Write copy", project: "ARLO" },
+      { title: "Second", project: "ARLO" },
+      { title: "Beta task", project: "BETA" },
+    ]);
+    const [copy, second, beta] = items.map((i) => i.identifier);
+
+    // Under a parent, placed in the same item; and a step made its own task.
+    const moved = await saveTasks(t, "admin", [{ ref: copy, parent, after: logos }, { ref: call, parent: null }]);
+    expect(moved.items).toEqual([
+      { identifier: copy, title: "Write copy", action: "updated", parentChange: { from: null, to: parent } },
+      { identifier: call, title: "Book call", action: "updated", parentChange: { from: parent, to: null } },
+    ]);
+    expect(moved.parents).toMatchObject([{ identifier: parent, done: 0, total: 2, next: { identifier: logos } }]);
+
+    // Between parents, with the completion: both parents are reported.
+    const across = await saveTasks(t, "admin", [{ ref: logos, parent: second, done: true }]);
+    expect(across.items[0].parentChange).toEqual({ from: parent, to: second });
+    expect(across.parents).toMatchObject([
+      { identifier: parent, done: 0, total: 1, next: { identifier: copy } },
+      { identifier: second, done: 1, total: 1, closed: false },
+    ]);
+
+    // From another project: the new key is the identifier, the old one is named.
+    const project = await saveTasks(t, "admin", [{ ref: beta, parent }]);
+    expect(project.items[0].parentChange).toEqual({ from: null, to: parent, was: beta });
+    expect(project.items[0].identifier).toMatch(/^ARLO-/);
+
+    // The parent it already has changes nothing.
+    expect((await saveTasks(t, "admin", [{ ref: copy, parent }])).items).toEqual([{ identifier: copy, title: "Write copy", action: "unchanged" }]);
+    // Refusals name the way out.
+    await expect(saveTasks(t, "admin", [{ ref: second, parent }])).rejects.toThrow(
+      `${second} has 1 sub-task and sub-tasks are one level deep. Move them out first. Nothing was saved.`,
+    );
+    await saveTasks(t, "admin", [{ ref: second, archived: true }]);
+    await expect(saveTasks(t, "admin", [{ ref: copy, parent: second }])).rejects.toThrow(`${second} is archived. Restore it`);
+    await expect(saveTasks(t, "admin", [{ ref: parent, parent }])).rejects.toThrow("cannot be its own sub-task");
+  });
+
+  it("moves and restores in one item: the parent changes first", async () => {
+    const t = createT();
+    const { parent, logos } = await breakdown(t);
+    const live = (await saveTasks(t, "admin", [{ title: "Live", project: "ARLO" }])).items[0].identifier;
+    await saveTasks(t, "admin", [{ ref: parent, archived: true }]);
+    await expect(saveTasks(t, "admin", [{ ref: logos, archived: false }])).rejects.toThrow("Restore the parent first");
+    const result = await saveTasks(t, "admin", [{ ref: logos, parent: live, archived: false }]);
+    expect(result.items[0]).toMatchObject({ action: "updated", parentChange: { from: parent, to: live } });
+    const task = await taskBy(t, logos);
+    expect(task.archivedAt).toBeUndefined();
+    expect(task.parentTaskId).toBe((await taskBy(t, live))._id);
+    expect(result.parents?.find((p) => p.identifier === live)).toMatchObject({ done: 0, total: 1, next: { identifier: logos } });
+  });
+
+  it("a re-run through external refs keeps what a person moved, and never fails on it", async () => {
+    const t = createT();
+    await setup(t);
+    const items = [
+      { title: "Reply", project: "ARLO", externalRefs: ["gmail:T"] },
+      { parent: "#1", title: "One", externalRefs: ["gmail:T#1"] },
+      { parent: "#1", title: "Two", externalRefs: ["gmail:T#2"], after: "gmail:T#1" },
+      { parent: "#1", title: "Three", externalRefs: ["gmail:T#3"], after: "gmail:T#1" },
+    ];
+    const [card, one, two, three] = (await saveTasks(t, "admin", items)).items.map((i) => i.identifier);
+    const other = (await saveTasks(t, "admin", [{ title: "Other", project: "ARLO" }])).items[0].identifier;
+    await saveTasks(t, "admin", [{ ref: one, parent: other }, { ref: two, parent: null }]);
+
+    const rerun = await saveTasks(t, "admin", items);
+    expect(rerun.items).toEqual([
+      { identifier: card, title: "Reply", action: "unchanged", matchedRef: "gmail:T", changed: [] },
+      { identifier: one, title: "One", action: "unchanged", matchedRef: "gmail:T#1", changed: [], parentKept: other },
+      { identifier: two, title: "Two", action: "unchanged", matchedRef: "gmail:T#2", changed: [], parentKept: null },
+      // Its own parent stands; a re-run never orders again.
+      { identifier: three, title: "Three", action: "unchanged", matchedRef: "gmail:T#3", changed: [], orderKept: true },
+    ]);
+    expect(rerun.parents).toBeUndefined();
+    expect((await taskBy(t, one)).parentTaskId).toBe((await taskBy(t, other))._id);
+    expect((await taskBy(t, two)).parentTaskId).toBeUndefined();
+
+    // The card itself became a sub-task: its known steps still re-run, a new one is told the real parent.
+    await saveTasks(t, "admin", [{ ref: three, parent: null }, { ref: card, parent: other }]);
+    expect((await saveTasks(t, "admin", items)).items.map((i) => i.action)).toEqual(Array(4).fill("unchanged"));
+    await expect(saveTasks(t, "admin", [...items, { parent: "#1", title: "Four", externalRefs: ["gmail:T#4"] }])).rejects.toThrow(
+      `Item 5 (Four): ${card} is itself a sub-task of ${other}. Use ${other} as the parent.`,
+    );
+  });
+
+  it("a re-run keeps the project that came with the parent, and saves the rest of the batch", async () => {
+    const t = createT();
+    await board(t);
+    const items = [
+      { title: "Mail", project: "ARLO", externalRefs: ["gmail:M"] },
+      { title: "Launch", project: "ARLO", externalRefs: ["gmail:T"] },
+      { parent: "#2", project: "ARLO", title: "Step", externalRefs: ["gmail:T#1"] },
+    ];
+    const [mail, , step] = (await saveTasks(t, "admin", items)).items.map((i) => i.identifier);
+    const beta = (await saveTasks(t, "admin", [{ title: "Beta card", project: "BETA" }])).items[0].identifier;
+    const moved = await saveTasks(t, "admin", [{ ref: mail, parent: beta }, { ref: step, parent: beta }]);
+    const [mailNow, stepNow] = moved.items.map((i) => i.identifier);
+    expect(mailNow).toMatch(/^BETA-/);
+
+    const rerun = await saveTasks(t, "admin", [{ ...items[0], title: "Mail, again" }, ...items.slice(1), { title: "Unrelated", externalRefs: ["gmail:N"] }]);
+    expect(rerun.items).toMatchObject([
+      { identifier: mailNow, action: "updated", changed: ["title"], projectKept: "BETA" },
+      { action: "unchanged" },
+      { identifier: stepNow, action: "unchanged", parentKept: beta, projectKept: "BETA" },
+      { title: "Unrelated", action: "created" },
+    ]);
+    expect(rerun.items[1]).not.toHaveProperty("projectKept");
+    // An explicit ref is a deliberate change: the app's rule answers.
+    await expect(saveTasks(t, "admin", [{ ref: mailNow, project: "ARLO" }])).rejects.toThrow("always belongs to its parent's project");
+  });
+
+  /** A mail with three ordered steps, as an agent sends it every night. */
+  const nightly = [
+    { title: "Mail", project: "ARLO", externalRefs: ["gmail:T"] },
+    { parent: "#1", title: "S1", externalRefs: ["gmail:T#1"] },
+    { parent: "#1", title: "S2", externalRefs: ["gmail:T#2"], after: "gmail:T#1" },
+    { parent: "#1", title: "S3", externalRefs: ["gmail:T#3"], after: "gmail:T#2" },
+  ];
+  const stepsOf = async (t: T, parent: string) => {
+    const parentId = (await taskBy(t, parent))._id;
+    return (await allTasks(t)).filter((s) => s.parentTaskId === parentId && !s.archivedAt).map((s) => s.title);
+  };
+
+  it("a re-run keeps the order a person made; an explicit ref still reorders", async () => {
+    const t = createT();
+    await setup(t);
+    const [mail, s1, , s3] = (await saveTasks(t, "admin", nightly)).items.map((i) => i.identifier);
+    await saveTasks(t, "admin", [{ ref: s3, before: s1 }]);
+    expect(await stepsOf(t, mail)).toEqual(["S3", "S1", "S2"]);
+    const rerun = await saveTasks(t, "admin", nightly);
+    expect(rerun.items.map((i) => [i.action, i.orderKept])).toEqual([
+      ["unchanged", undefined], ["unchanged", undefined], ["unchanged", true], ["unchanged", true],
+    ]);
+    expect(await stepsOf(t, mail)).toEqual(["S3", "S1", "S2"]);
+  });
+
+  it("a new step whose sibling was moved away or archived goes last instead of failing the batch", async () => {
+    const t = createT();
+    await setup(t);
+    const [mail, , s2, s3] = (await saveTasks(t, "admin", nightly)).items.map((i) => i.identifier);
+    await saveTasks(t, "admin", [{ ref: s3, parent: null }]);
+    const followUp = await saveTasks(t, "admin", [...nightly, { parent: "#1", title: "S4", externalRefs: ["gmail:T#4"], after: "gmail:T#3" }]);
+    expect(followUp.items[4]).toMatchObject({ action: "created", orderKept: true });
+    await saveTasks(t, "admin", [{ ref: s2, archived: true }]);
+    const next = await saveTasks(t, "admin", [{ parent: mail, title: "S5", before: s2 }, { parent: mail, title: "S6", before: "gmail:T#1" }]);
+    expect(next.items.map((i) => i.orderKept)).toEqual([true, undefined]);
+    expect(await stepsOf(t, mail)).toEqual(["S6", "S1", "S4", "S5"]);
+    // Moving an existing task by ref is deliberate: a wrong sibling is an error.
+    await expect(saveTasks(t, "admin", [{ ref: "gmail:T#4", after: s3 }])).rejects.toThrow("another active sub-task of the same parent");
+  });
+
+  it("an archived step names both ways out, and the rest saves without it", async () => {
+    const t = createT();
+    await setup(t);
+    const s2 = (await saveTasks(t, "admin", nightly)).items[2].identifier;
+    await saveTasks(t, "admin", [{ ref: s2, archived: true }]);
+    await expect(saveTasks(t, "admin", nightly)).rejects.toThrow(
+      `Item 3 (S2): gmail:T#2 is on archived ${s2}. Leave this item out, or set archived: false on it to restore it. Nothing was saved.`,
+    );
+    const rest = await saveTasks(t, "admin", nightly.filter((i) => i.title !== "S2"));
+    expect(rest.items.map((i) => i.action)).toEqual(Array(3).fill("unchanged"));
+    expect((await taskBy(t, s2)).archivedAt).toBeDefined();
+  });
+
+  it("archiving says what went with it, and an archived task or parent is named as such", async () => {
+    const t = createT();
+    const { parent, logos, call } = await breakdown(t);
+    // Closed and archived in one item: the open steps are still reported.
+    const closed = await saveTasks(t, "admin", [{ ref: logos, done: true }, { ref: parent, done: true, archived: true }]);
+    expect(closed.items[1]).toMatchObject({ archived: true, archivedSubtasks: { total: 2, open: 1 } });
+    expect(closed.parents).toMatchObject([{ identifier: parent, status: "Done", archived: true }]);
+    // Moved without a restore: still archived, so its new parent has no active step.
+    const other = (await saveTasks(t, "admin", [{ title: "Other", project: "ARLO" }])).items[0].identifier;
+    const moved = await saveTasks(t, "admin", [{ ref: call, parent: other }]);
+    expect(moved.items[0]).toMatchObject({ archived: true, parentChange: { from: parent, to: other } });
+    expect(moved.parents).toMatchObject([{ identifier: parent, archived: true }, { identifier: other, total: 0 }]);
+    const restored = await saveTasks(t, "admin", [{ ref: call, archived: false }]);
+    expect(restored.items[0]).not.toHaveProperty("archived");
+    expect(restored.parents).toMatchObject([{ identifier: other, total: 1 }]);
+  });
+
+  it("a Backlog parent restored and started in one item takes its steps along", async () => {
+    const t = createT();
+    await setup(t);
+    const [card, one] = (await saveTasks(t, "admin", [{ title: "Later" }, { parent: "#1", title: "One" }, { parent: "#1", title: "Two" }])).items.map((i) => i.identifier);
+    await saveTasks(t, "admin", [{ ref: card, archived: true }]);
+    const back = await saveTasks(t, "admin", [{ ref: card, archived: false, status: "In progress" }]);
+    expect(back.items[0]).toMatchObject({ action: "updated", activatedSubtasks: 2 });
+    expect(back.parents).toMatchObject([{ status: "In progress", done: 0, total: 2 }]);
+    expect(await taskBy(t, one)).toMatchObject({ statusCategory: "unstarted" });
+    expect((await taskBy(t, one)).archivedAt).toBeUndefined();
+  });
+
+  it("naming exactly the parent's assignees on a new step does not notify them again", async () => {
+    const t = createT();
+    const f = await setup(t);
+    await saveTasks(t, "admin", [{ title: "Card", assignees: [email("alice")] }]);
+    const card = (await allTasks(t)).find((task) => task.title === "Card")!.identifier!;
+    await saveTasks(t, "admin", [{ parent: card, title: "Send quote", assignees: [email("alice")] }]);
+    expect((await notificationsOf(t, f.alice)).map((n) => n.previewText)).toEqual(["Card"]);
+  });
+
+  it("a member cannot move a task under a parent they cannot open", async () => {
+    const t = createT();
+    const f = await setup(t);
+    await expect(saveTasks(t, "alice", [{ ref: f.id.A, parent: f.id.U }])).rejects.toThrow(`${f.id.U} not found`);
+  });
+
+  it("an idempotent replay returns the same parent lines; a result stored before them still replays", async () => {
+    const t = createT();
+    await setup(t);
+    const items = [{ title: "Card" }, { parent: "#1", title: "Step" }];
+    const first = await saveTasks(t, "admin", items, { idempotencyKey: "subs" });
+    expect(first.parents).toHaveLength(1);
+    expect(await saveTasks(t, "admin", items, { idempotencyKey: "subs" })).toEqual({ ...first, replayed: true });
+    const old = { tool: "save_tasks" as const, items: first.items.map(({ identifier, title, action }) => ({ identifier, title, action })) };
+    await t.run(async (ctx) => {
+      const row = (await ctx.db.query("mcpIdempotency").first())!;
+      await ctx.db.patch(row._id, { result: old });
+    });
+    expect(await saveTasks(t, "admin", items, { idempotencyKey: "subs" })).toEqual({ ...old, replayed: true });
   });
 });
 
@@ -433,6 +783,64 @@ describe("notifications (D16) and attribution (D15)", () => {
   });
 });
 
+describe("agent writes light the unseen dot for the acting user too (docs/prd-subtasks.md §2)", () => {
+  const stateOf = (t: T, taskId: Id<"tasks">, userId: Id<"users">) =>
+    t.run(async (ctx) =>
+      await ctx.db.query("taskUserState").withIndex("by_taskId_userId", (q) => q.eq("taskId", taskId).eq("userId", userId)).first(),
+    );
+
+  it("a created and an updated task are unseen for the owner the agent acts for; their own app writes are not", async () => {
+    const t = createT();
+    const f = await setup(t);
+    const { items } = await saveTasks(t, "admin", [{ title: "From the agent", assignees: [email("alice")] }]);
+    const created = await taskBy(t, items[0].identifier);
+    expect(await stateOf(t, created._id, f.admin)).toMatchObject({ hasUnseenChanges: true, unreadComments: 0, subscribed: true });
+    expect(await stateOf(t, created._id, f.alice)).toMatchObject({ hasUnseenChanges: true });
+
+    // Opening resets it; the agent's next change lights it again.
+    await t.run(async (ctx) => {
+      const state = await ctx.db.query("taskUserState").withIndex("by_taskId_userId", (q) => q.eq("taskId", created._id).eq("userId", f.admin)).first();
+      await ctx.db.patch(state!._id, { hasUnseenChanges: false, lastViewedAt: Date.now() });
+    });
+    await t.run(async (ctx) => {
+      const access = await loadTaskForWrite(ctx, created._id, f.adminAuth);
+      await updateTask(ctx, access, { priority: 1 });
+    });
+    expect(await stateOf(t, created._id, f.admin)).toMatchObject({ hasUnseenChanges: false });
+    await saveTasks(t, "admin", [{ ref: items[0].identifier, priority: "high" }]);
+    expect(await stateOf(t, created._id, f.admin)).toMatchObject({ hasUnseenChanges: true });
+
+    // A step added by the agent lights its parent, and the recompute agrees with the hooks.
+    const { items: steps } = await saveTasks(t, "admin", [{ parent: f.id.A, title: "Step" }]);
+    expect(await stateOf(t, f.A, f.admin)).toMatchObject({ hasUnseenChanges: true });
+    for (const taskId of [f.A, (await taskBy(t, steps[0].identifier))._id]) {
+      const drift = await t.run(async (ctx) =>
+        recomputeUserStates(ctx, (await ctx.db.get(taskId))!, { viewedAt: new Map(), mutedUserIds: new Set() }),
+      );
+      expect(drift).toEqual({ inserted: 0, updated: 0 });
+    }
+  });
+
+  it("a muted task stays quiet, and the dot subscribes nobody", async () => {
+    const t = createT();
+    const f = await setup(t);
+    // Created by Alice in the app: the admin takes no part in it.
+    const mine = await t.run(async (ctx) => {
+      const auth: AuthContext = { userId: f.alice, orgId: ORG, orgRole: "member", isAdmin: false, user: (await ctx.db.get(f.alice))! };
+      return await createTask(ctx, auth, { title: "Alice's own" });
+    });
+    const { identifier } = (await t.run((ctx) => ctx.db.get(mine)))!;
+    await saveTasks(t, "admin", [{ ref: identifier, priority: "high" }]);
+    expect(await stateOf(t, mine, f.admin)).toMatchObject({ hasUnseenChanges: true, subscribed: false });
+    await t.run(async (ctx) => {
+      const state = await ctx.db.query("taskUserState").withIndex("by_taskId_userId", (q) => q.eq("taskId", mine).eq("userId", f.admin)).first();
+      await ctx.db.patch(state!._id, { hasUnseenChanges: false, muted: true });
+    });
+    await saveTasks(t, "admin", [{ ref: identifier, priority: "low" }]);
+    expect(await stateOf(t, mine, f.admin)).toMatchObject({ hasUnseenChanges: false, muted: true });
+  });
+});
+
 // ─── save_comments and delete ────────────────────────────────────────────────
 
 describe("save_comments", () => {
@@ -443,7 +851,7 @@ describe("save_comments", () => {
     const commentId = created.items[0].commentId;
     expect(created.items[0]).toMatchObject({ task: f.id.A, action: "created" });
     const reply = await saveComments(t, "admin", [{ task: f.id.A, replyTo: commentId, body: "Reply" }]);
-    const replyDoc = await t.run(async (ctx) => await ctx.db.get(reply.items[0].commentId));
+    const replyDoc = await t.run(async (ctx) => await ctx.db.get(reply.items[0].commentId as Id<"comments">));
     expect(replyDoc?.parentCommentId).toBe(commentId);
     await expect(saveComments(t, "admin", [{ ref: commentId, body: "Not mine" }])).rejects.toThrow("You can only edit your own comments");
     const edit = await saveComments(t, "alice", [{ ref: commentId, body: "First, edited" }]);
@@ -574,6 +982,39 @@ describe("fetch changes (D22, D29)", () => {
     expect(JSON.stringify(alice)).not.toContain("Hidden");
   });
 
+  it("the rows of a tick point at each other, only while both tasks are readable and belong together", async () => {
+    const t = createT();
+    await setup(t);
+    const [card, step, other] = (
+      await saveTasks(t, "admin", [
+        { title: "Card", project: "ARLO", assignees: [email("alice")] },
+        { parent: "#1", title: "Step", assignees: [email("bob")] },
+        { title: "Admin's card", project: "ARLO", assignees: [email("admin")] },
+      ])
+    ).items.map((i) => i.identifier);
+    await saveTasks(t, "admin", [{ ref: step, done: true }]);
+    const rows = async (caller: Caller, type: string, key: string) =>
+      (await changes(t, caller, { types: [type] })).changes.filter((c) => c.task.identifier === key);
+
+    expect(await rows("alice", "subtask_completed", card)).toMatchObject([{ subtask: { identifier: step, done: 1, total: 1 } }]);
+    expect(await rows("alice", "status_changed", step)).toMatchObject([{ parent: card }]);
+    // Bob opens the step only: its parent is not named.
+    expect((await rows("bob", "status_changed", step))[0]).not.toHaveProperty("parent");
+
+    // Moved under a card Alice cannot open: her old rows keep the title alone.
+    await saveTasks(t, "admin", [{ ref: step, parent: other }]);
+    const [old] = await rows("alice", "subtask_completed", card);
+    expect(old.metadata).toMatchObject({ title: "Step" });
+    expect(old).not.toHaveProperty("subtask");
+    expect((await rows("admin", "subtask_completed", card))[0]).not.toHaveProperty("subtask");
+    const moves = (await changes(t, "admin", { types: ["parent_changed", "subtask_moved"] })).changes;
+    expect(moves.map((c) => [c.task.identifier, c.type, "subtask" in c ? c.subtask : null])).toEqual([
+      [step, "parent_changed", null],
+      [card, "subtask_moved", null],
+      [other, "subtask_moved", { identifier: step, done: 1, total: 1 }],
+    ]);
+  });
+
   it("never shows another org's changes", async () => {
     const t = createT();
     await setup(t);
@@ -586,7 +1027,7 @@ describe("fetch changes (D22, D29)", () => {
 // ─── Review round 1: external refs as task refs, archive, fidelity ──────────
 
 describe("external refs are task refs everywhere (D-EXTREF)", () => {
-  it("a checklist built in one call through external refs, rerun-safe", async () => {
+  it("sub-tasks built in one call through external refs, rerun-safe", async () => {
     const t = createT();
     await setup(t);
     const items = [
@@ -661,7 +1102,7 @@ describe("archive and restore (D-ARCHIVE) and archived refs", () => {
     const key = (await saveTasks(t, "admin", [{ title: "Old thread", externalRefs: ["gmail:old"] }])).items[0].identifier;
     await saveTasks(t, "admin", [{ ref: key, archived: true }]);
     await expect(saveTasks(t, "admin", [{ title: "Old thread again", externalRefs: ["gmail:old"] }])).rejects.toThrow(
-      `gmail:old is on archived ${key}; set archived: false on it to restore it.`,
+      `gmail:old is on archived ${key}. Leave this item out, or set archived: false on it to restore it. Nothing was saved.`,
     );
     const restored = await saveTasks(t, "admin", [{ title: "Old thread again", externalRefs: ["gmail:old"], archived: false }]);
     expect(restored.items[0]).toMatchObject({ identifier: key, action: "updated", title: "Old thread again" });
@@ -702,7 +1143,7 @@ describe("review round 1 gaps", () => {
     const saved = await saveTasks(t, "admin", [{ ref: key, description: r.record.description! }]);
     expect(saved.items[0].action).toBe("unchanged");
     expect((await taskBy(t, key)).description).toBe(before);
-    expect(JSON.parse(before!).content[0].content).toContainEqual({ type: "mention", attrs: { id: f.alice, label: "Alice" } });
+    expect(JSON.parse(before!).content[0].content).toContainEqual({ type: "mention", attrs: { id: f.alice, label: "Alice", quiet: true } });
   });
 
   it("a rewrite that drops editor-only formatting says so", async () => {

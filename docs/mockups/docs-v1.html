@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Docs prototípus</title>
+<meta name="claude:search" content="Clickable prototype of a docs and wiki module inside an agency project management app, similar to Notion. Browse a wiki, meeting notes, emails, proposals and playbooks, edit pages with a slash menu, review an agent's suggested edits, publish a proposal, and see what an AI agent reads. Grey sheet with white floating panels, sample data.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light;--canvas:#efefef;--sheet:#f9f9f9;--card:#fff;--bar:#efefef;--hover:#f2f2f2;--line:#e6e6e6;--nav:#e2e2e2;
+--ink:#23221f;--mut:#6b6965;--faint:#8f8d89;--red:#c70036;--blue:#2470bd;--green:#217a2c;--amber:#8a5300}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;background:var(--canvas);color:var(--ink);font:14px/1.45 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer;text-align:left}
+button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px solid #3b82d6a0;outline-offset:1px}
+svg{flex:none;display:block}
+.sp{flex:1}.mut{color:var(--mut)}.num{font-variant-numeric:tabular-nums}
+
+/* makett sáv */
+#ctl{flex:none;display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;padding:7px 14px;background:#23221f;color:#fff;font-size:13px}
+#ctl b{font-weight:600}#ctl span{color:#c9c7c3}
+#ctl button{height:28px;padding:0 12px;border-radius:7px;background:#fff;color:#23221f;font-weight:500}
+#tour{position:fixed;z-index:50;left:50%;bottom:22px;transform:translateX(-50%);width:min(660px,calc(100vw - 24px));background:#23221f;color:#fff;border-radius:14px;padding:14px 16px;box-shadow:0 14px 44px #0005;display:flex;gap:16px;align-items:center;font-size:13.5px;line-height:1.5}
+#tour b{display:block;font-size:14px;margin-bottom:2px}#tour p{margin:0;color:#dedcd8}
+#tour button{height:32px;padding:0 13px;border-radius:8px;background:#fff;color:#23221f;font-weight:500;white-space:nowrap}
+#tour button.q{background:none;color:#dedcd8;padding:0 8px}
+#tour div:last-child{display:flex;gap:4px;flex:none}
+
+/* váz */
+#app{flex:1;display:flex;min-height:0}
+#side{width:226px;flex:none;display:flex;flex-direction:column;padding:14px 8px 14px 14px;overflow:auto}
+#side .org{display:flex;align-items:center;gap:9px;padding:2px 8px 10px;font-weight:600;font-size:13.5px}
+#side .org i{width:30px;height:30px;border-radius:8px;background:#23221f;display:grid;place-items:center;color:#fff}
+#side small{display:block;font-weight:400;font-size:12px;color:var(--mut)}
+#side h6{margin:14px 0 4px;padding:0 8px;font-size:12px;font-weight:400;color:var(--mut)}
+.n{display:flex;align-items:center;gap:9px;width:100%;height:31px;padding:0 8px;border-radius:7px;font-size:13.5px}
+.n:hover{background:#e8e8e8}.n[aria-current]{background:var(--nav);font-weight:500}
+.bad{color:var(--red);background:#ffdfe0;border-radius:9px;font-size:11px;font-weight:600;padding:1px 6px}
+#side .me{margin-top:auto;display:flex;align-items:center;gap:9px;padding:12px 8px 0;font-size:13px;font-weight:500}
+#main{flex:1;margin:8px 8px 8px 0;border-radius:12px;background:var(--sheet);box-shadow:0 0 0 1px var(--line);display:flex;flex-direction:column;overflow:hidden;position:relative}
+#head{height:47px;flex:none;display:flex;align-items:center;gap:6px;padding:0 10px 0 14px;border-bottom:1px solid var(--line);font-size:13.5px}
+#head .cr{display:flex;gap:7px;align-items:center;overflow:hidden;white-space:nowrap}
+#head .cr button{color:var(--mut);flex:none}#head .cr button:hover{color:var(--ink)}
+#head .cr b{font-weight:500;overflow:hidden;text-overflow:ellipsis}
+#body{flex:1;overflow:auto;min-height:0;position:relative}
+.tools{height:50px;display:flex;align-items:center;gap:6px;padding:0 10px;position:sticky;top:0;z-index:5;background:var(--sheet)}
+.pills{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px}
+.pill{height:29px;padding:0 12px;border-radius:15px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);color:var(--mut);font-size:13px;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;flex:none}
+.pill:hover{color:var(--ink)}.pill[aria-selected=true]{background:#e9e9e9;box-shadow:none;color:var(--ink);font-weight:500}
+.rnd{width:30px;height:30px;border-radius:50%;background:#fff;box-shadow:inset 0 0 0 1px var(--line);display:grid;place-items:center;flex:none}
+.rnd:hover{background:#f4f4f4}
+.ic{width:28px;height:28px;border-radius:6px;display:grid;place-items:center;flex:none;color:var(--mut)}.ic:hover{background:#0000000d;color:var(--ink)}
+.btn{height:28px;padding:0 11px;border-radius:8px;background:#fff;box-shadow:inset 0 0 0 1px #dcdcdc;font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:none}
+.btn:hover{background:#f5f5f5}.btn.p{background:var(--blue);color:#fff;box-shadow:none}.btn.p:hover{background:#1c60a5}
+.btn.g{box-shadow:none;background:none;color:var(--mut)}.btn.g:hover{background:#0000000d;color:var(--ink)}
+.sb{height:30px;border-radius:15px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);display:flex;align-items:center;gap:7px;padding:0 11px;color:var(--mut);width:210px}
+.sb input{border:0;background:none;outline:0;flex:1;width:100%;font-size:13px;color:var(--ink)}
+.sb:focus-within{box-shadow:inset 0 0 0 1px #a9a9a9}
+
+/* lista */
+.list{padding:0 8px 90px}
+.bar{height:36px;display:flex;align-items:center;gap:8px;background:var(--bar);border-radius:8px;padding:0 12px;font-size:13px;font-weight:600;margin-top:6px}
+.bar span{font-weight:400;color:var(--mut)}
+.row{display:grid;grid-template-columns:minmax(200px,560px) 170px 130px 24px minmax(110px,1fr);gap:14px;align-items:center;min-height:44px;padding:0 12px;border-radius:8px;font-size:13px;color:var(--mut);width:100%}
+.row:hover{background:var(--hover)}
+.row>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;align-items:center;gap:7px}
+.row .t{color:var(--ink);font-weight:500;font-size:14px;gap:9px}.row .t svg{color:var(--mut)}
+.row .t em{font-style:normal;overflow:hidden;text-overflow:ellipsis}
+.row small{grid-column:1/-1;margin:-6px 0 9px 25px;font-size:12.5px;line-height:1.5;color:var(--mut)}
+mark{background:#fff0b8;color:inherit;border-radius:2px}
+.ok{color:var(--green)}.due{color:var(--amber)}.inf{color:var(--blue)}
+.av{width:20px;height:20px;border-radius:50%;flex:none;display:inline-grid;place-items:center;color:#fff;font-size:9px;font-weight:600}
+.emp{padding:46px 20px;text-align:center;color:var(--mut)}.emp b{display:block;color:var(--ink);font-size:15px;margin-bottom:3px}
+
+/* review */
+.rv{max-width:900px;padding:6px 14px 100px}
+.rv h2{font-size:14px;margin:18px 0 8px}.rv h2 span{font-weight:400;color:var(--mut);margin-left:6px}
+.card{background:var(--card);border-radius:10px;box-shadow:0 0 0 1px #e8e8e8,0 1px 3px #0000000a;padding:14px 16px;margin-bottom:8px}
+.card .h{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.card .h button.l{font-weight:500}.card .h button.l:hover,.lk:hover{text-decoration:underline;text-underline-offset:3px}
+.card p{margin:8px 0 0;font-size:13px;color:var(--mut)}
+.card .a{display:flex;gap:6px;margin-top:12px;flex-wrap:wrap}
+.diff{margin-top:9px;line-height:1.6}
+del{color:#8c4a4f;background:#fdeeee;text-decoration-color:#c98a8e;border-radius:3px;padding:0 2px}
+ins{background:#e3f3e4;text-decoration:none;border-radius:3px;padding:0 2px}
+.lk{color:var(--blue)}
+
+/* dokumentum */
+.dw{display:flex;gap:8px;padding:8px;min-height:100%;align-items:flex-start}
+.paper{flex:1;background:var(--card);border-radius:10px;box-shadow:0 0 0 1px #e8e8e8,0 1px 3px #0000000a;min-height:calc(100vh - 130px);padding:44px 24px 130px}
+.in{max-width:720px;margin:0 auto}
+.ttl{font-size:28px;line-height:1.2;font-weight:600;letter-spacing:-.015em;outline:0;overflow-wrap:anywhere}
+.ttl:empty::before{content:"Untitled";color:#b5b3af}
+.pl{display:flex;flex-wrap:wrap;margin:8px -8px 0;color:var(--mut);font-size:13px}
+.pl>*{min-height:28px;padding:0 8px;border-radius:6px;display:inline-flex;gap:6px;align-items:center}
+.pl button:hover{background:#f3f3f3;color:var(--ink)}
+.side{width:290px;flex:none;padding:6px 8px 60px 10px;font-size:13px}
+.side h3{font-size:12px;font-weight:500;color:var(--mut);margin:18px 0 6px}.side h3:first-child{margin-top:8px}
+.side .li{display:flex;gap:8px;align-items:center;width:calc(100% + 16px);margin:0 -8px;padding:5px 8px;border-radius:7px}
+.side button.li:hover{background:#eee}
+.side .li>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.side .li svg{color:var(--mut)}
+.side .li i{font-style:normal;color:var(--mut);margin-left:auto;font-size:12px;flex:none}
+.cm{margin-bottom:12px;display:flex;gap:8px}.cm p{margin:1px 0 0}.cm b{font-weight:600}.cm i{font-style:normal;color:var(--mut);font-size:12px}
+.cin{width:100%;height:36px;border:0;border-radius:9px;background:#fff;box-shadow:inset 0 0 0 1px #dedede;padding:0 11px;font-size:13px}
+.side .card{padding:11px 12px;font-size:13px}.side .card p{font-size:12.5px;margin-top:6px}
+
+/* szöveg */
+.md{margin-top:26px;font-size:15px;line-height:1.65;outline:0;overflow-wrap:anywhere;min-height:120px}
+.md>:first-child{margin-top:0}
+.md p{margin:0 0 11px}.md h1{font-size:23px;line-height:1.3;margin:34px 0 10px;font-weight:600;letter-spacing:-.01em}
+.md h2{font-size:18.5px;line-height:1.35;margin:28px 0 8px;font-weight:600}.md h3{font-size:15.5px;margin:20px 0 5px;font-weight:600}
+.md ul,.md ol{margin:0 0 12px;padding-left:23px}.md li{margin:4px 0}
+.md hr{border:0;border-top:1px solid var(--line);margin:28px 0}
+.md blockquote{margin:0 0 14px;background:#f5f5f4;border-radius:9px;padding:12px 15px}
+.md table{border-collapse:collapse;width:100%;font-size:14px;margin:0 0 16px}
+.md th,.md td{border:1px solid var(--line);padding:8px 11px;text-align:left;vertical-align:top}.md th{background:#f7f7f7;font-weight:500}
+.md a.r{color:inherit;text-decoration:none;font-weight:500;background:#f0f0ef;border-radius:5px;padding:1px 6px;cursor:pointer;font-size:.94em;white-space:normal}
+.md a.r:hover{background:#e4e4e3}
+.md .ck{list-style:none;padding-left:0}.md .ck li{padding-left:26px;position:relative}
+.md .ck li::before{content:"";position:absolute;left:1px;top:5px;width:15px;height:15px;border-radius:4px;border:1.4px solid #b9b7b3;cursor:pointer;background:#fff}
+.md .ck li.x{color:var(--mut);text-decoration:line-through}.md .ck li.x::before{background:var(--blue);border-color:var(--blue)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:4px 0 18px}
+.two div{aspect-ratio:4/3;border-radius:9px;overflow:hidden}.two svg{width:100%;height:100%}
+.live{border-radius:9px;background:#f7f7f7;padding:6px;margin:0 0 16px;font-size:13.5px;user-select:none}
+.live header{display:flex;gap:8px;padding:5px 9px 6px;font-weight:600;font-size:13px}.live header span{font-weight:400;color:var(--mut)}
+.tk{display:flex;gap:9px;align-items:center;padding:7px 9px;border-radius:7px}.tk span{flex:1}[data-facts] .tk{padding:3px 9px}[data-facts]{padding-bottom:10px!important}[data-facts] .tk span span{flex:none}.tk i{font-style:normal;color:var(--mut);font-size:12.5px}
+.sug{cursor:pointer;border-radius:4px}.sug.f{outline:2px solid #3b82d680;outline-offset:2px}
+.tr{margin-top:30px;border-top:1px solid var(--line);padding-top:12px}
+.tr>button{font-weight:600;font-size:13.5px;display:flex;gap:7px;align-items:center;height:30px}.tr>button span{font-weight:400;color:var(--mut)}
+.tr p{margin:9px 0;font-size:14px;line-height:1.6}.tr p b{font-weight:500;margin-right:6px}.tr p i{font-style:normal;color:var(--mut);font-size:12px;margin-right:8px}
+.sechead{margin:28px 0 8px;font-size:13.5px;font-weight:600}
+.note{outline:0;min-height:70px;font-size:15px;line-height:1.65}.note:empty::before{content:"Add your own notes. The synced text above never changes.";color:var(--faint)}
+
+.tk i.av,.pop i.av,.cm i.av{color:#fff;font-size:9px;margin:0}
+/* projekt */
+.ph{padding:16px 20px 12px;border-bottom:1px solid var(--line)}
+.ph h1{font-size:15px;margin:0;font-weight:600}.ph p{margin:3px 0 12px;font-size:13px;color:var(--mut)}
+
+/* rétegek */
+.pop{position:fixed;z-index:60;background:#fff;border-radius:10px;box-shadow:0 0 0 1px #dedede,0 10px 30px #00000022;padding:5px;min-width:200px;max-width:300px;max-height:330px;overflow:auto;font-size:13px}
+.pop button{display:flex;width:100%;min-height:32px;padding:4px 9px;align-items:center;border-radius:6px;gap:9px}
+.pop button:hover,.pop button.on{background:#f2f2f2}.pop button svg{color:var(--mut)}
+.pop small{display:block;padding:7px 9px 3px;color:var(--mut);font-size:12px}.pop i{font-style:normal;color:var(--mut);margin-left:auto;font-size:12px}
+#ft{position:fixed;z-index:55;background:#23221f;border-radius:9px;padding:3px;display:flex;box-shadow:0 6px 20px #0004}
+#ft button{color:#fff;height:28px;min-width:30px;padding:0 8px;border-radius:6px;font-size:13px;text-align:center}#ft button:hover{background:#45423e}
+#ov{position:fixed;inset:0;z-index:40;background:#0006;display:grid;place-items:center;padding:16px}
+.dlg{background:#fff;border-radius:14px;width:min(480px,100%);max-height:100%;overflow:auto;padding:20px;box-shadow:0 20px 60px #0004}
+.dlg.w{width:min(860px,100%)}
+.dlg h2{margin:0 0 4px;font-size:17px;font-weight:600}.dlg p{margin:0 0 14px;color:var(--mut)}
+.dlg .f{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
+.dlg label{display:block;font-size:13px;font-weight:500;margin:12px 0 5px}
+.dlg input{width:100%;height:40px;border-radius:9px;border:1px solid var(--line);padding:0 12px}
+.code{font:12.5px/1.6 ui-monospace,Menlo,monospace;background:#f6f6f5;border-radius:10px;padding:14px 16px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:54vh;overflow:auto;margin:0}
+.call{font:12.5px/1.55 ui-monospace,Menlo,monospace;background:#23221f;color:#f2f0ec;border-radius:10px;padding:11px 14px;margin:0 0 8px;white-space:pre-wrap;overflow-wrap:anywhere}
+.call+.res{margin:0 0 16px 14px;font-size:13px;color:var(--mut)}
+#toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:70;background:#23221f;color:#fff;border-radius:10px;padding:10px 14px;font-size:13px;display:flex;gap:14px;box-shadow:0 8px 24px #0003;max-width:calc(100vw - 24px)}
+#toast button{text-decoration:underline;text-underline-offset:3px}
+body.touring #toast{bottom:130px}
+#pub{position:fixed;inset:0;z-index:45;background:#fff;overflow:auto}
+#pub header{position:sticky;top:0;background:#fff;display:flex;gap:12px;align-items:center;padding:12px 20px;border-bottom:1px solid var(--line);font-weight:600;z-index:2}
+#pub .in{padding:50px 20px 120px}#pub .ttl{font-size:36px}
+.pal{align-self:start;margin-top:8vh;padding:8px}
+.pal input{border:0;outline:0;font-size:15px}.pal .res{max-height:52vh;overflow:auto}
+.pal .res button{display:flex;gap:10px;align-items:center;width:100%;padding:8px 12px;border-radius:8px}.pal .res button:hover,.pal .res button.on{background:#f2f2f2}
+.pal .res span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pal .res i{font-style:normal;margin-left:auto;color:var(--mut);font-size:12.5px;flex:none}
+#burger{display:none}
+@media(max-width:1180px){.dw{flex-direction:column;align-items:stretch}.side{width:auto;padding:6px 16px 60px}.paper{min-height:0;padding-bottom:60px;flex:none}}
+@media(max-width:1000px){#side{position:fixed;z-index:35;inset:0 auto 0 0;background:var(--canvas);box-shadow:0 0 40px #0003;display:none}#side.o{display:flex}#main{margin-left:8px}#burger{display:grid}
+.row{grid-template-columns:minmax(0,1fr) auto}.row>span:nth-child(2),.row>span:nth-child(4),.row>span:nth-child(5){display:none}}
+@media(max-width:640px){.paper{padding:26px 18px 60px}.ttl{font-size:24px}#ctl span{display:none}.sb{width:120px}#tour{flex-direction:column;align-items:stretch;gap:8px}#tour div:last-child{justify-content:flex-end}#head .hd{display:none}.md table{font-size:13px}}
+</style>
+</head>
+<body>
+<div id="ctl"><b>Makett: Docs</b><span>Minden adat kitalált. Kattintható, szerkeszthető.</span><i class="sp"></i><button id="tb">Végigvezetés</button></div>
+<div id="app"><nav id="side" aria-label="Sidebar"></nav><main id="main"><div id="head"></div><div id="body" tabindex="-1"></div></main></div>
+<div id="tour" hidden></div><div id="ov" hidden></div><div id="pub" hidden></div><div id="ft" hidden></div><div id="toast" role="status" hidden></div>
+<script>
+{
+const $=(q,e=document)=>e.querySelector(q),$$=(q,e=document)=>[...e.querySelectorAll(q)];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const I={
+search:'<circle cx="7" cy="7" r="4.6"/><path d="m10.4 10.4 3 3"/>',inbox:'<path d="M2.25 9h3l1 1.75h3.5l1-1.75h3"/><path d="M3.9 3.6 2.25 9v3.25a1.25 1.25 0 0 0 1.25 1.25h9a1.25 1.25 0 0 0 1.25-1.25V9L12.1 3.6a1 1 0 0 0-.95-.6h-6.3a1 1 0 0 0-.95.6z"/>',
+dash:'<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>',
+mine:'<circle cx="8" cy="8" r="5.6" stroke-dasharray="2.2 1.6"/><circle cx="8" cy="8" r="2"/>',tasks:'<rect x="2.5" y="2.5" width="11" height="11" rx="3"/><path d="m5.6 8.1 1.7 1.7 3.2-3.6"/>',
+project:'<path d="M8 1.9 13.4 5v6L8 14.1 2.6 11V5z"/><path d="M2.6 5 8 8.1 13.4 5M8 8.1v6"/>',client:'<circle cx="6" cy="5.5" r="2.25"/><path d="M2 13c.4-2.2 2-3.4 4-3.4s3.6 1.2 4 3.4M10.5 3.4a2.25 2.25 0 0 1 0 4.2M11.8 9.9c1.2.4 2 1.4 2.2 3.1"/>',
+cal:'<rect x="2.5" y="3.25" width="11" height="10.25" rx="2"/><path d="M2.5 6.5h11M5.5 1.75v2.5M10.5 1.75v2.5"/>',clock:'<circle cx="8" cy="8" r="5.75"/><path d="M8 5v3.2l2 1.3"/>',bill:'<path d="M3.5 1.75v12.5l1.5-1 1.5 1 1.5-1 1.5 1 1.5-1 1.5 1V1.75l-1.5 1-1.5-1-1.5 1-1.5-1-1.5 1z"/><path d="M6 6h4M6 8.75h3"/>',
+gear:'<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.7M8 12.5v1.7M1.8 8h1.7M12.5 8h1.7M3.6 3.6l1.2 1.2M11.2 11.2l1.2 1.2M3.6 12.4l1.2-1.2M11.2 4.8l1.2-1.2"/>',
+page:'<path d="M4 1.9h5.2L12.5 5v8a1.1 1.1 0 0 1-1.1 1.1H4.6A1.1 1.1 0 0 1 3.5 13V2.9"/><path d="M9 2v3.2h3.4M5.8 8h4.4M5.8 10.6h3"/>',
+brief:'<circle cx="8" cy="8" r="5.8"/><circle cx="8" cy="8" r="2.6"/><path d="M8 8h.01"/>',meeting:'<rect x="5.8" y="1.8" width="4.4" height="7.4" rx="2.2"/><path d="M3.4 7.6a4.6 4.6 0 0 0 9.2 0M8 12.2v2"/>',
+email:'<rect x="2" y="3.4" width="12" height="9.2" rx="1.6"/><path d="m2.4 4.6 5.6 4 5.6-4"/>',proposal:'<path d="M3.4 14V2.4h9.2V14M3.4 9h9.2"/><path d="M5.8 5h4.4M5.8 11.6h2"/>',
+playbook:'<path d="M8.6 1.8 3.6 9h3.8l-.6 5.2L12.4 7H8.2z"/>',plus:'<path d="M8 3v10M3 8h10"/>',more:'<circle cx="3.5" cy="8" r=".7"/><circle cx="8" cy="8" r=".7"/><circle cx="12.5" cy="8" r=".7"/>',
+check:'<circle cx="8" cy="8" r="5.8"/><path d="m5.5 8.2 1.7 1.7 3.3-3.7"/>',warn:'<circle cx="8" cy="8" r="5.8"/><path d="M8 5v3.6M8 11h.01"/>',lock:'<rect x="3.4" y="7" width="9.2" height="6.6" rx="1.5"/><path d="M5.4 7V5a2.6 2.6 0 0 1 5.2 0v2"/>',
+r:'<path d="m6.25 4.5 3.5 3.5-3.5 3.5"/>',d:'<path d="m4.5 6.25 3.5 3.5 3.5-3.5"/>',ext:'<path d="M9.5 2.8h3.7v3.7M13 3 7.6 8.4M11.4 9.4v2.8a1 1 0 0 1-1 1H3.8a1 1 0 0 1-1-1V5.6a1 1 0 0 1 1-1h2.8"/>',
+menu:'<path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>',code:'<path d="m5.4 4.6-3.2 3.4 3.2 3.4M10.6 4.6l3.2 3.4-3.2 3.4"/>',box:'<rect x="1.8" y="2.5" width="12.4" height="3.2" rx="1"/><path d="M3 5.7v6.5a1.3 1.3 0 0 0 1.3 1.3h7.4a1.3 1.3 0 0 0 1.3-1.3V5.7M6.5 8.5h3"/>',
+t0:'<circle cx="8" cy="8" r="5.6"/>',t1:'<circle cx="8" cy="8" r="5.6"/><path d="M8 5v3h2.4"/>',t2:'<circle cx="8" cy="8" r="5.6" fill="currentColor"/><path d="m5.6 8.2 1.6 1.6 3.2-3.5" stroke="#fff"/>'};
+const ic=(n,c)=>`<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${c?` style="color:${c}"`:''}>${I[n]}</svg>`;
+const P={A:['Adam Toth','AT','#3c6e58'],C:['Csaba','CS','#5b63f5'],G:['Grok Bot','G','#23221f']};
+const av=k=>`<i class="av" style="background:${P[k][2]};font-style:normal" title="${P[k][0]}">${P[k][1]}</i>`;
+const KN={page:'Page',brief:'Brief',meeting:'Meeting',email:'Email',proposal:'Proposal',playbook:'Playbook'};
+const photo=(a,b,c)=>`<div><svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice"><rect width="400" height="300" fill="${a}"/><path d="M0 210h400v90H0z" fill="${b}"/>${c}</svg></div>`;
+const imgs=`<div class="two" contenteditable="false">${photo('#cfe0dd','#a9c4bf','<rect x="70" y="70" width="190" height="126" rx="8" fill="#fff"/><rect x="70" y="70" width="190" height="20" rx="8" fill="#23423d"/><path d="M88 112h90v12H88zM88 132h60v6H88z" fill="#23423d"/><circle cx="222" cy="142" r="26" fill="#ef8d6b"/><path d="M286 200v-60c0-30 50-30 50 0v60z" fill="#23423d"/><circle cx="311" cy="98" r="20" fill="#e6b597"/>')}${photo('#f1dccb','#dfbfa6','<rect x="40" y="52" width="120" height="92" rx="6" fill="#fff"/><rect x="54" y="66" width="40" height="40" fill="#23423d"/><rect x="100" y="66" width="46" height="17" fill="#ef8d6b"/><rect x="100" y="89" width="46" height="17" fill="#a9c4bf"/><path d="M200 210v-76c0-34 60-34 60 0v76zM290 210v-62c0-30 54-30 54 0v62z" fill="#4c5d8a"/><circle cx="230" cy="86" r="21" fill="#c98f6e"/><circle cx="317" cy="104" r="19" fill="#e6b597"/>')}</div>`;
+const r=(id,t)=>`<a class="r" data-doc="${id}" contenteditable="false">${t}</a>`, tr=(k,t)=>`<a class="r" data-task="${k}" contenteditable="false">${k} ${t||''}</a>`;
+
+const PROJ={FERN:{st:'Active',launch:'March 12, 2027',n:'Fernhill website redesign',c:'Fernhill Medical',b:'Fixed fee · $20,000',team:'Adam, Csaba',time:'46h 30m logged of 160h budget'},NWND:{st:'Active',launch:'',n:'Northwind growth retainer',c:'Northwind',b:'Retainer · 8h per month',team:'Adam',time:'5h 15m of 8h used in December'}};
+const CL=['Fernhill Medical','Brightside Dental','Northwind'];
+const ME=[['A','Design direction, sales'],['C','Webflow, motion']];
+let S={
+docs:[
+{id:101,k:'brief',t:'Fernhill website redesign: brief',h:'p:FERN',tr:'v',vd:'Dec 16',o:'A',u:'Dec 16',by:'A',s:9,b:`<blockquote><b>In one line:</b> make the site feel as good as the product, and get more quote requests from equine vets.</blockquote><div class="live" data-facts="FERN" contenteditable="false"></div><h2>What we deliver</h2><ul><li>Positioning workshop, 2 × 90 minutes (done)</li><li>Web brand identity, wireframes with concept copy, design</li><li>Webflow build of 9 pages, redirects from the old WordPress site</li></ul><h2>What we agreed</h2><ul><li>Photography: stock images until launch</li><li>The logo stays. It is on regulated labels</li><li>The new shaver gets a "coming soon" page. No product claims before clearance</li></ul><h2>Work right now</h2><div class="live" data-live="FERN" contenteditable="false"></div><h2>Sources</h2><p>${r(103,'Fernhill: kickoff')} ${r(105,'Product photos and CAD files')} ${r(106,'Proposal')}</p>`},
+{id:102,k:'brief',t:'Fernhill Medical: client brief',h:'c:Fernhill Medical',tr:'v',vd:'Dec 16',o:'A',u:'Dec 16',by:'A',s:9,b:`<h2>Who they are</h2><p>Fernhill makes ventilators and surgical devices for horses and other large animals. Family owned, 40 people, own factory.</p><h2>Working with them</h2><ul><li>Weekly call on Wednesdays. Decisions are made on calls, not in email</li><li>Laura prefers one collected list of questions over single messages</li><li>They say "veterinary surgeon", never "vet doctor"</li></ul>`},
+{id:103,k:'meeting',t:'Fernhill: kickoff',h:'p:FERN',d:'Dec 14, 2026',at:'Laura Finch, Dr. Owen Hale, Adam, Csaba',o:'A',u:'Dec 14',by:'S',s:11,b:`<h3>Summary</h3><ul><li>The site should bring quote requests. Trade show leads look at it on their phone first</li><li>The logo cannot change, it is printed on regulated labels</li><li>Dr. Hale approves every sentence that describes what a device does</li><li>Launch planned for March 12</li></ul>`,x:[['0:42','Laura','People meet us at a show and open the site on their phone right there.'],['8:15','Dr. Hale','Anything that says what the device does goes through me first.']],n:''},
+{id:104,k:'meeting',t:'Fernhill: design review',h:'p:FERN',d:'Dec 23, 2026',at:'Laura Finch, Adam, Csaba',o:'A',u:'Dec 23',by:'S',s:2,b:`<h3>Summary</h3><ul><li>Direction B is approved. Laura wants larger product images on the homepage</li><li>Launch moves to March 26, after the equine surgery trade show</li><li>No stock photos. One shoot day on site in February, Fernhill pays travel</li><li>Fernhill sends CAD files for the ventilator by January 8</li></ul><h3>Next steps</h3><ul><li>Konverted: revise the homepage hero, plan the shoot</li><li>Fernhill: CAD files, shoot location</li></ul>`,x:[['2:10','Laura','B is the one. It finally looks like the machine feels.'],['14:36','Laura','If we launch on the twelfth, we are all at the show. Let us do the twenty-sixth.'],['21:03','Adam','Then we have time for a real shoot. One day, at the factory.'],['21:20','Laura','Yes. We cover the travel. No more stock horses, please.'],['27:48','Csaba','For the cutaway animation we need the CAD files.'],['27:55','Laura','You will have them by the eighth.']],n:'<p>Laura was much more relaxed than at kickoff. Bring the shoot plan to the first January call.</p>'},
+{id:105,k:'email',t:'Product photos and CAD files',h:'p:FERN',d:'Dec 21, 2026',at:'Laura Finch, Adam',o:'A',u:'Dec 21',by:'G',s:4,b:`<h3>Laura Finch · Dec 21, 9:12 am</h3><p>Hi Adam, engineering has STEP files for the ventilator. The shaver files are locked until clearance. Is STEP fine for you?</p><h3>Adam Toth · Dec 21, 11:40 am</h3><p>STEP is perfect. Please send the ventilator first, the shaver can wait.</p>`,n:''},
+{id:106,k:'proposal',t:'Fernhill website redesign',h:'c:Fernhill Medical',st:'Won',amt:'$20,000',o:'A',u:'Dec 10',by:'A',s:15,b:`<h1>Scope</h1><p>Positioning, web brand identity, wireframes, design and Webflow build of 9 pages.</p><h1>Fee</h1><p><b>$20,000</b>, half at kickoff and half at launch. 3D and photography are scoped separately.</p>`},
+{id:107,k:'proposal',t:'Brightside Dental website redesign',h:'c:Brightside Dental',st:'Draft',amt:'$20,000',o:'A',u:'Dec 24',by:'A',s:1,b:`<p><b>Proposal by Adam Toth, Konverted</b></p><hr><h1>Context</h1><p>Brightside runs six dental clinics and opens two more next year. Patients choose them on recommendation. The site does not help: it looks like every other clinic, and booking takes seven steps.</p><p>The goal of this project is to close that gap, so the first visit online feels as good as the first visit in the chair.</p><h1>Challenges we identified</h1><ul><li>No visual system. Every clinic page looks different</li><li>All photography is stock, so nothing feels real</li><li>Treatments read like a price list, not like an answer to a worry</li><li>Booking is buried and breaks on phones</li></ul><h1>Our process</h1><h3>Step 1: fix your positioning</h3><p>Two 90-minute workshops. We map your ideal patient, what they are afraid of, and why they pick you.</p><h3>Step 2: web brand identity</h3><p>Typography, colour, layout and motion around your existing logo.</p>${imgs}<h3>Step 3: wireframes with concept copy</h3><p>A visitor who only reads the headlines should understand what you do and why it matters.</p><h3>Step 4: design and Webflow build</h3><p>A unique design system, fully responsive, easy for your team to edit.</p><h1>Sitemap</h1><table><tbody><tr><th>Page</th><th>Role</th></tr><tr><td><b>Homepage</b></td><td>Clear promise, proof, and booking in one tap</td></tr><tr><td><b>Treatment × 6</b></td><td>Worry, solution, what happens, price range, booking</td></tr><tr><td><b>Clinic × 8</b></td><td>Team, opening hours, map, parking</td></tr></tbody></table><h1>Fee</h1><table><tbody><tr><th>Item</th><th>Price</th></tr><tr><td>Positioning and web brand identity</td><td>$6,000</td></tr><tr><td>Wireframes, copy and design</td><td>$8,000</td></tr><tr><td>Webflow development</td><td>$6,000</td></tr><tr><td><b>Total</b></td><td><b>$20,000</b></td></tr></tbody></table><h1>Timing</h1><p>Kickoff in January, delivery in 6–8 weeks. Photography runs on its own timeline.</p><h1>Next steps</h1><p>Reply with a yes and we send two workshop dates. Thanks for reading. Let's talk.</p>`},
+{id:108,k:'proposal',t:'Northwind 3D product visuals',h:'c:Northwind',st:'Sent',amt:'$6,800',o:'A',u:'Dec 18',by:'A',s:7,b:`<h1>What we make</h1><ul><li>4 full product renders</li><li>8 close-ups, one per feature</li><li>1 exploded diagram, ready for scroll animation</li></ul><h1>Fee</h1><p><b>$6,800</b>. Modelling is included if you have STEP or OBJ files.</p>`},
+{id:109,k:'page',t:'How we work',h:'co',tr:'v',vd:'Nov 30',o:'A',u:'Nov 30',by:'A',s:25,b:`<p>The short version of Konverted, for new people and for agents.</p><ul><li>We design and build websites for companies with complex products</li><li>Every client has one contact person. It is Adam unless the brief says otherwise</li><li>Work is not agreed until it is in the project brief</li></ul><p>Start here: ${r(110,'Website redesign process')} ${r(112,'Webflow build standards')}</p>`},
+{id:110,k:'page',pa:109,t:'Website redesign process',h:'co',tr:'v',vd:'Nov 30',o:'A',u:'Nov 30',by:'A',s:25,b:`<ol><li><b>Positioning.</b> Two workshops. Output: positioning framework</li><li><b>Web brand identity.</b> One direction, refined until it feels right</li><li><b>Wireframes</b> with concept copy</li><li><b>Design</b></li><li><b>Copy support.</b> The client owns the final copy</li><li><b>Webflow build</b>, see ${r(112,'Webflow build standards')}</li><li><b>Motion</b> and product animation</li></ol>`},
+{id:111,k:'page',pa:109,t:'Rates and payment terms',h:'co',ac:'Admins',tr:'v',vd:'Dec 1',o:'A',u:'Dec 1',by:'A',s:24,b:`<table><tbody><tr><th>Work</th><th>Rate</th></tr><tr><td>Full shoot day</td><td>$1,500 + travel</td></tr><tr><td>On-site art direction</td><td>$1,000 per day</td></tr><tr><td>Product render, new environment</td><td>$400–600</td></tr></tbody></table><p>Fixed fee: half at kickoff, half at launch.</p>`},
+{id:112,k:'page',t:'Webflow build standards',h:'co',tr:'d',vd:'Sep 12',o:'C',u:'Sep 12',by:'C',s:104,b:`<ul><li>Global variables for colour, type and spacing. No values typed into classes</li><li>One component per section, named after its role</li><li>Every image has alt text and is under 300 KB</li><li>Redirect list is checked before the domain moves</li></ul>`},
+{id:113,k:'page',pa:112,t:'Launch checklist',h:'co',tr:'n',o:'C',u:'Dec 17',by:'C',s:8,b:`<ul class="ck"><li>Redirects imported and tested</li><li>Forms reach the client's inbox</li><li>Analytics and cookie banner on</li><li>404 page, favicon, share image</li></ul>`},
+{id:114,k:'playbook',t:'After a client call',h:'co',tg:'A meeting arrives from Granola',tr:'v',vd:'Dec 12',o:'A',u:'Dec 12',by:'A',s:13,b:`<p><b>Goal:</b> nothing said on a call gets lost, and Adam only has to say yes or no.</p><ol><li>Read the meeting and the project context.</li><li>Create one task per next step that is ours. Assignee only if a name was said. Link the meeting.</li><li>Compare the summary with the brief. For each fact that changed, suggest one edit with the meeting as source.</li><li>Do not touch prices. If money came up, leave a comment for Adam.</li></ol><blockquote><b>Good result:</b> at most 6 tasks, no duplicates of open ones, every suggestion quotes one fact.</blockquote>`},
+{id:115,k:'playbook',t:'Write a proposal',h:'co',tg:'A task named "Proposal for …"',tr:'v',vd:'Dec 12',o:'A',u:'Dec 12',by:'A',s:13,b:`<ol><li>Read the discovery call and the client brief.</li><li>Copy the newest won proposal of the same type. Keep its structure.</li><li>Write Context and Challenges from the client's own words. Quote no number that is not in a source.</li><li>Take prices only from ${r(111,'Rates and payment terms')}.</li><li>Leave it as a draft and assign the task to Adam.</li></ol>`},
+{id:116,k:'playbook',t:'Weekly client update',h:'co',tg:'Every Friday, 3 pm',tr:'n',o:'A',u:'Dec 19',by:'G',s:6,b:`<p>Draft only for now. Three shadow runs, then Adam verifies it.</p><ol><li>For each active project: done this week, next week, waiting on the client.</li><li>Save it as a Gmail draft. Never send.</li></ol>`},
+{id:117,k:'meeting',t:'Intro call with Dana Reyes',h:'',d:'Dec 24, 2026',at:'Dana Reyes (dana@brightsidedental.example), Adam',o:'A',u:'Dec 24',by:'S',s:1,b:`<h3>Summary</h3><ul><li>Two new clinics open in 2027, the site has to be ready before the first</li><li>Booking is the biggest complaint</li><li>Budget around $20,000. Decision by mid January</li></ul>`,x:[['3:05','Dana','People call us because they give up on the booking form.']],n:''}
+],
+cl:{'Fernhill Medical':{st:'Active',p:[['Laura Finch','laura@fernhill.example','Marketing lead','Design and copy'],['Dr. Owen Hale','owen@fernhill.example','Medical director','Every sentence about what a device does']]},'Northwind':{st:'Active',p:[['Mia Larsen','mia@northwind.example','Founder','Everything']]},'Brightside Dental':{st:'Lead',p:[]}},
+sug:[{id:'s1',pr:'FERN',o:'Launch: March 12, 2027',n:'Launch: March 26, 2027',v:'March 26, 2027',w:'Moved after the equine surgery trade show.',src:104},{id:'s2',doc:101,o:'Photography: stock images until launch',n:'Photography: one shoot day on site in February, Fernhill pays travel. No stock images',w:'Laura asked for no stock photos and agreed to cover travel.',src:104}],
+tasks:[{k:'FERN-14',t:'Revise the homepage hero with larger product images',s:1,a:'C',d:'Jan 6',src:104,pb:114},{k:'FERN-15',t:'Plan the February shoot day',s:0,a:'A',d:'Jan 8',src:104,pb:114},{k:'FERN-16',t:'Get ventilator CAD files from Fernhill',s:0,a:'A',d:'Jan 8',src:104,pb:114},{k:'FERN-9',t:'Two brand directions',s:2,a:'C',d:'Dec 22',src:103,pb:114},{k:'NWND-31',t:'December report',s:1,a:'A',d:'Dec 31',g:1},{k:'FERN-17',t:'Collect open questions for Laura into one list',s:0,a:'A',d:'Jan 7'}],
+cm:{107:[['C','Dec 24','Webflow part is fine for me at 6k if clinics share one template.']],101:[['A','Dec 16','Read through with Laura, all correct.']]},
+hist:{101:[['Dec 16','A','Verified'],['Dec 15','A','Edited What we agreed'],['Dec 14','G','Drafted from the kickoff call']],107:[['Dec 24','A','Edited Fee'],['Dec 24','G','Drafted from the intro call']],116:[['Dec 19','G','Created as a draft']]},
+pub:{106:'Dec 2',108:'Dec 18'},snap:{}
+};
+let V={v:'recent',q:'',nid:200},R={p:'docs'},und=null,tourAt=-1,sideOpen={};
+const D=id=>S.docs.find(d=>d.id==id), src=d=>d.k=='meeting'&&d.by=='S'||d.k=='email';
+const home=d=>!d.h?'No home yet':d.h=='co'?'Company':d.h[0]=='p'?PROJ[d.h.slice(2)].n:d.h.slice(2);
+const live=()=>S.docs.filter(d=>!d.ar);
+const access=d=>d.ac||(d.k=='proposal'?'Admins':d.h=='co'?'Everyone':'Project team');
+const nrev=()=>S.sug.length+live().filter(d=>!d.h||d.tr=='d').length;
+const open=id=>go({p:'doc',id:+id});
+const txt=h=>{const e=document.createElement('div');e.innerHTML=h.replace(/<\/li><li/g,' ·</li><li').replace(/<\/(p|li|h\d|td|th|tr|blockquote)>/g,'$& ');return e.textContent.replace(/\s+/g,' ').trim()};
+const trust=d=>src(d)?`<span class="mut">${d.k=='email'?'From Gmail':'From Granola'}</span>`:d.k=='proposal'?`<span class="${d.st=='Won'?'ok':''}">${d.st}</span>`:d.tr=='v'?`<span class="ok" style="display:flex;gap:5px;align-items:center">${ic('check')}Verified</span>`:d.tr=='d'?`<span class="due" style="display:flex;gap:5px;align-items:center">${ic('warn')}Review due</span>`:'Draft';
+function snapState(){und=JSON.stringify([S,PROJ])}
+function toast(m,u){const t=$('#toast');t.innerHTML=`<span>${esc(m)}</span>${u?'<button data-act="undo">Undo</button>':''}`;t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,5000)}
+function go(x){save();R=x;$('#side').classList.remove('o');render();$('#body').scrollTop=0;if(x.f)setTimeout(()=>{const e=$(`.sug[data-s="${x.f}"]`);if(e){e.classList.add('f');e.scrollIntoView({block:'center'})}},30)}
+
+/* ---- render ---- */
+function nav(){
+ const it=(k,i,l,b)=>`<button class="n" data-nav="${k}" ${(({doc:'docs',project:'projects',client:'clients'})[R.p]||R.p)==k?'aria-current="page"':''}>${ic(i)}${l}${b?`<span class="bad" aria-label="${b} waiting">${b}</span>`:''}</button>`;
+ $('#side').innerHTML=`<div class="org"><i>${ic('project')}</i><span>Konverted<small>Organization</small></span></div>${it('search','search','Search')}${it('inbox','inbox','Inbox')}
+ <h6>Work</h6>${it('mytasks','mine','My Tasks')}${it('tasks','tasks','Tasks')}<h6>Knowledge</h6>${it('docs','page','Docs',nrev())}<h6>Manage</h6>${it('clients','client','Clients')}${it('projects','project','Projects')}
+ <h6>Insights</h6>${it('planner','cal','Planner')}${it('time','clock','My Time')}<h6>Finance</h6>${it('billing','bill','Billing')}<h6>System</h6>${it('settings','gear','Settings')}<div class="me">${av('A')}Adam Toth</div>`}
+const burger=()=>`<button class="ic" id="burger" data-act="burger" aria-label="Menu">${ic('menu')}</button>`;
+function row(d,q,ind=0){
+ const n=S.sug.filter(s=>s.doc==d.id).length;let sn='';
+ if(q){const b=txt(d.b+(d.n||'')),i=b.toLowerCase().indexOf(q.toLowerCase());if(i>=0)sn=`<small>${i>40?'… ':''}${esc(b.slice(Math.max(0,i-40),i))}<mark>${esc(b.substr(i,q.length))}</mark>${esc(b.substr(i+q.length,90))} …</small>`}
+ return `<button class="row" data-open="${d.id}"><span class="t" style="padding-left:${ind*24}px">${ic(d.k)}<em>${esc(d.t||'Untitled')}</em></span><span>${esc(home(d))}</span><span>${n?`<span class="inf">${n} suggestion${n>1?'s':''}</span>`:trust(d)}</span><span>${av(d.o)}</span><span>${d.d&&src(d)?d.d.replace(', 2026',''):d.u}${d.by=='G'?' · Grok Bot':''}</span>${sn}</button>`}
+const grp=(t,a,f=row)=>a.length?`<div class="bar">${t}<span>${a.length}</span></div>${a.map(d=>f(d,V.q)).join('')}`:'';
+function listHtml(){
+ const q=V.q.trim().toLowerCase();let a=live().sort((x,y)=>x.s-y.s);
+ if(q){a=a.filter(d=>(d.t+' '+home(d)+' '+txt(d.b)+(d.x||[]).map(l=>l[2]).join(' ')).toLowerCase().includes(q)).sort((x,y)=>(y.tr=='v')-(x.tr=='v'));return a.length?grp('Results, verified first',a):`<div class="emp"><b>Nothing found</b>Try fewer words.</div>`}
+ const k=x=>a.filter(d=>d.k==x);
+ switch(V.v){
+ case'wiki':{const pg=k('page').sort((x,y)=>x.id-y.id),out=(d,l)=>row(d,'',l)+pg.filter(c=>c.pa==d.id).map(c=>out(c,l+1)).join('');return `<div class="bar">Company wiki<span>${pg.length}</span></div>`+pg.filter(d=>!d.pa||!pg.some(p=>p.id==d.pa)).map(d=>out(d,0)).join('')+grp('Client and project briefs',k('brief'))}
+ case'meetings':return [...new Set(k('meeting').map(home))].map(h=>grp(esc(h),k('meeting').filter(d=>home(d)==h))).join('');
+ case'emails':return grp('Saved threads',k('email'));
+ case'proposals':return ['Draft','Sent','Won','Lost'].map(s=>grp(s,k('proposal').filter(d=>d.st==s))).join('');
+ case'playbooks':return grp('Verified: agents may run these',k('playbook').filter(d=>d.tr=='v'))+grp('Draft: only when asked',k('playbook').filter(d=>d.tr!='v'));
+ default:return grp('Last 3 days',a.filter(d=>d.s<4))+grp('Last 2 weeks',a.filter(d=>d.s>3&&d.s<15))+grp('Earlier',a.filter(d=>d.s>14))}}
+function sugCard(s,inDoc){const m=D(s.src),d=s.pr?{k:'project',t:PROJ[s.pr].n}:D(s.doc),go_=s.pr?`data-go='${esc(JSON.stringify({p:'project',id:s.pr}))}'`:`data-open="${s.doc}" data-f="${s.id}"`;return `<div class="card" data-sc="${s.id}">${inDoc?'':`<div class="h">${ic(d.k)}<button class="l" ${go_}>${esc(d.t)}</button><span class="mut">Grok Bot · Dec 23</span></div>`}<div class="diff"><del>${esc(s.o)}</del><br><ins>${esc(s.n)}</ins></div><p>${esc(s.w)}${m?` <button class="lk" data-open="${m.id}">${esc(m.t)}, ${m.u}</button>`:''}</p><div class="a"><button class="btn p" data-acc="${s.id}">Accept</button><button class="btn" data-dis="${s.id}">Dismiss</button></div></div>`}
+function reviewHtml(){
+ const uf=live().filter(d=>!d.h),du=live().filter(d=>d.tr=='d');
+ if(!nrev())return `<div class="emp"><b>Nothing to review</b>New suggestions and unfiled calls show up here.</div>`;
+ return `<div class="rv">${S.sug.length?`<h2>Suggested changes<span>${S.sug.length}</span></h2>${S.sug.map(s=>sugCard(s)).join('')}`:''}
+ ${uf.length?`<h2>Where does this belong?<span>${uf.length}</span></h2>${uf.map(d=>`<div class="card"><div class="h">${ic(d.k)}<button class="l" data-open="${d.id}">${esc(d.t)}</button><span class="mut">${d.d}</span></div><p>${d.at?esc(d.at)+'. The address is not a contact of any client yet.':'Has no home yet.'}</p><div class="a"><button class="btn p" data-home="${d.id}">Choose client or project</button></div></div>`).join('')}`:''}
+ ${du.length?`<h2>Is this still right?<span>${du.length}</span></h2>${du.map(d=>`<div class="card"><div class="h">${ic(d.k)}<button class="l" data-open="${d.id}">${esc(d.t)}</button><span class="mut">Verified ${d.vd}, owner ${P[d.o][0]}</span></div><p>${esc(txt(d.b).slice(0,150))} …</p><div class="a"><button class="btn p" data-ver="${d.id}">Still right</button><button class="btn" data-open="${d.id}">Open and edit</button></div></div>`).join('')}`:''}</div>`}
+const TABS=[['recent','Recent'],['review','Review'],['wiki','Wiki'],['meetings','Meetings'],['emails','Emails'],['proposals','Proposals'],['playbooks','Playbooks']];
+function taskRow(t){return `<div class="tk">${ic('t'+t.s,['#8f8d89','#c96a1f','#217a2c'][t.s])}<span>${esc(t.t)}</span><i>${t.k}</i><i class="num">${t.d}</i><button data-who="${t.k}" aria-label="Change who does it" title="${P[t.a][0]}${t.g?', done by Grok Bot':''}" style="display:flex;gap:3px">${av(t.a)}${t.g?av('G'):''}</button></div>`}
+const people=c=>S.cl[c]?.p||[];
+function facts(k){const p=PROJ[k],c=people(p.c);return `<header>Facts<span>live from the project</span></header><div class="tk"><i style="width:84px">Status</i><span>${p.st}</span></div><div class="tk"><i style="width:84px">Launch</i><span>${S.sug.filter(s=>s.pr==k).map(s=>`<del>${p.launch}</del> <ins>${s.v}</ins> <span class="mut">suggested</span>`)[0]||p.launch||'Not set'}</span></div>${c.map((x,i)=>`<div class="tk" style="align-items:start"><i style="width:84px">${i?'':'Who decides'}</i><span>${esc(x[0])}, ${esc(x[2].toLowerCase())}: ${esc(x[3])}</span></div>`).join('')}`}
+function fill(e){$$('[data-facts]',e).forEach(l=>{if(PROJ[l.dataset.facts])l.innerHTML=facts(l.dataset.facts)});$$('.live[data-live]',e).forEach(l=>{const a=S.tasks.filter(t=>t.k.startsWith(l.dataset.live+'-')&&t.s<2);l.innerHTML=`<header>Open tasks<span>${a.length}, live from ${esc(PROJ[l.dataset.live]?.n||'')}</span></header>${a.map(taskRow).join('')||'<div class="tk mut">No open tasks</div>'}`})}
+function marked(d){let b=d.b;S.sug.filter(s=>s.doc==d.id).forEach(s=>{b=b.replace(esc(s.o),()=>`<span class="sug" data-s="${s.id}"><del>${esc(s.o)}</del> <ins contenteditable="false">${esc(s.n)}</ins></span>`)});return b}
+function props(d){
+ const b=(a,h)=>`<button data-prop="${a}">${h}</button>`,o=[b('home',ic(d.h[0]=='c'&&d.h!='co'?'client':d.h=='co'?'page':'project')+esc(home(d)))];
+ if(src(d)){o.push(`<span>${ic('cal')}${d.d}</span>`,`<span>${ic('client')}${esc(d.at)}</span>`,b('ext',ic('ext')+(d.k=='email'?'Open in Gmail':'Open in Granola')));return o.join('')}
+ if(d.k=='proposal')o.push(b('status',ic(d.st=='Won'?'check':'t0')+d.st),`<span class="num">${d.amt||'No amount'}</span>`);else o.push(b('trust',d.tr=='v'?`<span class="ok" style="display:flex;gap:6px;align-items:center">${ic('check')}Verified ${d.vd}</span>`:d.tr=='d'?`<span class="due" style="display:flex;gap:6px;align-items:center">${ic('warn')}Review was due Dec 11</span>`:ic('t0')+'Draft'));
+ if(d.k=='playbook')o.push(`<span>${ic('playbook')}${esc(d.tg||'No trigger yet')}</span>`);
+ o.push(`<span>${av(d.o)}${P[d.o][0]}</span>`,b('access',ic('lock')+access(d)));return o.join('')}
+function links(d){const ids=new Set([...d.b.matchAll(/data-doc="(\d+)"/g)].map(m=>+m[1]));live().forEach(x=>x.b.includes(`data-doc="${d.id}"`)&&ids.add(x.id));S.sug.filter(s=>s.src==d.id).forEach(s=>ids.add(s.doc));ids.delete(d.id);return [...ids].map(D).filter(x=>x&&!x.ar)}
+function side(d){
+ const sg=S.sug.filter(s=>s.doc==d.id||d.k=='brief'&&d.h=='p:'+s.pr),tk=S.tasks.filter(t=>d.k=='playbook'?t.pb==d.id:t.src==d.id),ln=links(d),cm=S.cm[d.id]||[],hi=S.hist[d.id]||[[d.u,d.by=='S'?'G':d.by,src(d)?'Synced':'Created']];
+ return `${sg.length?`<h3>Suggested by Grok Bot</h3>${sg.map(s=>sugCard(s,1)).join('')}`:''}
+ ${tk.length?`<h3>${d.k=='playbook'?'Tasks it produced':'Tasks from this '+KN[d.k].toLowerCase()}</h3>${tk.map(t=>`<div class="li">${ic('t'+t.s,['#8f8d89','#c96a1f','#217a2c'][t.s])}<span title="${esc(t.t)}">${esc(t.t)}</span><i>${t.k}</i></div>`).join('')}`:''}
+ ${ln.length?`<h3>Linked</h3>${ln.map(x=>`<button class="li" data-open="${x.id}">${ic(x.k)}<span>${esc(x.t)}</span></button>`).join('')}`:''}
+ <h3>Comments</h3>${cm.map(c=>`<div class="cm">${av(c[0])}<div><b>${P[c[0]][0]}</b> <i>${c[1]}</i><p>${esc(c[2])}</p></div></div>`).join('')}<input class="cin" id="cin" placeholder="Add a comment" aria-label="Add a comment">
+ <h3>History</h3>${hi.map(h=>`<div class="li"><span>${esc(h[2])}</span><i>${h[1]==='G'&&!src(d)?'via Grok Bot, ':''}${h[0]}</i></div>`).join('')}`}
+function docInner(d){const ed=!src(d);return `<div class="in"><div class="ttl" id="ttl" ${ed?'contenteditable="true"':''} role="textbox" aria-label="Title">${esc(d.t)}</div><div class="pl">${props(d)}</div><div class="md" id="md" data-id="${d.id}" ${ed?'contenteditable="true"':''} role="textbox" aria-multiline="true" aria-label="Body">${marked(d)}</div>
+ ${ed?'':`<div class="sechead">Our notes</div><div class="note" id="note" contenteditable="true" role="textbox" aria-label="Our notes">${d.n||''}</div>`}
+ ${d.x?`<div class="tr"><button data-act="tr" aria-expanded="${!!sideOpen.tr}">${ic(sideOpen.tr?'d':'r')}Transcript<span>agents read it only on request</span></button><div ${sideOpen.tr?'':'hidden'}>${d.x.map(l=>`<p><i class="num">${l[0]}</i><b>${l[1]}</b>${esc(l[2])}</p>`).join('')}</div></div>`:''}</div>`}
+function render(){
+ nav();const h=$('#head'),b=$('#body');
+ const crumb=a=>`<div class="cr">${a.map((x,i)=>i<a.length-1?`<button data-go='${esc(JSON.stringify(x[1]))}'>${esc(x[0])}</button><span class="mut">›</span>`:`<b>${esc(x)}</b>`).join('')}</div><i class="sp"></i>`;
+ if(R.p=='docs'){
+  h.innerHTML=burger()+crumb(['Docs']);
+  b.innerHTML=`<div class="tools"><div class="pills" role="tablist">${TABS.map(t=>`<button class="pill" role="tab" data-tab="${t[0]}" aria-selected="${V.v==t[0]}">${t[1]}${t[0]=='review'&&nrev()?`<span class="bad">${nrev()}</span>`:''}</button>`).join('')}</div><i class="sp"></i><label class="sb">${ic('search')}<input id="q" placeholder="Search docs" aria-label="Search docs" value="${esc(V.q)}"></label><button class="rnd" data-act="new" aria-label="New doc">${ic('plus')}</button></div><div class="list" id="list">${V.v=='review'&&!V.q?reviewHtml():listHtml()}</div>`}
+ else if(R.p=='doc'){
+  const d=D(R.id),pj=d.h[0]=='p'&&d.h.slice(2),dirty=d.k=='proposal'&&S.snap[d.id]&&S.snap[d.id].b!=d.b;
+  h.innerHTML=burger()+crumb([pj?[PROJ[pj].n,{p:'project',id:pj}]:['Docs',{p:'docs'}],d.t||'Untitled'])+
+  `<span class="mut hd" id="sv">${src(d)?'Synced text is read-only':'Saved'}</span>${d.k=='proposal'?(d.st=='Won'&&!Object.values(PROJ).some(p=>p.c==d.h.slice(2))?`<button class="btn" data-act="mkproj">Create project</button>`:'')+`<button class="btn p" data-act="share">${S.pub[d.id]?(dirty?'Publish changes':'Share'):'Publish'}</button>`:!src(d)&&d.tr!='v'?`<button class="btn" data-ver="${d.id}">${ic('check')}Verify</button>`:''}<button class="ic" data-act="more" aria-label="More">${ic('more')}</button>`;
+  b.innerHTML=`<div class="dw"><article class="paper">${docInner(d)}</article><aside class="side" id="aside">${side(d)}</aside></div>`;fill(b)}
+ else if(R.p=='project'){
+  const p=PROJ[R.id],a=live().filter(d=>d.h=='p:'+R.id||d.h=='c:'+p.c),br=a.find(d=>d.k=='brief'&&d.h=='p:'+R.id),ot=(l,f)=>{const x=a.filter(f).sort((m,n)=>m.s-n.s);return x.length?`<h3>${l}</h3>${x.map(d=>`<button class="li" data-open="${d.id}">${ic(d.k)}<span>${esc(d.t)}</span><i>${d.u}</i></button>`).join('')}`:''};
+  h.innerHTML=burger()+crumb([['Projects',{p:'projects'}],p.n])+`<button class="btn" data-act="ctx">${ic('code')}Agent view</button><button class="rnd" data-act="new" aria-label="New doc in this project">${ic('plus')}</button>`;
+  b.innerHTML=`<div class="ph"><h1>${esc(p.n)}</h1><div class="pl" style="margin:4px -8px 10px"><button data-pst="1">${ic(p.st=='Done'?'check':'t1')}${p.st}</button><button data-go='${esc(JSON.stringify({p:'client',id:p.c}))}'>${ic('client')}${esc(p.c)}</button><span>${ic('cal')}${p.launch?'Launch '+p.launch:'No launch date'}</span><span>${p.b}</span></div><div class="pills">${['Overview','Tasks','Docs','Time','Billing','Settings'].map(t=>`<button class="pill" ${t=='Docs'?'':'data-dead="1"'} aria-selected="${t=='Docs'}">${t}</button>`).join('')}</div></div>
+  <div class="dw"><article class="paper">${br?docInner(br):`<div class="emp"><b>No brief yet</b><p>The brief is what everybody, and every agent, reads first.</p><button class="btn p" data-act="mkbrief">Write the brief</button></div>`}</article><aside class="side" id="aside">${br?S.sug.filter(s=>s.doc==br.id||s.pr==R.id).map(s=>sugCard(s,1)).join('').replace(/^(?=.)/,'<h3>Suggested by Grok Bot</h3>'):''}${ot('Calls and emails',d=>src(d)||d.k=='meeting')}${ot('Proposals',d=>d.k=='proposal')}${ot('Other docs',d=>d!=br&&['page','brief','playbook'].includes(d.k))}</aside></div>`;fill(b)}
+ else if(R.p=='projects'){
+  h.innerHTML=burger()+crumb(['Projects']);
+  b.innerHTML=`<div class="list"><div class="bar">Active<span>${Object.keys(PROJ).length}</span></div>${Object.entries(PROJ).map(([k,p])=>`<button class="row" data-go='${esc(JSON.stringify({p:'project',id:k}))}'><span class="t">${ic('project')}<em>${esc(p.n)}</em></span><span>${esc(p.c)}</span><span>${live().filter(d=>d.h=='p:'+k).length} docs</span><span></span><span>${p.launch?'Launch '+p.launch:'No launch date'}</span></button>`).join('')}</div>`}
+ else if(R.p=='clients'){
+  h.innerHTML=burger()+crumb(['Clients']);
+  b.innerHTML=`<div class="list">${['Lead','Active','Past'].map(s=>{const a=CL.filter(c=>S.cl[c].st==s);return a.length?`<div class="bar">${s=='Lead'?'Leads':s}<span>${a.length}</span></div>${a.map(c=>`<button class="row" data-go='${esc(JSON.stringify({p:'client',id:c}))}'><span class="t">${ic('client')}<em>${esc(c)}</em></span><span>${people(c)[0]?esc(people(c)[0][0]):''}</span><span>${Object.values(PROJ).filter(p=>p.c==c).length||'No'} project${Object.values(PROJ).filter(p=>p.c==c).length==1?'':'s'}</span><span></span><span>${live().filter(d=>d.h=='c:'+c).length} docs</span></button>`).join('')}`:''}).join('')}</div>`}
+ else if(R.p=='client'){
+  const c=R.id,a=live().filter(d=>d.h=='c:'+c),br=a.find(d=>d.k=='brief'),pr=Object.entries(PROJ).filter(([k,p])=>p.c==c);
+  h.innerHTML=burger()+crumb([['Clients',{p:'clients'}],c]);
+  b.innerHTML=`<div class="ph"><h1>${esc(c)}</h1><div class="pl" style="margin:4px -8px 0"><button data-cst="1">${ic('t1')}${S.cl[c].st}</button><span>${pr.length?pr.length+' project'+(pr.length>1?'s':''):'No project yet'}</span></div></div><div class="dw"><article class="paper">${br?docInner(br):`<div class="emp"><b>No brief yet</b>${S.cl[c].st=='Lead'?'A lead gets its brief when the first project starts.':'Write down who they are and how they like to work.'}</div>`}</article><aside class="side"><h3>People</h3>${people(c).map(x=>`<div class="cm"><div><b>${esc(x[0])}</b> <i>${esc(x[2])}</i><p class="mut">${esc(x[1])}</p>${x[3]?`<p>Decides: ${esc(x[3])}</p>`:''}</div></div>`).join('')||'<p class="mut" style="margin:0">Nobody yet. Filing a call here adds its guests.</p>'}${pr.length?`<h3>Projects</h3>${pr.map(([k,p])=>`<button class="li" data-go='${esc(JSON.stringify({p:'project',id:k}))}'>${ic('project')}<span>${esc(p.n)}</span><i>${p.st}</i></button>`).join('')}`:''}${a.filter(d=>d!=br).length?`<h3>Docs</h3>${a.filter(d=>d!=br).map(d=>`<button class="li" data-open="${d.id}">${ic(d.k)}<span>${esc(d.t)}</span><i>${d.st||d.u}</i></button>`).join('')}`:''}</aside></div>`;fill(b)}
+ else if(R.p=='tasks'){
+  h.innerHTML=burger()+crumb(['Tasks']);const g=(l,f)=>{const a=S.tasks.filter(f);return a.length?`<div class="bar">${l}<span>${a.length}</span></div>${a.map(taskRow).join('')}`:''};
+  b.innerHTML=`<div class="list" style="max-width:1000px">${g('Grok Bot is on it',t=>t.g&&t.s<2)}${g('In progress',t=>!t.g&&t.s==1)}${g('Next up',t=>!t.g&&!t.s)}${g('Done',t=>t.s==2)}</div>`}
+ else if(R.p=='settings'){
+  h.innerHTML=burger()+crumb(['Settings','Connections'].slice(1));
+  b.innerHTML=`<div class="rv"><h2 style="font-size:20px;margin-bottom:2px">Connections</h2><p class="mut" style="margin:0 0 16px">Where calls and emails come from. The originals stay in their own app.</p>
+  <div class="card"><div class="h">${ic('meeting')}<b>Granola</b><span class="ok">Connected</span><i class="sp"></i><button class="btn" data-dead="1">Disconnect</button></div><p>Only calls in these folders are copied here. Everything else stays private in Granola.</p><div class="a"><span class="pill" aria-selected="true">Client calls</span><span class="pill" aria-selected="true">Sales calls</span><button class="btn g" data-dead="1">${ic('plus')}Add folder</button></div><p>Last call: Intro call with Dana Reyes, Dec 24, 4:41 pm</p></div>
+  <div class="card"><div class="h">${ic('email')}<b>Gmail</b><span class="mut">through Grok Bot</span></div><p>Agency Flow does not sign in to your mailbox. Grok Bot already reads it and saves the threads that matter to a client or project.</p></div>
+  <div class="card"><div class="h">${ic('playbook')}<b>Grok Bot</b><span class="ok">Connected over MCP</span></div><p>Writes drafts directly. On a verified doc it can only suggest. It cannot verify a doc or accept a suggestion.</p></div></div>`}
+}
+
+/* ---- mentés és szerkesztő ---- */
+function save(){const m=$('#md');if(!m||!m.isContentEditable&&!$('#note'))return;const d=D(m.dataset.id);if(!d)return;
+ if(m.isContentEditable){const c=m.cloneNode(true);$$('.sug',c).forEach(s=>{const o=$('del',s);s.replaceWith(o?o.textContent:'')});$$('.live',c).forEach(l=>l.innerHTML='');d.b=c.innerHTML;d.t=$('#ttl').textContent.trim()}
+ else d.n=$('#note').innerHTML}
+let sel=0,menu=null;
+function pop(x,y,items,pick){closePop();const p=document.createElement('div');p.className='pop';p.setAttribute('role','menu');p.innerHTML=items.map((i,n)=>i.h?`<small>${esc(i.h)}</small>`:`<button role="menuitem" data-n="${n}">${i.i?ic(i.i):i.a?av(i.a):''}${esc(i.l)}${i.s?`<i>${esc(i.s)}</i>`:''}</button>`).join('');document.body.append(p);
+ const w=p.offsetWidth,hh=p.offsetHeight;p.style.left=Math.max(8,Math.min(x,innerWidth-w-8))+'px';p.style.top=(y+hh>innerHeight-8?Math.max(8,y-hh-30):y)+'px';
+ p.addEventListener('mousedown',e=>e.preventDefault());p.addEventListener('click',e=>{const b=e.target.closest('button');if(b){e.stopPropagation();const it=items[b.dataset.n];closePop();pick(it)}});menu={p,items,pick};sel=0;hl();return p}
+function popAt(el,items,pick){const q=el.getBoundingClientRect();pop(q.left,q.bottom+4,items,pick)}
+function hl(){if(menu)$$('button',menu.p).forEach((b,i)=>{b.classList.toggle('on',i==sel);if(i==sel)b.scrollIntoView({block:'nearest'})})}
+function closePop(){menu?.p.remove();menu=null}
+const BL=[{l:'Text',c:'p'},{l:'Heading 1',c:'h1',s:'#'},{l:'Heading 2',c:'h2',s:'##'},{l:'Heading 3',c:'h3',s:'###'},{l:'Bullet list',c:'ul',s:'-'},{l:'Numbered list',c:'ol',s:'1.'},{l:'Checklist',c:'ck'},{l:'Callout',c:'blockquote'},{l:'Table',c:'table'},{l:'Two images',c:'img'},{l:'Divider',c:'hr'},{l:'Task list of a project',c:'live',s:'live'}];
+const cmd=(c,v)=>document.execCommand(c,false,v);
+function eat(n){const s=getSelection(),t=s.anchorNode,o=s.anchorOffset,g=document.createRange();g.setStart(t,o-n);g.setEnd(t,o);s.removeAllRanges();s.addRange(g);cmd('delete')}
+function block(c){
+ if(/^(p|h\d|blockquote)$/.test(c))cmd('formatBlock',c);else if(c=='ul')cmd('insertUnorderedList');else if(c=='ol')cmd('insertOrderedList');
+ else if(c=='hr')cmd('insertHTML','<hr><p><br></p>');else if(c=='ck')cmd('insertHTML','<ul class="ck"><li>To do</li></ul><p><br></p>');
+ else if(c=='table')cmd('insertHTML','<table><tbody><tr><th>Item</th><th>Detail</th></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr></tbody></table><p><br></p>');
+ else{const e=blk();const w=document.createElement('div');w.innerHTML=c=='img'?imgs:`<div class="live" data-live="${curProj()}" contenteditable="false"></div>`;if(e){e.after(w.firstChild);fill($('#md'))}}
+ touched()}
+const curProj=()=>{const d=D($('#md').dataset.id);return d.h[0]=='p'?d.h.slice(2):'FERN'};
+function blk(){let n=getSelection().anchorNode;const m=$('#md');while(n&&n.parentNode!=m)n=n.parentNode;return n}
+function before(){const s=getSelection();if(!s.isCollapsed||s.anchorNode?.nodeType!=3)return'';return s.anchorNode.textContent.slice(0,s.anchorOffset)}
+function touched(){save();const m=$('#md');if(!m)return;const d=D(m.dataset.id);d.u='Dec 25';d.by='A';d.s=0;const v=$('#sv');if(v&&!src(d)){v.textContent='Saving…';clearTimeout(touched.t);touched.t=setTimeout(()=>v.textContent='Saved',500)}
+ const sh=$('[data-act=share]');if(sh&&S.snap[d.id]&&S.snap[d.id].b!=d.b)sh.textContent='Publish changes'}
+document.addEventListener('input',e=>{
+ if(e.target.id=='q'){V.q=e.target.value;$('#list').innerHTML=V.v=='review'&&!V.q?reviewHtml():listHtml();return}
+ if(e.target.id=='pq')return palRes();
+ if(!['md','ttl','note'].includes(e.target.id))return;touched();if(e.target.id!='md')return;
+ const b=before(),k={'#':'h1','##':'h2','###':'h3','-':'ul','1.':'ol','[]':'ck'}[b.replace(/[ \u00a0]$/,'')];if(k&&/[ \u00a0]$/.test(b)&&!getSelection().anchorNode.parentElement.closest('li,td,th')){eat(b.length);return block(k)}
+ const s=b.match(/(?:^|\s)\/([\w ]{0,16})$/),a=b.match(/(?:^|\s)@([\w ]{0,20})$/);if(!s&&!a)return closePop();
+ const q=getSelection().getRangeAt(0).getBoundingClientRect(),f=(s||a)[1].toLowerCase();
+ const it=s?BL.filter(x=>x.l.toLowerCase().includes(f)):[...live().filter(d=>d.id!=e.target.dataset.id&&d.t.toLowerCase().includes(f)).slice(0,6).map(d=>({l:d.t,i:d.k,d:d.id})),...S.tasks.filter(t=>(t.k+t.t).toLowerCase().includes(f)).slice(0,4).map(t=>({l:t.t,i:'tasks',t:t.k,s:t.k}))];
+ if(!it.length)return closePop();
+ pop(q.left,q.bottom+6,it,x=>{eat(f.length+1);if(s)block(x.c);else{const g=getSelection().getRangeAt(0),h=document.createElement('div');h.innerHTML=x.d?r(x.d,esc(x.l)):tr(x.t,esc(x.l));const sp=document.createTextNode('\u00a0');g.insertNode(sp);g.insertNode(h.firstChild);getSelection().collapse(sp,1);touched();$('#aside').innerHTML=R.p=='doc'?side(D(R.id)):$('#aside').innerHTML}})});
+document.addEventListener('keydown',e=>{
+ if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()=='k'){e.preventDefault();return palette()}
+ if(menu){if(e.key=='ArrowDown'||e.key=='ArrowUp'){e.preventDefault();const n=$$('button',menu.p).length;sel=(sel+(e.key=='ArrowDown'?1:n-1))%n;return hl()}if(e.key=='Enter'||e.key=='Tab'){e.preventDefault();const b=$$('button',menu.p)[sel],m=menu;closePop();return m.pick(m.items[b.dataset.n])}if(e.key=='Escape'){e.preventDefault();return closePop()}}
+ if(e.key=='Escape'){if(!$('#ov').hidden)return shut();if(!$('#pub').hidden)return $('#pub').hidden=true}
+ if(e.target.id=='pq'){const bs=$$('.pal .res button');if(e.key=='ArrowDown'||e.key=='ArrowUp'){e.preventDefault();sel=(sel+(e.key=='ArrowDown'?1:bs.length-1))%bs.length;bs.forEach((b,i)=>b.classList.toggle('on',i==sel));bs[sel]?.scrollIntoView({block:'nearest'})}if(e.key=='Enter')bs[sel]?.click()}
+ if(e.target.id=='cin'&&e.key=='Enter'&&e.target.value.trim()){(S.cm[R.id]??=[]).push(['A','Just now',e.target.value.trim()]);$('#aside').innerHTML=side(D(R.id));$('#cin').focus()}
+ if(e.target.id=='ttl'&&e.key=='Enter'){e.preventDefault();$('#md').focus()}});
+document.addEventListener('selectionchange',()=>{const s=getSelection(),f=$('#ft');if(s.isCollapsed||!s.rangeCount||!s.anchorNode?.parentElement?.closest('#md[contenteditable=true]')){f.hidden=true;return}
+ const q=s.getRangeAt(0).getBoundingClientRect();f.innerHTML='<button data-f="bold"><b>B</b></button><button data-f="italic"><i>I</i></button><button data-f="h2">H2</button><button data-f="ul">List</button><button data-f="p">Text</button>';f.hidden=false;f.style.left=Math.max(8,Math.min(q.left,innerWidth-230))+'px';f.style.top=Math.max(8,q.top-42)+'px'});
+$('#ft').addEventListener('mousedown',e=>{e.preventDefault();const f=e.target.closest('button')?.dataset.f;if(!f)return;/^(bold|italic)$/.test(f)?cmd(f):block(f);touched()});
+document.addEventListener('paste',e=>{if(e.target.closest?.('[contenteditable]')){e.preventDefault();cmd('insertText',e.clipboardData.getData('text/plain'))}});
+
+/* ---- agent nézet ---- */
+function md(html){const e=document.createElement('div');e.innerHTML=html;fill(e);
+ const il=n=>[...n.childNodes].map(c=>c.nodeType==3?c.textContent:/^(B|STRONG)$/.test(c.tagName)?`**${il(c)}**`:/^(I|EM)$/.test(c.tagName)?`*${il(c)}*`:c.dataset?.doc?`[${c.textContent}](doc:${c.dataset.doc}) `:c.dataset?.task?`${c.textContent} `:c.tagName=='BR'?'\n':il(c)).join('');
+ const bl=n=>{const t=n.tagName;if(n.nodeType==3)return n.textContent.trim();if(/^H\d$/.test(t))return '#'.repeat(+t[1]+1)+' '+il(n);if(t=='UL'||t=='OL')return [...n.children].map((l,i)=>(t=='OL'?i+1+'. ':n.className=='ck'?(l.className=='x'?'- [x] ':'- [ ] '):'- ')+il(l).trim()).join('\n');if(t=='HR')return'---';if(t=='BLOCKQUOTE')return'> '+il(n);
+  if(t=='TABLE')return $$('tr',n).map((w,i)=>'| '+[...w.children].map(c=>il(c).trim()).join(' | ')+' |'+(i?'':'\n|'+' --- |'.repeat(w.children.length))).join('\n');if(n.className=='two')return'[2 images: team at work]';if(n.dataset?.facts)return '(facts: see the project)';if(n.dataset?.live)return S.tasks.filter(x=>x.k.startsWith(n.dataset.live+'-')&&x.s<2).map(tl).join('\n');return il(n).trim()};
+ return [...e.childNodes].map(bl).filter(Boolean).join('\n\n')}
+const tl=t=>`- ${t.k} · ${['Next up','In progress','Done'][t.s]} · ${t.t} · due ${t.d} · ${P[t.a][0]}${t.g?', delegated to Grok Bot':''}`;
+const tst=d=>src(d)?'source, read-only':d.k=='proposal'?d.st.toLowerCase():d.tr=='v'?`verified ${d.vd} by Adam Toth`:d.tr=='d'?`REVIEW WAS DUE Dec 11 (verified ${d.vd})`:'draft, not verified';
+const hdr=d=>`# ${d.t}\ndoc:${d.id} · ${KN[d.k].toLowerCase()} · ${home(d)} · ${tst(d)}`;
+const docMd=d=>hdr(d)+(d.tg?`\ntrigger: ${d.tg}`:'')+(d.at?`\n${d.d} · ${d.at}`:'')+'\n\n'+md(d.b)+(d.n?`\n\n## Our notes\n\n${md(d.n)}`:'')+(d.x?`\n\nTranscript: ${d.x.length} lines, include "transcript" to read it.`:'')+(S.sug.some(s=>s.doc==d.id)?`\n\nPending suggestions: ${S.sug.filter(s=>s.doc==d.id).length} (not applied)`:'');
+function ctx(k){const p=PROJ[k],a=live().filter(d=>d.h=='p:'+k||d.h=='c:'+p.c).sort((x,y)=>x.s-y.s),br=a.find(d=>d.k=='brief'&&d.h=='p:'+k),so=a.filter(src).slice(0,3),ot=a.filter(d=>d!=br&&!so.includes(d));
+ return `# ${k} · ${p.n}\nstatus: ${p.st} · launch: ${p.launch||'not set'}${S.sug.filter(s=>s.pr==k).map(s=>` (suggested, not accepted: ${s.v})`).join('')}\nclient: ${p.c} (${S.cl[p.c].st.toLowerCase()}) · ${p.b} · ${p.time}\nteam: ${ME.filter(m=>p.team.includes(P[m[0]][0].split(' ')[0])).map(m=>`${P[m[0]][0]} (${m[1]})`).join(', ')}\ncontacts:\n${people(p.c).map(x=>`- ${x[0]}, ${x[2]}, ${x[1]}, decides: ${x[3]||'not set'}`).join('\n')||'none'}\n\n${br?'=== BRIEF ===\n'+docMd(br):'No brief yet.'}\n\n=== OPEN TASKS ===\n${S.tasks.filter(t=>t.k.startsWith(k+'-')&&t.s<2).map(tl).join('\n')||'none'}\n\n=== LAST SOURCES ===\n${so.map(d=>hdr(d)+`\n${d.d} · ${d.at}\n`+md(d.b)).join('\n\n')||'none'}\n\n=== MORE, titles only ===\n${ot.map(d=>`- doc:${d.id} · ${KN[d.k]} · ${d.t} · ${tst(d)}`).join('\n')||'none'}`}
+function agent(call,out,title){dlg(`<h2>${title}</h2><p>Exactly what an agent gets back. About ${Math.max(10,Math.round(out.length/40)*10).toLocaleString('en-US')} tokens (estimate: characters ÷ 4).</p><pre class="call">${esc(call)}</pre><pre class="code">${esc(out)}</pre><div class="f"><button class="btn" data-copy="1">Copy</button><button class="btn p" data-act="shut">Close</button></div>`,1);agent.o=out}
+
+/* ---- párbeszédek ---- */
+function dlg(h,w,c=''){const o=$('#ov');o.innerHTML=`<div class="dlg ${w?'w':''} ${c}" role="dialog" aria-modal="true">${h}</div>`;o.hidden=false;$('input,button',o)?.focus()}
+function shut(){$('#ov').hidden=true;$('#ov').innerHTML=''}
+function palette(){sel=0;dlg(`<input id="pq" placeholder="Search docs, tasks and projects" aria-label="Search"><div class="res"></div>`,0,'pal');palRes()}
+function palRes(){const q=$('#pq').value.toLowerCase();sel=0;const a=[...live().filter(d=>(d.t+' '+home(d)+' '+txt(d.b)).toLowerCase().includes(q)).sort((x,y)=>y.t.toLowerCase().includes(q)-x.t.toLowerCase().includes(q)||x.s-y.s).slice(0,8).map(d=>`<button data-open="${d.id}">${ic(d.k)}<span>${esc(d.t)}</span><i>${esc(home(d))}</i></button>`),...Object.entries(PROJ).filter(([k,p])=>(k+p.n).toLowerCase().includes(q)).map(([k,p])=>`<button data-go='${esc(JSON.stringify({p:'project',id:k}))}'>${ic('project')}<span>${esc(p.n)}</span><i>Project</i></button>`),...S.tasks.filter(t=>q&&(t.k+' '+t.t).toLowerCase().includes(q)).slice(0,4).map(t=>`<button data-dead="1">${ic('tasks')}<span>${esc(t.t)}</span><i>${t.k}</i></button>`)];$('.pal .res').innerHTML=a.join('')||'<div class="emp">Nothing found</div>';$('.pal .res button')?.classList.add('on')}
+function share(d){const dirty=S.snap[d.id]&&S.snap[d.id].b!=d.b,on=S.pub[d.id];
+ dlg(`<h2>${on?'Shared with the client':'Publish this proposal'}</h2><p>${on?`The client sees the version from ${on}.${dirty?' You have changes they cannot see yet.':''}`:'Makes a read-only page behind a secret link. Later edits stay hidden until you publish again.'}</p>${on?`<label for="lnk">Link</label><input id="lnk" readonly value="flow.konverted.io/p/k7f2-${d.id}">`:''}<div class="f">${on?`<button class="btn g" data-act="unpub">Stop sharing</button><i class="sp"></i><button class="btn" data-act="view">View as client</button>`:'<button class="btn" data-act="shut">Cancel</button>'}${!on||dirty?`<button class="btn p" data-act="pub">${on?'Publish changes':'Publish'}</button>`:'<button class="btn p" data-act="cplink">Copy link</button>'}</div>`)}
+const homes=()=>[{h:'Projects'},...Object.entries(PROJ).map(([k,p])=>({l:p.n,i:'project',v:'p:'+k})),{h:'Clients'},...CL.map(c=>({l:c,i:'client',v:'c:'+c})),{h:'Company'},{l:'Company',i:'page',v:'co'}];
+function setHome(d,el){popAt(el,homes(),x=>{snapState();d.h=x.v;const c=x.v[0]=='c'&&x.v!='co'?x.v.slice(2):PROJ[x.v.slice(2)]?.c,m=(d.at||'').match(/([^,(]+) \(([^)]+@[^)]+)\)/);let ad='';if(c&&m&&!people(c).some(y=>y[1]==m[2])){S.cl[c].p.push([m[1].trim(),m[2],'Role not set','']);ad=`. ${m[1].trim()} is now a contact there`}render();toast(`Moved to ${home(d)}${ad}`,1)})}
+function create(k,h,t='',b='<p><br></p>',x={}){save();const d={id:V.nid++,k,t,h,tr:'n',o:'A',u:'Dec 25',by:'A',s:0,b,...x};S.docs.push(d);go({p:'doc',id:d.id});$('#ttl')?.focus();return d}
+const verify=d=>{snapState();d.tr='v';d.vd='Dec 25';(S.hist[d.id]??=[]).unshift(['Dec 25','A','Verified']);render();toast('Verified. Agents can now only suggest changes here.',1)};
+
+/* ---- kattintások ---- */
+document.addEventListener('click',e=>{
+ if(menu&&!e.target.closest('.pop'))closePop();
+ const T=e.target,q=(a)=>T.closest(`[data-${a}]`);let x;
+ if(T.id=='ov')return shut();
+ if(T.closest('.ck li')&&T.closest('#md')&&e.offsetX<22){T.closest('li').classList.toggle('x');return touched()}
+ if((x=q('acc')||q('dis'))){save();const id=x.dataset.acc||x.dataset.dis,s=S.sug.find(v=>v.id==id),d=D(s.doc);if(x.dataset.acc&&d&&!d.b.includes(esc(s.o)))return toast('The text changed since this was suggested. Dismiss it, or edit the brief yourself.');snapState();if(x.dataset.acc&&s.pr)PROJ[s.pr].launch=s.v;else if(x.dataset.acc){d.b=d.b.replace(esc(s.o),()=>esc(s.n));d.vd='Dec 25';d.u='Dec 25';d.s=0;(S.hist[d.id]??=[]).unshift(['Dec 25','G','Accepted: '+s.n.slice(0,24)+'…'])}S.sug=S.sug.filter(v=>v!=s);render();return toast(x.dataset.acc?(s.pr?'Accepted. The launch date is updated everywhere.':'Accepted. The doc is verified as of today.'):'Dismissed. Nothing changed.',1)}
+ if((x=q('ver'))){save();return verify(D(x.dataset.ver))}
+ if((x=q('home')))return setHome(D(x.dataset.home),x);
+ if((x=q('open'))){shut();return go({p:'doc',id:+x.dataset.open,f:x.dataset.f})}
+ if((x=q('doc'))&&!T.closest('#pub'))return D(x.dataset.doc)&&open(x.dataset.doc);
+ if(q('task')||q('dead'))return toast('Ez a rész a makettben nem él.');
+ if((x=q('go'))){shut();return go(JSON.parse(x.dataset.go))}
+ if((x=q('tab'))){V.v=x.dataset.tab;V.q='';return render()}
+ if((x=q('who'))){const t=S.tasks.find(t=>t.k==x.dataset.who);save();return popAt(x,[{h:'Responsible'},...ME.map(m=>({l:P[m[0]][0],a:m[0],s:m[1],v:m[0]})),{h:'Done by'},{l:'Grok Bot',a:'G',s:t.g?'Take back':'Hand over',v:'G'}],i=>{snapState();if(i.v=='G')t.g=!t.g;else t.a=i.v;const y=$('#body').scrollTop;render();$('#body').scrollTop=y;toast(i.v=='G'?(t.g?`Handed to Grok Bot. ${P[t.a][0]} stays responsible.`:'Taken back from Grok Bot.'):`${P[t.a][0]} is responsible.`,1)})}
+ if((x=q('pst'))){save();return popAt(x,['Planned','Active','Paused','Done'].map(l=>({l})),i=>{snapState();PROJ[R.id].st=i.l;render();toast('Status changed. Billing is not affected.',1)})}
+ if((x=q('cst'))){save();return popAt(x,['Lead','Active','Past'].map(l=>({l})),i=>{snapState();S.cl[R.id].st=i.l;render()})}
+ if((x=q('nav'))){const n=x.dataset.nav;if(n=='search')return palette();if(n=='docs')return go({p:'docs'});if(['projects','settings','clients','tasks'].includes(n))return go({p:n});return toast('Ez a képernyő a makettben nem él. A Docs, Tasks, Clients, Projects és Settings igen.')}
+ if((x=T.closest('.sug'))){$$('.sug').forEach(s=>s.classList.toggle('f',s==x));return $(`[data-sc="${x.dataset.s}"]`)?.scrollIntoView({block:'nearest'})}
+ if(q('copy')){navigator.clipboard?.writeText(agent.o).then(()=>toast('Copied'),()=>toast('A másolás itt nem engedélyezett.'));return}
+ if((x=q('prop'))){save();const d=D($('#md').dataset.id),k=x.dataset.prop;
+  if(k=='home')return setHome(d,x);if(k=='ext')return toast('Az eredeti a saját alkalmazásában nyílna meg.');
+  if(k=='access')return popAt(x,['Everyone','Project team','Admins'].map(l=>({l})),i=>{d.ac=i.l;render()});
+  if(k=='status')return popAt(x,['Draft','Sent','Won','Lost'].map(l=>({l})),i=>{snapState();d.st=i.l;render();if(i.l=='Won')toast('Won. You can create the project now.',1)});
+  if(k=='trust')return popAt(x,d.tr=='v'?[{l:'Back to draft',i:'t0',v:'n'}]:[{l:'Verify: this is right today',i:'check',v:'v'}],i=>{if(i.v=='v')return verify(d);snapState();d.tr='n';S.sug=S.sug.filter(s=>s.doc!=d.id);render();toast('Draft again. Agents can edit it directly.',1)})}
+ if(!(x=q('act')))return;
+ const a=x.dataset.act,d=R.p=='doc'&&D(R.id);save();
+ if(a=='undo'){{const [s,p]=JSON.parse(und);S=s;Object.keys(PROJ).forEach(k=>delete PROJ[k]);Object.assign(PROJ,p)}$('#toast').hidden=true;if(R.p=='doc'&&!D(R.id))R={p:'docs'};render()}
+ if(a=='burger')$('#side').classList.toggle('o');
+ if(a=='shut')shut();
+ if(a=='tr'){sideOpen.tr=!sideOpen.tr;render()}
+ if(a=='new'){const h=R.p=='project'?'p:'+R.id:'co',c=R.p=='project'?'c:'+PROJ[R.id].c:'c:'+CL[1];popAt(x,[{l:'Page',i:'page',k:'page'},{l:'Meeting note',i:'meeting',k:'meeting'},{l:'Playbook',i:'playbook',k:'playbook'},{h:'Proposal'},{l:'Website redesign template',i:'proposal',k:'tpl'},{l:'Blank proposal',i:'proposal',k:'proposal'}],i=>{
+  if(i.k=='tpl')create('proposal',c,'Website redesign','<h1>Context</h1><p>Who they are, what changed, and why now. Use the client\'s own words.</p><h1>Challenges we identified</h1><ul><li>…</li></ul><h1>Our process</h1><p>…</p><h1>Scope and sitemap</h1><p>…</p><h1>Fee</h1><p>…</p><h1>Next steps</h1><p>…</p>',{st:'Draft',amt:''});
+  else if(i.k=='proposal')create('proposal',c,'','<p><br></p>',{st:'Draft',amt:''});else if(i.k=='playbook')create('playbook','co','','<p><b>Goal:</b> </p><ol><li>First step</li></ol><blockquote><b>Good result:</b> how you can tell it worked.</blockquote>',{tg:''});else create(i.k,h)})}
+ if(a=='more')popAt(x,[{l:'Agent view',i:'code',k:'ag'},{l:'Duplicate',i:'page',k:'du'},{l:'Archive',i:'box',k:'ar'}],i=>{if(i.k=='ag')agent(`fetch({"refs": ["doc:${d.id}"]})`,docMd(d),'Agent view');if(i.k=='du'){const {id,...o}=d;create(d.k,d.h,d.t+' (copy)',d.b,{...o,t:d.t+' (copy)',tr:'n',st:d.st&&'Draft'})}if(i.k=='ar'){snapState();d.ar=1;S.sug=S.sug.filter(s=>s.doc!=d.id);R={p:'docs'};render();toast('Archived. Search and agents no longer see it.',1)}});
+ if(a=='ctx')agent(`fetch({"refs": ["${R.id}"], "include": ["context"]})`,ctx(R.id),'Project context in one call');
+ if(a=='share')share(d);
+ if(a=='pub'){S.snap[d.id]={t:d.t,b:d.b};S.pub[d.id]='Dec 25';if(d.st=='Draft')d.st='Sent';render();share(d)}
+ if(a=='unpub'){delete S.pub[d.id];delete S.snap[d.id];shut();render();toast('The link no longer works.')}
+ if(a=='cplink')navigator.clipboard?.writeText($('#lnk').value).then(()=>toast('Link copied'),()=>toast('A másolás itt nem engedélyezett.'));
+ if(a=='view'){const s=S.snap[d.id]||d;shut();const p=$('#pub');p.innerHTML=`<header>Konverted<i class="sp"></i><button class="btn" data-act="unview">Back to Agency Flow</button></header><div class="in"><div class="ttl">${esc(s.t)}</div><div class="md">${s.b}</div></div>`;p.hidden=false;p.scrollTop=0}
+ if(a=='unview')$('#pub').hidden=true;
+ if(a=='mkproj')dlg(`<h2>Create project</h2><p>Filled in from the proposal. The brief starts as a draft with a link back to it.</p><label for="pn">Name</label><input id="pn" value="${esc(d.t)}"><label for="pc">Code</label><input id="pc" value="${esc(d.h.slice(2,6).toUpperCase())}"><label for="pf">Fixed fee</label><input id="pf" value="${esc(d.amt||'')}"><div class="f"><button class="btn" data-act="shut">Cancel</button><button class="btn p" data-act="mkproj2">Create project</button></div>`);
+ if(a=='mkproj2'){const k=$('#pc').value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6)||'NEW';if(PROJ[k])return toast('This code is taken.');S.cl[d.h.slice(2)].st='Active';PROJ[k]={st:'Planned',launch:'',n:$('#pn').value||d.t,c:d.h.slice(2),b:'Fixed fee · '+$('#pf').value,team:'Adam',time:'nothing logged yet'};S.docs.push({id:V.nid++,k:'brief',t:PROJ[k].n+': brief',h:'p:'+k,tr:'n',o:'A',u:'Dec 25',by:'A',s:0,b:`<h2>What we deliver</h2><p>From the proposal: ${r(d.id,esc(d.t))}</p><div class="live" data-facts="${k}" contenteditable="false"></div><h2>What we agreed</h2><ul><li>To fill in at kickoff</li></ul>`});shut();go({p:'project',id:k});toast('Project created with a draft brief.')}
+ if(a=='mkbrief')create('brief','p:'+R.id,PROJ[R.id].n+': brief',`<h2>What we deliver</h2><p>…</p><div class="live" data-facts="${R.id}" contenteditable="false"></div><h2>What we agreed</h2><ul><li>…</li></ul>`);
+ if(a=='tn')tour(tourAt+1);if(a=='tb')tour(tourAt-1);if(a=='tx')tour(-1)
+});
+
+/* ---- végigvezetés ---- */
+const TOUR=[
+['A hívás magától megérkezik','A Granola a hívás után átadja az összefoglalót. A névjegy e-mail-címéből az app tudja, melyik projekté. Az eredeti szöveg nem módosítható, saját jegyzet alá írható.',()=>go({p:'doc',id:104})],
+['Grok Bot egy hívással képben van','Nem öt rendszerben keresgél. Egy lekérés visszaadja a briefet, a nyitott feladatokat, az utolsó hívásokat és a keretet. Ezt látja pontosan.',()=>{go({p:'project',id:'FERN'});agent('fetch({"refs": ["FERN"], "include": ["context"]})',ctx('FERN'),'Project context in one call')}],
+['Elvégzi, amit a playbook leír','Feladatot közvetlenül létrehoz. A megállapodott dátum és az ellenőrzött brief viszont védett, ott csak javasolhat. Ez a rész a háttérben fut, nem az app képernyője.',()=>{go({p:'doc',id:114});dlg(`<h2>After a client call</h2><p>What Grok Bot sends over MCP, shortened.</p><pre class="call">save_tasks({"items": [
+  {"project": "FERN", "title": "Revise the homepage hero with larger product images", "assignees": ["csaba@…"]},
+  {"project": "FERN", "title": "Plan the February shoot day"},
+  {"project": "FERN", "title": "Get ventilator CAD files from Fernhill"}]})</pre><div class="res">Created FERN-14, FERN-15, FERN-16</div><pre class="call">save_projects({"items": [{"ref": "FERN", "launchDate": "2027-03-26",
+  "source": "doc:104", "reason": "Moved after the equine surgery trade show."}]})</pre><div class="res">Suggested, not applied: a launch date is an agreed fact. Waiting for a person.</div><pre class="call">save_docs({"items": [{"ref": "doc:101", "source": "doc:104",
+  "edits": [{"old_text": "Photography: stock images until launch",
+             "new_text": "Photography: one shoot day on site in February, …"}]}]})</pre><div class="res">Suggested, not applied: doc:101 is verified. Waiting for a person.</div><div class="f"><button class="btn p" data-act="shut">Close</button></div>`,1)}],
+['Te csak igent vagy nemet mondasz','A Review három dolgot gyűjt: javaslatokat, gazdátlan hívásokat és lejárt oldalakat. Próbáld ki: fogadd el az elsőt.',()=>{V.v='review';V.q='';go({p:'docs'})}],
+['A brief mindig a mai igazság','Ezt olvassa mindenki először, ember és agent. A tények (állapot, indulás, ki dönt) és a feladatok élőben jönnek a projektből, nem másolatok. A szöveg szerkeszthető: írj be egy / jelet új sorba, vagy @ jelet egy hivatkozáshoz.',()=>go({p:'doc',id:101})],
+['Neki is adhatsz munkát','Kattints egy feladat végén a képre: a felelős ember marad, a munkát átveszi Grok Bot. Ez az ő munkasora.',()=>go({p:'tasks'})],
+['Az ajánlat is itt készül','Sablonból vagy agent vázlatból. A Publish befagyaszt egy verziót az ügyfélnek. Állítsd Won-ra: egy kattintás a projekt, és a leadből ügyfél lesz.',()=>go({p:'doc',id:107})]];
+function tour(i){shut();$('#pub').hidden=true;const t=$('#tour');if(i<0||i>=TOUR.length){tourAt=-1;t.hidden=true;document.body.classList.remove('touring');return}tourAt=i;document.body.classList.add('touring');TOUR[i][2]();t.innerHTML=`<div class="sp"><b>${TOUR[i][0]}</b><p>${TOUR[i][1]}</p></div><div><button class="q" data-act="${i?'tb':'tx'}">${i?'Vissza':'Bezárás'}</button><button data-act="tn">${i<TOUR.length-1?`Tovább (${i+1}/${TOUR.length})`:'Kész'}</button></div>`;t.hidden=false}
+$('#tb').onclick=()=>tour(0);
+try{cmd('defaultParagraphSeparator','p')}catch{}
+window.claude?.hot?.snapshot?.(()=>{save();return{S,V,R,PROJ}});
+const boot=h=>{if(h?.S){S=h.S;V=h.V;R=h.R;Object.assign(PROJ,h.PROJ)}render()};
+window.claude?.hot?.ready?window.claude.hot.ready(boot):boot({});
+}
+</script>
+</body>
+</html>

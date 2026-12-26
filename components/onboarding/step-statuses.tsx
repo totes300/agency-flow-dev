@@ -3,11 +3,10 @@
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { ColorSwatchPicker } from "@/components/color-swatch-picker"
 import { STATUS_COLOR_NAMES } from "@/convex/lib/constants"
 import type { StatusColorName } from "@/convex/lib/constants"
 import { CATEGORY_LABELS, TASK_CATEGORIES, type TaskCategory } from "@/convex/tasks/model"
-import { STATUS_COLOR_CONFIG } from "@/lib/status-colors"
-import { StatusDot } from "./shared"
 import type { StatusDraft } from "./shared"
 import {
   PlusIcon,
@@ -103,7 +102,7 @@ export function StepStatuses({
   const isLast = (id: string) => ordered[ordered.length - 1]?.id === id
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-4">
       <p className="text-sm text-muted-foreground">
         Customize your workflow. Every stage needs at least one status; the first one in a stage is its default. Use arrows to reorder — statuses move between stages when crossing a boundary.
       </p>
@@ -113,7 +112,7 @@ export function StepStatuses({
         return (
           <div key={category}>
             <div className="mb-1 flex items-baseline gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wide text-foreground">
+              <span className="text-xs font-medium text-foreground">
                 {CATEGORY_LABELS[category]}
               </span>
               <span className="text-xs text-muted-foreground">
@@ -121,35 +120,30 @@ export function StepStatuses({
               </span>
             </div>
 
-            <div className="space-y-0.5 pl-1">
+            <div className="flex flex-col gap-0.5 pl-1">
               {group.length === 0 && (
-                <p className="px-2 py-1 text-xs italic text-muted-foreground/60">
+                <p className="px-2 py-1 text-xs italic text-muted-foreground">
                   No statuses — move one here or add below
                 </p>
               )}
               {group.map((status) => (
                 <div
                   key={status.id}
-                  className="flex items-center gap-2 rounded-md px-2 py-1 hover:bg-muted/50"
+                  className="flex items-center gap-2 rounded-md px-2 py-1 hover:bg-muted-subtle"
                 >
-                  <div className="relative">
-                    <StatusDot color={status.color} />
-                    <select
-                      className="absolute inset-0 cursor-pointer opacity-0"
-                      value={status.color}
-                      onChange={(e) => handleEdit(status.id, { color: e.target.value as StatusColorName })}
-                      aria-label="Status color"
-                    >
-                      {STATUS_COLOR_NAMES.map((c) => (
-                        <option key={c} value={c}>{STATUS_COLOR_CONFIG[c].label}</option>
-                      ))}
-                    </select>
-                  </div>
+                  <ColorSwatchPicker
+                    value={status.color}
+                    onChange={(color) => handleEdit(status.id, { color })}
+                    colors={STATUS_COLOR_NAMES}
+                  />
 
                   <Input
                     value={status.name}
                     onChange={(e) => handleEdit(status.id, { name: e.target.value })}
-                    className="h-7 flex-1 border-transparent bg-transparent px-1 text-sm hover:border-input focus:border-input"
+                    aria-label="Status name"
+                    variant="cell"
+                    inputSize="sm"
+                    className="flex-1"
                   />
 
                   <div className="flex items-center gap-0.5">
@@ -172,9 +166,8 @@ export function StepStatuses({
                       <ArrowDownIcon />
                     </Button>
                     <Button
-                      variant="ghost"
+                      variant="quiet-destructive"
                       size="icon-xs"
-                      className="text-muted-foreground hover:text-destructive"
                       onClick={() => handleRemove(status.id)}
                       aria-label="Remove"
                     >
@@ -189,12 +182,15 @@ export function StepStatuses({
                   className="flex items-center gap-2 rounded-md border border-dashed px-2 py-1"
                   onSubmit={(e) => { e.preventDefault(); handleAdd(category) }}
                 >
-                  <StatusDot color={newColor} />
+                  <ColorSwatchPicker value={newColor} onChange={setNewColor} colors={STATUS_COLOR_NAMES} />
                   <Input
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
                     placeholder="Status name"
-                    className="h-7 flex-1 border-transparent bg-transparent px-1 text-sm"
+                    aria-label="New status name"
+                    variant="cell"
+                    inputSize="sm"
+                    className="flex-1"
                     autoFocus
                     onKeyDown={(e) => {
                       if (e.key === "Escape") setAddingToType(null)
@@ -220,9 +216,8 @@ export function StepStatuses({
                 </form>
               ) : (
                 <Button
-                  variant="ghost"
+                  variant="quiet"
                   size="xs"
-                  className="text-muted-foreground"
                   onClick={() => { setAddingToType(category); setNewName(""); setNewColor("gray") }}
                   aria-label={`Add ${CATEGORY_LABELS[category]} status`}
                 >

@@ -1,7 +1,7 @@
 import { ConvexError } from "convex/values";
 import type { MutationCtx } from "../_generated/server";
 import { assertAdmin } from "./auth";
-import type { McpAuthContext } from "./mcpAuth";
+import { asPerson, type McpAuthContext } from "./mcpAuth";
 import type { InviteMembersResult } from "./mcpWriteResults";
 import { INVITE_EMAIL_MAX_LENGTH, type InviteRole } from "../../lib/mcp/limits";
 
@@ -73,7 +73,8 @@ export async function inviteCheck(ctx: MutationCtx, auth: McpAuthContext, items:
   return {
     tool: "invite_members",
     orgId: auth.orgId,
-    inviterClerkUserId: auth.user.externalId,
+    // Clerk does not know a coworker's id: its person invites.
+    inviterClerkUserId: asPerson(auth).user.externalId,
     items: normalized.map((item) => ({ ...item, status: members.has(item.email) ? "already_member" : "invite" })),
   };
 }

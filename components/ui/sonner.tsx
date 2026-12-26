@@ -39,6 +39,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
       toastOptions={{
         classNames: {
           toast: "cn-toast",
+          // Sonner picks its own grey from the system theme: near white on our light popover.
+          description: "text-muted-foreground!",
         },
       }}
       {...props}

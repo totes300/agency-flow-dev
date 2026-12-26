@@ -3,6 +3,9 @@ import { v, ConvexError, type Validator } from "convex/values";
 import { internal } from "./_generated/api";
 import type { UserJSON } from "@clerk/backend";
 import { getSessionIdentity } from "./lib/auth";
+import { isAgentExternalId, removeAgentsOf } from "./agents/model";
+import { plainLine } from "../lib/plain-line";
+import { layoutPreferencesValidator } from "./lib/layoutPreferences";
 
 async function userByExternalId(ctx: QueryCtx, externalId: string) {
   return await ctx.db
@@ -49,7 +52,7 @@ export const syncUser = mutation({
 
     const existing = await userByExternalId(ctx, identity.subject);
     const now = Date.now();
-    const name = identity.name ?? identity.email ?? "Anonymous";
+    const name = plainLine(identity.name ?? "") || identity.email || "Anonymous";
     const email = identity.email ?? undefined;
     // Skip Clerk/Gravatar default avatars — only store real uploaded photos
     const rawImageUrl = identity.pictureUrl ?? undefined;
@@ -88,13 +91,14 @@ export const syncUser = mutation({
 export const upsertFromClerk = internalMutation({
   args: { data: v.any() as Validator<UserJSON> },
   async handler(ctx, { data }) {
+    if (isAgentExternalId(data.id)) return;
     const now = Date.now();
     const primaryEmail =
       data.email_addresses?.find(
         (e) => e.id === data.primary_email_address_id
       )?.email_address ?? data.email_addresses?.[0]?.email_address;
     const name =
-      [data.first_name, data.last_name].filter(Boolean).join(" ") ||
+      plainLine([data.first_name, data.last_name].filter(Boolean).join(" ")) ||
       primaryEmail ||
       "Anonymous";
     const email = primaryEmail ?? undefined;
@@ -172,12 +176,25 @@ export const updateTaskDetailMode = mutation({
   },
 });
 
+/** The caller's own layout choices (Settings → Layout); keys left out of `patch` stay as they are. */
+export const updateLayout = mutation({
+  args: { patch: layoutPreferencesValidator },
+  handler: async (ctx, { patch }) => {
+    const user = await getCurrentUserOrThrow(ctx);
+    await ctx.db.patch(user._id, {
+      layout: { ...user.layout, ...patch },
+      updatedAt: Date.now(),
+    });
+  },
+});
+
 export const deleteFromClerk = internalMutation({
   args: { clerkUserId: v.string() },
   async handler(ctx, { clerkUserId }) {
     const user = await userByExternalId(ctx, clerkUserId);
-    if (user !== null) {
+    if (user !== null && !user.isAgent) {
       await ctx.db.patch(user._id, { deletedAt: Date.now() });
+      await removeAgentsOf(ctx, user._id);
     }
   },
 });

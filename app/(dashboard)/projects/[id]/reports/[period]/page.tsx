@@ -57,9 +57,9 @@ export default function ProjectMonthlyReportPage() {
         aria-label="Document navigation"
         className="flex items-center justify-between gap-3 print:hidden"
       >
-        <Button variant="ghost" size="icon" aria-label="Back" className="size-8" asChild>
+        <Button variant="ghost" size="icon" aria-label="Back" asChild>
           <Link href={backHref}>
-            <ArrowLeftIcon className="size-4" />
+            <ArrowLeftIcon />
           </Link>
         </Button>
         <div className="flex items-center gap-2">
@@ -68,7 +68,7 @@ export default function ProjectMonthlyReportPage() {
             variant="outline"
             onClick={() => window.print()}
           >
-            <PrinterIcon data-icon="inline-start" className="size-3.5" />
+            <PrinterIcon data-icon="inline-start" />
             Save as PDF
           </Button>
           {/* Worksheets exist only for FINAL statements: the close's snapshot

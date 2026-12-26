@@ -3,15 +3,18 @@
 import { useMemo } from "react"
 import type { Id } from "@/convex/_generated/dataModel"
 import { Button } from "@/components/ui/button"
-import { SunNavIcon } from "@/components/icons/nav-icons"
+import { CloseNavIcon, SunNavIcon } from "@/components/icons/nav-icons"
 import type { CellContext, ColumnKey } from "@/components/task-view/columns"
 import { GroupHeaderRow } from "@/components/task-view/group-header"
 import { TaskRow } from "@/components/task-view/task-row"
+import type { ListLayout } from "@/components/task-view/column-rules"
 import type { TaskRowModel } from "@/components/task-view/row-model"
 import { plannedOnLabel, type TodaySections } from "@/components/my-tasks/today-model"
 
 export type TodayRowProps = {
   columns: readonly ColumnKey[]
+  /** Compact beside the task panel. */
+  layout?: ListLayout
   isSelected: (taskId: Id<"tasks">) => boolean
   hasSelection: boolean
   focusedId: Id<"tasks"> | null
@@ -65,29 +68,30 @@ export function CarriedOver({
               </span>
             ) : null}
             <Button
-              variant="ghost"
+              variant="quiet"
               size="xs"
-              className="text-muted-foreground"
               title="Keep for today"
+              aria-label="Keep for today"
               onClick={(e) => {
                 e.stopPropagation()
                 onKeep(row.task._id)
               }}
             >
-              <SunNavIcon data-icon="inline-start" className="text-warning" />
-              Keep
+              <SunNavIcon data-icon="inline-start" className="text-today" />
+              <span className="@max-[16rem]/title:hidden">Keep</span>
             </Button>
             <Button
-              variant="ghost"
+              variant="quiet"
               size="xs"
-              className="text-muted-foreground"
               title="Remove the earlier plan"
+              aria-label="Remove the earlier plan"
               onClick={(e) => {
                 e.stopPropagation()
                 onRemove(row.task._id)
               }}
             >
-              Remove
+              <CloseNavIcon data-icon="inline-start" className="hidden @max-[16rem]/title:block" />
+              <span className="@max-[16rem]/title:hidden">Remove</span>
             </Button>
           </span>
         )
@@ -106,7 +110,7 @@ export function CarriedOver({
         collapsed={collapsed}
         onToggle={onToggle}
       >
-        <Button variant="ghost" size="xs" className="font-normal text-muted-foreground" onClick={onKeepAll}>
+        <Button variant="quiet" size="xs" className="font-normal" onClick={onKeepAll}>
           Keep all for today
         </Button>
       </GroupHeaderRow>

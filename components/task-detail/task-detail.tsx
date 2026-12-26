@@ -1,11 +1,12 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react"
+import { flushSync } from "react-dom"
 import { useConvexAuth, useMutation, useQuery } from "convex/react"
 import dynamic from "next/dynamic"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsContent, TabsList, TabsScroller, TabsTrigger } from "@/components/ui/tabs"
 import { TaskDetailTitle } from "@/components/tasks/task-detail-title"
 import { TaskDetailTime } from "@/components/tasks/task-detail-time"
 import { TaskDetailAttachments } from "@/components/tasks/task-detail-attachments"
@@ -14,10 +15,16 @@ import { InlineCommentInput } from "@/components/tasks/inline-comment-input"
 import { TypingIndicator } from "@/components/typing-indicator"
 import { toastError } from "@/lib/toast-helpers"
 import { cn } from "@/lib/utils"
-import type { CellContext } from "@/components/task-view/columns"
-import type { TaskRowModel } from "@/components/task-view/row-model"
+import { SubtaskOf } from "@/components/task-detail/task-breadcrumb"
+import { useComposing } from "@/components/task-detail/subtask-drafts"
 import { TaskSubtasks } from "@/components/task-detail/task-subtasks"
-import type { TaskDetailDTO } from "@/components/task-detail/use-task-detail"
+import { ActiveRunsProvider } from "@/components/task-view/task-run-labels"
+import type { TaskDetailController, TaskDetailDTO } from "@/components/task-detail/use-task-detail"
+import { CountBadge } from "@/components/ui/count-badge"
+import { Skeleton } from "@/components/ui/skeleton"
+
+/** The reading width of the content; without it a wide or bottom-docked panel stretches the lines edge to edge. */
+const DETAIL_COLUMN_CLASS = "w-full max-w-214"
 
 const TiptapEditor = dynamic(
   () => import("@/components/tasks/tiptap-editor").then((mod) => ({ default: mod.TiptapEditor })),
@@ -25,42 +32,58 @@ const TiptapEditor = dynamic(
     ssr: false,
     loading: () => (
       <div className="py-3">
-        <div className="h-5 w-2/3 animate-pulse rounded bg-muted" />
-        <div className="mt-2 h-5 w-1/2 animate-pulse rounded bg-muted" />
+        <Skeleton className="h-5 w-2/3" />
+        <Skeleton className="mt-2 h-5 w-1/2" />
       </div>
     ),
   },
 )
 
+export type TaskDetailBodyHandle = {
+  /** Shows the Overview tab and puts the cursor in the comment field. */
+  focusComment: () => void
+  /** Shows the Overview tab and opens the sub-task composer, ready to type. */
+  addSubtask: () => void
+}
+
 /**
  * The shared task detail body (docs/prd-tasks-refactor.md §6.2): title,
- * tabs (Overview with the unread badge, Time, Files — Email is hidden until
- * it ships), description, sub-tasks on the shared row, the activity feed with
+ * a sub-task's parent under it, tabs (Overview with the unread badge, Time,
+ * Files — Email is hidden until it ships), description, the sub-task section
+ * (not on a sub-task: one level only), the activity feed with
  * the "N new since your last visit" divider, and the one comment input. The
  * drawer and the full page render the same body; the page centres it in a
  * reading column. The body owns its scroll container (the activity feed's
- * seen-marker and "new messages" pill observe it).
+ * seen-marker and "new messages" pill observe it). In the drawer the comment
+ * input is pinned under the scroll container, always in reach; on the page it
+ * closes the feed.
  */
 export function TaskDetailBody({
   task,
-  subtaskRows,
-  subtaskCtx,
+  controller,
   isAdmin,
   variant,
   onOpenTask,
+  properties,
+  ref,
 }: {
   task: TaskDetailDTO
-  subtaskRows: TaskRowModel[] | undefined
-  subtaskCtx: CellContext
+  controller: TaskDetailController
   isAdmin: boolean
   variant: "drawer" | "page"
   onOpenTask: (taskId: Id<"tasks">) => void
+  /** The property line under the title (the panel's "Below the title" layout). */
+  properties?: ReactNode
+  ref?: Ref<TaskDetailBodyHandle>
 }) {
   const { isAuthenticated } = useConvexAuth()
   const typingUsers = useQuery(api.typingIndicators.getTyping, isAuthenticated ? { taskId: task._id } : "skip")
 
   const scrollRef = useRef<HTMLDivElement>(null)
-  const [replyContext, setReplyContext] = useState<ReplyContext | null>(null)
+  // Tied to its task: stepping to another one must not carry the reply along.
+  const [reply, setReply] = useState<{ taskId: Id<"tasks">; context: ReplyContext } | null>(null)
+  const replyContext = reply?.taskId === task._id ? reply.context : null
+  const setReplyContext = (context: ReplyContext | null) => setReply(context ? { taskId: task._id, context } : null)
   const [commentCounts, setCommentCounts] = useState<CommentCounts>({ total: 0, unread: 0 })
 
   // Reset scroll position when switching tasks
@@ -79,41 +102,85 @@ export function TaskDetailBody({
   }, [task.description])
 
   const page = variant === "page"
+  const [tab, setTab] = useState("overview")
+  const composerRef = useRef<HTMLDivElement>(null)
+  const [composing, setComposing] = useComposing(task._id)
+  useImperativeHandle(ref, () => ({
+    focusComment: () => {
+      // Synchronously: a hidden field can't take the focus, and until it has it
+      // the next letters typed would run as shortcuts.
+      flushSync(() => setTab("overview"))
+      composerRef.current?.querySelector<HTMLElement>("[contenteditable='true']")?.focus()
+    },
+    addSubtask: () => {
+      flushSync(() => {
+        setTab("overview")
+        setComposing(true)
+      })
+      scrollRef.current?.querySelector<HTMLElement>("[data-subtask-composer] input")?.focus()
+    },
+  }), [setComposing])
+
+  const composer = (
+    <>
+      {typingUsers && typingUsers.length > 0 && (
+        <div className="mb-0.5 pl-9">
+          <TypingIndicator typingUsers={typingUsers} />
+        </div>
+      )}
+      <InlineCommentInput
+        key={task._id}
+        taskId={task._id}
+        replyContext={replyContext}
+        onClearReply={() => setReplyContext(null)}
+        pinned={!page}
+        // Pinned, the feed can be scrolled away: show the comment that was just posted.
+        onSent={page ? undefined : () => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight })}
+      />
+    </>
+  )
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-      <Tabs defaultValue="overview" className="flex flex-1 flex-col overflow-hidden gap-0">
-        <div ref={scrollRef} className="relative flex-1 overflow-y-auto scrollbar-thin">
-          <div className={cn(page && "mx-auto w-full max-w-[856px]")}>
-            <div className={cn("px-12 pb-6", page ? "pt-10" : "pt-8")}>
+    <div className="flex min-w-0 flex-1 flex-col overflow-hidden max-md:[--detail-gutter:1.5rem]">
+      <Tabs value={tab} onValueChange={setTab} className="flex flex-1 flex-col overflow-hidden gap-0">
+        <div ref={scrollRef} className="relative flex-1 overflow-y-auto overscroll-y-contain scrollbar-thin">
+          <div className={cn(DETAIL_COLUMN_CLASS, page && "mx-auto")}>
+            <div className={cn("px-(--detail-gutter,3rem) pb-4", page ? "pt-10" : "pt-4")}>
               <TaskDetailTitle taskId={task._id} title={task.title} />
+              {task.parent ? (
+                <SubtaskOf
+                  parent={task.parent}
+                  status={task.parent.statusId ? (controller.index?.statusById.get(task.parent.statusId) ?? null) : null}
+                  onOpenTask={onOpenTask}
+                />
+              ) : null}
+              {properties}
             </div>
 
-            <div className="px-12 pb-6">
-              <TabsList variant="plain" className="pb-2">
-                {(
-                  [
-                    { value: "overview", label: "Overview", badge: commentCounts.unread > 0 ? commentCounts.unread : undefined },
-                    { value: "time", label: "Time" },
-                    { value: "files", label: "Files" },
-                  ] as const
-                ).map((tab) => (
-                  <TabsTrigger key={tab.value} value={tab.value} className="inline-flex items-center gap-1 text-[13px] font-medium">
-                    {tab.label}
-                    {"badge" in tab && tab.badge != null && tab.badge > 0 && (
-                      <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-red-500 px-1 py-px text-[10px] font-bold leading-none text-white">
-                        {tab.badge}
-                      </span>
-                    )}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-              <div className="h-px bg-border/70" />
+            <div className="px-(--detail-gutter,3rem) pb-5">
+              <TabsScroller value={tab}>
+                <TabsList variant="pill" aria-label="Task sections">
+                  {(
+                    [
+                      { value: "overview", label: "Overview", badge: commentCounts.unread },
+                      { value: "time", label: "Time" },
+                      { value: "files", label: "Files" },
+                    ] as const
+                  ).map((tab) => (
+                    <TabsTrigger key={tab.value} value={tab.value}>
+                      {tab.label}
+                      {"badge" in tab ? <CountBadge count={tab.badge} aria-label={`${tab.badge} unread`} /> : null}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </TabsScroller>
             </div>
 
             <TabsContent value="overview" className="flex flex-col">
-              <div className="px-12">
+              <div className="px-(--detail-gutter,3rem)">
+                {/* A fresh editor per task: a reused one keeps the last task's text when this one has none. */}
                 <TiptapEditor
+                  key={task._id}
                   content={descriptionContent}
                   onUpdate={handleDescriptionUpdate}
                   variant="document"
@@ -123,70 +190,64 @@ export function TaskDetailBody({
               </div>
 
               {task.parentTaskId ? null : (
-                <div className="px-12 pt-6">
-                  <TaskSubtasks
-                    parent={task}
-                    rows={subtaskRows}
-                    ctx={subtaskCtx}
-                    variant={variant}
-                    isAdmin={isAdmin}
-                    onOpen={onOpenTask}
-                  />
+                <div className="px-(--detail-gutter,3rem) pt-6">
+                  <ActiveRunsProvider>
+                    <TaskSubtasks
+                      // Collapsing and open dialogs belong to one task.
+                      key={task._id}
+                      parent={task}
+                      controller={controller}
+                      isAdmin={isAdmin}
+                      composing={composing}
+                      onComposingChange={setComposing}
+                      onOpen={onOpenTask}
+                    />
+                  </ActiveRunsProvider>
                 </div>
               )}
 
-              <div className="px-12 pt-8">
-                <div className="border-t border-border/70 pt-5">
-                  <div className="mb-4 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[13px] font-semibold text-muted-foreground">Activity</span>
-                      {commentCounts.total > 0 && (
-                        <span
-                          className={cn(
-                            "inline-flex items-center rounded-full px-2 h-[20px] text-[11px] tabular-nums font-medium",
-                            commentCounts.unread > 0 ? "bg-red-500 text-white dark:bg-red-600" : "bg-muted text-muted-foreground",
-                          )}
-                        >
-                          {commentCounts.unread > 0 ? commentCounts.unread : commentCounts.total}
-                        </span>
-                      )}
-                    </div>
+              <div className="px-(--detail-gutter,3rem) pt-7">
+                <div className="mb-4 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="text-ui font-semibold">Activity</span>
+                    <CountBadge
+                      count={commentCounts.unread || commentCounts.total}
+                      tone={commentCounts.unread > 0 ? "destructive" : "neutral"}
+                      aria-label={commentCounts.unread > 0 ? `${commentCounts.unread} unread comments` : `${commentCounts.total} comments`}
+                    />
                   </div>
-                  <ActivityFeed
-                    taskId={task._id}
-                    isAdmin={isAdmin}
-                    scrollRef={scrollRef}
-                    replyContext={replyContext}
-                    onReplyContextChange={setReplyContext}
-                    onCommentCounts={setCommentCounts}
-                  />
                 </div>
-              </div>
-
-              <div className={cn("px-12 pt-6", page ? "pb-24" : "pb-[40vh]")}>
-                {typingUsers && typingUsers.length > 0 && (
-                  <div className="mb-0.5 pl-9">
-                    <TypingIndicator typingUsers={typingUsers} />
-                  </div>
-                )}
-                <InlineCommentInput
-                  key={task._id}
+                <ActivityFeed
                   taskId={task._id}
+                  isAdmin={isAdmin}
+                  scrollRef={scrollRef}
                   replyContext={replyContext}
-                  onClearReply={() => setReplyContext(null)}
+                  onReplyContextChange={setReplyContext}
+                  onCommentCounts={setCommentCounts}
                 />
               </div>
+
+              {page ? <div className="px-[calc(var(--detail-gutter,3rem)-0.75rem)] pt-6 pb-24">{composer}</div> : <div className="h-8" />}
             </TabsContent>
 
-            <TabsContent value="time" className="px-12 py-5">
-              <TaskDetailTime taskId={task._id} isBillable={task.billable} />
+            <TabsContent value="time" className="px-(--detail-gutter,3rem) pb-5">
+              <TaskDetailTime taskId={task._id} isBillable={task.billable} subtaskMinutes={controller.subtaskMinutes} />
             </TabsContent>
 
-            <TabsContent value="files" className="px-12 py-5">
+            <TabsContent value="files" className="px-(--detail-gutter,3rem) pb-5">
               <TaskDetailAttachments taskId={task._id} />
             </TabsContent>
           </div>
         </div>
+        {page ? null : (
+          // Kept mounted on the other tabs, so an attachment being uploaded isn't lost.
+          <div
+            ref={composerRef}
+            className={cn(DETAIL_COLUMN_CLASS, "shrink-0 px-[calc(var(--detail-gutter,3rem)-0.75rem)] pt-1 pb-3", tab !== "overview" && "hidden")}
+          >
+            <div className="min-h-11.5">{composer}</div>
+          </div>
+        )}
       </Tabs>
     </div>
   )

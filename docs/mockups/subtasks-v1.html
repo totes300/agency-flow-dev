@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<title>Sub-taskok új kezelése</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light;
+ --canvas:#efefef;--sheet:#f9f9f9;--card:#fff;--bar:#efefef;--hover:#f2f2f2;--line:#e6e6e6;--nav:#e2e2e2;
+ --ink:#23221f;--mut:#6b6965;--faint:#a3a19d;--red:#e7000b;--blue:#3b82d6}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;background:var(--canvas);color:var(--ink);font:14px/1.45 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer}
+button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px solid #3b82d680;outline-offset:1px}
+svg{flex:none;display:block}
+.num{font-variant-numeric:tabular-nums}
+
+/* a makett vezérlősávja */
+#ctl{flex:none;display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;padding:7px 14px;background:#23221f;color:#fff;font-size:13px}
+#ctl b{font-weight:600}
+#ctl .g{display:flex;align-items:center;gap:8px;color:#c9c7c3}
+#ctl .seg{display:flex;background:#3a3835;border-radius:7px;padding:2px}
+#ctl .seg button{height:26px;padding:0 12px;border-radius:5px;color:#d8d6d2}
+#ctl .seg button[aria-pressed=true]{background:#fff;color:#23221f;font-weight:500}
+#ctl .sp{flex:1}
+#ctl .lnk{color:#fff;text-decoration:underline;text-underline-offset:3px;height:30px}
+.dis{opacity:.4;pointer-events:none}
+
+/* váz */
+#app{flex:1;display:flex;min-height:0}
+#side{width:256px;flex:none;display:flex;flex-direction:column;padding:14px 8px 14px 14px;overflow:auto}
+#side .org{display:flex;align-items:center;gap:9px;padding:2px 8px 10px;font-weight:600;font-size:13.5px}
+#side .org i{width:30px;height:30px;border-radius:8px;background:#23221f;display:grid;place-items:center;color:#fff}
+#side small{display:block;font-weight:400;font-size:12px;color:var(--mut)}
+#side h6{margin:16px 0 4px;padding:0 8px;font-size:12px;font-weight:400;color:var(--mut)}
+#side button.n{display:flex;align-items:center;gap:9px;width:100%;height:31px;padding:0 8px;border-radius:7px;font-size:13.5px;text-align:left}
+#side button.n:hover{background:#e8e8e8}
+#side button.n[aria-current]{background:var(--nav);font-weight:500}
+#side .bad{color:#c70036;background:#ffdfe0;border-radius:9px;font-size:11px;font-weight:600;padding:1px 6px}
+#side .me{margin-top:auto;display:flex;align-items:center;gap:9px;padding:12px 8px 0;font-size:13px;font-weight:500}
+#main{flex:1;margin:8px 8px 8px 0;border-radius:12px;background:var(--sheet);box-shadow:0 0 0 1px var(--line);display:flex;flex-direction:column;overflow:hidden;position:relative}
+#head{height:47px;flex:none;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line);font-weight:500;font-size:13.5px}
+#head s{width:1px;height:16px;background:var(--line)}
+#tools{height:50px;flex:none;display:flex;align-items:center;gap:6px;padding:0 10px}
+.pill{height:29px;padding:0 12px;border-radius:15px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);color:var(--mut);font-size:13px;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+.pill:hover{color:var(--ink)}
+.pill[aria-selected=true],.pill[aria-pressed=true]{background:#e9e9e9;box-shadow:none;color:var(--ink);font-weight:500}
+.pill span{color:var(--mut);font-weight:400}
+.rnd{width:30px;height:30px;border-radius:50%;background:#fff;box-shadow:inset 0 0 0 1px var(--line);display:grid;place-items:center;flex:none}
+.rnd:hover{background:#f4f4f4}
+.rnd[aria-pressed=true]{background:#e9e9e9;box-shadow:none}
+.sp{flex:1}
+.ic{width:26px;height:26px;border-radius:6px;display:grid;place-items:center;flex:none;color:var(--mut)}
+.ic:hover{background:#00000010;color:var(--ink)}
+.ic:disabled{opacity:.35;pointer-events:none}
+
+/* osztott terület */
+#split{flex:1;display:flex;min-height:0;position:relative}
+#split.b{flex-direction:column}
+#list{flex:1;overflow:auto;padding:0 8px 72px}
+#panel{flex:0 0 var(--pw,52%);display:flex;flex-direction:column;background:var(--card);border-radius:10px;box-shadow:0 0 0 1px #e8e8e8,0 1px 3px #0000000a;margin:0 8px 8px 0;overflow:hidden;position:relative}
+#split.b #panel{margin:0 8px 8px;flex-basis:var(--ph,54%)}
+#panel[hidden],#grip[hidden]{display:none}
+#grip{flex:none;touch-action:none;position:relative;background:none}
+#split:not(.b) #grip{width:8px;margin-left:-4px;margin-right:0;cursor:col-resize}
+#split.b #grip{height:10px;cursor:row-resize}
+#grip::after{content:"";position:absolute;border-radius:2px;background:#bdbdbd;opacity:0;transition:opacity .12s}
+#split:not(.b) #grip::after{left:3px;width:3px;top:calc(50% - 22px);height:44px}
+#split.b #grip::after{top:3px;height:3px;left:calc(50% - 22px);width:44px}
+#grip:hover::after,#grip:active::after,#grip:focus-visible::after{opacity:1}
+#split.ov #panel{position:absolute;z-index:8;top:0;right:0;bottom:0;width:min(640px,calc(100% - 16px));flex:none;box-shadow:0 0 0 1px #dcdcdc,0 12px 32px #0000001f,0 2px 6px #0000000f}
+#split.ov #grip{display:none}
+
+/* lista */
+.bar{height:36px;display:flex;align-items:center;gap:8px;background:var(--bar);border-radius:8px;padding:0 5px 0 6px;font-size:13px;font-weight:600;position:sticky;top:0;z-index:3}
+.bar:not(:first-child){margin-top:6px}
+.bar .c{font-weight:400;color:var(--mut)}
+.bar::before{content:"";position:absolute;inset:-6px 0 100%;background:var(--sheet)}
+.row,.hd{display:grid;grid-template-columns:var(--cols);align-items:center;column-gap:12px;padding:0 12px 0 34px;position:relative}
+.row{height:44px;border-radius:8px;cursor:default;font-size:13px;color:var(--mut)}
+.row:hover{background:var(--hover)}
+.row.sel{background:#e9f1fa}
+.row.open{background:#fff;box-shadow:0 0 0 1px #e2e2e2,0 1px 2px #0000000d;z-index:1}
+.row>div{display:flex;align-items:center;gap:6px;overflow:hidden;white-space:nowrap}
+.row .t{font-size:14px;font-weight:500;color:var(--ink);gap:9px}
+.row .t>span:first-child{overflow:hidden;text-overflow:ellipsis}
+.row .t em{font-style:normal;font-weight:400;font-size:13px;color:var(--mut);flex:none;max-width:130px;overflow:hidden;text-overflow:ellipsis}
+.row .m{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:400;color:var(--mut);flex:none}
+.unr{color:#fff;background:#fb2c36;border-radius:8px;font-size:10.5px;font-weight:600;padding:0 5px;line-height:16px;flex:none}
+.row .e{justify-content:flex-end}
+.row .cb{position:absolute;left:11px;top:14px;width:16px;height:16px;border-radius:4px;border:1px solid #c6c6c6;background:#fff;opacity:0;display:grid;place-items:center;color:#fff}
+.row:hover .cb,.row.sel .cb,.anysel .cb{opacity:1}
+.row.sel .cb{background:var(--blue);border-color:var(--blue)}
+.play{width:22px;height:22px;display:grid;place-items:center;border-radius:5px;color:#9a9894}
+.play:hover{background:#00000012;color:var(--ink)}
+.play.on{color:var(--red)}
+.on+span{color:var(--red)}
+.tm{min-width:40px;text-align:right}
+.due{gap:5px!important}
+.hint{opacity:0;color:var(--faint)}.row:hover .hint{opacity:1}
+.av{width:20px;height:20px;border-radius:50%;flex:none;background:#5b63f5 center/cover;display:inline-grid;place-items:center;color:#fff;font-size:9px;font-weight:600}
+.av+.av{margin-left:-11px;box-shadow:0 0 0 2px var(--sheet)}
+.row.open .av+.av{box-shadow:0 0 0 2px #fff}
+.tag{height:20px;line-height:20px;border-radius:4px;padding:0 6px;font-size:12px}
+.hd{height:32px;font-size:12px;color:var(--mut);padding-top:2px}
+.hd .e{justify-self:end}
+.add{display:flex;align-items:center;gap:8px;height:40px;padding-left:80px;color:var(--faint);font-size:13px}
+.add input{flex:1;border:0;background:none;outline:0;font-weight:500;font-size:14px}
+.emp{padding:14px 34px;color:var(--mut);font-size:13px}
+
+/* panel */
+.ph{height:46px;flex:none;display:flex;align-items:center;gap:4px;padding:0 10px;font-size:12.5px;color:var(--mut);user-select:none}
+.ph .cr{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 4px}
+.ph .cr b{font-weight:500;color:var(--ink)}
+.done{height:26px;padding:0 9px;border-radius:7px;box-shadow:inset 0 0 0 1px var(--line);display:inline-flex;gap:6px;align-items:center;color:var(--ink);font-weight:500;font-size:12.5px;margin:0 4px}
+.done:hover{background:#f5f5f5}
+.pw{flex:1;display:flex;min-height:0}
+.pb{flex:1;overflow:auto;padding:14px 32px 24px}
+.pb h2{margin:0;font-size:22px;line-height:1.25;font-weight:600;letter-spacing:-.012em}
+.pl{display:flex;flex-wrap:wrap;margin:7px -8px 0;color:var(--mut);font-size:13.5px}
+.pl button{height:28px;padding:0 8px;border-radius:6px;display:inline-flex;gap:6px;align-items:center}
+.pl button:hover{background:#f3f3f3}
+.pl .st{color:var(--ink);font-weight:500}
+.late{color:var(--red)}
+.tabs{display:flex;gap:6px;margin:16px 0 18px}
+.tabs .pill{height:27px;font-size:12.5px}
+.ds{font-size:14.5px;line-height:1.6;max-width:720px}
+.ds p{margin:0 0 9px}.ds ul{margin:0 0 9px;padding-left:20px}.ds li{margin:3px 0}
+.ds .ph0{color:var(--faint)}
+.sec{margin-top:24px;font-size:13px;font-weight:600;display:flex;gap:8px;align-items:baseline}
+.sec span{font-weight:400;color:var(--mut)}
+.sub{display:flex;align-items:center;gap:9px;height:38px;border-radius:7px;margin:2px -8px;padding:0 8px;font-weight:500;font-size:13.5px}
+.sub:hover{background:#f6f6f6}
+.addl{color:var(--faint);font-size:13px;height:30px;display:inline-flex;align-items:center;gap:8px}
+.act{margin-top:10px;display:grid;gap:14px;font-size:13.5px;max-width:720px}
+.act .lg{color:var(--mut);font-size:12.5px;padding-left:30px}
+.act .cm{display:flex;gap:10px}
+.act .cm p{margin:2px 0 0;line-height:1.55}
+.act .cm b{font-weight:600}.act .cm i{font-style:normal;color:var(--mut);font-size:12px;margin-left:5px}
+.cmp{flex:none;padding:6px 20px 14px}
+.cmp label{display:flex;align-items:center;gap:10px;height:44px;border-radius:10px;box-shadow:inset 0 0 0 1px #dedede;padding:0 12px;background:#fff}
+.cmp label:focus-within{box-shadow:inset 0 0 0 1px #a9a9a9}
+.cmp input{flex:1;border:0;outline:0;background:none}
+.cmp input::placeholder{color:#8b8985}
+.col{width:232px;flex:none;padding:10px 18px;border-left:1px solid #eee;overflow:auto;font-size:13px}
+.col div{padding:7px 0}.col small{display:block;color:var(--mut);font-size:12px;margin-bottom:3px}
+.col span{display:flex;gap:6px;align-items:center}
+.menu{position:absolute;right:10px;top:42px;z-index:9;background:#fff;border-radius:10px;box-shadow:0 0 0 1px #dedede,0 10px 30px #00000022;padding:5px;width:236px;font-size:13px}
+.menu button{display:flex;width:100%;height:32px;padding:0 9px;align-items:center;border-radius:6px;text-align:left;gap:8px}
+.menu button:hover{background:#f2f2f2}.menu small{display:block;padding:7px 9px 3px;color:var(--mut);font-size:12px}
+.fin{flex:1;display:grid;place-content:center;justify-items:center;gap:8px;text-align:center;color:var(--mut)}
+.fin b{color:var(--ink);font-size:15px}
+.day{font-size:14px;padding:4px 12px 10px;font-weight:600}.day span{font-weight:400;color:var(--mut);font-size:13px;margin-left:8px}
+#split.notes{--pw:400px}
+
+/* billing */
+.kp{display:flex;flex-wrap:wrap;gap:10px 48px;padding:8px 12px 14px}
+.kp small{display:block;color:var(--mut);font-size:12.5px}.kp b{font-size:20px;font-weight:600;letter-spacing:-.01em}
+.btn{height:27px;border-radius:7px;background:#fff;box-shadow:inset 0 0 0 1px #dcdcdc;font-size:12.5px;font-weight:500;color:var(--ink);width:92px}
+.btn:hover{background:#f5f5f5}
+.amt{color:var(--ink);font-weight:500}
+
+/* kijelölés, üzenet, magyarázat */
+#sbar,#toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:20;background:#23221f;color:#fff;border-radius:10px;padding:9px 14px;font-size:13px;display:flex;gap:14px;align-items:center;box-shadow:0 8px 24px #0003}
+#sbar[hidden],#toast[hidden],#why[hidden]{display:none}
+#sbar button,#toast button{text-decoration:underline;text-underline-offset:3px;height:24px}
+#why{position:fixed;right:14px;top:52px;z-index:30;width:min(430px,calc(100vw - 28px));max-height:calc(100vh - 76px);overflow:auto;background:#fff;border-radius:12px;box-shadow:0 0 0 1px #d9d9d9,0 18px 50px #0003;padding:18px 20px;font-size:14px;line-height:1.5}
+#why h3{margin:0 0 8px;font-size:16px}#why li{margin:7px 0}#why ul{padding-left:18px;margin:0}
+#why p{color:var(--mut);font-size:13px;margin:12px 0 0}
+kbd{font:500 12px Inter,sans-serif;border-radius:4px;background:#efefef;padding:1px 6px}
+
+@media(max-width:1000px){#side{display:none}#main{margin-left:8px}}
+@media(max-width:640px){#ctl .opt{display:none}.pb,.old .pb{padding-inline:18px}#split.ov #panel{width:100%;margin:0;border-radius:10px 10px 0 0}#tools .hide{display:none}.ph .cr{max-width:120px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#panel{container-type:inline-size}
+.ph>*{flex:none}.ph .cr{flex:0 1 auto;min-width:0}.ph .sp{flex:1 1 0}
+@container (max-width:520px){.ph>span.num{display:none}}
+body:not(.old) .bar+.row{margin-top:4px}
+.row{scroll-margin:44px 0 12px}
+
+/* ===== sub-taskok ===== */
+.pw{overflow:hidden}
+.row .t .st0{display:grid;place-items:center;flex:none;width:18px;height:22px;border-radius:5px;overflow:visible}
+.row .t>.nm{overflow:hidden;text-overflow:ellipsis}
+.sbtn{border-radius:5px;display:grid;place-items:center;width:20px;height:20px;margin:-1px}
+.sbtn:hover{background:#0000000f}
+.row.kid .t{font-weight:400}
+.row.kid::after{content:"";position:absolute;left:76px;top:0;bottom:0;width:1px;background:#d8d8d8}
+.row.kid.last::after{bottom:16px}
+.row.kid.open::after,.row.kid:hover::after{background:#cfcfcf}
+.row.ctx{color:var(--faint)}
+.row.ctx .t{color:var(--faint);font-weight:400}
+.row.ctx svg{opacity:.55}
+.row.closed .t{color:var(--mut)}
+.fold{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 5px 0 2px;margin:0 -3px;border-radius:5px;font-size:12px;font-weight:400;color:var(--mut);flex:none}
+.fold:hover{background:#0000000d;color:var(--ink)}
+.fold .cv{display:none}
+.row:hover .fold .cv,.fold[aria-expanded=false] .cv,.fold:focus-visible .cv{display:block}
+.addk{position:absolute;opacity:0;width:22px;height:22px}
+.row:hover .addk,.addk:focus-visible{position:static;opacity:1;margin-left:-4px}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--blue);flex:none}
+.kadd{position:relative;display:flex;align-items:center;gap:10px;height:40px;padding-left:100px}
+.kadd::after{content:"";position:absolute;left:76px;top:0;bottom:14px;width:1px;background:#d8d8d8}
+.kadd input{flex:1;border:0;background:none;outline:0;font-size:14px}
+/* panel szakasz */
+.sh{display:flex;align-items:center;gap:6px;height:30px;margin:22px -8px 2px;padding:0 4px 0 6px;max-width:736px}
+.sh .tg{display:flex;align-items:center;gap:6px;height:26px;padding:0 6px 0 2px;border-radius:6px;font-size:13px;font-weight:600}
+.sh .tg:hover{background:#f3f3f3}
+.sh .tg span{font-weight:400;color:var(--mut)}
+.stp{display:flex;align-items:center;gap:9px;height:36px;border-radius:7px;margin:0 -8px;padding:0 8px;font-size:14px;position:relative;max-width:736px;cursor:default}
+.stp:hover,.stp.hov{background:#f6f6f6}
+.stp .nm{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stp.closed .nm{color:var(--mut)}
+.stp .d{font-size:12.5px;color:var(--mut);display:flex;align-items:center;gap:5px;flex:none}
+.stp .ic{width:24px;height:24px;opacity:0;margin-right:-4px}
+.stp:hover .ic,.stp .ic:focus-visible{opacity:1}
+.stp .gp{position:absolute;left:-14px;top:9px;opacity:0;color:#b5b3af;cursor:grab}
+.stp:hover .gp{opacity:1}
+.stp.drop{box-shadow:0 -2px 0 -0.5px var(--blue)}
+.nav0{height:32px;margin:14px -8px 0;padding:0 8px;border-radius:7px;color:var(--mut);font-size:13.5px;display:inline-flex;align-items:center;gap:8px}
+.nav0:hover{background:#f6f6f6;color:var(--ink)}
+.comp{max-width:736px;margin:4px -8px 6px;border-radius:10px;background:#fff;box-shadow:0 0 0 1px #dcdcdc,0 2px 8px #0000000d;padding:9px 8px 7px 8px}
+.comp .l1{display:flex;align-items:center;gap:9px}
+.comp input{flex:1;border:0;outline:0;background:none;font-size:14px;height:24px}
+.comp input::placeholder{color:#9b9995}
+.comp .l2{display:flex;align-items:center;gap:2px;margin-top:6px;padding-left:20px;font-size:13px;color:var(--mut)}
+.comp .l2 button{height:26px;padding:0 8px;border-radius:6px;display:inline-flex;align-items:center;gap:6px}
+.comp .l2 button:hover{background:#f3f3f3;color:var(--ink)}
+.comp .l2 .go{background:#23221f;color:#fff;font-weight:500;padding:0 11px;margin-left:4px}
+.comp .l2 .go:hover{background:#3a3835;color:#fff}
+.comp .l2 .go:disabled{background:#ededed;color:#a3a19d}
+.of{display:inline-flex;align-items:center;gap:7px;max-width:100%;height:28px;margin:5px -8px -2px;padding:0 8px;border-radius:6px;font-size:13.5px;color:var(--mut)}
+.of:hover{background:#f3f3f3}
+.of b{font-weight:500;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.of i{font-style:normal;display:flex;gap:4px;align-items:center;flex:none}
+.cr button:hover{text-decoration:underline;text-underline-offset:3px}
+/* menük */
+#pop{position:fixed;z-index:40;background:#fff;border-radius:10px;box-shadow:0 0 0 1px #dedede,0 10px 30px #00000022;padding:5px;min-width:208px;font-size:13px}
+#pop[hidden]{display:none}
+#pop button{display:flex;width:100%;min-height:32px;padding:4px 9px;align-items:center;border-radius:6px;text-align:left;gap:9px}
+#pop button:hover,#pop button:focus-visible{background:#f2f2f2;outline:0}
+#pop button:disabled{color:var(--faint);pointer-events:none}
+#pop button small{display:block;color:var(--faint);font-size:12px}
+#pop hr{border:0;border-top:1px solid #eee;margin:5px 4px}
+#pop h5{margin:0;padding:7px 9px 3px;color:var(--mut);font-size:12px;font-weight:400}
+.sw{width:28px;height:16px;border-radius:8px;background:#d5d5d5;position:relative;flex:none}.sw::after{content:"";position:absolute;width:12px;height:12px;border-radius:50%;background:#fff;top:2px;left:2px}
+.sw.on{background:#23221f}.sw.on::after{left:14px}
+#dlg{position:fixed;inset:0;z-index:45;background:#0000001f;display:grid;justify-items:center;align-items:start;padding-top:16vh}
+#dlg[hidden]{display:none}
+#dlg>div{width:min(560px,calc(100vw - 32px));background:#fff;border-radius:12px;box-shadow:0 0 0 1px #d9d9d9,0 18px 50px #0003;overflow:hidden}
+#dlg p{margin:0;padding:12px 16px 0;font-size:12.5px;color:var(--mut)}
+#dlg input{width:100%;border:0;outline:0;padding:8px 16px 13px;font-size:15px;border-bottom:1px solid #eee}
+#dlg .r{padding:6px;max-height:300px;overflow:auto}
+#dlg .r button{display:flex;align-items:center;gap:10px;width:100%;height:38px;padding:0 10px;border-radius:7px;text-align:left}
+#dlg .r button:hover,#dlg .r button:first-child{background:#f3f3f3}
+#dlg .r span{color:var(--mut);font-size:12.5px;width:62px;flex:none}
+#dlg .r b{font-weight:400;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* board */
+#brd{display:flex;gap:10px;align-items:flex-start;padding:2px 0}
+.cl{width:272px;flex:none;background:#f1f1f1;border-radius:10px;padding:4px 6px 8px}
+.cl h4{margin:0;height:34px;display:flex;align-items:center;gap:8px;padding:0 6px;font-size:13px;font-weight:600}.cl h4 span{font-weight:400;color:var(--mut)}
+.cd0{background:#fff;border-radius:8px;box-shadow:0 0 0 1px #e8e8e8,0 1px 2px #0000000a;padding:10px 11px;margin-bottom:6px;font-size:12.5px;color:var(--mut);cursor:default}
+.cd0:hover{box-shadow:0 0 0 1px #d8d8d8,0 1px 3px #00000012}
+.cd0.open{box-shadow:0 0 0 1.5px #9d9b97}
+.cd0 .a{display:flex;justify-content:space-between;align-items:center;min-height:20px;gap:8px}.cd0 .a>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cd0 .b{display:flex;gap:8px;margin:5px 0 7px;color:var(--ink);font-size:13.5px;font-weight:500;line-height:1.35}.cd0 .b svg{margin-top:2px}
+.cd0 .c{display:flex;gap:12px;align-items:center;min-height:16px}.cd0 .c span{display:inline-flex;gap:4px;align-items:center}
+#ctl .seg button{white-space:nowrap}
+@media(max-width:640px){.ph .cr{max-width:none}#ctl{gap:6px 10px;font-size:12px}#ctl .g{font-size:0;gap:0}#ctl .seg button{font-size:12px;padding:0 8px}}
+/* Grok Bot */
+.gk{width:376px!important;padding:14px 10px 12px 14px!important}
+.gk .top{display:flex;align-items:center;gap:9px;font-weight:600;padding:0 4px 10px}
+.gk .msgs{flex:1;overflow:auto;display:flex;flex-direction:column;gap:12px;font-size:13.5px;padding:4px}
+.gk .u{align-self:flex-end;background:#e2e2e2;border-radius:12px;padding:7px 12px;max-width:88%}
+.gk .g0{line-height:1.5}
+.gk pre{margin:0;font:12px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#fff;border-radius:9px;padding:9px 11px;box-shadow:0 0 0 1px #e4e4e4}
+.gk pre+pre{margin-top:6px;background:#f8f8f8}
+.gk pre em{font-style:normal;color:var(--mut)}
+.gk .qs{display:grid;gap:2px;padding:10px 4px 0}
+.gk .qs button{text-align:left;padding:7px 9px;border-radius:7px;font-size:13px;color:var(--ink)}
+.gk .qs button:hover{background:#e6e6e6}
+.gk .qs small{color:var(--mut);padding:0 9px 3px;display:block}
+@media(max-width:1000px){#side.gk{display:flex;position:fixed;z-index:15;left:0;bottom:0;top:44px;background:var(--canvas);width:min(376px,100vw)!important;box-shadow:0 0 30px #0003}}
+</style>
+</head>
+<body>
+<div id="ctl">
+ <b>Makett</b>
+ <div class="g">Más státuszú lépések <div class="seg" id="c-nest"><button data-v="parent">a szülő alatt</button><button data-v="split">saját csoportban (Linear)</button></div></div>
+ <div class="g"><div class="seg" id="c-gk"><button data-v="0">Én használom</button><button data-v="1">Grok Bot használja</button></div></div>
+ <span class="sp"></span>
+ <button class="lnk" id="whyb" aria-expanded="false">Mi változik?</button>
+</div>
+<div id="app"><nav id="side" aria-label="Oldalsáv"></nav><main id="main"><div id="head"></div><div id="tools"></div><div id="split"><div id="list" tabindex="-1"></div><div id="grip" role="separator" tabindex="0" aria-label="Panel átméretezése"></div><section id="panel" aria-label="Feladat"></section></div></main></div>
+<div id="pop" hidden role="menu"></div><div id="dlg" hidden></div><div id="toast" role="status" hidden></div>
+<aside id="why" hidden>
+ <h3>Mi változik?</h3>
+ <ul>
+ <li><b>A lépések a feladatuk alatt vannak</b> minden listában. A <b>2/6</b> kattintásra csukja és nyitja őket.</li>
+ <li><b>Új lépés okos alapértékekkel.</b> Megkapja a szülő projektjét, felelősét, prioritását és kategóriáját. Nem Backlogba kerül, ezért rögtön látszik.</li>
+ <li><b>Gyors felvitel.</b> Enter elmenti, és írhatod a következőt. Több beillesztett sorból több lépés lesz.</li>
+ <li><b>Áthelyezhető.</b> Feladatból lépés, lépésből feladat, vagy másik szülő. Ma egyik sem lehetséges.</li>
+ <li><b>A lépés oldalán látszik a szülője</b>, egy kattintással visszajutsz.</li>
+ <li><b>Lezáráskor szól</b>, ha maradt nyitott lépés, és egy kattintással azokat is lezárja. Magától semmit nem zár le.</li>
+ <li><b>Grok Bot</b> egy hívással bont le egy feladatot, és minden mentés után megkapja, hol tart és mi a következő lépés.</li>
+ </ul>
+ <p><kbd>⌘ ⇧ O</kbd> új lépés · <kbd>J</kbd> <kbd>K</kbd> léptetés · <kbd>Esc</kbd> bezár</p>
+ <p>A Brightside lépései, a „Homepage refresh” és Grok Bot párbeszéde kitalált minta.</p>
+</aside>
+<script>
+{
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const PHOTO='data:image/jpeg;base64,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';
+const P={dash:'<rect x="2.5" y="2.5" width="4.75" height="6" rx="1.25"/><rect x="8.75" y="2.5" width="4.75" height="3.5" rx="1.25"/><rect x="8.75" y="7.5" width="4.75" height="6" rx="1.25"/><rect x="2.5" y="10" width="4.75" height="3.5" rx="1.25"/>',
+inbox:'<path d="M2.25 9h3l1 1.75h3.5l1-1.75h3"/><path d="M3.9 3.6 2.25 9v3.25a1.25 1.25 0 0 0 1.25 1.25h9a1.25 1.25 0 0 0 1.25-1.25V9L12.1 3.6a1 1 0 0 0-.95-.6h-6.3a1 1 0 0 0-.95.6z"/>',
+my:'<circle cx="8" cy="8" r="5.6" stroke-dasharray="2.2 1.6"/><circle cx="8" cy="8" r="2"/>',
+tasks:'<rect x="2.5" y="2.5" width="11" height="11" rx="3"/><path d="m5.6 8.1 1.7 1.7 3.2-3.6"/>',
+proj:'<path d="M8 1.9 13.4 5v6L8 14.1 2.6 11V5z"/><path d="M2.6 5 8 8.1 13.4 5M8 8.1v6"/>',
+cli:'<circle cx="6" cy="5.5" r="2.25"/><path d="M2 13c.4-2.2 2-3.4 4-3.4s3.6 1.2 4 3.4M10.5 3.4a2.25 2.25 0 0 1 0 4.2M11.8 9.9c1.2.4 2 1.4 2.2 3.1"/>',
+cal:'<rect x="2.5" y="3.25" width="11" height="10.25" rx="2"/><path d="M2.5 6.5h11M5.5 1.75v2.5M10.5 1.75v2.5"/>',
+clock:'<circle cx="8" cy="8" r="5.75"/><path d="M8 5v3.2l2 1.3"/>',
+bill:'<path d="M3.5 1.75v12.5l1.5-1 1.5 1 1.5-1 1.5 1 1.5-1 1.5 1V1.75l-1.5 1-1.5-1-1.5 1-1.5-1-1.5 1z"/><path d="M6 6h4M6 8.75h3"/>',
+set:'<circle cx="8" cy="8" r="2"/><circle cx="8" cy="8" r="4.25"/><path d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5"/>',
+find:'<circle cx="7" cy="7" r="4.6"/><path d="m10.4 10.4 3 3"/>',filt:'<path d="M2.5 4.25h11M4.5 8h7M6.5 11.75h3"/>',
+disp:'<path d="M2.5 4.5h5M10.5 4.5h3M2.5 11.5h2M7.5 11.5h6"/><circle cx="9" cy="4.5" r="1.5"/><circle cx="6" cy="11.5" r="1.5"/>',
+pan:'<rect x="2" y="2.75" width="12" height="10.5" rx="2"/><path d="M10 2.75v10.5"/>',panl:'<rect x="2" y="2.75" width="12" height="10.5" rx="2"/><path d="M6 2.75v10.5"/>',
+comp:'<path d="M8 2.75H4.25a1.5 1.5 0 0 0-1.5 1.5v7.5a1.5 1.5 0 0 0 1.5 1.5h7.5a1.5 1.5 0 0 0 1.5-1.5V8"/><path d="M11.9 2.1a1.27 1.27 0 0 1 1.8 1.8L8.3 9.3l-2.3.6.6-2.3z"/>',
+plus:'<path d="M8 3v10M3 8h10"/>',cd:'<path d="m4.5 6.25 3.5 3.5 3.5-3.5"/>',cr:'<path d="m6.25 4.5 3.5 3.5-3.5 3.5"/>',cu:'<path d="m4.5 9.75 3.5-3.5 3.5 3.5"/>',
+more:'<circle cx="3.5" cy="8" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="12.5" cy="8" r=".6"/>',
+sun:'<circle cx="8" cy="8" r="2.6"/><path d="M8 1.75v1.3M8 12.95v1.3M3.6 3.6l.9.9M11.5 11.5l.9.9M1.75 8h1.3M12.95 8h1.3M3.6 12.4l.9-.9M11.5 4.5l.9-.9"/>',
+tag:'<path d="M8.4 2.2H3.2a1 1 0 0 0-1 1v5.2l5.6 5.6a1.2 1.2 0 0 0 1.7 0l4.1-4.1a1.2 1.2 0 0 0 0-1.7z"/>',
+full:'<path d="M2.5 6V3.5a1 1 0 0 1 1-1H6M10 2.5h2.5a1 1 0 0 1 1 1V6M13.5 10v2.5a1 1 0 0 1-1 1H10M6 13.5H3.5a1 1 0 0 1-1-1V10"/>',
+col:'<path d="m3.5 4 4 4-4 4M8.5 4l4 4-4 4"/>',com:'<path d="M2.75 7.6c0-2.8 2.35-4.85 5.25-4.85s5.25 2.05 5.25 4.85S10.9 12.45 8 12.45c-.75 0-1.45-.13-2.1-.37L3 13.25l.9-2.4a4.5 4.5 0 0 1-1.15-3.25z"/>',
+user:'<circle cx="8" cy="5.5" r="2.5"/><path d="M3 13.5c.5-2.5 2.5-3.75 5-3.75s4.5 1.25 5 3.75"/>',ok:'<path d="m3.5 8.25 3 3 6-6.5"/>',
+fold:'<path d="M2 4.5a1 1 0 0 1 1-1h3l1.4 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>',nv:'<path d="m7 2 5.5 3-5.5 3-5.5-3z"/><path d="m1.5 8 5.5 3 1.2-.65M12.25 9.25v4.5M10 11.5h4.5"/>'};
+const PR=p=>!p?'<svg class="hint" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M1.5 7.25h3v1.5h-3zM6.5 7.25h3v1.5h-3zM11.5 7.25h3v1.5h-3z"/></svg>':p===1?'<svg width="16" height="16" viewBox="0 0 16 16" role="img" aria-label="Urgent"><rect x="1.5" y="1.5" width="13" height="13" rx="3" fill="#65635f"/><path d="M8 4.3v4.4" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/><circle cx="8" cy="11.3" r="1" fill="#fff"/></svg>':`<svg width="16" height="16" viewBox="0 0 16 16" role="img" aria-label="${['High','Medium','Low'][p-2]}">${[0,1,2].map(i=>`<rect x="${1.75+i*4.75}" y="${9.5-i*3}" width="3" height="${4.75+i*3}" rx=".9" fill="${i<5-p?'#65635f':'#d9d8d6'}"/>`).join('')}</svg>`;
+P.grip='<path d="M6 4h.01M10 4h.01M6 8h.01M10 8h.01M6 12h.01M10 12h.01" stroke-width="2"/>';
+P.out='<path d="M9.5 2.75h3.75V6.5M13 3 7.5 8.5"/><path d="M11.5 9.5v2.25a1.5 1.5 0 0 1-1.5 1.5H4.25a1.5 1.5 0 0 1-1.5-1.5V6a1.5 1.5 0 0 1 1.5-1.5H6.5"/>';
+P.sub='<path d="M3.5 2.5v6a2 2 0 0 0 2 2h7"/><path d="m10 8 2.5 2.5L10 13"/>';
+const I=(n,s=16,c='currentColor')=>`<svg width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="${c}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
+const pie=f=>{const r=3.4,a=f*2*Math.PI;return `M7 7L7 ${7-r}A${r} ${r} 0 ${f>.5?1:0} 1 ${(7+r*Math.sin(a)).toFixed(2)} ${(7-r*Math.cos(a)).toFixed(2)}Z`};
+const ST={back:['Backlog','#9CA3AF','dash'],next:['Next up','#2783de','ring'],prog:['In progress','#d5803b',.25],admin:['Admin review','#8B5CF6',.5],client:['Client review','#A1887F',.75],done:['Done','#299764','ok']};
+const S=(k,s=14)=>{const [n,c,t]=ST[k];return `<svg width="${s}" height="${s}" viewBox="0 0 14 14" fill="none" role="img" aria-label="${n}">${t==='ok'?`<circle cx="7" cy="7" r="6.5" fill="${c}"/><path d="M4.3 7.3 6.15 9.1 9.8 5.2" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/>`:`<circle cx="7" cy="7" r="6" stroke="${c}" stroke-width="1.5" ${t==='dash'?'stroke-dasharray="1.4 1.65"':''}/>${typeof t==='number'?`<path d="${pie(t)}" fill="${c}"/>`:''}`}</svg>`};
+const PRN=['No priority','Urgent','High','Medium','Low'];
+const av=(w,s=20)=>w==='A'?`<span class="av" title="Adam Toth" style="width:${s}px;height:${s}px;background-image:url(${PHOTO})"></span>`:`<span class="av" title="Oslop Adam" style="width:${s}px;height:${s}px">O</span>`;
+const NM={A:'Adam',O:'Oslop'},nm=a=>[...a].map(x=>NM[x]).join(', ');
+const ring=(d,n,s=13)=>{const c=2*Math.PI*6,f=n?d/n:0;return `<svg width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6" stroke="#d3d2d0" stroke-width="1.75"/>${f?`<circle cx="8" cy="8" r="6" stroke="${f===1?'#299764':'#6b6965'}" stroke-width="2" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c*(1-f)}" transform="rotate(-90 8 8)"/>`:''}</svg>`};
+
+const T=[
+{id:'ARLO-17',s:'next',p:0,t:'hello',c:'Arlow',k:'Copywriting',a:'A',d:'Oct 10',late:1,m:240},
+{id:'ARLO-19',s:'prog',p:1,t:'Podcast hozzáadása a weboldalhoz',c:'Arlow',k:'Development',a:'A',d:'Today',m:0,ds:['A podcast kerüljön fel a weboldalra, lejátszóval. A borítóképet a feltöltés előtt meg kell várni.']},
+{id:'ARLO-20',par:'ARLO-19',s:'next',p:1,t:'Lejátszó beépítése',c:'Arlow',k:'Development',a:'A',m:0},
+{id:'ARLO-21',par:'ARLO-19',s:'next',p:1,t:'Google Analytics hozzáférés',c:'Arlow',k:'Development',a:'A',m:0},
+{id:'SFPP-1',s:'prog',p:2,t:'Website redesign',c:'Brightside',k:'Development',a:'AO',m:720,ds:['New marketing site for Brightside: five templates, one round of feedback, launch before the campaign starts.']},
+{id:'SFPP-2',par:'SFPP-1',s:'done',p:2,t:'Collect logos and brand files',c:'Brightside',k:'Development',a:'A',m:60},
+{id:'SFPP-3',par:'SFPP-1',s:'done',p:2,t:'Kickoff call',c:'Brightside',k:'Development',a:'A',m:60},
+{id:'SFPP-4',par:'SFPP-1',s:'client',p:2,t:'Homepage copy',c:'Brightside',k:'Copywriting',a:'A',d:'Jan 6',m:180},
+{id:'SFPP-5',par:'SFPP-1',s:'prog',p:2,t:'Build the five templates',c:'Brightside',k:'Development',a:'O',d:'Jan 9',m:420},
+{id:'SFPP-6',par:'SFPP-1',s:'next',p:2,t:'Check on phone and tablet',c:'Brightside',k:'Development',a:'O',m:0},
+{id:'SFPP-7',par:'SFPP-1',s:'next',p:2,t:'Launch and redirect the old pages',c:'Brightside',k:'Development',a:'A',d:'Jan 16',m:0},
+{id:'ARLO-4',s:'prog',p:3,t:'Add new people to about 2',c:'Arlow',k:'Development',a:'O',d:'May 23',late:1,m:60,cm:2},
+{id:'ARLO-5',par:'ARLO-4',s:'prog',p:3,t:'hellofew f',c:'Arlow',k:'Development',a:'A',d:'Oct 25',late:1,m:0},
+{id:'ARLO-13',s:'prog',p:4,t:'June monthly report + July planning call prep',c:'Arlow',k:'PM',a:'A',d:'Jun 30',late:1,m:60,cm:3},
+{id:'ARLO-8',s:'prog',p:0,t:'Csabi in progress',c:'Arlow',k:'Development',a:'O',m:0},
+{id:'KWAK-16',s:'admin',p:2,t:'Plan the Q4 internal retro',c:'',k:'',a:'AO',m:0,ds:['Half-day retro in January with the whole team.']},
+{id:'PRAG-6',s:'admin',p:3,t:'Ez egy teszt feladat',c:'Pragmatico',k:'PM',a:'A',m:555,cm:1},
+{id:'ARLO-10',s:'admin',p:3,t:'Klaviyo newsletter automation flow',c:'Arlow',k:'Development',a:'O',d:'Jun 26',late:1,m:180,cm:5},
+{id:'PRAG-3',s:'done',p:3,t:'Homepage refresh',c:'Pragmatico',k:'Development',a:'A',m:300},
+{id:'PRAG-4',par:'PRAG-3',s:'client',p:3,t:'Client signs off the mobile menu',c:'Pragmatico',k:'Development',a:'A',m:30},
+{id:'ARLO-11',s:'client',p:0,t:'June SEO content: 3 summer-topic blog posts',c:'Arlow',k:'Copywriting',a:'A',d:'Jun 24',late:1,m:120,cm:5}];
+T.forEach(t=>t.log=[]);
+const st={nest:'parent',gk:'0',view:'list',by:'s',subs:1,open:'SFPP-1',shut:{},fold:{},hide:0,comp:null,draft:'',cd:'',ca:null,ladd:null,undo:null,exp:0,msgs:[]};
+const by=id=>T.find(t=>t.id===id),kids=id=>T.filter(t=>t.par===id),closed=t=>t.s==='done';
+const prg=id=>{const k=kids(id);return [k.filter(closed).length,k.length]};
+const hm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+const proj=id=>id.split('-')[0];
+const nextId=p=>p+'-'+(Math.max(...T.filter(t=>proj(t.id)===p).map(t=>+t.id.split('-')[1]),20)+1);
+/* egyetlen létrehozási és módosítási út, ahogy a szerveren is */
+function create(par,o){const p=by(par),t={id:nextId(proj(p.id)),par,s:p.s==='back'?'back':'next',p:p.p,t:o.t,c:p.c,k:p.k,a:o.a??p.a,d:o.d||'',m:0,log:[],bot:!!o.bot};
+ const last=T.reduce((x,y,i)=>y.id===par||y.par===par?i:x,0);T.splice(last+1,0,t);return t}
+function setS(id,s){const t=by(id);if(t.s==='back'&&s!=='back')kids(id).forEach(k=>{if(k.s==='back')k.s='next'});t.s=s}
+function reparent(id,par){const t=by(id);T.splice(T.indexOf(t),1);t.par=par||undefined;const at=par?T.reduce((x,y,i)=>y.id===par||y.par===par?i:x,0)+1:T.length;T.splice(at,0,t)}
+
+/* lista: csoportok és beágyazás */
+const inView=t=>!closed(t)&&t.s!=='back';
+function groups(){
+ const vis=T.filter(t=>inView(t)&&(st.subs||!t.par)),key=t=>st.by==='s'?t.s:(t.a||'-');
+ const keep=st.by==='s'&&st.nest==='parent';
+ const keys=st.by==='s'?['next','prog','admin','client']:[...new Set(vis.map(key))].sort();
+ return keys.map(g=>{const rows=[];let n=0;
+  for(const p of T.filter(t=>!t.par)){
+   const ks=vis.filter(t=>t.par===p.id),here=inView(p)&&key(p)===g;
+   const mine=here?ks.filter(k=>keep||key(k)===g):ks.filter(k=>key(k)===g&&!(keep&&inView(p)));
+   if(here){n++;rows.push([p,'top']);if(!st.fold[p.id])mine.forEach((k,i)=>rows.push([k,i===mine.length-1?'last':'kid']))}
+   else if(mine.length){n+=mine.length;rows.push([p,'ctx']);mine.forEach((k,i)=>rows.push([k,i===mine.length-1?'last':'kid']))}}
+  return [g,st.by==='s'?ST[g][0]:(g==='-'?'No assignee':nm(g)),rows,n]}).filter(g=>g[3])}
+const order=()=>st.view==='board'?T.filter(t=>inView(t)&&!(t.par&&inView(by(t.par)))).map(t=>t.id):groups().filter(g=>!st.shut[g[0]]).flatMap(g=>g[2].filter(r=>r[1]!=='ctx').map(r=>r[0].id));
+
+let W=1200,wide=true;
+function cols(){const l=W=$('#list').clientWidth;wide=l>=900;
+ return wide?'22px 18px minmax(240px,1fr) minmax(90px,120px) 104px 40px 78px 84px':'22px 18px minmax(0,1fr)'+(l>=470?' 40px':'')+(l>=400?' 70px':'')+' 84px'}
+const sbtn=(t,s)=>`<button class="sbtn" data-st="${t.id}" aria-label="Status: ${ST[t.s][0]}" title="${ST[t.s][0]}">${S(t.s,s)}</button>`;
+const due=t=>t.d?(t.late&&!closed(t)?I('cal',13,'#e5484d'):'')+`<span>${t.d}</span>`:'';
+function row([t,ty]){
+ if(ty==='ctx')return `<div class="row ctx" data-id="${t.id}" title="A szülő feladat nem ebben a csoportban van"><div></div><div><span class="sbtn">${S(t.s)}</span></div><div class="t"><span class="nm">${esc(t.t)}</span></div></div>`;
+ const kid=ty!=='top',p=kid&&by(t.par),[d,n]=prg(t.id);
+ const ti=(kid?`<span class="st0">${sbtn(t)}</span>`:'')+`<span class="nm">${esc(t.t)}</span>${t.bot?'<span class="dot" title="Grok Bot módosította, még nem nézted meg"></span>':''}`
+ +(n&&st.subs?`<button class="fold num" data-fold="${t.id}" aria-expanded="${!st.fold[t.id]}" aria-label="${d} of ${n} sub-tasks done" title="${st.fold[t.id]?'Show':'Hide'} sub-tasks">${ring(d,n)}${W>=560?`${d}/${n}`:''}<span class="cv">${I(st.fold[t.id]?'cr':'cd',12)}</span></button>`:'')
+ +(t.cm?`<span class="m num">${I('com',13)}${t.cm}</span>`:'')
+ +(!kid&&st.subs?`<button class="ic addk" data-ladd="${t.id}" aria-label="Add sub-task" title="Add sub-task">${I('plus',14)}</button>`:'');
+ const ava=[...t.a].map(x=>av(x)).join('');
+ return `<div class="row ${kid?'kid':''} ${ty==='last'&&st.ladd!==t.par?'last':''} ${st.open===t.id?'open':''}" data-id="${t.id}"><div>${kid&&t.p===p.p?'':PR(t.p)}</div><div>${kid?'':sbtn(t)}</div><div class="t">${ti}</div>${wide?`<div>${kid?'':t.c}</div><div>${kid&&t.k===p.k?'':t.k}</div><div>${ava}</div><div class="due num">${due(t)}</div>`:(W>=470?`<div>${ava}</div>`:'')+(W>=400?`<div class="due num">${due(t)}</div>`:'')}<div class="e num"><button class="play" data-na aria-label="Start timer"><svg width="9" height="10" viewBox="0 0 9 10"><path d="M1 1.2v7.6a.6.6 0 0 0 .9.5l6.3-3.8a.6.6 0 0 0 0-1L1.9.7a.6.6 0 0 0-.9.5z" fill="currentColor"/></svg></button><span class="tm">${t.m?hm(t.m):''}</span></div></div>`}
+function list(){
+ const L=$('#list'),y=L.scrollTop,x=L.scrollLeft;L.style.setProperty('--cols',cols());
+ if(st.view==='board'){
+  L.innerHTML=`<div id="brd">${['next','prog','admin','client'].map(g=>{const r=T.filter(t=>t.s===g&&!(t.par&&inView(by(t.par))));return `<div class="cl"><h4>${S(g)}${ST[g][0]} <span class="num">${r.length}</span></h4>${r.map(t=>{const [d,n]=prg(t.id);return `<div class="cd0 ${st.open===t.id?'open':''}" data-id="${t.id}"><div class="a"><span>${t.par?esc(by(t.par).t):t.c||'Internal'}</span><span style="display:flex">${[...t.a].map(z=>av(z)).join('')}</span></div><div class="b">${S(t.s)}<span>${esc(t.t)}</span></div><div class="c num">${t.p?PR(t.p):''}${n?`<span>${ring(d,n)}${d}/${n}</span>`:''}${t.d?`<span>${due(t)}</span>`:''}${t.cm?`<span>${I('com',13)}${t.cm}</span>`:''}${t.m?`<span>${I('clock',13)}${hm(t.m)}</span>`:''}</div></div>`}).join('')}</div>`}).join('')}</div>`;
+ }else L.innerHTML=groups().map(([k,l,r,n])=>{let h=`<div class="bar"><button class="ic" data-shut="${k}" aria-label="Collapse" style="width:22px;height:22px">${I(st.shut[k]?'cr':'cd',14)}</button>${st.by==='s'?S(k):[...k].map(x=>av(x,18)).join('')}<span>${l}</span><span class="c num">${n}</span><span class="sp"></span><button class="ic" data-na aria-label="New task">${I('plus',15)}</button></div>`;
+  if(!st.shut[k])r.forEach((q,i)=>{h+=row(q);const own=st.ladd&&(q[0].id===st.ladd||q[0].par===st.ladd),nx=r[i+1];if(own&&q[1]!=='ctx'&&!(nx&&nx[0].par===st.ladd)&&by(st.ladd)&&(q[0].id===st.ladd||q[0].par===st.ladd)&&r.some(z=>z[0].id===st.ladd&&z[1]==='top'))h+=`<div class="kadd">${S('next')}<input id="kin" placeholder="Sub-task name…" aria-label="New sub-task"></div>`});return h}).join('');
+ L.scrollTop=y;L.scrollLeft=x;const i=$('#kin');if(i)i.focus({preventScroll:false})}
+
+function comp(p){const a=st.ca??p.a;return `<div class="comp"><div class="l1">${S(p.s==='back'?'back':'next')}<input id="cin" value="${esc(st.draft)}" placeholder="Sub-task name" aria-label="Sub-task name" autocomplete="off"></div><div class="l2"><button data-ca aria-label="Assignees">${[...a].map(x=>av(x,18)).join('')}${nm(a)||'Assignee'}</button><button data-cd>${I('cal',14)}${st.cd||'Due date'}</button><span class="sp"></span><button data-cx>Cancel</button><button class="go" data-cgo ${st.draft.trim()?'':'disabled'}>Create</button></div></div>`}
+function panel(){
+ const p=$('#panel'),t=st.open&&by(st.open),mw=$('#main').clientWidth;
+ $('#split').className=mw<860?'ov':'';p.hidden=$('#grip').hidden=!t;if(!t)return;
+ const sc=$('.pb')?.scrollTop||0,same=p.dataset.id===t.id;p.dataset.id=t.id;
+ const o=order(),i=o.indexOf(t.id),par=t.par&&by(t.par),ks=kids(t.id),[d,n]=prg(t.id);
+ const sec=par?'':n||st.comp===t.id?`<div class="sh"><button class="tg" data-hide aria-expanded="${!st.hide}">${I(st.hide?'cr':'cd',14)}Sub-tasks ${n?ring(d,n,14)+`<span class="num">${d}/${n}</span>`:''}</button><span class="sp"></span><button class="ic" data-comp aria-label="Add sub-task" title="Add sub-task (⌘⇧O)">${I('plus',15)}</button></div>${st.hide?'':ks.map(k=>`<div class="stp ${closed(k)?'closed':''}" data-stp="${k.id}" draggable="true"><span class="gp">${I('grip',14)}</span>${sbtn(k)}<span class="nm">${esc(k.t)}</span>${k.bot?'<span class="dot" title="Grok Bot módosította, még nem nézted meg"></span>':''}<span class="sp"></span><button class="ic" data-more="${k.id}" aria-label="More">${I('more')}</button>${k.d&&!closed(k)?`<span class="d num">${due(k)}</span>`:''}<span style="display:flex">${[...k.a].map(x=>av(x)).join('')}</span></div>`).join('')}${st.comp===t.id&&!st.hide?comp(t):''}`:`<div><button class="nav0" data-comp>${I('plus',14)}Add sub-tasks</button></div>`;
+ p.innerHTML=`<div class="ph"><button class="ic" data-close aria-label="Close (Esc)">${I('col')}</button><span class="cr">${t.c?t.c+' / ':''}${par?`<button data-go="${par.id}">${par.id}</button> › `:''}<b>${t.id}</b></span><span class="sp"></span><span class="num" style="white-space:nowrap">${i<0?'':`${i+1} / ${o.length}`}</span><button class="ic" data-step="-1" aria-label="Previous (K)" ${i<1?'disabled':''}>${I('cu')}</button><button class="ic" data-step="1" aria-label="Next (J)" ${i<0||i>o.length-2?'disabled':''}>${I('cd')}</button>${closed(t)?'':`<button class="done" data-done>${I('ok',14)}Done</button>`}<button class="ic" data-tmenu aria-label="More">${I('more')}</button></div>
+ <div class="pw"><div class="pb"><h2>${esc(t.t)}</h2>${par?`<button class="of" data-go="${par.id}">Sub-task of ${S(par.s)}<b>${esc(par.t)}</b><i class="num">${ring(...prg(par.id),14)}${prg(par.id).join('/')}</i></button>`:''}
+ <div class="pl"><button class="st" data-st="${t.id}">${S(t.s)}${ST[t.s][0]}</button>${t.a?`<button data-na>${nm(t.a)}</button>`:''}${t.d?`<button data-na class="${t.late?'late':''}">${t.d}</button>`:''}${t.k?`<button data-na>${t.k}</button>`:''}<button data-na aria-label="More properties">${I('more')}</button></div>
+ <div class="tabs" role="tablist">${['Overview','Time','Files'].map((x,j)=>`<button class="pill" role="tab" ${j?'data-na':''} aria-selected="${!j}">${x}</button>`).join('')}</div>
+ <div class="ds">${t.ds?t.ds.map(s=>`<p>${esc(s)}</p>`).join(''):'<p class="ph0">Add a description…</p>'}</div>
+ ${sec}
+ <div class="sec">Activity</div><div class="act">${t.log.slice(-4).map(x=>`<div class="lg">${x}</div>`).join('')||'<div class="lg">Adam created the task</div>'}</div></div></div>
+ <div class="cmp"><label>${av('A',22)}<input placeholder="Add a comment…" autocomplete="off"></label></div>`;
+ if(same)$('.pb').scrollTop=sc;
+ const c=$('#cin');if(c&&st.foc){c.focus();c.setSelectionRange(c.value.length,c.value.length);st.foc=0;c.closest('.comp').scrollIntoView({block:'nearest'})}}
+
+const NAV=[['',[['inbox','Inbox']]],['Overview',[['dash','Dashboard']]],['Work',[['my','My Tasks'],['tasks','Tasks',1]]],['Manage',[['cli','Clients'],['proj','Projects']]],['Insights',[['cal','Workday'],['cal','Planner']]],['Finance',[['bill','Billing'],['clock','My Time']]],['System',[['set','Settings']]]];
+const Q=[['split','Bontsd lépésekre a Q4 retrót'],['tick','A podcast kész, pipáld ki a következő lépést'],['move','A „Csabi in progress” menjen az ARLO-4 alá'],['who','Mi a következő lépés mindenhol?']];
+function side(){const s=$('#side');s.className=st.gk==='1'?'gk':'';
+ if(st.gk==='1'){s.innerHTML=`<div class="top">${I('com')}Grok Bot</div><div class="msgs">${st.msgs.length?st.msgs.join(''):'<div class="g0" style="color:var(--mut)">Kattints egy kérésre lent. Látod, mit küld Grok Bot az appnak, mit kap vissza, és közben a lista is frissül.</div>'}</div><div class="qs"><small>Kérések</small>${Q.map(([k,l])=>`<button data-q="${k}">${l}</button>`).join('')}</div>`;const m=$('.msgs');m.scrollTop=m.scrollHeight;return}
+ s.innerHTML=`<div class="org"><i>${I('fold',15)}</i><span>Konverted Web Ag…<small>Organization</small></span></div>`+NAV.map(([h,a])=>(h?`<h6>${h}</h6>`:'')+a.map(([i,l,c])=>`<button class="n" data-na ${c?'aria-current="page"':''}>${I(i)}${l}</button>`).join('')).join('')+`<div class="me">${av('A',28)}<span>Adam Toth</span></div>`}
+function top(){$('#head').innerHTML=`<span style="color:var(--mut)">${I('panl')}</span><s></s>Tasks`;
+ $('#tools').innerHTML=['Active','Backlog','All tasks'].map((t,i)=>`<button class="pill ${i>1?'hide':''}" role="tab" aria-selected="${!i}" ${i?'data-na':''}>${t}</button>`).join('')+`<span class="sp"></span><button class="rnd" data-na aria-label="Search">${I('find')}</button><button class="rnd" data-na aria-label="Filter">${I('filt')}</button><button class="rnd" data-disp aria-label="Display" title="Display">${I('disp')}</button><button class="rnd" data-na aria-label="New task">${I('comp')}</button>`}
+function ctl(){for(const [i,k] of [['c-nest','nest'],['c-gk','gk']])$$('#'+i+' button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===st[k]))}
+function draw(){ctl();side();top();panel();list()}
+const re=()=>{panel();list()};
+let tt;function toast(h,ms=3200){const t=$('#toast');t.innerHTML=h;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,ms)}
+function go(id){st.open=id;st.comp=null;st.draft='';st.cd='';st.ca=null;by(id).bot=false;re();$('.row.open')?.scrollIntoView({block:'nearest'})}
+function step(d){const o=order(),i=o.indexOf(st.open);go(o[i<0?0:Math.max(0,Math.min(o.length-1,i+d))])}
+const snap=()=>JSON.stringify(T.map(t=>({...t})));
+function status(id,s){const t=by(id);if(t.s===s)return;st.undo=snap();setS(id,s);t.log.push('Adam changed status to '+ST[s][0]);re();
+ const op=s==='done'?kids(id).filter(k=>!closed(k)).length:0;
+ if(op)toast(`Moved to Done · ${op} sub-task${op>1?'s':''} still open <button data-ct="${id}">Close them too</button><button data-undo>Undo</button>`,9000);
+ else if(s==='done')toast('Moved to Done <button data-undo>Undo</button>')}
+function undo(){if(!st.undo)return;T.splice(0,T.length,...JSON.parse(st.undo));st.undo=null;$('#toast').hidden=true;if(!by(st.open))st.open=null;re()}
+function openComp(){const t=by(st.open);if(!t||t.par)return;st.comp=t.id;st.hide=0;st.foc=1;panel()}
+function add(lines){const p=by(st.comp);lines.forEach(l=>create(p.id,{t:l,a:st.ca??undefined,d:st.cd}));p.log.push(`Adam added ${lines.length>1?lines.length+' sub-tasks':'sub-task “'+esc(lines[0])+'”'}`);st.draft='';st.foc=1;re()}
+function closeComp(keep){st.comp=null;if(!keep){st.draft='';st.cd='';st.ca=null}panel()}
+
+/* felugró menü */
+function pop(a,h,right){const p=$('#pop'),r=a.getBoundingClientRect();p.innerHTML=h;p.hidden=false;const w=p.offsetWidth,ht=p.offsetHeight;p.style.left=Math.max(8,Math.min(innerWidth-w-8,right?r.right-w:r.left))+'px';p.style.top=(r.bottom+ht+8>innerHeight?Math.max(8,r.top-ht-4):r.bottom+4)+'px';p.anchor=a}
+const mi=(at,ic,l,o='')=>`<button role="menuitem" ${at}>${ic}<span style="flex:1">${l}${o?`<small>${o}</small>`:''}</span></button>`;
+function moveItems(t){const n=kids(t.id).length;return t.par?mi(`data-pick="${t.id}"`,I('sub'),'Change parent…')+mi(`data-free="${t.id}"`,I('out'),'Turn into a task'):mi(`data-pick="${t.id}" ${n?'disabled':''}`,I('sub'),'Make it a sub-task of…',n?'It has its own sub-tasks':'')}
+function disp(a){const r=(at,l,on)=>`<button ${at}><span style="flex:1">${l}</span>${on?I('ok',14):''}</button>`;pop(a,`<h5>Layout</h5>${r('data-dv="list"','List',st.view==='list')}${r('data-dv="board"','Board',st.view==='board')}<h5>Group by</h5>${r('data-db="s"','Status',st.by==='s')}${r('data-db="a"','Assignee',st.by==='a')}<hr><button data-ds aria-pressed="${!!st.subs}"><span style="flex:1">Sub-tasks</span><span class="sw ${st.subs?'on':''}"></span></button>`,1)}
+function pick(id,q=''){const t=by(id),D=$('#dlg');const c=T.filter(x=>!x.par&&!closed(x)&&x.id!==id&&x.id!==t.par&&proj(x.id)===proj(id)&&(x.t+x.id).toLowerCase().includes(q.toLowerCase()));
+ const r=c.map(x=>`<button data-to="${x.id}" data-of="${id}">${S(x.s)}<span class="num">${x.id}</span><b>${esc(x.t)}</b></button>`).join('')||'<p style="padding:12px 10px">No matching task</p>';
+ if(D.hidden){D.hidden=false;D.innerHTML=`<div role="dialog" aria-label="Choose a parent task"><p>Move “${esc(t.t)}” under</p><input id="pin" data-of="${id}" placeholder="Search tasks…" autocomplete="off"><div class="r">${r}</div></div>`;$('#pin').focus()}else $('#dlg .r').innerHTML=r}
+
+/* Grok Bot: mit küld, mit kap */
+const pl=p=>{const [d,n]=prg(p.id),x=kids(p.id).find(k=>!closed(k));return `Parent ${p.id} · ${p.t} · ${ST[p.s][0]} · ${d}/${n} done · `+(x?`next ${x.id} ${x.t} (${nm(x.a)||'unassigned'})`:'all sub-tasks closed, the parent is still open')};
+function bot(k){const q=Q.find(x=>x[0]===k)[1];let call,res,say;
+ if(k==='split'){const p=by('KWAK-16');if(kids(p.id).length){call=`fetch {"refs":["KWAK-16"]}`;res=pl(p);say='Ez már lépésekre van bontva.'}else{
+  const L=[['Pick the date and invite everyone','A','Jan 8'],['Collect feedback from the team','O','Jan 12'],['Draft the agenda','A','Jan 14'],['Book the room','O','']];
+  call='save_tasks {"items":[\n'+L.map(([t,a,d])=>`  {"parent":"KWAK-16","title":"${t}","assignees":["${NM[a].toLowerCase()}@…"]${d?`,"dueDate":"2027-01-${d.split(' ')[1].padStart(2,'0')}"`:''}}`).join(',\n')+'\n]}';
+  const N=L.map(([t,a,d])=>create(p.id,{t,a,d,bot:1}));p.bot=true;p.log.push('Adam · via Grok Bot added 4 sub-tasks');
+  res='Saved 4 tasks\n'+N.map(t=>`- ${t.id} · ${t.t} · created · ${ST[t.s][0]} · ${nm(t.a)}`).join('\n')+'\n'+pl(p);say='Kész, négy lépésre bontottam. Az első a tiéd: időpont és meghívó.';st.open=p.id;p.bot=false}}
+ if(k==='tick'){const p=by('ARLO-19'),x=kids(p.id).find(t=>!closed(t));if(!x){call=`fetch {"refs":["ARLO-19"]}`;res=pl(p);say='Minden lépés kész, a feladat viszont még nyitva van. Lezárjam?'}else{x.s='done';p.log.push(`Adam · via Grok Bot completed “${esc(x.t)}”`);p.bot=true;
+  call=`save_tasks {"items":[{"ref":"${x.id}","done":true}]}`;res=`Saved 1 task\n- ${x.id} · ${x.t} · updated\n${pl(p)}`;const y=kids(p.id).find(t=>!closed(t));say=y?`Kipipáltam. Következő: ${y.t}.`:'Kipipáltam, ez volt az utolsó lépés. A feladat még nyitva van, lezárjam?';st.open=p.id;p.bot=false}}
+ if(k==='move'){const t=by('ARLO-8'),p=by('ARLO-4');call=`save_tasks {"items":[{"ref":"ARLO-8","parent":"ARLO-4"}]}`;
+  if(t.par==='ARLO-4'){res=`Saved 1 task\n- ARLO-8 · ${t.t} · unchanged\n${pl(p)}`;say='Már ott van.'}else{reparent('ARLO-8','ARLO-4');t.bot=true;p.log.push('Adam · via Grok Bot moved “Csabi in progress” here');res=`Saved 1 task\n- ARLO-8 · ${t.t} · updated (moved under ARLO-4)\n${pl(p)}`;say='Áttettem. A száma, a kommentjei és az ideje megmaradt.';st.open='ARLO-4'}}
+ if(k==='who'){const ps=T.filter(t=>!t.par&&inView(t)&&kids(t.id).length);call='search {"types":["task"]}';res=ps.map(p=>{const [d,n]=prg(p.id),x=kids(p.id).find(z=>!closed(z));return `- ${p.id} · ${p.t} · ${ST[p.s][0]} · ${d}/${n} done${x?` · next ${x.id} ${x.t} (${nm(x.a)})`:''}`}).join('\n')+'\n…';say='Egy kereséssel megvan, külön nem kell minden feladatot megnyitni.'}
+ st.msgs.push(`<div class="u">${q}</div>`,`<div class="g0"><pre>${esc(call)}</pre><pre>${esc(res)}</pre><div style="margin-top:8px">${say}</div></div>`);draw();$('.row.open')?.scrollIntoView({block:'nearest'})}
+
+document.addEventListener('click',e=>{
+ const q=s=>e.target.closest(s);let b;const P0=$('#pop');
+ if(!P0.hidden&&!q('#pop')){const a=P0.anchor;P0.hidden=true;if(a&&a.contains(e.target))return}
+ if(e.target.id==='dlg')return $('#dlg').hidden=true;
+ if(b=q('#ctl .seg button')){st[{'c-nest':'nest','c-gk':'gk'}[b.parentNode.id]]=b.dataset.v;if(b.parentNode.id==='c-nest'){st.view='list';st.by='s';st.subs=1}return draw()}
+ if(q('#whyb')){const w=$('#why');w.hidden=!w.hidden;return $('#whyb').setAttribute('aria-expanded',!w.hidden)}
+ if(!q('#why'))$('#why').hidden=true;
+ if(st.comp&&!q('.comp')&&!q('#pop')&&!q('#toast')&&!q('[data-comp]')&&!st.draft.trim()&&!q('[data-id]'))closeComp(1);
+ if(b=q('[data-q]'))return bot(b.dataset.q);
+ if(q('[data-na]'))return toast('Ez a makettben nem működik, csak a kinézete látszik');
+ if(q('[data-undo]'))return undo();
+ if(b=q('[data-ct]')){const id=b.dataset.ct,o=kids(id).filter(k=>!closed(k));o.forEach(k=>k.s=by(id).s);re();return toast(`${o.length+1} tasks closed <button data-undo>Undo</button>`,6000)}
+ if(b=q('[data-setst]')){P0.hidden=true;return status(b.dataset.of,b.dataset.setst)}
+ if(b=q('[data-st]')){const t=by(b.dataset.st);return pop(b,Object.keys(ST).map(k=>`<button role="menuitem" data-setst="${k}" data-of="${t.id}">${S(k)}<span style="flex:1">${ST[k][0]}</span>${t.s===k?I('ok',14):''}</button>`).join(''))}
+ if(q('[data-disp]'))return disp(q('[data-disp]'));
+ if(b=q('[data-dv]')){st.view=b.dataset.dv;P0.hidden=true;return re()}
+ if(b=q('[data-db]')){st.by=b.dataset.db;st.view='list';P0.hidden=true;return re()}
+ if(q('[data-ds]')){st.subs=!st.subs;re();return disp($('[data-disp]'))}
+ if(b=q('[data-pick]')){P0.hidden=true;return pick(b.dataset.pick)}
+ if(b=q('[data-to]')){const o=b.dataset.of,x=by(b.dataset.to);st.undo=snap();reparent(o,x.id);x.log.push(`Adam moved “${esc(by(o).t)}” here`);$('#dlg').hidden=true;re();return toast(`Moved under ${x.id} <button data-undo>Undo</button>`,6000)}
+ if(b=q('[data-free]')){P0.hidden=true;st.undo=snap();reparent(b.dataset.free);re();return toast('Now its own task <button data-undo>Undo</button>',6000)}
+ if(b=q('[data-due]')){P0.hidden=true;const t=by(b.dataset.due);t.d=t.d?'':'Jan 12';t.late=0;return re()}
+ if(b=q('[data-asg]')){P0.hidden=true;const t=by(b.dataset.asg);t.a=t.a==='A'?'O':'A';return re()}
+ if(b=q('[data-more]')){const t=by(b.dataset.more);return pop(b,mi(`data-asg="${t.id}"`,I('user'),'Assign to '+(t.a==='A'?'Oslop':'Adam'))+mi(`data-due="${t.id}"`,I('cal'),t.d?'Clear due date':'Set due date')+'<hr>'+moveItems(t),1)}
+ if(b=q('[data-tmenu]')){const t=by(st.open);return pop(b,(t.par?'':mi('data-comp',I('plus'),'Add sub-task'))+moveItems(t)+'<hr>'+mi('data-na',I('fold'),'Archive'),1)}
+ if(q('[data-comp]')){P0.hidden=true;return openComp()}
+ if(q('[data-cx]'))return closeComp();
+ if(q('[data-cgo]'))return add([st.draft.trim()]);
+ if(q('[data-cd]')){st.cd=st.cd?'':'Jan 12';st.foc=1;return panel()}
+ if(q('[data-ca]')){const c=st.ca??by(st.comp).a;st.ca=c==='A'?'O':c==='O'?'AO':'A';st.foc=1;return panel()}
+ if(q('[data-hide]')){st.hide=!st.hide;return panel()}
+ if(b=q('[data-fold]')){st.fold[b.dataset.fold]=!st.fold[b.dataset.fold];return re()}
+ if(b=q('[data-ladd]')){st.ladd=b.dataset.ladd;st.fold[st.ladd]=0;return list()}
+ if(b=q('[data-shut]')){st.shut[b.dataset.shut]=!st.shut[b.dataset.shut];return re()}
+ if(q('[data-close]')){st.open=null;return re()}
+ if(b=q('[data-step]'))return step(+b.dataset.step);
+ if(q('[data-done]'))return status(st.open,'done');
+ if(b=q('[data-go]'))return go(b.dataset.go);
+ if(b=q('[data-stp]'))return go(b.dataset.stp);
+ if(b=q('.row[data-id],.cd0[data-id]'))return go(b.dataset.id);
+});
+document.addEventListener('input',e=>{if(e.target.id==='cin'){st.draft=e.target.value;$('[data-cgo]').disabled=!st.draft.trim()}if(e.target.id==='pin')pick(e.target.dataset.of,e.target.value)});
+document.addEventListener('paste',e=>{if(e.target.id!=='cin'&&e.target.id!=='kin')return;const l=e.clipboardData.getData('text').split(/\r?\n/).map(x=>x.replace(/^\s*(?:[-*•]|\d+[.)])?\s*(?:\[[ xX]?\]\s*)?/,'').trim()).filter(Boolean);if(l.length<2)return;e.preventDefault();if(e.target.id==='cin')add(l);else{l.forEach(t=>create(st.ladd,{t}));re()}});
+document.addEventListener('focusout',e=>{if(e.target.id==='kin'&&e.relatedTarget===null)setTimeout(()=>{const k=$('#kin');if(k&&document.activeElement!==k&&!k.value.trim()){st.ladd=null;list()}},120)});
+document.addEventListener('keydown',e=>{
+ const k=e.key,id=e.target.id;
+ if(k==='Escape'){if(!$('#pop').hidden)return $('#pop').hidden=true;if(!$('#dlg').hidden)return $('#dlg').hidden=true;if(!$('#why').hidden)return $('#why').hidden=true;if(id==='kin'){st.ladd=null;return list()}if(st.comp)return closeComp(1);if(e.target.matches('input'))return e.target.blur();st.open=null;return re()}
+ if((e.metaKey||e.ctrlKey)&&e.shiftKey&&k.toLowerCase()==='o'){e.preventDefault();return openComp()}
+ if(k==='Enter'&&!e.isComposing){const v=e.target.value?.trim();if(id==='cin'&&v){e.preventDefault();return add([v])}if(id==='kin'&&v){const p=by(st.ladd);create(p.id,{t:v});p.log.push(`Adam added sub-task “${esc(v)}”`);return re()}if(id==='pin')return $('#dlg .r button')?.click()}
+ if(e.target.matches('input')||e.metaKey||e.ctrlKey||e.altKey||!$('#dlg').hidden)return;
+ if(k==='j')step(1);else if(k==='k')step(-1)});
+let dg=null;
+document.addEventListener('dragstart',e=>{const s=e.target.closest?.('[data-stp]');if(s){dg=s.dataset.stp;e.dataTransfer.effectAllowed='move'}});
+document.addEventListener('dragover',e=>{const s=e.target.closest?.('[data-stp]');$$('.drop').forEach(x=>x.classList.remove('drop'));if(s&&dg){e.preventDefault();s.classList.add('drop')}});
+document.addEventListener('drop',e=>{const s=e.target.closest?.('[data-stp]');if(s&&dg&&s.dataset.stp!==dg){e.preventDefault();const [t]=T.splice(T.indexOf(by(dg)),1);T.splice(T.indexOf(by(s.dataset.stp)),0,t)}dg=null;re()});
+const g=$('#grip');let dr=false;
+g.onpointerdown=e=>{dr=true;g.setPointerCapture(e.pointerId);e.preventDefault()};
+g.onpointermove=e=>{if(!dr)return;const r=$('#split').getBoundingClientRect();$('#split').style.setProperty('--pw',Math.max(400,Math.min(r.width-380,r.right-e.clientX-8))+'px')};
+g.onpointerup=g.onpointercancel=()=>dr=false;
+let lw=0;new ResizeObserver(()=>{const w=$('#list').clientWidth;if(w!==lw){lw=w;list()}}).observe($('#list'));
+let mw0=0;new ResizeObserver(()=>{const w=$('#main').clientWidth;if(w!==mw0){mw0=w;panel()}}).observe($('#main'));
+draw();
+}
+</script>
+</body>
+</html>

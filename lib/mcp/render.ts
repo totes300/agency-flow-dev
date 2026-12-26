@@ -6,7 +6,8 @@ import { INVOICE_STATUS_COPY } from "@/convex/lib/billing/periodState";
 import { formatFileSize } from "@/lib/attachment";
 import { formatDuration } from "@/lib/duration";
 import { formatCurrencyPrecise } from "@/lib/format";
-import { clientLink, dailyNoteLink, invoiceLink, memberLink, plannerLink, projectLink, taskLink } from "./links";
+import { clientLink, dailyNoteLink, docLink, invoiceLink, memberLink, plannerLink, projectLink, taskLink } from "./links";
+import { DOC_SUMMARY_SHOWN, NEXT_STEP_SHOWN_CAP } from "./limits";
 import { oneLine } from "./markdown-text";
 
 /**
@@ -23,6 +24,9 @@ export type RecordsData = FunctionReturnType<typeof api.mcp.fetch.records>;
 export type RecordResult = RecordsData["results"][number];
 export type FetchedRecord = Extract<RecordResult, { ok: true }>["record"];
 export type TaskRecord = Extract<FetchedRecord, { type: "task" }>;
+export type DocRecord = Extract<FetchedRecord, { type: "doc" }>;
+type ThreadRecord = DocRecord["threads"]["rows"][number];
+type PageContext = NonNullable<TaskRecord["context"]>;
 export type RefCandidates = Extract<RecordResult, { ok: false }>["candidates"];
 
 export type TaskPage = FunctionReturnType<typeof api.mcp.search.tasks>;
@@ -33,11 +37,13 @@ export type TimeEntryPage = FunctionReturnType<typeof api.mcp.search.timeEntries
 export type CommentPage = FunctionReturnType<typeof api.mcp.search.comments>;
 export type InvoicePage = FunctionReturnType<typeof api.mcp.search.invoices>;
 export type DailyNotePage = FunctionReturnType<typeof api.mcp.search.dailyNotes>;
+export type DocPage = FunctionReturnType<typeof api.mcp.search.docs>;
 export type InboxData = FunctionReturnType<typeof api.mcp.fetch.inbox>;
 
 export type ChangesData = FunctionReturnType<typeof api.mcp.fetch.changes>;
 export type SaveTasksData = FunctionReturnType<typeof api.mcp.write.saveTasks>;
 export type SaveCommentsData = FunctionReturnType<typeof api.mcp.write.saveComments>;
+export type SaveDocsData = FunctionReturnType<typeof api.mcp.write.saveDocs>;
 export type DeleteData = FunctionReturnType<typeof api.mcp.write.remove>;
 export type SaveTimeEntriesData = FunctionReturnType<typeof api.mcp.write.saveTimeEntries>;
 export type TimerData = FunctionReturnType<typeof api.mcp.timer.start>;
@@ -45,6 +51,7 @@ export type TimerStatusData = FunctionReturnType<typeof api.mcp.timer.status>;
 export type SaveClientsData = FunctionReturnType<typeof api.mcp.write.saveClients>;
 export type SaveProjectsData = FunctionReturnType<typeof api.mcp.write.saveProjects>;
 export type SavePlanData = FunctionReturnType<typeof api.mcp.write.savePlan>;
+export type UpdateRunData = FunctionReturnType<typeof api.mcp.runs.update>;
 export type SaveDailyNotesData = FunctionReturnType<typeof api.mcp.write.saveDailyNotes>;
 export type MarkReadData = FunctionReturnType<typeof api.mcp.write.markRead>;
 export type CreateUploadData = FunctionReturnType<typeof api.mcp.files.createUpload>;
@@ -101,6 +108,9 @@ export function renderMe(data: MeData, ctx: RenderContext): string {
   return [
     "## Me",
     `- User: ${user}`,
+    ...(data.worksFor
+      ? [`- Works for: ${oneLine(data.worksFor.name)}${data.worksFor.email ? ` <${data.worksFor.email}>` : ""} ("me", the inbox, timer, time, notes and plan are this person's)`]
+      : []),
     `- Org: ${org}`,
     `- Role: ${data.role}`,
     `- Today: ${withWeekday(data.today)} (${data.timezone})`,
@@ -134,7 +144,7 @@ export function renderWorkspace(data: WorkspaceData): string {
   parts.push(
     section(
       "Members (name · email · role)",
-      data.members.map((m) => `- ${oneLine(m.name)} · ${m.email ?? "no email"} · ${m.role}`),
+      data.members.map((m) => `- ${oneLine(m.name)} · ${m.agentId ? `agent, ref ${m.agentId}` : (m.email ?? "no email")} · ${m.role}`),
     ),
   );
 
@@ -158,6 +168,16 @@ export function renderWorkspace(data: WorkspaceData): string {
       archivedNote(data.clients),
     ),
   );
+
+  if (data.agentPages.rows.length > 0) {
+    parts.push(
+      section(
+        'Pages under "For agents" (title · ref): how people here want agents to work',
+        data.agentPages.rows.map((p) => `- ${oneLine(p.title)} · ${p.id}`),
+        data.agentPages.more ? " (more in the app)" : "",
+      ),
+    );
+  }
 
   return parts.join("\n\n");
 }
@@ -234,6 +254,18 @@ function clientLabel(client: { prefix: string | null; name: string }): string {
   return keyed(client.prefix ? `client:${client.prefix}` : null, client.name);
 }
 
+type NextStep = { identifier: string | null; title: string; assignees: string[] };
+
+/** A parent's next step as `next ARLO-23 Book call (Csaba)`. */
+function nextStep(next: NextStep): string {
+  const title = [next.identifier, shortTitle(next.title)].filter(Boolean).join(" ");
+  return `next ${title} (${next.assignees.length > 0 ? list(next.assignees) : "unassigned"})`;
+}
+
+function subtaskCountText(count: number): string {
+  return `${count} ${count === 1 ? "sub-task" : "sub-tasks"}`;
+}
+
 // ─── Search rows (one line each: ref · title · key fields · link) ────────────
 
 export function renderTaskRow(row: TaskPage["rows"][number], ctx: RenderContext): string {
@@ -246,6 +278,8 @@ export function renderTaskRow(row: TaskPage["rows"][number], ctx: RenderContext)
     row.assignees.length > 0 ? list(row.assignees) : "unassigned",
     priority,
     row.parent ? `sub-task of ${row.parent}` : null,
+    row.subtasks ? `${row.subtasks.done}/${row.subtasks.total} done` : null,
+    row.subtasks?.next ? nextStep(row.subtasks.next) : null,
     "matchedIn" in row && row.matchedIn ? `matched in file "${oneLine(row.matchedIn)}"` : null,
   )}`;
 }
@@ -271,6 +305,7 @@ export function renderMemberRow(row: MemberPage["rows"][number], ctx: RenderCont
   return `- ${fields(
     `[${linkText(row.email ?? row.id)}](${memberLink(ctx.appOrigin, row.id)})`,
     oneLine(row.name),
+    row.isAgent && "agent",
     row.role,
   )}`;
 }
@@ -343,6 +378,9 @@ const ACTIVITY_TEXT: Record<string, (m: Record<string, unknown>) => string> = {
   subtask_created: (m) => `added sub-task "${metaTitle(m.title)}"`,
   subtask_completed: (m) => `completed sub-task "${metaTitle(m.title)}"`,
   subtask_deleted: (m) => `deleted sub-task "${metaTitle(m.title)}"`,
+  subtask_moved: (m) => `moved sub-task "${metaTitle(m.title)}" ${m.direction}`,
+  parent_changed: (m) =>
+    m.to ? `moved it under ${m.to}${m.from ? ` (was under ${m.from})` : ""}` : `made it its own task (was under ${m.from ?? "none"})`,
   status_changed: (m) => `changed status ${m.from} → ${m.to}`,
   assignee_added: (m) => `assigned ${m.userName}`,
   assignee_removed: (m) => `unassigned ${m.userName}`,
@@ -363,7 +401,7 @@ const ACTIVITY_TEXT: Record<string, (m: Record<string, unknown>) => string> = {
   task_restored: () => "restored the task",
   task_deleted: (m) => {
     const parts = [
-      m.subtaskCount ? `${m.subtaskCount} ${m.subtaskCount === 1 ? "sub-task" : "sub-tasks"}` : null,
+      typeof m.subtaskCount === "number" && m.subtaskCount > 0 ? subtaskCountText(m.subtaskCount) : null,
       m.deletedTimeEntries ? `${m.deletedTimeEntries} ${m.deletedTimeEntries === 1 ? "time entry" : "time entries"}` : null,
     ].filter(Boolean);
     return `deleted task "${metaTitle(m.title)}"${parts.length > 0 ? ` (${parts.join(", ")})` : ""}`;
@@ -436,6 +474,7 @@ function taskSections(
         s.identifier ? `[${s.identifier}](${taskLink(ctx.appOrigin, s.identifier)})` : null,
         oneLine(s.title),
         s.status ? oneLine(s.status) : null,
+        due(s.dueDate, s.overdue),
         s.assignees.length > 0 ? list(s.assignees) : "unassigned",
       )}`,
     );
@@ -625,7 +664,7 @@ function taskHeader(record: TaskRecord, ctx: RenderContext): string {
     record.dueDate && `- Due: ${record.dueDate}${record.overdue ? " (overdue)" : ""}`,
     `- ${effort}`,
     `- Billable: ${record.billable ? "yes" : "no"}`,
-    record.parent && `- Parent: ${record.parent.identifier ?? "?"} · ${oneLine(record.parent.title)}`,
+    record.parent && `- Sub-task of: ${record.parent.identifier ?? "?"} · ${oneLine(record.parent.title)}`,
     record.subtaskCount > 0 && `- Sub-tasks: ${record.subtaskDoneCount}/${record.subtaskCount} done`,
     // With the sub-task list included, the next step is already a row there: point at it.
     record.nextStep &&
@@ -671,8 +710,9 @@ export function renderTaskRecord(record: TaskRecord, ctx: RenderContext): string
   };
   const hiddenTexts = new Set<string>();
   const texts = (record.files?.rows ?? []).filter((f) => f.text?.text);
+  const context = record.context ? [renderContext(record.context, ctx)] : [];
   const render = (withDescription: boolean) =>
-    [taskHeader(record, ctx), ...taskSections(record, ctx, shown, hiddenTexts, withDescription)].join("\n\n");
+    [taskHeader(record, ctx), ...taskSections(record, ctx, shown, hiddenTexts, withDescription), ...context].join("\n\n");
   let text = render(true);
   for (const list of SHORTEN_ORDER) {
     if (list === "texts") {
@@ -697,13 +737,108 @@ export function renderTaskRecord(record: TaskRecord, ctx: RenderContext): string
 export function renderRecord(record: FetchedRecord, ctx: RenderContext): string {
   const text = recordText(record, ctx);
   // `include` names task sections: said when it was passed for another record, never ignored silently.
-  return record.type !== "task" && record.includeIgnored ? `${text}\n(include applies to tasks; none for this record)` : text;
+  if (record.type === "task" || !record.includeIgnored) return text;
+  if (record.type === "doc") return `${text}\n(a page takes include "transcript" only)`;
+  if ("context" in record && record.context) return `${text}\n(the other includes apply to tasks)`;
+  return `${text}\n(include applies to tasks; none for this record)`;
+}
+
+/** What an agent should know first (include "context"); Convex keeps it within its token limit. */
+function renderContext(context: PageContext, ctx: RenderContext): string {
+  const parts = context.parts.map(
+    (p) => `#### ${p.docId ? `[${linkText(p.title)}](${docLink(ctx.appOrigin, p.docId)})` : oneLine(p.title)}\n${userContent(p.text)}`,
+  );
+  const leftOut = context.leftOut.length > 0 ? [`Left out to keep this short: ${context.leftOut.map(oneLine).join("; ")}.`] : [];
+  return ["### Context", ...(parts.length > 0 ? parts : ["Nothing is written about this yet."]), ...leftOut].join("\n\n");
+}
+
+const numbered = (text: string, first: number) =>
+  text
+    .split("\n")
+    .map((line, i) => `${first + i}: ${line}`)
+    .join("\n");
+
+/** What follows a part of a long text: how to read on. */
+function nextPart(part: { nextOffset: number | null; total: number }, transcript: boolean): string {
+  if (part.nextOffset === null) return "";
+  return `\nNext page: fetch this ref with ${transcript ? '"include": ["transcript"], ' : ""}"file": {"offset": ${part.nextOffset}} (${part.nextOffset} of ${part.total} characters read).`;
+}
+
+/** One comment thread of a page: what it is about, then each comment with the ref to answer to. */
+function renderThread(thread: ThreadRecord, ctx: RenderContext): string {
+  const about =
+    thread.about === "page"
+      ? "About the page"
+      : thread.about === "image"
+        ? `About an image${thread.gone ? " that was deleted" : ""}`
+        : `On "${oneLine(thread.words ?? "")}"${thread.gone ? " (this text was deleted)" : ""}`;
+  const lines = thread.comments.flatMap((c, i) => [
+    `- ${fields(`${formatTimestamp(c.at, ctx.timezone)} ${oneLine(c.author)}`, `ref ${c.id}`, c.image && `image ${oneLine(c.image)}`)}`,
+    userContent(c.text || "(no text)") + (c.truncated ? "\n(Shortened: fetch its ref for all of it.)" : ""),
+    ...(i === 0 && thread.hidden > 0 ? [`(${thread.hidden} more: fetch the ref above for the whole thread.)`] : []),
+  ]);
+  return [`${userContent(about)}${thread.resolved ? "\nResolved" : ""}`, ...lines].join("\n");
+}
+
+function renderDocRecord(record: DocRecord, ctx: RenderContext): string {
+  const { call, text, summary, transcript } = record;
+  const head = [
+    `## ${record.kind === "brief" ? "Brief" : "Page"} · ${oneLine(record.path.concat(record.kind === "brief" ? [] : [record.title]).join(" › "))}`,
+    `- Link: ${docLink(ctx.appOrigin, record.id)}`,
+    `- Ref: ${record.id}`,
+    `- Version: ${record.version} (expectedVersion for an edit)`,
+    `- Readers: ${record.readers}`,
+    call && `- Call: ${fields(oneLine(call.source), formatTimestamp(call.at, ctx.timezone), call.people && oneLine(call.people), !transcript && 'include "transcript" for the words')}`,
+    record.externalRefs.length > 0 && `- External refs: ${record.externalRefs.join(", ")}`,
+    record.archived && "- Archived: yes",
+    `- Updated: ${formatTimestamp(record.updatedAt, ctx.timezone)} by ${oneLine(record.updatedBy)}`,
+  ].filter((line): line is string => typeof line === "string");
+  const parts = [head.join("\n")];
+  if (text) parts.push(`### Text\n${text.text ? userContent(text.text) : "(empty)"}${nextPart(text, false)}`);
+  if (summary) {
+    const cut = summary.nextOffset === null ? "" : `\n(The first ${DOC_SUMMARY_SHOWN} of ${summary.total} characters. Open the link for the rest.)`;
+    parts.push(`### ${call ? "Summary" : "From outside"} (not part of the text; save_docs summary replaces it)\n${userContent(summary.text)}${cut}`);
+  }
+  if (transcript) {
+    parts.push(transcript === "none" ? "### Transcript\nnone" : `### Transcript (line numbers added)\n${userContent(numbered(transcript.text, transcript.line))}${nextPart(transcript, true)}`);
+  }
+  if (record.changes.length > 0) {
+    const lines = record.changes.map((c) =>
+      fields(
+        `${formatTimestamp(c.createdAt, ctx.timezone)} ${oneLine(c.by)}`,
+        c.reason && oneLine(c.reason),
+        c.source ? `source: ${oneLine(c.source.title)} (${c.source.id})` : c.sourceText && `source: ${oneLine(c.sourceText)}`,
+        `was: ${oneLine(c.oldText).slice(0, 400)}`,
+        `now: ${oneLine(c.newText).slice(0, 400)}`,
+      ),
+    );
+    parts.push(`### Latest changes\n${userContent(lines.join("\n"))}`);
+  }
+  if (record.threads.rows.length > 0) {
+    parts.push(`### Open comments (answer: save_comments replyTo a comment ref)\n${record.threads.rows.map((t) => renderThread(t, ctx)).join("\n\n")}${record.threads.more ? "\n(More in the app.)" : ""}`);
+  }
+  if (record.children.rows.length > 0) {
+    const lines = record.children.rows.map((c) => `- [${linkText(c.title)}](${docLink(ctx.appOrigin, c.id)}) · ref ${c.id}`);
+    parts.push(`### Pages inside\n${lines.join("\n")}${record.children.more ? "\n(More in the app.)" : ""}`);
+  }
+  return parts.join("\n\n");
 }
 
 function recordText(record: FetchedRecord, ctx: RenderContext): string {
   switch (record.type) {
     case "task":
       return renderTaskRecord(record, ctx);
+    case "doc":
+      return renderDocRecord(record, ctx);
+    case "doc_comment":
+      return [
+        `## Comments on page ${oneLine(record.page.title)}`,
+        `- Link: ${docLink(ctx.appOrigin, record.page.id, record.id)}`,
+        `- Page ref: ${record.page.id}`,
+        "- Answer: save_comments replyTo any ref below",
+        "",
+        renderThread(record.thread, ctx),
+      ].join("\n");
     case "comment":
       return [
         `## Comment on ${record.task.identifier} · ${oneLine(record.task.title)}`,
@@ -726,7 +861,7 @@ function recordText(record: FetchedRecord, ctx: RenderContext): string {
         `- Duration: ${formatDuration(record.minutes)}`,
         `- Member: ${oneLine(record.member)}`,
         `- Task: ${record.task ? `${record.task.identifier} · ${oneLine(record.task.title)}` : "not available"}`,
-        `- Project: ${record.project ? keyed(record.project.code, record.project.name) : "none"}`,
+        `- Project: ${record.project ? keyed(record.project.code, record.project.name) : record.task ? "none" : "not available"}`,
         `- Work category: ${record.category ? oneLine(record.category) : "none"}`,
         `- Billable: ${record.billable ? "yes" : "no"}`,
         record.note ? `- Note: "${record.note}${record.noteTruncated ? "…" : ""}"` : null,
@@ -748,7 +883,11 @@ function recordText(record: FetchedRecord, ctx: RenderContext): string {
       ]
         .filter((line): line is string => typeof line === "string")
         .join("\n");
-      return record.terms && record.terms.billingType !== "non_billable" ? `${head}\n\n${renderProjectTerms(record.terms)}` : head;
+      return [
+        head,
+        ...(record.terms && record.terms.billingType !== "non_billable" ? [renderProjectTerms(record.terms)] : []),
+        ...(record.context ? [renderContext(record.context, ctx)] : []),
+      ].join("\n\n");
     }
     case "client": {
       const projects = record.projects.map(
@@ -763,6 +902,7 @@ function recordText(record: FetchedRecord, ctx: RenderContext): string {
           `- Archived: ${record.archived ? "yes" : "no"}`,
         ].join("\n"),
         `### Projects (${projects.length})\n${projects.length > 0 ? projects.join("\n") : "none"}${more}`,
+        ...(record.context ? [renderContext(record.context, ctx)] : []),
       ].join("\n\n");
     }
     case "member":
@@ -930,7 +1070,11 @@ export function renderRefError(input: string, message: string, candidates: RefCa
             ? memberLink(ctx.appOrigin, c.id)
             : c.type === "invoice"
               ? invoiceLink(ctx.appOrigin, c.key ?? c.id)
-              : null;
+              : c.type === "doc"
+                ? docLink(ctx.appOrigin, c.id)
+                : c.type === "task"
+                  ? taskLink(ctx.appOrigin, c.key ?? c.id)
+                  : null;
     const key = c.key ? (c.type === "client" ? `client:${c.key}` : c.key) : null;
     return `- ${fields(c.type, key, oneLine(c.name), `ref ${c.id}`, link)}`;
   });
@@ -967,13 +1111,16 @@ function searchSection(label: string, narrowWith: string, page: AnyPage, rows: s
 
 export function renderTaskSection(page: TaskPage, ctx: RenderContext): string {
   const today = page.rows.some((r) => r.dueDate) ? [`Today: ${withWeekday(page.today)} (org timezone)`] : [];
-  return searchSection(
+  const section = searchSection(
     "Tasks",
     "project, assignee, status, label or a due date range",
     page,
     page.rows.map((r) => renderTaskRow(r, ctx)),
     today,
   );
+  return page.nextStepsCut
+    ? `${section}\nNext step shown for the first ${NEXT_STEP_SHOWN_CAP} parents; fetch the others.`
+    : section;
 }
 
 export function renderProjectSection(page: ProjectPage, ctx: RenderContext): string {
@@ -1067,6 +1214,9 @@ const INBOX_TEXT: Record<InboxData["items"][number]["type"], string> = {
   assigned: "assigned you",
   comment: "commented",
   comment_reply: "replied to your comment",
+  agent_question: "asked you a question",
+  agent_done: "finished the work",
+  agent_failed: "did not respond",
 };
 
 /**
@@ -1085,8 +1235,9 @@ export function renderInbox(data: InboxData, ctx: RenderContext): string {
     const head = `- ${fields(
       formatTimestamp(i.at, data.timezone),
       i.unread ? "unread" : "read",
-      `[${i.task.identifier}](${taskLink(ctx.appOrigin, i.task.identifier, i.commentId)})`,
-      shortTitle(i.task.title),
+      ...(i.task
+        ? [`[${i.task.identifier}](${taskLink(ctx.appOrigin, i.task.identifier, i.commentId)})`, shortTitle(i.task.title)]
+        : [`page [${linkText(shortTitle(i.page!.title))}](${docLink(ctx.appOrigin, i.page!.id, i.commentId)})`]),
       `${oneLine(i.actor)} ${INBOX_TEXT[i.type]}`,
       `item ${i.id}`,
     )}`;
@@ -1112,16 +1263,22 @@ export function renderInbox(data: InboxData, ctx: RenderContext): string {
 
 // ─── Changes feed (fetch("changes"), D22, D29) ───────────────────────────────
 
-/** Checklist wording for sub-task events on the parent (D24). */
-const CHANGE_TEXT: Record<string, (m: Record<string, unknown>) => string> = {
-  subtask_created: (m) => `checklist + "${metaTitle(m.title)}"`,
-  subtask_completed: (m) => `checklist "${metaTitle(m.title)}" ✓`,
-  subtask_deleted: (m) => `checklist − "${metaTitle(m.title)}"`,
+/** What happened to a sub-task, on its parent's row (D24). */
+const SUBTASK_EVENT: Record<string, (m: Record<string, unknown>) => string> = {
+  subtask_created: () => "added",
+  subtask_completed: () => "✓",
+  subtask_deleted: () => "deleted",
+  subtask_moved: (m) => `moved ${m.direction}`,
 };
 
-function changeText(type: string, metadata: unknown): string {
-  const format = CHANGE_TEXT[type];
-  return oneLine(format ? format((metadata ?? {}) as Record<string, unknown>) : activityText(type, metadata));
+/** `sub-task ARLO-24 "Book call" ✓ · now 2/6 done`; key and progress only when Convex sent them. */
+function changeText(change: ChangesData["changes"][number]): string {
+  const metadata = (change.metadata ?? {}) as Record<string, unknown>;
+  const event = SUBTASK_EVENT[change.type];
+  if (!event) return oneLine(activityText(change.type, metadata));
+  const step = "subtask" in change ? change.subtask : undefined;
+  const text = oneLine(`sub-task ${step ? `${step.identifier} ` : ""}"${metaTitle(metadata.title)}" ${event(metadata)}`);
+  return fields(text, step ? `now ${step.done}/${step.total} done` : null);
 }
 
 /** Title for a change line: one line, at most CHANGE_TITLE_MAX characters. */
@@ -1150,13 +1307,15 @@ export function renderChanges(data: ChangesData, ctx: RenderContext): string {
     const deleted = "deleted" in c.task && c.task.deleted === true;
     const first = !introduced.has(c.task.identifier) && !deleted;
     introduced.add(c.task.identifier);
+    // A move names its parents itself.
+    const parent = "parent" in c && c.parent && c.type !== "parent_changed" ? ` (sub-task of ${c.parent})` : "";
     const head = `- ${fields(
       formatTimestamp(c.at, timezone),
       // A deleted task has no page: bare key, its title is in the change text.
-      first ? `[${c.task.identifier}](${taskLink(ctx.appOrigin, c.task.identifier)})` : c.task.identifier,
+      `${first ? `[${c.task.identifier}](${taskLink(ctx.appOrigin, c.task.identifier)})` : c.task.identifier}${parent}`,
       first ? shortTitle(c.task.title) : null,
       oneLine(c.actor),
-      changeText(c.type, c.metadata),
+      changeText(c),
       c.comment ? `comment ${c.comment.id}` : null,
       c.via ? `via ${oneLine(c.via)}` : null,
     )}`;
@@ -1186,18 +1345,63 @@ function formattingNote(removed: readonly string[] | undefined): string | null {
   return removed && removed.length > 0 ? `formatting removed: ${removed.join(", ")}` : null;
 }
 
+const NOT_WOKEN: Record<NonNullable<SaveCommentsData["items"][number]["notWoken"]>[number]["why"], string> = {
+  paused: "paused",
+  no_address: "has no wake-up address",
+  no_access: "cannot open it",
+  loop: "agents woke each other too often in a row, a person has to write in the app where it was last woken, or ask it themselves",
+};
+
+/** Mentioned or assigned agents that were not started, and why. */
+function notWokenNote(agents: SaveCommentsData["items"][number]["notWoken"]): string | null {
+  return agents && agents.length > 0 ? `agent not woken: ${agents.map((a) => `${oneLine(a.name)} (${NOT_WOKEN[a.why]})`).join(", ")}` : null;
+}
+
 const SAVE_ACTION: Record<"created" | "updated" | "unchanged", string> = {
   created: "created",
   updated: "updated",
   unchanged: "no change",
 };
 
-/** `updated (matched gmail:18f2; changed title, description)` for an item found through its external refs (D21). */
+/**
+ * What an item did, with what the caller could not know: the task its
+ * external refs found and what changed there (D21), a move, a parent, project
+ * or order left alone, sub-tasks that followed out of Backlog or into the archive.
+ */
 function saveTaskAction(item: SaveTasksData["items"][number]): string {
-  const action = SAVE_ACTION[item.action];
-  if (!item.matchedRef) return action;
-  const changed = item.changed && item.changed.length > 0 ? `; changed ${item.changed.join(", ")}` : "";
-  return `${action} (matched ${item.matchedRef}${changed})`;
+  const { parentChange, parentKept, projectKept, archivedSubtasks } = item;
+  const notes = [
+    item.matchedRef && `matched ${item.matchedRef}`,
+    item.matchedRef && item.changed && item.changed.length > 0 && `changed ${item.changed.join(", ")}`,
+    parentKept !== undefined && (parentKept ? `kept under ${parentKept}` : "kept as its own task"),
+    projectKept !== undefined && (projectKept ? `kept in ${projectKept}, its parent's project` : "kept without a project, like its parent"),
+    item.orderKept &&
+      (item.action === "created" ? "placed last, the sibling it names is not an active sub-task here" : "order kept"),
+    parentChange &&
+      (parentChange.to
+        ? `moved under ${parentChange.to}${parentChange.was ? `, was ${parentChange.was}` : ""}`
+        : `now its own task, was under ${parentChange.from ?? "none"}`),
+    item.activatedSubtasks && `${subtaskCountText(item.activatedSubtasks)} left Backlog with it`,
+    archivedSubtasks &&
+      `${subtaskCountText(archivedSubtasks.total)} archived with it${archivedSubtasks.open > 0 ? `, ${archivedSubtasks.open} still open` : ""}`,
+  ].filter((note): note is string => typeof note === "string" && note !== "");
+  return notes.length > 0 ? `${item.action} (${notes.join("; ")})` : item.action;
+}
+
+/** `Parent ARLO-21 · Launch site · In progress · 1/2 done · next ARLO-23 Book call (Csaba)`. */
+function parentLine(parent: NonNullable<SaveTasksData["parents"]>[number]): string {
+  const { done, total, closed } = parent;
+  const open = total - done;
+  const head = [`Parent ${parent.identifier}`, oneLine(parent.title), oneLine(parent.status)];
+  // Its sub-tasks are archived with it, so there is no progress to tell.
+  if (parent.archived) return fields(...head, "archived");
+  return fields(
+    ...head,
+    total > 0 ? `${done}/${total} done` : "no active sub-tasks",
+    parent.next ? nextStep(parent.next) : null,
+    closed && open > 0 ? `${subtaskCountText(open)} still open` : null,
+    !closed && total > 0 && open === 0 ? "all sub-tasks closed, the parent is still open" : null,
+  );
 }
 
 export function renderSaveTasks(data: SaveTasksData, ctx: RenderContext): string {
@@ -1207,20 +1411,30 @@ export function renderSaveTasks(data: SaveTasksData, ctx: RenderContext): string
         `[${i.identifier}](${taskLink(ctx.appOrigin, i.identifier)})`,
         oneLine(i.title),
         saveTaskAction(i),
+        i.status ? oneLine(i.status) : null,
+        i.assignees ? (i.assignees.length > 0 ? list(i.assignees) : "unassigned") : null,
+        i.archived ? "archived" : null,
         formattingNote(i.formattingRemoved),
+        notWokenNote(i.notWoken),
       )}`,
   );
-  return [writeHeader(`Saved ${data.items.length} ${data.items.length === 1 ? "task" : "tasks"}`, data.replayed), ...lines].join("\n");
+  return [
+    writeHeader(`Saved ${data.items.length} ${data.items.length === 1 ? "task" : "tasks"}`, data.replayed),
+    ...lines,
+    ...(data.parents ?? []).map(parentLine),
+  ].join("\n");
 }
 
 export function renderSaveComments(data: SaveCommentsData, ctx: RenderContext): string {
   const lines = data.items.map(
     (i) =>
       `- ${fields(
-        `[comment ${i.commentId}](${taskLink(ctx.appOrigin, i.task, i.commentId)})`,
-        `on ${i.task}`,
+        `[comment ${i.commentId}](${i.docId ? docLink(ctx.appOrigin, i.docId, i.commentId) : taskLink(ctx.appOrigin, i.task, i.commentId)})`,
+        `on ${oneLine(i.task)}`,
         SAVE_ACTION[i.action],
         formattingNote(i.formattingRemoved),
+        i.notTold ? `not notified, cannot see it: ${i.notTold.map(oneLine).join(", ")}` : null,
+        notWokenNote(i.notWoken),
       )}`,
   );
   return [
@@ -1229,11 +1443,59 @@ export function renderSaveComments(data: SaveCommentsData, ctx: RenderContext): 
   ].join("\n");
 }
 
+const RUN_STATE: Record<UpdateRunData["state"], string> = {
+  working: "working",
+  asking: "waiting for an answer; stop here, you are told when it comes",
+  done: "done",
+  stopped: "stopped: a person stopped this work. Stop at once and write nothing more for it",
+  not_reached: "over: the task is closed; steps and link are saved",
+  stopped_responding: "over: the task is closed; steps and link are saved",
+};
+
+export function renderUpdateRun(data: UpdateRunData, ctx: RenderContext): string {
+  const { on } = data;
+  return [
+    writeHeader(data.state === "stopped" ? "Run stopped" : "Run updated", data.replayed),
+    `- ${fields(
+      `run ${data.run}`,
+      RUN_STATE[data.state],
+      on ? (data.docId ? `on [${oneLine(on)}](${docLink(ctx.appOrigin, data.docId)})` : `on [${on}](${taskLink(ctx.appOrigin, on)})`) : null,
+      data.status ? `status ${oneLine(data.status)}` : null,
+      data.commentId ? `asked in comment ${data.commentId}` : null,
+      notWokenNote(data.notWoken),
+    )}`,
+  ].join("\n");
+}
+
+const DELETE_ACTION: Record<DeleteData["items"][number]["action"], string> = {
+  deleted: "deleted",
+  already_deleted: "already deleted with an earlier ref",
+  archived: "archived with the pages inside it (a person can restore it in the app)",
+  already_archived: "was already archived",
+};
+
 export function renderDelete(data: DeleteData): string {
+  const lines = data.items.map((i) => `- ${fields(oneLine(i.label), DELETE_ACTION[i.action])}`);
+  const count = (action: string) => data.items.filter((i) => i.action === action).length;
+  const archived = count("archived");
+  const title = count("deleted") > 0 || archived === 0 ? `Deleted ${count("deleted")}${archived > 0 ? `, archived ${archived}` : ""}` : `Archived ${archived}`;
+  return [writeHeader(title, data.replayed), ...lines].join("\n");
+}
+
+/** `kept` names what a page found by its external ref did not take over. */
+export function renderSaveDocs(data: SaveDocsData, ctx: RenderContext): string {
   const lines = data.items.map(
-    (i) => `- ${fields(oneLine(i.label), i.action === "deleted" ? "deleted" : "already deleted with an earlier ref")}`,
+    (i) =>
+      `- ${fields(
+        `[${linkText(i.title)}](${docLink(ctx.appOrigin, i.docId)})`,
+        SAVE_ACTION[i.action],
+        `version ${i.version}`,
+        `ref ${i.docId}`,
+        i.matchedRef && `found by ${i.matchedRef}`,
+        i.kept && `kept its ${i.kept.join(" and ")} (pass ref to change it)`,
+      )}`,
   );
-  return [writeHeader(`Deleted ${data.items.filter((i) => i.action === "deleted").length}`, data.replayed), ...lines].join("\n");
+  return [writeHeader(`Saved ${data.items.length} ${data.items.length === 1 ? "page" : "pages"}`, data.replayed), ...lines].join("\n");
 }
 
 /** Entry refs (IDs: time entries have no page) with their task's link. No rates or amounts (D1). */
@@ -1242,7 +1504,7 @@ export function renderSaveTimeEntries(data: SaveTimeEntriesData, ctx: RenderCont
     (i) =>
       `- ${fields(
         `time entry ${i.entryId}`,
-        `[${i.task}](${taskLink(ctx.appOrigin, i.task)})`,
+        i.task ? `[${i.task}](${taskLink(ctx.appOrigin, i.task)})` : UNOPENED_TASK,
         i.date,
         formatDuration(i.minutes),
         oneLine(i.member),
@@ -1260,7 +1522,11 @@ export function renderSaveTimeEntries(data: SaveTimeEntriesData, ctx: RenderCont
 type TimerTask = { identifier: string; title: string };
 type TimerState = TimerStatusData["timer"];
 
-function timerTask(task: TimerTask, ctx: RenderContext): string {
+/** A coworker agent's person has things on tasks it cannot open itself. */
+const UNOPENED_TASK = "a task you cannot open";
+
+function timerTask(task: TimerTask | null, ctx: RenderContext): string {
+  if (!task) return UNOPENED_TASK;
   return `[${task.identifier}](${taskLink(ctx.appOrigin, task.identifier)}) ${oneLine(task.title)}`;
 }
 
@@ -1386,8 +1652,7 @@ export function renderSavePlan(data: SavePlanData, ctx: RenderContext): string {
     (i) =>
       `- ${fields(
         `bar ${i.segmentId}`,
-        `[${i.task.identifier}](${taskLink(ctx.appOrigin, i.task.identifier)})`,
-        oneLine(i.task.title),
+        ...(i.task ? [`[${i.task.identifier}](${taskLink(ctx.appOrigin, i.task.identifier)})`, oneLine(i.task.title)] : [UNOPENED_TASK]),
         oneLine(i.member.name),
         i.startDate === i.endDate ? i.startDate : `${i.startDate} – ${i.endDate}`,
         SAVE_ACTION[i.action],
@@ -1421,7 +1686,9 @@ export function renderMarkRead(data: MarkReadData): string {
           ? `${oneLine(i.label)}: comments, changes and its inbox items`
           : i.type === "comment"
             ? `comment ${oneLine(i.input)} → ${oneLine(i.label)}: read with its task (comments, changes and its inbox items)`
-            : `inbox item on ${oneLine(i.label)}`;
+            : i.type === "thread"
+              ? `comment thread on ${oneLine(i.label)}`
+              : `inbox item on ${oneLine(i.label)}`;
     return `- ${fields(what, i.action === "marked_read" ? (i.type === "inbox" ? null : "marked read") : "already read")}`;
   });
   return [writeHeader("Marked read", data.replayed), ...lines].join("\n");
@@ -1489,4 +1756,19 @@ export function renderAttachFile(data: AttachFileData, ctx: RenderContext): stri
     `- On: ${on}`,
     `- Text: ${TEXT_STATUS[data.textStatus](data.target.task)}`,
   ].join("\n");
+}
+
+export function renderDocSection(page: DocPage, ctx: RenderContext): string {
+  const rows = page.rows.map((r) => {
+    const passage = r.passage ? `${r.passageIn ? `${r.passageIn}: ` : ""}"${oneLine(r.passage)}"` : null;
+    return `- ${fields(
+      `[${linkText(r.title)}](${docLink(ctx.appOrigin, r.id)})`,
+      r.path.map(oneLine).join(" › "),
+      r.call && `${oneLine(r.call.source)} ${formatTimestamp(r.call.at, ctx.timezone)}`,
+      `updated ${formatTimestamp(r.updatedAt, ctx.timezone)}`,
+      passage,
+      `ref ${r.id}`,
+    )}`;
+  });
+  return searchSection("Pages", "query, client or project", page, rows);
 }

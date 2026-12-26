@@ -23,3 +23,17 @@ export async function getProjectEntries(
     )
     .collect();
 }
+
+/** The project's entries no live close has locked (`closeId` unset), same index and caveats as above. */
+export async function getOpenProjectEntries(
+  ctx: { db: GenericDatabaseReader<DataModel> },
+  orgId: string,
+  projectId: Id<"projects">,
+): Promise<Doc<"timeEntries">[]> {
+  return ctx.db
+    .query("timeEntries")
+    .withIndex("by_orgId_projectId_closeId", (q) =>
+      q.eq("orgId", orgId).eq("projectId", projectId).eq("closeId", undefined),
+    )
+    .collect();
+}

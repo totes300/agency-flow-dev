@@ -5,6 +5,7 @@ import {
   ClientsNavIcon,
   ClockNavIcon,
   DashboardNavIcon,
+  DocumentNavIcon,
   MyTasksNavIcon,
   ProjectsNavIcon,
   SettingsNavIcon,
@@ -18,6 +19,13 @@ export type NavItem = {
   /** The in-house Linear-style set (U1); any `currentColor` SVG component fits. */
   icon: ComponentType<{ className?: string }>
   adminOnly?: boolean
+  /** Pages with an address of their own that belong to this item. */
+  owns?: string[]
+}
+
+/** Whether a page belongs to a sidebar item. */
+export function isNavItemActive(item: NavItem, pathname: string): boolean {
+  return [item.url, ...(item.owns ?? [])].some((url) => pathname === url || pathname.startsWith(`${url}/`))
 }
 
 export type NavGroup = {
@@ -43,6 +51,7 @@ export const navigation: NavGroup[] = [
     items: [
       { title: "My Tasks", url: "/my-tasks", icon: MyTasksNavIcon },
       { title: "Tasks", url: "/tasks", icon: TasksNavIcon },
+      { title: "Docs", url: "/docs", icon: DocumentNavIcon },
     ],
   },
   {
@@ -62,7 +71,7 @@ export const navigation: NavGroup[] = [
   {
     label: "Finance",
     items: [
-      { title: "Billing", url: "/billing", icon: BillingNavIcon, adminOnly: true },
+      { title: "Billing", url: "/billing", icon: BillingNavIcon, adminOnly: true, owns: ["/invoices"] },
       { title: "My Time", url: "/my-time", icon: ClockNavIcon },
     ],
   },

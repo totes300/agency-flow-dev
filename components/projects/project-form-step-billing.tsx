@@ -30,7 +30,7 @@ import { Switch } from "@/components/ui/switch"
 import { DatePicker } from "@/components/ui/date-picker"
 import { DialogClose } from "@/components/ui/dialog"
 import { ArrowLeftIcon, InfoIcon } from "lucide-react"
-import { formatCurrencyPrecise } from "@/lib/format"
+import { formatCurrencyPrecise, formatHoursShort } from "@/lib/format"
 import type { BillingType } from "./project-form-step-basic"
 
 type StepBillingProps = {
@@ -62,9 +62,9 @@ type StepBillingProps = {
 }
 
 const BILLING_TITLES: Record<Exclude<BillingType, "non_billable">, { title: string; subtitle: string }> = {
-  fixed: { title: "Billing Details", subtitle: "Set the price and scope estimates" },
-  t_and_m: { title: "Billing Details", subtitle: "Rates are configured after creation" },
-  retainer: { title: "Billing Details", subtitle: "Monthly recurring billing cycle" },
+  fixed: { title: "Billing details", subtitle: "Set the price and scope estimates" },
+  t_and_m: { title: "Billing details", subtitle: "Rates are configured after creation" },
+  retainer: { title: "Billing details", subtitle: "Monthly recurring billing cycle" },
 }
 
 export function ProjectFormStepBilling({
@@ -104,14 +104,15 @@ export function ProjectFormStepBilling({
     >
       <FormModalHeader
         leading={
-          <button
+          <Button
             type="button"
             onClick={onBack}
-            className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            variant="quiet"
+            size="icon-sm"
             aria-label="Back"
           >
-            <ArrowLeftIcon className="size-4" />
-          </button>
+            <ArrowLeftIcon />
+          </Button>
         }
       >
         <FormModalTitle>{title}</FormModalTitle>
@@ -119,11 +120,11 @@ export function ProjectFormStepBilling({
       </FormModalHeader>
 
       <FormModalBody>
-        {/* Fixed Fee fields */}
+        {/* Fixed fee fields */}
         {billingType === "fixed" && (
           <>
             <Field>
-              <FieldLabel htmlFor="fixed-price">Fixed Fee</FieldLabel>
+              <FieldLabel htmlFor="fixed-price">Fixed fee</FieldLabel>
               <InputGroup className="w-48">
                 <InputGroupInput
                   id="fixed-price"
@@ -152,7 +153,7 @@ export function ProjectFormStepBilling({
 
         {/* T&M — no rate inputs at creation time */}
         {billingType === "t_and_m" && (
-          <div className="flex items-start gap-3 rounded-md border bg-muted/50 p-4">
+          <div className="flex items-start gap-3 rounded-md border bg-muted-subtle p-4">
             <InfoIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
             <p className="text-sm text-muted-foreground">
               Billing rates can be configured per category after creating the project.
@@ -165,7 +166,7 @@ export function ProjectFormStepBilling({
           <>
             <div className="grid gap-6 sm:grid-cols-2">
               <Field>
-                <FieldLabel htmlFor="monthly-hours">Monthly Hours</FieldLabel>
+                <FieldLabel htmlFor="monthly-hours">Monthly hours</FieldLabel>
                 <InputGroup>
                   <InputGroupInput
                     id="monthly-hours"
@@ -181,7 +182,7 @@ export function ProjectFormStepBilling({
                 </InputGroup>
               </Field>
               <Field>
-                <FieldLabel htmlFor="monthly-fee">Monthly Fee</FieldLabel>
+                <FieldLabel htmlFor="monthly-fee">Monthly fee</FieldLabel>
                 <InputGroup>
                   <InputGroupInput
                     id="monthly-fee"
@@ -198,7 +199,7 @@ export function ProjectFormStepBilling({
             </div>
 
             <Field>
-              <FieldLabel htmlFor="overage-rate">Overage Rate</FieldLabel>
+              <FieldLabel htmlFor="overage-rate">Overage rate</FieldLabel>
               <InputGroup className="w-48">
                 <InputGroupInput
                   id="overage-rate"
@@ -218,7 +219,7 @@ export function ProjectFormStepBilling({
 
             <div className="grid gap-6 sm:grid-cols-2">
               <Field>
-                <FieldLabel htmlFor="ret-start-date">Start Date</FieldLabel>
+                <FieldLabel htmlFor="ret-start-date">Start date</FieldLabel>
                 <DatePicker
                   id="ret-start-date"
                   value={retainerStartDate}
@@ -227,7 +228,7 @@ export function ProjectFormStepBilling({
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor="cycle-length">Cycle Length</FieldLabel>
+                <FieldLabel htmlFor="cycle-length">Cycle length</FieldLabel>
                 <Select value={cycleLength} onValueChange={setCycleLength}>
                   <SelectTrigger id="cycle-length">
                     <SelectValue />
@@ -247,7 +248,7 @@ export function ProjectFormStepBilling({
 
             {/* Rollover — only shown when cycle >= 2 months */}
             {cycleLengthNum >= 2 && (
-              <Field orientation="horizontal" className="rounded-md border bg-background/50 p-3">
+              <Field orientation="horizontal" className="rounded-md border bg-muted-subtle p-3">
                 <FieldLabel htmlFor="rollover-toggle" className="font-normal">Rollover</FieldLabel>
                 <Switch
                   id="rollover-toggle"
@@ -270,18 +271,14 @@ export function ProjectFormStepBilling({
       </FormModalBody>
 
       <FormModalFooter>
-        <Button type="submit" disabled={submitting} size="lg" className="h-11 w-full text-base">
-          {submitting ? "Creating..." : "Create Project"}
-        </Button>
         <DialogClose asChild>
-          <button
-            type="button"
-            disabled={submitting}
-            className="text-sm text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
-          >
+          <Button type="button" variant="outline" disabled={submitting}>
             Cancel
-          </button>
+          </Button>
         </DialogClose>
+        <Button type="submit" disabled={submitting}>
+          {submitting ? "Creating..." : "Create project"}
+        </Button>
       </FormModalFooter>
     </form>
   )
@@ -321,7 +318,7 @@ function FixedScopeFieldset({
         Hours per category. Unlocks Expected hourly rate and scope-creep tracking after creation.
       </FieldDescription>
       {categories === undefined ? (
-        <div className="mt-2 h-24 rounded-md border bg-muted/30" />
+        <div className="mt-2 h-24 rounded-md border bg-muted-subtle" />
       ) : categories.length === 0 ? (
         <p className="mt-2 text-sm text-muted-foreground">
           No work categories yet. You can add estimates later.
@@ -343,13 +340,15 @@ function FixedScopeFieldset({
                   }))
                 }
                 placeholder="0"
-                className="h-8 w-24 text-right tabular-nums"
+                aria-label={`Hours for ${cat.name}`}
+                inputSize="sm"
+                className="w-24 text-right tabular-nums"
               />
             </div>
           ))}
           <div className="mt-1 flex items-center justify-between border-t px-1 pt-2 text-xs">
             <span className="text-muted-foreground">
-              Total {totalHours.toFixed(1)} h
+              Total {formatHoursShort(Math.round(totalHours * 60))}
               {expectedRate !== null && (
                 <> · Expected rate <span className="font-medium text-foreground tabular-nums">{formatCurrencyPrecise(expectedRate, currency)}/h</span></>
               )}

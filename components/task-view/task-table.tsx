@@ -1,13 +1,8 @@
 "use client"
 
-import { Fragment, type CSSProperties, type ReactNode } from "react"
-import { DragDropProvider } from "@dnd-kit/react"
-import { isSortable } from "@dnd-kit/react/sortable"
-import { KeyboardSensor, PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom"
+import { Fragment, useCallback, useState, type CSSProperties, type ReactNode } from "react"
 import type { Id } from "@/convex/_generated/dataModel"
-import { Checkbox } from "@/components/ui/checkbox"
-import { ChevronDownNavIcon } from "@/components/icons/nav-icons"
-import { cn } from "@/lib/utils"
+import type { ParentRef } from "@/convex/tasks/read"
 import {
   columnMeta,
   gridTemplateFor,
@@ -15,46 +10,57 @@ import {
   type CellContext,
   type ColumnKey,
 } from "@/components/task-view/columns"
-import type { OrderBy } from "@/components/task-view/column-rules"
+import { listTemplate, type ListLayout } from "@/components/task-view/column-rules"
 import { GroupHeader } from "@/components/task-view/group-header"
-import { InlineAddRow } from "@/components/task-view/inline-add-row"
-import { ROW_CHECKBOX_LEFT_CLASS, ROW_GRID_CLASS, SortableTaskRow, TaskRow } from "@/components/task-view/task-row"
-import type { TaskGroup } from "@/components/task-view/row-model"
+import { InlineAddInputRow, InlineSubtaskRow } from "@/components/task-view/inline-add-row"
+import { TaskBlocks } from "@/components/task-view/task-blocks"
+import { ContextParentRow, TaskRow, type RowNesting } from "@/components/task-view/task-row"
+import type { NestedGroup, ParentRefs, StatusRef, TaskBlock, TaskRowModel } from "@/components/task-view/row-model"
 
-/** Same setup as the board: pointer after 5px (a click still opens), keyboard on the focused grip. */
-export const LIST_DRAG_SENSORS = [
-  PointerSensor.configure({ activationConstraints: [new PointerActivationConstraints.Distance({ value: 5 })] }),
-  KeyboardSensor,
-]
+export { LIST_DRAG_SENSORS } from "@/components/task-view/task-blocks"
 
-export type HeaderSelectionState = "none" | "some" | "all"
+/** How sub-tasks behave under their parents. */
+export type TableNesting = {
+  parents: ParentRefs
+  /** A parent's own row, when it is loaded (it may be in another group). */
+  rowOf: (taskId: Id<"tasks">) => TaskRowModel | undefined
+  statusById: ReadonlyMap<Id<"statuses">, StatusRef>
+  onToggle: (groupKey: string, parentId: Id<"tasks">) => void
+  onExpand: (groupKey: string, parentId: Id<"tasks">) => void
+  onOpenParent: (parent: ParentRef) => void
+  /** Adding from a row's "+"; absent where the list never offers it. */
+  add?: {
+    /** False when the new sub-task would not show under this parent. */
+    offeredFor: (parent: TaskRowModel) => boolean
+    statusFor: (parent: TaskRowModel) => StatusRef | null
+    onCreate: (parent: TaskRowModel, titles: string[]) => void
+  }
+}
 
 /**
- * The aligned-column task table (U2, §6.3): a sticky header row, then per
- * group a sticky group header and its rows, all on one CSS grid template
- * built from the column registry. Below the template's minimum width the
- * surrounding panel scrolls horizontally.
+ * The aligned-column task table (U2, §6.3): per group a sticky group bar and
+ * its rows, all on one CSS grid template built from the column registry. The
+ * values speak for themselves, so there is no visible header row; ordering is
+ * in the Display menu. Below the template's minimum width the surrounding
+ * panel scrolls horizontally.
  *
- * In manual order (`onReorder` set) each group is its own dnd-kit sortable
- * list — its own `DragDropProvider`, separate from the board's — so a row only
- * moves inside its group and a drop never changes the grouped property. Each
- * group ends with an inline "add task" row when `inlineAdd` returns a handler.
+ * Rows come in blocks (`nestRows`): a task and the sub-tasks under it. In
+ * manual order (`onReorder` set) each group is its own dnd-kit sortable list
+ * (`TaskBlocks`), so a block only moves inside its group and a drop never
+ * changes the grouped property. A group's "+" opens a title field on its first
+ * line when `inlineAdd` returns a handler, otherwise the full form
+ * (`onCreateInGroup`); a task's "+" opens one under its last sub-task.
  */
 export function TaskTable({
   columns,
   groups,
   grouped,
-  orderBy,
-  defaultOrderBy,
-  onOrderBy,
   isCollapsed,
   onToggleGroup,
   onCreateInGroup,
   ctx,
   isSelected,
   hasSelection,
-  headerSelection,
-  onToggleAll,
   onToggleSelect,
   focusedId,
   openId,
@@ -62,49 +68,100 @@ export function TaskTable({
   onReorder,
   inlineAdd,
   groupTotal,
+  layout,
+  nesting,
 }: {
   columns: readonly ColumnKey[]
-  groups: readonly TaskGroup[]
+  groups: readonly NestedGroup[]
   grouped: boolean
-  orderBy: OrderBy
-  defaultOrderBy: OrderBy
-  onOrderBy: (orderBy: OrderBy) => void
   isCollapsed: (groupKey: string) => boolean
   onToggleGroup: (groupKey: string) => void
   /** Returns a "create in this group" handler when the group's value can be prefilled. */
-  onCreateInGroup: (group: TaskGroup) => (() => void) | undefined
+  onCreateInGroup: (group: NestedGroup) => (() => void) | undefined
   ctx: CellContext
   isSelected: (taskId: Id<"tasks">) => boolean
   hasSelection: boolean
-  headerSelection: HeaderSelectionState
-  onToggleAll: () => void
   onToggleSelect: (taskId: Id<"tasks">, opts: { shiftKey: boolean }) => void
   focusedId: Id<"tasks"> | null
   openId: string | null
   onOpen: (taskId: Id<"tasks">) => void
-  /** Drag reorder inside a group (manual order only); null = not offered. */
-  onReorder: ((group: TaskGroup, from: number, to: number) => void) | null
-  /** The inline add row's create handler for a group, if the group offers one. */
-  inlineAdd: (group: TaskGroup) => ((title: string) => void) | undefined
+  /** Drag reorder of blocks inside a group (manual order only); null = not offered. */
+  onReorder: ((group: NestedGroup, from: number, to: number) => void) | null
+  /** Creates a task from a title typed in the group, if the group offers it. */
+  inlineAdd: (group: NestedGroup) => ((title: string) => void) | undefined
   /** A group's right-aligned total, when the surface shows one. */
-  groupTotal?: (group: TaskGroup) => string | undefined
+  groupTotal?: (group: NestedGroup) => string | undefined
+  /** Compact beside the task panel, fluid with group totals. */
+  layout?: ListLayout
+  nesting: TableNesting
 }) {
   const titleColumn = columns.indexOf("title") + 1
+  /** The group whose title field is open. */
+  const [addingTo, setAddingTo] = useState<string | null>(null)
+  /** The parent whose sub-task field is open, in the group it was opened in. */
+  const [addingUnder, setAddingUnder] = useState<{ groupKey: string; parentId: Id<"tasks"> } | null>(null)
+  const { parents, rowOf, statusById, onToggle, onExpand, onOpenParent, add } = nesting
+  const openSubtaskField = useCallback(
+    (groupKey: string, parentId: Id<"tasks">) => {
+      onExpand(groupKey, parentId)
+      setAddingUnder({ groupKey, parentId })
+    },
+    [onExpand],
+  )
+
+  const renderRow = (row: TaskRowModel, rowNesting: RowNesting, drag = {}) => (
+    <TaskRow
+      key={row.task._id}
+      row={row}
+      columns={columns}
+      ctx={ctx}
+      isSelected={isSelected(row.task._id)}
+      hasSelection={hasSelection}
+      isFocused={focusedId === row.task._id}
+      isOpen={openId === row.task._id}
+      onToggleSelect={onToggleSelect}
+      onOpen={onOpen}
+      nesting={rowNesting}
+      {...drag}
+    />
+  )
+
+  const renderSubtasks = (groupKey: string, { id, row, context, subtasks, collapsed }: TaskBlock) => {
+    const adding = add && row && addingUnder?.groupKey === groupKey && addingUnder.parentId === id
+    return (
+      <>
+        {collapsed
+          ? null
+          : subtasks.map((subtask, i) =>
+              renderRow(subtask, {
+                groupKey,
+                parent: context ?? parents.get(id),
+                parentRow: row ?? rowOf(id) ?? null,
+                isLast: i === subtasks.length - 1 && !adding,
+              }),
+            )}
+        {adding ? (
+          <InlineSubtaskRow
+            columns={columns}
+            status={add.statusFor(row)}
+            parentTitle={row.task.title}
+            onCreate={(titles) => add.onCreate(row, titles)}
+            onClose={() => setAddingUnder(null)}
+          />
+        ) : null}
+      </>
+    )
+  }
 
   return (
-    <TaskGrid columns={columns}>
-      <TaskTableHeader
-        columns={columns}
-        hasSelection={hasSelection}
-        headerSelection={headerSelection}
-        onToggleAll={onToggleAll}
-        orderBy={orderBy}
-        defaultOrderBy={defaultOrderBy}
-        onOrderBy={onOrderBy}
-      />
-
+    <TaskGrid columns={columns} template={listTemplate(columns, layout)}>
       {groups.map((group) => {
         const collapsed = grouped && isCollapsed(group.key)
+        const quickAdd = inlineAdd(group)
+        const openQuickAdd = () => {
+          if (collapsed) onToggleGroup(group.key)
+          setAddingTo(group.key)
+        }
         return (
           <Fragment key={group.key}>
             {grouped ? (
@@ -112,38 +169,49 @@ export function TaskTable({
                 group={group}
                 collapsed={collapsed}
                 onToggle={() => onToggleGroup(group.key)}
-                onCreate={onCreateInGroup(group)}
+                onCreate={quickAdd ? openQuickAdd : onCreateInGroup(group)}
                 total={groupTotal?.(group)}
               />
             ) : null}
+            {quickAdd && !collapsed && addingTo === group.key ? (
+              <InlineAddInputRow
+                titleColumn={titleColumn}
+                groupLabel={group.label}
+                onCreate={quickAdd}
+                onClose={() => setAddingTo(null)}
+              />
+            ) : null}
             {collapsed ? null : (
-              <GroupRows group={group} onReorder={onReorder}>
-                {(row, index) => {
-                  const rowProps = {
-                    row,
-                    columns,
-                    ctx,
-                    isSelected: isSelected(row.task._id),
-                    hasSelection,
-                    isFocused: focusedId === row.task._id,
-                    isOpen: openId === row.task._id,
-                    onToggleSelect,
-                    onOpen,
-                  }
-                  return onReorder ? (
-                    <SortableTaskRow
-                      key={row.task._id}
-                      sortableId={`${group.key}:${row.task._id}`}
-                      index={index}
-                      {...rowProps}
-                    />
-                  ) : (
-                    <TaskRow key={row.task._id} {...rowProps} />
-                  )
-                }}
-              </GroupRows>
+              <TaskBlocks group={group} onReorder={onReorder}>
+                {(block, drag, dragged) => (
+                  <>
+                    {block.row
+                      ? renderRow(
+                          block.row,
+                          {
+                            groupKey: group.key,
+                            subtasks: block.subtasks.length === 0 ? undefined : block.collapsed ? "collapsed" : "expanded",
+                            onToggleSubtasks: onToggle,
+                            onAddSubtask: add && !block.row.task.parentTaskId && add.offeredFor(block.row) ? openSubtaskField : undefined,
+                          },
+                          drag,
+                        )
+                      : block.context
+                        ? (
+                            <ContextParentRow
+                              parent={block.context}
+                              status={block.context.statusId ? (statusById.get(block.context.statusId) ?? null) : null}
+                              columns={columns}
+                              onOpen={onOpenParent}
+                              setRowElement={drag.setRowElement}
+                            />
+                          )
+                        : null}
+                    {dragged ? null : renderSubtasks(group.key, block)}
+                  </>
+                )}
+              </TaskBlocks>
             )}
-            {collapsed ? null : <GroupAddRow group={group} titleColumn={titleColumn} inlineAdd={inlineAdd} />}
           </Fragment>
         )
       })}
@@ -151,7 +219,7 @@ export function TaskTable({
   )
 }
 
-/** The grid container: one column template (from the registry) for the header and every row. */
+/** The grid container: one column template (from the registry) for every row, and the columns' names for screen readers. */
 export function TaskGrid({
   columns,
   template,
@@ -168,119 +236,14 @@ export function TaskGrid({
   } as CSSProperties
   return (
     <div role="grid" aria-label="Tasks" style={style}>
+      <div role="row" className="sr-only">
+        {columns.map((key) => (
+          <span key={key} role="columnheader">
+            {columnMeta(key).header}
+          </span>
+        ))}
+      </div>
       {children}
     </div>
   )
-}
-
-/**
- * The sticky column header row. Sortable headers set the order (clicking the
- * active one goes back to the view's default); without `onOrderBy` the
- * headers are plain labels (a manual-order list such as Today).
- */
-export function TaskTableHeader({
-  columns,
-  hasSelection,
-  headerSelection,
-  onToggleAll,
-  orderBy,
-  defaultOrderBy,
-  onOrderBy,
-}: {
-  columns: readonly ColumnKey[]
-  hasSelection: boolean
-  headerSelection: HeaderSelectionState
-  onToggleAll: () => void
-  orderBy?: OrderBy
-  defaultOrderBy?: OrderBy
-  onOrderBy?: (orderBy: OrderBy) => void
-}) {
-  return (
-    <div
-      role="row"
-      className={cn(
-        ROW_GRID_CLASS,
-        "sticky top-0 z-[3] h-9 border-b border-border/60 bg-background text-xs text-muted-foreground",
-      )}
-    >
-      {hasSelection ? (
-        <div className={cn("absolute top-1/2 flex -translate-y-1/2", ROW_CHECKBOX_LEFT_CLASS)}>
-          <Checkbox
-            checked={headerSelection === "all" ? true : headerSelection === "some" ? "indeterminate" : false}
-            aria-label="Select all visible tasks"
-            onClick={onToggleAll}
-          />
-        </div>
-      ) : null}
-      {columns.map((key) => {
-        const meta = columnMeta(key)
-        const sortBy = meta.header && onOrderBy ? meta.sortBy : undefined
-        if (!sortBy || !onOrderBy) {
-          return (
-            <span key={key} role="columnheader" className="truncate">
-              {meta.header}
-            </span>
-          )
-        }
-        const active = orderBy === sortBy
-        return (
-          <span key={key} role="columnheader" aria-sort={active ? "other" : "none"} className="min-w-0">
-            <button
-              type="button"
-              className={cn(
-                "flex max-w-full items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:text-foreground",
-                active && "text-foreground",
-              )}
-              onClick={() => onOrderBy(active ? (defaultOrderBy ?? sortBy) : sortBy)}
-            >
-              <span className="truncate">{meta.header}</span>
-              {active ? <ChevronDownNavIcon size={11} strokeWidth={1.6} /> : null}
-            </button>
-          </span>
-        )
-      })}
-    </div>
-  )
-}
-
-/** A group's rows; in manual order wrapped in the group's own sortable provider. */
-function GroupRows({
-  group,
-  onReorder,
-  children,
-}: {
-  group: TaskGroup
-  onReorder: ((group: TaskGroup, from: number, to: number) => void) | null
-  children: (row: TaskGroup["rows"][number], index: number) => ReactNode
-}) {
-  const rows = group.rows.map((row, i) => children(row, i))
-  if (!onReorder) return <>{rows}</>
-  return (
-    <DragDropProvider
-      sensors={LIST_DRAG_SENSORS}
-      onDragEnd={(event) => {
-        if (event.canceled) return
-        const { source } = event.operation
-        if (!isSortable(source)) return
-        const { initialIndex, index } = source
-        if (initialIndex !== index) onReorder(group, initialIndex, index)
-      }}
-    >
-      {rows}
-    </DragDropProvider>
-  )
-}
-
-function GroupAddRow({
-  group,
-  titleColumn,
-  inlineAdd,
-}: {
-  group: TaskGroup
-  titleColumn: number
-  inlineAdd: (group: TaskGroup) => ((title: string) => void) | undefined
-}) {
-  const onCreate = inlineAdd(group)
-  if (!onCreate) return null
-  return <InlineAddRow titleColumn={titleColumn} groupLabel={group.label} onCreate={onCreate} />
 }

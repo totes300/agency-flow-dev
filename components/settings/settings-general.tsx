@@ -3,8 +3,9 @@
 import { useState, useRef, useEffect } from "react"
 import { useQuery, useMutation } from "convex/react"
 import { api } from "@/convex/_generated/api"
+import { SettingsSection } from "@/components/settings/settings-section"
 import { Button } from "@/components/ui/button"
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel, FieldTitle } from "@/components/ui/field"
 import { Textarea } from "@/components/ui/textarea"
 import {
   Select,
@@ -136,15 +137,10 @@ function SettingsGeneralForm({
   }
 
   return (
-    <div className="flex flex-col gap-8">
-      <div>
-        <h2 className="text-sm font-semibold">General</h2>
-        <p className="text-[13px] text-muted-foreground">
-          Default settings for your organization. These apply to new projects
-          unless overridden.
-        </p>
-      </div>
-
+    <SettingsSection
+      title="General"
+      description="Default settings for your organization. These apply to new projects unless overridden."
+    >
       <FieldGroup className="gap-6">
         <Field orientation="horizontal">
           <FieldLabel htmlFor="settings-timezone">Timezone</FieldLabel>
@@ -182,18 +178,19 @@ function SettingsGeneralForm({
           </Select>
         </Field>
 
-        <Field orientation="horizontal">
-          <FieldLabel className="pt-0.5">
-            Invoice rounding
-            <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+        <Field orientation="horizontal" className="gap-8">
+          <FieldContent>
+            <FieldTitle id="settings-rounding">Invoice rounding</FieldTitle>
+            <FieldDescription>
               New invoices round each line&apos;s time up to this increment.
               Timesheets always keep exact time.
-            </span>
-          </FieldLabel>
+            </FieldDescription>
+          </FieldContent>
           <RadioGroup
+            aria-labelledby="settings-rounding"
             value={String(rounding)}
             onValueChange={(v) => setRounding(Number(v) as RoundingMinutes)}
-            className="flex flex-col gap-1"
+            className="w-fit shrink-0"
           >
             {ROUNDING_OPTIONS.map((opt) => (
               <div key={opt} className="flex items-center gap-2">
@@ -248,7 +245,7 @@ function SettingsGeneralForm({
           <span className="text-sm text-muted-foreground">Saved</span>
         )}
       </div>
-    </div>
+    </SettingsSection>
   )
 }
 

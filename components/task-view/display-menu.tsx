@@ -21,8 +21,9 @@ import {
 } from "@/components/icons/nav-icons"
 import { cn } from "@/lib/utils"
 import { COLUMNS } from "@/components/task-view/column-rules"
-import { Segmented, SegmentedItem } from "@/components/task-view/segmented"
+import { Segmented, SegmentedItem } from "@/components/ui/segmented"
 import type { DisplaySpec, GroupBy, OrderBy, ViewOption, ViewProperty } from "@/components/task-view/view-state"
+import { Dot } from "@/components/ui/dot"
 
 export const GROUP_BY_LABELS: Record<GroupBy, string> = {
   none: "No grouping",
@@ -64,8 +65,8 @@ export function boardGroupBy(groupBy: GroupBy): Exclude<GroupBy, "none"> {
 }
 
 /**
- * The Display menu (U6, Linear): List/Board, Grouping (Columns on the board),
- * Ordering, Show sub-tasks, Show empty groups, display properties, then
+ * The Display menu (U6, Linear): List/Board, Group by (Columns on the board),
+ * Sort by, Sub-tasks, Show empty groups, display properties, then
  * Reset / Save / Save as new / Set default for everyone. The round toolbar
  * button carries the "modified" dot while the URL differs from the view.
  * A plan view (My Tasks Today) keeps its layout and hand-made order: only the
@@ -119,19 +120,20 @@ export function DisplayMenu({
     <Popover>
       <PopoverTrigger asChild>
         <Button
+          shape="pill"
           variant="outline"
           size="icon-sm"
-          className="relative rounded-full"
+          className="relative"
           aria-label={modified ? "Display options (view modified)" : "Display options"}
           title="Display options"
         >
           <DisplayNavIcon />
           {modified ? (
-            <span className="absolute top-1 right-1 size-1.5 rounded-full bg-primary ring-2 ring-background" />
+            <Dot size="sm" tone="primary" className="absolute top-1 right-1 ring-2 ring-background" />
           ) : null}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[22rem] gap-0 p-3">
+      <PopoverContent align="end" className="w-88 gap-0 p-3">
         <Segmented
           value={display.layout}
           onValueChange={(layout) => onChange({ layout })}
@@ -150,7 +152,7 @@ export function DisplayMenu({
         </Segmented>
 
         <div className="mt-2 flex flex-col">
-          <DisplayRow label={board ? "Columns" : "Grouping"}>
+          <DisplayRow label={board ? "Columns" : "Group by"}>
             <OptionSelect
               value={groupBy}
               disabled={locked}
@@ -159,7 +161,7 @@ export function DisplayMenu({
               onSelect={(value) => onChange({ groupBy: value })}
             />
           </DisplayRow>
-          <DisplayRow label="Ordering">
+          <DisplayRow label="Sort by">
             <OptionSelect
               value={display.orderBy}
               disabled={locked}
@@ -168,7 +170,7 @@ export function DisplayMenu({
               onSelect={(value) => onChange({ orderBy: value })}
             />
           </DisplayRow>
-          <DisplayRow label="Show sub-tasks" htmlFor={subId}>
+          <DisplayRow label="Sub-tasks" htmlFor={subId}>
             <Switch
               id={subId}
               checked={display.showSubtasks}
@@ -190,7 +192,7 @@ export function DisplayMenu({
         ) : null}
 
         <Separator className="my-2.5 -mx-3 w-auto" />
-        <p className="text-[13px] text-muted-foreground">Display properties</p>
+        <p className="text-ui text-muted-foreground">Display properties</p>
         <div className="flex flex-wrap gap-1 pt-2">
           {DISPLAY_PROPERTIES.filter((p) => !hiddenProperties?.has(p.key)).map((p) => (
             <Toggle
@@ -198,7 +200,7 @@ export function DisplayMenu({
               size="sm"
               pressed={display.visibleProperties.includes(p.key)}
               onPressedChange={() => toggleProperty(p.key)}
-              className="h-7 font-normal text-muted-foreground data-[state=on]:text-foreground"
+              className="font-normal text-muted-foreground data-[state=on]:text-foreground"
             >
               {p.label}
             </Toggle>
@@ -234,7 +236,7 @@ export function DisplayMenu({
 function DisplayRow({ label, htmlFor, children }: { label: string; htmlFor?: string; children: React.ReactNode }) {
   return (
     <div className="flex min-h-9 items-center justify-between gap-3">
-      <label htmlFor={htmlFor} className="text-[13px] text-muted-foreground">
+      <label htmlFor={htmlFor} className="text-ui text-muted-foreground">
         {label}
       </label>
       {children}

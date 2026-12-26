@@ -6,6 +6,7 @@ import { ChevronDownIcon } from "lucide-react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import {
   Popover,
   PopoverContent,
@@ -110,22 +111,24 @@ export function PlannerCreateForm({
         }
       }}
     >
-      <input
+      <Input
         ref={inputRef}
         autoFocus
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         placeholder="Task name…"
         aria-label="New task title"
-        className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-[12.5px] text-foreground outline-none placeholder:text-muted-foreground focus:border-primary"
+        inputSize="sm"
       />
 
       <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
         <PopoverTrigger asChild>
-          <button
+          <Button
             type="button"
             aria-label="Project"
-            className="flex h-8 w-full items-center justify-between gap-1.5 rounded-lg border border-border bg-card px-2.5 text-left text-[12.5px] text-foreground outline-none focus-visible:border-primary"
+            variant="field"
+            size="sm"
+            className="w-full justify-between"
           >
             <span className="truncate">
               {selected ? (
@@ -140,17 +143,17 @@ export function PlannerCreateForm({
                 <span className="text-muted-foreground">No project</span>
               )}
             </span>
-            <ChevronDownIcon className="size-3.5 flex-none text-muted-foreground" />
-          </button>
+            <ChevronDownIcon className="flex-none text-muted-foreground" />
+          </Button>
         </PopoverTrigger>
-        <PopoverContent className="w-[248px] p-0" align="start">
+        <PopoverContent className="w-62 p-0" align="start">
           <Command>
             <CommandInput placeholder="Search projects, clients…" />
             <CommandList>
               <CommandEmpty>No projects found.</CommandEmpty>
               <CommandGroup>
                 <CommandItem value="__none" onSelect={() => pickProject(null)}>
-                  <span className="text-[13px] text-muted-foreground">
+                  <span className="text-ui text-muted-foreground">
                     No project
                   </span>
                 </CommandItem>
@@ -179,13 +182,12 @@ export function PlannerCreateForm({
       <div className="flex items-center justify-between gap-2">
         <Button
           size="sm"
-          className="h-7 px-3 text-[12.5px]"
           disabled={!title.trim()}
           onClick={submit}
         >
           {submitLabel}
         </Button>
-        <span className="text-[10.5px] text-muted-foreground">
+        <span className="text-2xs text-muted-foreground">
           esc to cancel
         </span>
       </div>

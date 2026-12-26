@@ -18,4 +18,10 @@ crons.interval("app upload cleanup", { hours: 1 }, internal.fileUploads.cleanupE
 // Webhook delivery attempts are kept 7 days (docs/prd-agent-first-backlog.md W6).
 crons.interval("webhook delivery cleanup", { hours: 1 }, internal.webhooks.cleanupExpired, {});
 
+// Retainer periods with nothing to invoice close by themselves (lib/billing/autoClose).
+crons.interval("billing automatic close", { hours: 1 }, internal.billingAutoClose.run, {});
+
+// Page edits are kept 30 days for editors that were offline (docs/maintenance.ts).
+crons.interval("page edits cleanup", { hours: 6 }, internal.docs.maintenance.dropOldSteps, {});
+
 export default crons;

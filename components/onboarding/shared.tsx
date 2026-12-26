@@ -1,10 +1,6 @@
 import type { StatusColorName, CategoryColor } from "@/convex/lib/constants"
 import { TASK_CATEGORIES, type TaskCategory } from "@/convex/tasks/model"
 
-// Re-export shared dot components for backward compatibility
-export { StatusDot } from "@/components/status-dot"
-export { CategoryDot } from "@/components/category-dot"
-
 // ─── Types ──────────────────────────────────────────────────────────────────────
 
 export type StatusDraft = {

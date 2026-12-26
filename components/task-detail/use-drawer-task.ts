@@ -40,11 +40,14 @@ export function useDrawerTask({
   identifierOf,
   mode,
   modeReady,
+  docked = false,
 }: {
   taskIds: readonly string[]
   identifierOf?: (taskId: string) => string | null
   mode: TaskDetailMode
   modeReady: boolean
+  /** Docked beside its list: steps change the URL in place and load the neighbours ahead. */
+  docked?: boolean
 }) {
   const searchParams = useSearchParams()
   const router = useRouter()
@@ -118,9 +121,12 @@ export function useDrawerTask({
     (taskId: string | null) => {
       const current = new URLSearchParams(window.location.search)
       const target = taskId ? { id: taskId, identifier: identifierOf?.(taskId) ?? null } : null
-      router.replace(`${pathname}${buildTaskUrl(current, target)}`, { scroll: false })
+      const href = `${pathname}${buildTaskUrl(current, target)}`
+      // Same page, only the param changes: no server round trip, so stepping is instant.
+      if (docked) window.history.replaceState(null, "", href)
+      else router.replace(href, { scroll: false })
     },
-    [identifierOf, pathname, router],
+    [docked, identifierOf, pathname, router],
   )
   const close = useCallback(() => navigateTo(null), [navigateTo])
 
@@ -134,6 +140,12 @@ export function useDrawerTask({
       nextId: i === -1 ? null : getAdjacentTaskId(currentId, taskIds as string[], "next"),
     }
   }, [currentId, taskIds])
+  // The next and previous task are ready before J/K gets there.
+  const nextIdentifier = docked && nextId ? identifierOf?.(nextId) : null
+  const prevIdentifier = docked && prevId ? identifierOf?.(prevId) : null
+  useQuery(api.tasks.queries.getByIdentifier, isAuthenticated && nextIdentifier ? { identifier: nextIdentifier, today } : "skip")
+  useQuery(api.tasks.queries.getByIdentifier, isAuthenticated && prevIdentifier ? { identifier: prevIdentifier, today } : "skip")
+
   const step = useCallback(
     (direction: "next" | "prev") => {
       const target = direction === "next" ? nextId : prevId

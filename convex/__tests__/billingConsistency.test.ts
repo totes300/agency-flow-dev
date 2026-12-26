@@ -20,7 +20,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { convexTest } from "convex-test";
 import schema from "../schema";
-import { api, internal } from "../_generated/api";
+import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { scopeOf, type ScopeEntry, type ScopeProject } from "../lib/billing/scope";
 import { reconcileOrg } from "../lib/billing/reconcile";
@@ -125,7 +125,7 @@ async function seedRetainer(
       monthlyFee: 500,
       rolloverEnabled: false,
       cycleLength: 1,
-      createdAt: now,
+      createdAt: Date.parse(`${opts.startDate}T12:00:00Z`),
       updatedAt: now,
       createdBy: org.userId,
     });
@@ -204,10 +204,8 @@ async function seedEntry(
 // ─── Surface readers (exactly what the UI calls) ────────────────────────────
 
 async function queueRow(t: T, projectId: Id<"projects">, monthKey: string) {
-  const queue = await t.withIdentity(ADMIN).query(internal.billingViews.getCloseQueue, {});
-  return queue.months
-    .flatMap((m) => m.rows)
-    .find((r) => r.projectId === projectId && r.periodToken === monthKey);
+  const { rows } = await t.withIdentity(ADMIN).query(api.billingViews.getHub, {});
+  return rows.find((r) => r.projectId === projectId && r.period?.key === monthKey && !r.invoice);
 }
 
 async function workspace(t: T, projectId: Id<"projects">, monthKey: string) {
@@ -266,7 +264,7 @@ describe("billing consistency (N11) — queue = workspace = draft = invoice = re
 
     const row = await queueRow(t, projectId, "2026-03");
     const ws = await workspace(t, projectId, "2026-03");
-    expect(row?.amount).toBe(82.5);
+    expect(row?.amountMinor).toBe(8250);
     expect(ws?.amount).toBe(82.5);
     expect(ws?.usageMinutes).toBe(655);
 
@@ -285,7 +283,7 @@ describe("billing consistency (N11) — queue = workspace = draft = invoice = re
     await t
       .withIdentity(ADMIN)
       .mutation(api.invoices.changeInvoiceStatus, { id: invoiceId!, newStatus: "void" });
-    expect((await queueRow(t, projectId, "2026-03"))?.amount).toBe(82.5);
+    expect((await queueRow(t, projectId, "2026-03"))?.amountMinor).toBe(8250);
     const again = await commit(t, projectId, "2026-03-01");
     expect((await invoiceDoc(t, again.invoiceId!))?.total).toBe(82.5);
     expect((await report(t, projectId, 2026, 3))?.billing.overageAmount).toBe(82.5);
@@ -293,7 +291,7 @@ describe("billing consistency (N11) — queue = workspace = draft = invoice = re
   });
 
   it("monthly retainer within budget — Close & report", async () => {
-    setToday("2026-04-10");
+    setToday("2026-04-04");
     const t = convexTest(schema, modules);
     const org = await seedOrg(t);
     const projectId = await seedRetainer(t, org, {
@@ -306,8 +304,8 @@ describe("billing consistency (N11) — queue = workspace = draft = invoice = re
 
     const row = await queueRow(t, projectId, "2026-03");
     const ws = await workspace(t, projectId, "2026-03");
-    expect(row?.isCloseRow).toBe(true);
-    expect(row?.amount).toBe(0);
+    // Closes by itself on the 5th; until then nothing asks for a person.
+    expect(row).toBeUndefined();
     expect(ws?.withinBudget).toBe(true);
     expect(ws?.usageMinutes).toBe(300);
 
@@ -333,7 +331,7 @@ describe("billing consistency (N11) — queue = workspace = draft = invoice = re
 
     const row = await queueRow(t, projectId, "2026-03");
     const ws = await workspace(t, projectId, "2026-03");
-    expect(row?.amount).toBe(140);
+    expect(row?.amountMinor).toBe(14000);
     expect(ws?.amount).toBe(140);
 
     const { invoiceId } = await commit(t, projectId, "2026-03-01");
@@ -360,7 +358,7 @@ describe("B1 — retainer overage priced from minutes on every surface", () => {
     const task = await seedTask(t, org, projectId, "Support");
     await seedEntry(t, org, { taskId: task, date: "2026-03-10", minutes: 67 });
 
-    expect((await queueRow(t, projectId, "2026-03"))?.amount).toBe(11.67);
+    expect((await queueRow(t, projectId, "2026-03"))?.amountMinor).toBe(1167);
     expect((await workspace(t, projectId, "2026-03"))?.amount).toBe(11.67);
 
     const { invoiceId } = await commit(t, projectId, "2026-03-01");
@@ -395,7 +393,7 @@ describe("B3 — time logged after the draft belongs to the next close", () => {
 
 describe("B4 — a closed month's report never changes", () => {
   it("a skipped entry on the next month's draft counts on that month, not on the closed origin month", async () => {
-    setToday("2026-05-10");
+    setToday("2026-05-04");
     const t = convexTest(schema, modules);
     const org = await seedOrg(t);
     const projectId = await seedRetainer(t, org, {

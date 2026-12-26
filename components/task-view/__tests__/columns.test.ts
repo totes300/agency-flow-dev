@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest"
 import { DEFAULT_VISIBLE_PROPERTIES, SYSTEM_VIEWS, type TaskViewSpec } from "@/convex/tasks/model"
 import {
   COLUMNS,
+  compactColumnKeys,
+  compactTemplateFor,
+  fitCompactColumns,
   gridTemplateFor,
   tableMinWidthFor,
   visibleColumnKeys,
@@ -14,16 +17,16 @@ const spec = (groupBy: TaskViewSpec["groupBy"], visibleProperties = DEFAULT_VISI
 })
 
 describe("column registry (§6.3)", () => {
-  it("has every registry key once, in prototype order", () => {
+  it("has every registry key once, in display order", () => {
     expect(COLUMNS.map((c) => c.key)).toEqual([
-      "priority", "id", "statusIcon", "title", "status", "category", "labels",
-      "client", "assignee", "due", "estimate", "time", "created", "activity",
+      "priority", "id", "statusIcon", "title", "status", "client", "category", "labels",
+      "assignee", "due", "estimate", "time", "created", "activity",
     ])
   })
 
-  it("default columns follow prototype v4 (no ID, labels, estimate, created, activity)", () => {
+  it("default columns (no ID, labels, estimate, created, activity)", () => {
     expect(visibleColumnKeys(spec("none"))).toEqual([
-      "priority", "title", "status", "category", "client", "assignee", "due", "time",
+      "priority", "title", "status", "client", "category", "assignee", "due", "time",
     ])
   })
 })
@@ -95,11 +98,51 @@ describe("U3 visibility rules", () => {
 
 describe("grid template", () => {
   it("one track per visible column, in order", () => {
-    expect(gridTemplateFor(["priority", "statusIcon", "title", "time"])).toBe("22px 18px minmax(250px,1fr) 76px")
+    expect(gridTemplateFor(["priority", "statusIcon", "title", "time"])).toBe("22px 18px minmax(240px,440px) 84px")
   })
 
-  it("min width = track minimums + 12px gaps + row padding", () => {
-    // 22 + 250 + 76 = 348, 2 gaps = 24, padding 40 + 12
-    expect(tableMinWidthFor(["priority", "title", "time"])).toBe(348 + 24 + 52)
+  it("fluid: only the title takes the spare width", () => {
+    expect(gridTemplateFor(["title", "time"], { fluid: true })).toBe("minmax(240px,1fr) 84px")
+  })
+
+  it("no column grows without a limit, so rows stay short on wide screens", () => {
+    for (const column of COLUMNS) expect(column.track).not.toContain("fr")
+  })
+
+  it("min width = track minimums + 12px gaps + row inset and padding", () => {
+    // 22 + 240 + 84 = 346, 2 gaps = 24, inset and padding 40 + 16
+    expect(tableMinWidthFor(["priority", "title", "time"])).toBe(346 + 24 + 56)
+  })
+})
+
+describe("compact list beside the task panel", () => {
+  it("keeps the columns needed to scan", () => {
+    expect(compactColumnKeys(["priority", "statusIcon", "title", "category", "client", "assignee", "due", "time"])).toEqual([
+      "priority",
+      "statusIcon",
+      "title",
+      "assignee",
+      "due",
+      "time",
+    ])
+  })
+
+  it("shows the Status column as its icon", () => {
+    expect(compactColumnKeys(["title", "status", "time"])).toEqual(["statusIcon", "title", "time"])
+  })
+
+  it("does not bring back columns the view hides", () => {
+    expect(compactColumnKeys(["title", "category"])).toEqual(["title"])
+  })
+
+  it("gives up the title details, the assignee and the due date before the title", () => {
+    const all = ["priority", "statusIcon", "title", "client", "assignee", "due", "time"] as const
+    expect(fitCompactColumns(all, 700)).toEqual({ keys: ["priority", "statusIcon", "title", "assignee", "due", "time"], details: true })
+    expect(fitCompactColumns(all, 520)).toEqual({ keys: ["priority", "statusIcon", "title", "due", "time"], details: false })
+    expect(fitCompactColumns(all, 440)).toEqual({ keys: ["priority", "statusIcon", "title", "time"], details: false })
+  })
+
+  it("one track per compact column", () => {
+    expect(compactTemplateFor(["statusIcon", "title", "time"])).toBe("18px minmax(0,1fr) 84px")
   })
 })

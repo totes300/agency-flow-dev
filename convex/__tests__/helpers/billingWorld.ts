@@ -79,7 +79,8 @@ export async function addProject(w: BillingWorld, project: Record<string, unknow
       code: `PRJ${projectSeq}`,
       billingType: "retainer",
       startDate: "2026-03-01",
-      createdAt: now,
+      // Made when it began, unless a test says otherwise.
+      createdAt: Math.min(now, Date.parse(`${(project.startDate as string | undefined) ?? "2026-03-01"}T12:00:00Z`)),
       updatedAt: now,
       createdBy: w.userId,
       ...project,

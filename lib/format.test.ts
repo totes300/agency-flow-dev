@@ -14,6 +14,10 @@ import {
   getWeekBounds,
   buildCycleMonths,
   formatCycleLabel,
+  formatFullTimestamp,
+  formatLongDate,
+  formatMonthName,
+  formatWeekday,
 } from "./format"
 
 // ─── formatCurrency ─────────────────────────────────────────────────────────────
@@ -337,5 +341,23 @@ describe("formatCycleLabel", () => {
   })
   it("handles empty input safely", () => {
     expect(formatCycleLabel([])).toBe("")
+  })
+})
+
+describe("long date formats", () => {
+  it("writes a date as a heading, with its year on request", () => {
+    expect(formatLongDate("2026-10-18")).toBe("Sunday, October 18")
+    expect(formatLongDate("2026-10-18", { year: true })).toBe("Sunday, October 18, 2026")
+  })
+
+  it("names weekdays and months", () => {
+    expect(formatWeekday("2026-10-16")).toBe("Friday")
+    expect(formatWeekday("2026-10-16", "short")).toBe("Fri")
+    expect(formatMonthName(12)).toBe("December")
+    expect(formatMonthName(1, "short")).toBe("Jan")
+  })
+
+  it("writes a full timestamp in the app's clock format", () => {
+    expect(formatFullTimestamp(new Date(2026, 5, 5, 16, 5).getTime())).toBe("Fri, Jun 5, 4:05 pm")
   })
 })

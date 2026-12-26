@@ -2,11 +2,16 @@ import { ConvexError } from "convex/values";
 import { generateKeyBetween } from "fractional-indexing";
 import type { MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { validateStringLength, type AuthContext } from "../lib/auth";
+import { agentsAmong } from "../agents/model";
+import { endTaskRuns, statusMoved, stopAssignments, taskArchived } from "../agents/runs";
+import { trackMentions, wakeForAssignment, type WakeResult } from "../agents/wake";
+import { personIdOf, validateStringLength, type AuthContext } from "../lib/auth";
 import { assertValidDateString } from "../lib/dateValidation";
 import {
   cascadeDeleteTaskData,
+  onlyOrgMembers,
   resolveDefaultAssignee,
+  taskHasTimeEntries,
   validateAssignees,
   validateWorkCategory,
 } from "../lib/task_helpers";
@@ -17,6 +22,7 @@ import {
   safeParseDoc,
   truncatePreview,
 } from "../lib/notificationEvents";
+import { cutText } from "../../lib/plain-line";
 import { extractPlainText } from "../../lib/tiptap-utils";
 import { logActivity } from "../activityLog";
 import { createNotifications } from "../notifications";
@@ -25,6 +31,7 @@ import {
   assertCanChangeAssignees,
   assertCanDelete,
   assertCanEditFields,
+  loadTaskForReadOrNull,
   loadTaskForWrite,
   type TaskAccess,
   type TaskField,
@@ -41,9 +48,11 @@ import {
   deriveIdentifierKey,
   formatIdentifier,
   hasDescriptionContent,
+  isClosedCategory,
   isValidIdentifierKey,
   numberScopeFor,
   sameNumberScope,
+  subtaskDefaultCategories,
   uniqueIdentifierKey,
   type ActivityEvent,
   type ActivityVia,
@@ -74,7 +83,9 @@ import {
  * - T6 `assigneeIds` / `labelIds` caches == edge rows (full reconcile on
  *   every change); counters via `derived.ts`.
  * - T8 one-level sub-tasks that share the parent's project/client; archive
- *   and restore cascade from the parent.
+ *   and restore cascade from the parent; no live sub-task under an archived
+ *   parent. `parentTaskId` is an ordinary field: `createTask` and
+ *   `updateTask` are its only writers (docs/prd-subtasks.md §1).
  */
 
 const TITLE_MAX_LENGTH = 500;
@@ -195,6 +206,25 @@ function statusFields(
   };
 }
 
+/** The activity event of `task` entering `next` (call before the write). */
+async function statusChangedEvent(
+  ctx: MutationCtx,
+  task: Doc<"tasks">,
+  next: ResolvedStatus,
+): Promise<Extract<ActivityEvent, { type: "status_changed" }>> {
+  const prev = await ctx.db.get(task.statusId);
+  return {
+    type: "status_changed",
+    metadata: {
+      from: prev?.name ?? "None",
+      to: next.status.name,
+      fromId: task.statusId,
+      toId: next.status._id,
+      toCategory: next.category,
+    },
+  };
+}
+
 async function currentCategory(ctx: MutationCtx, task: Doc<"tasks">): Promise<TaskCategory | undefined> {
   if (task.statusCategory) return task.statusCategory;
   const status = await ctx.db.get(task.statusId);
@@ -230,6 +260,31 @@ async function childrenOf(ctx: MutationCtx, task: Doc<"tasks">): Promise<Doc<"ta
     .query("tasks")
     .withIndex("by_orgId_parentTaskId", (q) => q.eq("orgId", task.orgId).eq("parentTaskId", task._id))
     .collect();
+}
+
+/** Sub-tasks of `task` that are neither closed nor archived. */
+export async function countOpenSubtasks(ctx: MutationCtx, task: Doc<"tasks">): Promise<number> {
+  let open = 0;
+  for (const child of await childrenOf(ctx, task)) {
+    if (child.archivedAt) continue;
+    const category = await currentCategory(ctx, child);
+    if (!category || !isClosedCategory(category)) open++;
+  }
+  return open;
+}
+
+/** Create and move: a parent is top-level (T8) and live. */
+function assertCanTakeSubtasks(parent: Doc<"tasks">): void {
+  if (parent.parentTaskId) throw new ConvexError("Sub-tasks cannot have sub-tasks (max 1 level)");
+  if (parent.archivedAt) {
+    throw new ConvexError(`${parent.identifier} is archived. Restore it before adding sub-tasks to it.`);
+  }
+}
+
+/** The project a parent gives its sub-tasks; none when it still points at a hard-deleted one. */
+async function projectOfParent(ctx: MutationCtx, parent: Doc<"tasks">): Promise<Doc<"projects"> | null> {
+  const project = parent.projectId ? await ctx.db.get(parent.projectId) : null;
+  return project && project.orgId === parent.orgId ? project : null;
 }
 
 async function userName(ctx: MutationCtx, userId: Id<"users">): Promise<string> {
@@ -572,16 +627,59 @@ export async function deleteOrphanEdges(
 
 // ─── Create ──────────────────────────────────────────────────────────────────
 
+const PERSON_STAYS = "A person has to stay on a task with an agent. Assign another person, or take the agent off first.";
+
+/**
+ * A person always stays on a task (docs/agents-build.md). When `next` has an
+ * agent and no person, whoever assigns joins it; for an assignment by an agent,
+ * its person. Taking the last person off while the agent stays is refused:
+ * nobody asked for a new assignment there. `current`: only who is still a
+ * member (`membersOn`), so a person who left does not count as one that stays.
+ */
+export function personStays(
+  auth: AuthContext,
+  current: readonly Id<"users">[],
+  next: readonly Id<"users">[],
+  agents: ReadonlySet<Id<"users">>,
+): { ok: true; next: Id<"users">[] } | { ok: false; reason: string } {
+  if (next.length === 0 || next.some((id) => !agents.has(id))) return { ok: true, next: [...next] };
+  const added = next.some((id) => !current.includes(id));
+  if (!added && current.some((id) => !agents.has(id))) return { ok: false, reason: PERSON_STAYS };
+  return { ok: true, next: [...next, personIdOf(auth)] };
+}
+
+async function withPerson(ctx: MutationCtx, auth: AuthContext, current: readonly Id<"users">[], next: readonly Id<"users">[]): Promise<Id<"users">[]> {
+  const decision = personStays(auth, current, next, await agentsAmong(ctx, [...current, ...next]));
+  if (!decision.ok) throw new ConvexError(decision.reason);
+  return decision.next;
+}
+
+/**
+ * Who on a task is still a member. Somebody who left the organization, or a
+ * removed agent, stays in `assigneeIds`, where nobody sees them; the next change
+ * of the assignees drops them without a word, whoever makes it.
+ */
+export async function membersOn(ctx: MutationCtx, task: Doc<"tasks">): Promise<Id<"users">[]> {
+  return await onlyOrgMembers(ctx, task.orgId, task.assigneeIds);
+}
+
 export type CreateTaskInput = {
   title: string;
   description?: string;
-  /** Explicit status; else the default status of the first of `defaultCategories` (default: backlog). */
+  /**
+   * Explicit status; else the default status of the first of
+   * `defaultCategories` (default: backlog; under a parent `subtaskDefaultCategories`).
+   */
   statusId?: Id<"statuses">;
   defaultCategories?: readonly TaskCategory[];
   projectId?: Id<"projects">;
-  /** Creates a sub-task (T8): one level, the parent's project/client. */
+  /**
+   * Creates a sub-task (T8): one level, the parent's project/client. Priority,
+   * work category and billable default to the parent's; labels, dates,
+   * estimate and description do not (they describe the parent).
+   */
   parentTaskId?: Id<"tasks">;
-  /** Omitted = not specified (sub-tasks inherit the parent's). */
+  /** Omitted = not specified (sub-tasks inherit the parent's current members, even when it has none). */
   assigneeIds?: Id<"users">[];
   workCategoryId?: Id<"workCategories">;
   billable?: boolean;
@@ -593,7 +691,7 @@ export type CreateTaskInput = {
 };
 
 export type CreateTaskOptions = {
-  /** Use the project's default assignee for the work category when the task would have none. */
+  /** Use the project's default assignee for the work category when the task would have none. Never under a parent. */
   defaultAssignee?: boolean;
   /** Seeds: historical timestamp for createdAt/updatedAt/activity. */
   now?: number;
@@ -603,19 +701,19 @@ export type CreateTaskOptions = {
 };
 
 /**
- * THE create path (all five entry points call it). A member is always
+ * THE create path (every entry point calls it). A member is always
  * assigned to what they create (§5.3). Sub-task creation requires write
- * access to the parent.
+ * access to the parent. `wakes`: the coworker agents it woke or could not.
  */
-export async function createTask(
+export async function postTask(
   ctx: MutationCtx,
   auth: AuthContext,
   input: CreateTaskInput,
   options: CreateTaskOptions = {},
-): Promise<Id<"tasks">> {
+): Promise<{ taskId: Id<"tasks">; wakes: WakeResult }> {
   const { orgId, userId } = auth;
   const now = options.now ?? Date.now();
-  const title = normalizeTitle(input.title, input.parentTaskId ? "Subtask title" : "Task title");
+  const title = normalizeTitle(input.title, input.parentTaskId ? "Sub-task title" : "Task title");
   const description = normalizeDescription(input.description);
 
   let parent: Doc<"tasks"> | undefined;
@@ -623,7 +721,7 @@ export async function createTask(
     const parentAccess = await loadTaskForWrite(ctx, input.parentTaskId, auth);
     assertCanEditFields(parentAccess, ["subtasks"]);
     parent = parentAccess.task;
-    if (parent.parentTaskId) throw new ConvexError("Subtasks cannot have subtasks (max 1 level)");
+    assertCanTakeSubtasks(parent);
     if (input.projectId !== undefined && input.projectId !== parent.projectId) {
       throw new ConvexError("A sub-task always belongs to its parent's project");
     }
@@ -631,16 +729,17 @@ export async function createTask(
 
   let project: Doc<"projects"> | null = null;
   if (parent) {
-    // A parent may still point at a hard-deleted project (projects.remove keeps tasks).
-    const parentProject = parent.projectId ? await ctx.db.get(parent.projectId) : null;
-    project = parentProject && parentProject.orgId === orgId ? parentProject : null;
+    project = await projectOfParent(ctx, parent);
   } else if (input.projectId) {
     project = await loadProject(ctx, orgId, input.projectId);
   }
 
+  const defaultCategories =
+    input.defaultCategories ??
+    (parent ? subtaskDefaultCategories(await currentCategory(ctx, parent)) : (["backlog"] as const));
   const status = input.statusId
     ? await loadStatus(ctx, orgId, input.statusId)
-    : await defaultStatusFor(ctx, orgId, input.defaultCategories ?? ["backlog"]);
+    : await defaultStatusFor(ctx, orgId, defaultCategories);
   if (input.workCategoryId) await validateWorkCategory(ctx, orgId, input.workCategoryId);
   const workCategoryId = input.workCategoryId ?? parent?.workCategoryId;
   const billable = input.billable ?? parent?.billable ?? true;
@@ -649,20 +748,24 @@ export async function createTask(
   const estimateMinutes = normalizeEstimate(input.estimateMinutes);
   const labels = await loadLabels(ctx, orgId, input.labelIds ?? []);
 
-  let assigneeIds = unique(input.assigneeIds ?? parent?.assigneeIds ?? []);
+  const parentAssigneeIds = parent ? await membersOn(ctx, parent) : [];
+  // A caller that sends the parent's list along may send somebody who left.
+  const left = new Set(parent?.assigneeIds.filter((id) => !parentAssigneeIds.includes(id)));
+  let assigneeIds = unique(input.assigneeIds ?? parentAssigneeIds).filter((id) => !left.has(id));
   if (!auth.isAdmin && !assigneeIds.includes(userId)) assigneeIds = [userId, ...assigneeIds];
-  if (assigneeIds.length === 0 && options.defaultAssignee) {
+  if (assigneeIds.length === 0 && !parent && options.defaultAssignee) {
     const fallback = await resolveDefaultAssignee(ctx, orgId, project?._id, workCategoryId);
     if (fallback) assigneeIds = [fallback];
   }
   await validateAssignees(ctx, orgId, assigneeIds);
+  const inherited = parent !== undefined && sameSet(assigneeIds, parentAssigneeIds);
+  assigneeIds = await withPerson(ctx, auth, [], assigneeIds);
 
   const scope = numberScopeFor(project?._id);
   const { number, identifier } = await allocateNumber(ctx, orgId, scope);
-  const sortKey =
-    options.duplicatedFrom && !parent
-      ? await sortKeyAfter(ctx, options.duplicatedFrom)
-      : await sortKeyAtEnd(ctx, orgId);
+  const sortKey = options.duplicatedFrom
+    ? await sortKeyAfter(ctx, options.duplicatedFrom)
+    : await sortKeyAtEnd(ctx, orgId);
 
   const taskId = await ctx.db.insert("tasks", {
     orgId,
@@ -680,7 +783,7 @@ export async function createTask(
     estimateMinutes,
     dueDate,
     startDate,
-    priority: input.priority ?? PRIORITY.none,
+    priority: input.priority ?? parent?.priority ?? PRIORITY.none,
     parentTaskId: parent?._id,
     sortKey,
     identifier,
@@ -725,9 +828,12 @@ export async function createTask(
     await onSubtaskChange(ctx, parent._id);
   }
 
+  let wakes: WakeResult = { woken: [], skipped: [] };
   if (options.notify !== false) {
     const created = (await ctx.db.get(taskId))!;
-    const events: Parameters<typeof createNotifications>[1]["events"] = assigneeIds.map((recipientId) => ({
+    // The parent's own people already work on it: a breakdown is not news to them.
+    const notified = inherited ? [] : assigneeIds;
+    const events: Parameters<typeof createNotifications>[1]["events"] = notified.map((recipientId) => ({
       recipientId,
       type: "assigned" as const,
       previewText: title,
@@ -741,41 +847,81 @@ export async function createTask(
       }
     }
     if (events.length > 0) await createNotifications(ctx, { orgId, actorId: userId, task: created, events });
+    wakes = await wakeForAssignment(ctx, auth, created, notified);
+    // The words of a copy were written for the original.
+    await trackMentions(ctx, auth, { taskId }, undefined, description, { typed: !options.duplicatedFrom, except: notified });
   }
 
-  return taskId;
+  return { taskId, wakes };
 }
 
-/** Duplicate = a create with the original's properties, placed right after it. */
+/** `postTask` for who needs the task only. */
+export async function createTask(...args: Parameters<typeof postTask>): Promise<Id<"tasks">> {
+  return (await postTask(...args)).taskId;
+}
+
+/**
+ * Duplicate = a create with the original's properties, placed right after it.
+ * Sub-tasks are copied along, in order and without notifications; a closed
+ * task or step starts over.
+ */
 export async function duplicateTask(ctx: MutationCtx, access: TaskAccess): Promise<Id<"tasks">> {
-  const { task } = access;
-  // An archived status can't be set on a new task: the copy gets its category's default.
+  const { task, auth } = access;
+  const copyTitle = `${task.title} (copy)`;
+  const copyId = await copyTask(ctx, auth, task, {
+    title: copyTitle.length > TITLE_MAX_LENGTH ? task.title : copyTitle,
+    parentTaskId: task.parentTaskId,
+  });
+  const children = (await childrenOf(ctx, task))
+    // An archived original is copied with the steps it was archived with.
+    .filter((child) => child.archivedAt === task.archivedAt)
+    .sort(compareBySortKey);
+  for (const child of children) {
+    await copyTask(ctx, auth, child, { title: child.title, parentTaskId: copyId }, { notify: false });
+  }
+  return copyId;
+}
+
+async function copyTask(
+  ctx: MutationCtx,
+  auth: AuthContext,
+  task: Doc<"tasks">,
+  target: { title: string; parentTaskId: Id<"tasks"> | undefined },
+  options: Pick<CreateTaskOptions, "notify"> = {},
+): Promise<Id<"tasks">> {
   const status = await ctx.db.get(task.statusId);
-  const keepStatus = status !== null && !status.archivedAt;
+  const category = await currentCategory(ctx, task);
+  const closed = category !== undefined && isClosedCategory(category);
+  // An archived status can't be set on a new task: the copy gets its category's default.
+  const keepStatus = !closed && status !== null && !status.archivedAt;
+  let defaultCategories: readonly TaskCategory[] | undefined;
+  if (!closed && category) defaultCategories = [category];
+  // A closed step gets the default of any new step under its parent.
+  else if (!target.parentTaskId) defaultCategories = ["unstarted", "backlog"];
   const activeLabelIds: Id<"labels">[] = [];
   for (const labelId of task.labelIds ?? []) {
     const label = await ctx.db.get(labelId);
     if (label && !label.archivedAt) activeLabelIds.push(labelId);
   }
-  const copyTitle = `${task.title} (copy)`;
   return await createTask(
     ctx,
-    access.auth,
+    auth,
     {
-      title: copyTitle.length > TITLE_MAX_LENGTH ? task.title : copyTitle,
+      ...target,
       description: task.description,
       statusId: keepStatus ? task.statusId : undefined,
-      defaultCategories: task.statusCategory ? [task.statusCategory] : undefined,
-      projectId: task.parentTaskId ? undefined : task.projectId,
-      parentTaskId: task.parentTaskId,
-      assigneeIds: task.assigneeIds,
+      defaultCategories,
+      projectId: target.parentTaskId ? undefined : task.projectId,
+      assigneeIds: await membersOn(ctx, task),
       workCategoryId: task.workCategoryId,
       billable: task.billable,
       estimateMinutes: task.estimateMinutes,
+      dueDate: task.dueDate,
+      startDate: task.startDate,
       priority: task.priority,
       labelIds: activeLabelIds,
     },
-    { duplicatedFrom: task },
+    { ...options, duplicatedFrom: task },
   );
 }
 
@@ -787,6 +933,8 @@ export type TaskPatch = {
   description?: string;
   statusId?: Id<"statuses">;
   projectId?: Id<"projects"> | null;
+  /** Under another parent, or `null` = its own task. */
+  parentTaskId?: Id<"tasks"> | null;
   assigneeIds?: Id<"users">[];
   workCategoryId?: Id<"workCategories"> | null;
   estimateMinutes?: number | null;
@@ -797,18 +945,123 @@ export type TaskPatch = {
   labelIds?: Id<"labels">[];
 };
 
+type ParentChange = {
+  /** null = the task becomes its own. */
+  parent: Doc<"tasks"> | null;
+  oldParent: Doc<"tasks"> | null;
+};
+
+/**
+ * Validates a parent change (docs/prd-subtasks.md §1); null when the patch
+ * leaves the parent alone. Reads only. The caller needs sub-task rights on
+ * both parents, so nobody restructures a task they cannot open.
+ */
+async function planParentChange(
+  ctx: MutationCtx,
+  { task, auth }: TaskAccess,
+  patch: TaskPatch,
+): Promise<ParentChange | null> {
+  if (patch.parentTaskId === undefined || (patch.parentTaskId ?? undefined) === task.parentTaskId) return null;
+
+  let oldParent: Doc<"tasks"> | null = null;
+  if (task.parentTaskId) {
+    const from = await loadTaskForReadOrNull(ctx, task.parentTaskId, auth);
+    // Not "Task not found": the task the caller named exists, its parent is out of reach.
+    if (!from) throw new ConvexError("You need access to the parent task to move this sub-task");
+    assertCanEditFields(from, ["subtasks"]);
+    oldParent = from.task;
+  }
+  if (patch.parentTaskId === null) return { parent: null, oldParent };
+
+  if (patch.parentTaskId === task._id) throw new ConvexError("A task cannot be its own sub-task");
+  const to = await loadTaskForWrite(ctx, patch.parentTaskId, auth);
+  assertCanEditFields(to, ["subtasks"]);
+  assertCanTakeSubtasks(to.task);
+  // Archived sub-tasks count too: a restore would make a second level.
+  const children = await childrenOf(ctx, task);
+  if (children.length > 0) {
+    throw new ConvexError(
+      children.every((c) => c.archivedAt)
+        ? "A task with archived sub-tasks cannot become a sub-task (max 1 level)"
+        : "A task with sub-tasks cannot become a sub-task (max 1 level)",
+    );
+  }
+  return { parent: to.task, oldParent };
+}
+
+/** Whether the task or any of its sub-tasks has logged time: such a tree keeps its project and is archived, not deleted. */
+export async function treeHasTimeEntries(ctx: MutationCtx, task: Doc<"tasks">): Promise<boolean> {
+  for (const t of [task, ...(await childrenOf(ctx, task))]) {
+    if (await taskHasTimeEntries(ctx, t._id)) return true;
+  }
+  return false;
+}
+
+/** A timer's unsaved time (running or paused) could be lost under a parent without a project, and would change projects silently elsewhere. */
+async function assertNoTimer(ctx: MutationCtx, task: Doc<"tasks">): Promise<void> {
+  const runner = await ctx.db
+    .query("users")
+    .withIndex("by_timerTaskId", (q) => q.eq("timerTaskId", task._id))
+    .first();
+  if (runner) throw new ConvexError("Someone has a timer on this task. Stop it before moving the task to another project.");
+}
+
+/** A sub-task that followed its parent out of Backlog, with the status an undo puts back. */
+export type ActivatedSubtask = { taskId: Id<"tasks">; previousStatusId: Id<"statuses"> };
+
+/**
+ * A parent went from Backlog to open work: its Backlog sub-tasks become
+ * planned with it, or they would stay hidden from Active. `except` =
+ * sub-tasks the same call gives a status of their own.
+ */
+async function activateBacklogSubtasks(
+  ctx: MutationCtx,
+  auth: AuthContext,
+  parent: Doc<"tasks">,
+  now: number,
+  except: ReadonlySet<Id<"tasks">> | undefined,
+): Promise<ActivatedSubtask[]> {
+  const waiting: Doc<"tasks">[] = [];
+  for (const child of await childrenOf(ctx, parent)) {
+    if (child.archivedAt || except?.has(child._id)) continue;
+    if ((await currentCategory(ctx, child)) === "backlog") waiting.push(child);
+  }
+  if (waiting.length === 0) return [];
+  const next = await defaultStatusFor(ctx, parent.orgId, ["unstarted", "backlog"]);
+  if (next.category === "backlog") return [];
+  for (const child of waiting) {
+    const event = await statusChangedEvent(ctx, child, next);
+    await ctx.db.patch(child._id, { ...statusFields(next, child, now), updatedAt: now });
+    await logActivity(ctx, { taskId: child._id, orgId: parent.orgId, userId: auth.userId, via: auth.via, ...event });
+  }
+  return waiting.map((child) => ({ taskId: child._id, previousStatusId: child.statusId }));
+}
+
+export type UpdateTaskResult = {
+  changed: TaskField[];
+  assigneesChanged: boolean;
+  /** Open sub-tasks left behind; 0 unless this call closed the task. */
+  openSubtasks: number;
+  /** Sub-tasks this call moved out of Backlog with their parent. */
+  activatedSubtasks: ActivatedSubtask[];
+  /** The coworker agents a new assignment woke, or could not. */
+  wakes: WakeResult;
+};
+
 /**
  * The update path behind `tasks.update`, `updateDescription`, `bulkUpdate`
  * and the property mutations. Only fields whose value actually changes are
  * written, policy-checked (§5.3) and logged. Validation and policy run
- * before any write.
+ * before any write. A parent change applies first: status and completion
+ * count for the final parent. Nothing closes by itself: closing a parent
+ * only reports its open sub-tasks.
  */
 export async function updateTask(
   ctx: MutationCtx,
   access: TaskAccess,
   patch: TaskPatch,
-  options: { now?: number } = {},
-): Promise<{ changed: TaskField[]; assigneesChanged: boolean }> {
+  options: { now?: number; /** Tasks the same call updates itself (bulk). */ alsoUpdating?: ReadonlySet<Id<"tasks">> } = {},
+): Promise<UpdateTaskResult> {
   const { task, auth } = access;
   const { orgId, userId } = auth;
   const now = options.now ?? Date.now();
@@ -816,8 +1069,23 @@ export async function updateTask(
   const events: ActivityEvent[] = [];
   const changed = new Set<TaskField>();
 
+  const parentChange = await planParentChange(ctx, access, patch);
+  /** The parent after this update. */
+  const parentTaskId = parentChange ? parentChange.parent?._id : task.parentTaskId;
+  if (parentChange) {
+    const { parent, oldParent } = parentChange;
+    changed.add("parent");
+    set.parentTaskId = parentTaskId;
+    // Last in the new checklist; its own task lands right after the old parent.
+    set.sortKey = parent || !oldParent ? await sortKeyAtEnd(ctx, orgId) : await sortKeyAfter(ctx, oldParent);
+    events.push({
+      type: "parent_changed",
+      metadata: { from: oldParent?.identifier ?? null, to: parent?.identifier ?? null },
+    });
+  }
+
   if (patch.title !== undefined) {
-    const title = normalizeTitle(patch.title, task.parentTaskId ? "Subtask title" : "Task title");
+    const title = normalizeTitle(patch.title, parentTaskId ? "Sub-task title" : "Task title");
     if (title !== task.title) {
       changed.add("title");
       set.title = title;
@@ -837,24 +1105,14 @@ export async function updateTask(
     set.searchText = taskSearchText(set.title ?? task.title, "description" in set ? set.description : task.description);
   }
 
-  let statusChange: { from: TaskCategory | undefined; to: TaskCategory } | undefined;
+  let statusChange: { from: TaskCategory | undefined; to: TaskCategory; name: string } | undefined;
   if (patch.statusId !== undefined && patch.statusId !== task.statusId) {
     const next = await loadStatus(ctx, orgId, patch.statusId);
-    const prevStatus = await ctx.db.get(task.statusId);
     const prevCategory = await currentCategory(ctx, task);
     changed.add("status");
     Object.assign(set, statusFields(next, { statusCategory: prevCategory, completedAt: task.completedAt }, now));
-    statusChange = { from: prevCategory, to: next.category };
-    events.push({
-      type: "status_changed",
-      metadata: {
-        from: prevStatus?.name ?? "None",
-        to: next.status.name,
-        fromId: task.statusId,
-        toId: next.status._id,
-        toCategory: next.category,
-      },
-    });
+    statusChange = { from: prevCategory, to: next.category, name: next.status.name };
+    events.push(await statusChangedEvent(ctx, task, next));
   }
 
   if (patch.priority !== undefined && patch.priority !== (task.priority ?? PRIORITY.none)) {
@@ -908,23 +1166,27 @@ export async function updateTask(
     events.push({ type: "category_changed", metadata: { from: from?.name ?? "None", to: to?.name ?? "None" } });
   }
 
-  let projectMove: { project: Doc<"projects"> | null } | undefined;
-  if (patch.projectId !== undefined && (patch.projectId ?? undefined) !== task.projectId) {
-    if (task.parentTaskId) throw new ConvexError("A sub-task always belongs to its parent's project");
-    const project = patch.projectId ? await loadProject(ctx, orgId, patch.projectId) : null;
-    // An entry's `projectId` is stamped from its task, so a task tree with
-    // logged time keeps its project forever (clearing included).
-    for (const t of [task, ...(await childrenOf(ctx, task))]) {
-      const entry = await ctx.db
-        .query("timeEntries")
-        .withIndex("by_taskId", (q) => q.eq("taskId", t._id))
-        .first();
-      if (entry) {
-        throw new ConvexError(
-          "Cannot change the project of a task with time entries — existing entries keep their original rate snapshots",
-        );
-      }
+  let nextProjectId = patch.projectId;
+  if (parentTaskId) {
+    // A new parent brings its project along; an explicit project may only agree with it.
+    const parentProjectId = parentChange?.parent
+      ? (await projectOfParent(ctx, parentChange.parent))?._id
+      : task.projectId;
+    if (patch.projectId !== undefined && (patch.projectId ?? undefined) !== parentProjectId) {
+      throw new ConvexError("A sub-task always belongs to its parent's project");
     }
+    nextProjectId = parentProjectId ?? null;
+  }
+  let projectMove: { project: Doc<"projects"> | null } | undefined;
+  if (nextProjectId !== undefined && (nextProjectId ?? undefined) !== task.projectId) {
+    const project = nextProjectId ? await loadProject(ctx, orgId, nextProjectId) : null;
+    // An entry's `projectId` is stamped from its task.
+    if (await treeHasTimeEntries(ctx, task)) {
+      throw new ConvexError(
+        "Cannot change the project of a task with time entries — existing entries keep their original rate snapshots",
+      );
+    }
+    if (parentChange) await assertNoTimer(ctx, task);
     changed.add("project");
     projectMove = { project };
     const from = task.projectId ? await ctx.db.get(task.projectId) : null;
@@ -944,25 +1206,43 @@ export async function updateTask(
 
   let nextAssignees: Id<"users">[] | undefined;
   let autoAssigned: Id<"users"> | undefined;
+  /** On the task, but no longer in the organization. */
+  let left: Id<"users">[] = [];
   if (patch.assigneeIds !== undefined) {
-    const next = unique(patch.assigneeIds);
-    if (!sameSet(next, task.assigneeIds)) {
-      assertCanChangeAssignees(access, task.assigneeIds, next);
+    const asked = unique(patch.assigneeIds);
+    if (!sameSet(asked, task.assigneeIds)) {
+      const current = await membersOn(ctx, task);
+      left = task.assigneeIds.filter((id) => !current.includes(id));
+      const next = asked.filter((id) => !left.includes(id));
+      assertCanChangeAssignees(access, current, next, await agentsAmong(ctx, current));
       await validateAssignees(ctx, orgId, next);
-      nextAssignees = next;
+      const settled = await withPerson(ctx, auth, current, next);
+      if (!sameSet(settled, task.assigneeIds)) nextAssignees = settled;
     }
-  } else if ((changed.has("workCategory") || changed.has("project")) && task.assigneeIds.length === 0) {
-    // A task without assignees picks up the project's default for its category.
+  } else if (
+    (changed.has("workCategory") || changed.has("project")) &&
+    task.assigneeIds.length === 0 &&
+    !parentTaskId
+  ) {
+    // A task without assignees picks up the project's default for its
+    // category. A sub-task stays as unassigned as it was made.
     const projectId = projectMove ? projectMove.project?._id : task.projectId;
     const fallback = await resolveDefaultAssignee(ctx, orgId, projectId, nextWorkCategoryId);
     if (fallback) {
       autoAssigned = fallback;
-      nextAssignees = [fallback];
+      nextAssignees = await withPerson(ctx, auth, task.assigneeIds, [fallback]);
     }
   }
 
   assertCanEditFields(access, [...changed]);
-  if (changed.size === 0 && nextAssignees === undefined) return { changed: [], assigneesChanged: false };
+  // A member who reached the task only through its parent would lock themselves out.
+  const isAssigneeAfter = nextAssignees ? nextAssignees.includes(userId) : access.isAssignee;
+  if (parentChange && !parentTaskId && !auth.isAdmin && !isAssigneeAfter) {
+    throw new ConvexError("Assign yourself first: without its parent you would lose access to this task");
+  }
+  if (changed.size === 0 && nextAssignees === undefined) {
+    return { changed: [], assigneesChanged: false, openSubtasks: 0, activatedSubtasks: [], wakes: { woken: [], skipped: [] } };
+  }
 
   // ── Writes ──
   await ctx.db.patch(task._id, { ...set, updatedAt: now });
@@ -1003,25 +1283,43 @@ export async function updateTask(
         await log({ type: "assignee_added", metadata: { userId: id, userName: await userName(ctx, id) } });
       }
     }
-    for (const id of task.assigneeIds.filter((x) => !nextAssignees!.includes(x))) {
+    for (const id of task.assigneeIds.filter((x) => !nextAssignees!.includes(x) && !left.includes(x))) {
       await log({ type: "assignee_removed", metadata: { userId: id, userName: await userName(ctx, id) } });
     }
   }
 
-  // ── Parent counters (sub-task category change) ──
-  if (statusChange && task.parentTaskId) {
-    if (statusChange.to === "completed" && statusChange.from !== "completed") {
-      await log(
-        { type: "subtask_completed", metadata: { title: set.title ?? task.title, subtaskId: task._id } },
-        task.parentTaskId,
-      );
+  // ── Parents (move, sub-task category change) ──
+  const title = set.title ?? task.title;
+  if (parentChange) {
+    const { parent, oldParent } = parentChange;
+    if (oldParent) {
+      await log({ type: "subtask_moved", metadata: { subtaskId: task._id, title, direction: "out" } }, oldParent._id);
+      await onSubtaskChange(ctx, oldParent._id);
     }
-    await onSubtaskChange(ctx, task.parentTaskId);
+    if (parent) {
+      await log({ type: "subtask_moved", metadata: { subtaskId: task._id, title, direction: "in" } }, parent._id);
+    }
   }
+  if (parentTaskId && statusChange?.to === "completed" && statusChange.from !== "completed") {
+    await log({ type: "subtask_completed", metadata: { subtaskId: task._id, title } }, parentTaskId);
+  }
+  if (parentTaskId && (parentChange || statusChange)) await onSubtaskChange(ctx, parentTaskId);
+
+  // ── Sub-tasks ──
+  // Closing is not planning: the steps of a dropped idea stay in Backlog, only reported as open.
+  const activated =
+    statusChange?.from === "backlog" && (statusChange.to === "unstarted" || statusChange.to === "started");
+  const activatedSubtasks = activated
+    ? await activateBacklogSubtasks(ctx, auth, task, now, options.alsoUpdating)
+    : [];
+  const closedNow =
+    statusChange !== undefined &&
+    isClosedCategory(statusChange.to) &&
+    !(statusChange.from && isClosedCategory(statusChange.from));
+  const openSubtasks = closedNow ? await countOpenSubtasks(ctx, task) : 0;
 
   // ── Notifications: new assignees + newly added description mentions ──
   const notifications: Parameters<typeof createNotifications>[1]["events"] = [];
-  const title = set.title ?? task.title;
   for (const recipientId of addedAssignees) {
     notifications.push({ recipientId, type: "assigned", previewText: title });
   }
@@ -1040,8 +1338,15 @@ export async function updateTask(
     const updated = (await ctx.db.get(task._id))!;
     await createNotifications(ctx, { orgId, actorId: userId, task: updated, events: notifications });
   }
+  // First: an agent that finishes and hands the task over in one save has done its work, not lost it.
+  if (statusChange) await statusMoved(ctx, auth, task, statusChange.name, closedNow);
+  if (nextAssignees) await stopAssignments(ctx, auth, task._id, task.assigneeIds.filter((id) => !nextAssignees!.includes(id)));
+  const wakes = await wakeForAssignment(ctx, auth, (await ctx.db.get(task._id))!, addedAssignees);
+  if (changed.has("description")) {
+    await trackMentions(ctx, auth, { taskId: task._id }, task.description, set.description, { typed: true, except: addedAssignees });
+  }
 
-  return { changed: [...changed], assigneesChanged: nextAssignees !== undefined };
+  return { changed: [...changed], assigneesChanged: nextAssignees !== undefined, openSubtasks, activatedSubtasks, wakes };
 }
 
 // ─── Archive / restore (T8) ──────────────────────────────────────────────────
@@ -1079,7 +1384,9 @@ export async function archiveTask(ctx: MutationCtx, access: TaskAccess): Promise
       type: "task_archived",
       metadata: { viaParent: task._id },
     });
+    await taskArchived(ctx, child._id);
   }
+  await taskArchived(ctx, task._id);
   if (children.length > 0) await onSubtaskChange(ctx, task._id);
   if (task.parentTaskId) await onSubtaskChange(ctx, task.parentTaskId);
 
@@ -1092,11 +1399,19 @@ export async function archiveTask(ctx: MutationCtx, access: TaskAccess): Promise
   });
 }
 
+/** Why an archived task cannot be restored on its own, or null when it can (T8: no live sub-task under an archived parent). */
+export async function restoreBlocked(ctx: MutationCtx, task: Doc<"tasks">): Promise<string | null> {
+  const parent = task.parentTaskId ? await ctx.db.get(task.parentTaskId) : null;
+  return parent?.archivedAt ? `Its parent ${parent.identifier} is archived. Restore the parent first.` : null;
+}
+
 /** Restores the task and the sub-tasks its archive cascaded to (same `archivedAt`). */
 export async function restoreTask(ctx: MutationCtx, access: TaskAccess): Promise<void> {
   assertCanArchive(access);
   const { task, auth } = access;
   if (!task.archivedAt) throw new ConvexError("Task is not archived");
+  const blocked = await restoreBlocked(ctx, task);
+  if (blocked) throw new ConvexError(blocked);
   const now = Date.now();
   await ctx.db.patch(task._id, { archivedAt: undefined, updatedAt: now });
   await logActivity(ctx, {
@@ -1156,6 +1471,7 @@ export async function deleteTaskRecord(ctx: MutationCtx, task: Doc<"tasks">): Pr
     .withIndex("by_taskId", (q) => q.eq("taskId", task._id))
     .take(EXTERNAL_REFS_PER_TASK_MAX * 10);
   for (const ref of externalRefs) await ctx.db.delete(ref._id);
+  await endTaskRuns(ctx, task._id);
   await ctx.db.delete(task._id);
 }
 
@@ -1164,15 +1480,50 @@ export async function deleteTaskRecord(ctx: MutationCtx, task: Doc<"tasks">): Pr
  * always block; unlocked entries need explicit consent. Timers on the tree
  * are cleared (an entry cannot outlive its task).
  */
+/** How long the person who made tasks from a page can take them back. */
+const UNDO_CREATION_MS = 60 * 60_000;
+/** A task with this much history is in use. */
+const UNDO_LOG_MAX = 50;
+
+/**
+ * Undo of making tasks (docs/prd-docs.md §4), also for a member, who may not
+ * delete tasks otherwise: only their own, only fresh, and only while nobody has
+ * worked on them. All of them or none.
+ */
+export async function undoTaskCreation(ctx: MutationCtx, auth: AuthContext, taskIds: readonly Id<"tasks">[]): Promise<void> {
+  const accesses: TaskAccess[] = [];
+  for (const taskId of new Set(taskIds)) {
+    const access = await loadTaskForWrite(ctx, taskId, auth);
+    const { task } = access;
+    const entry = await ctx.db.query("timeEntries").withIndex("by_taskId", (q) => q.eq("taskId", taskId)).first();
+    const runner = await ctx.db.query("users").withIndex("by_timerTaskId", (q) => q.eq("timerTaskId", taskId)).first();
+    const comment = await ctx.db.query("comments").withIndex("by_task", (q) => q.eq("taskId", taskId)).first();
+    const added = (await childrenOf(ctx, task)).some((child) => !taskIds.includes(child._id));
+    const file = await ctx.db.query("attachments").withIndex("by_task", (q) => q.eq("taskId", taskId)).first();
+    const planned = await ctx.db.query("planSegments").withIndex("by_orgId_taskId", (q) => q.eq("orgId", auth.orgId).eq("taskId", taskId)).first();
+    // The maker may have set a date or a person already; anybody else's change, or written text, is work.
+    const log = await ctx.db.query("activityLog").withIndex("by_task", (q) => q.eq("taskId", taskId)).take(UNDO_LOG_MAX + taskIds.length);
+    // Each sub-task made with it wrote a row here.
+    const touched = task.hasDescription || log.filter((row) => row.type !== "subtask_created").length >= UNDO_LOG_MAX || log.some((row) => row.userId !== auth.userId || row.via !== undefined);
+    if (task.createdBy !== auth.userId || Date.now() - task.createdAt > UNDO_CREATION_MS || entry || runner || comment || file || planned || added || touched) {
+      throw new ConvexError(`${task.identifier} is already in use. Archive it instead.`);
+    }
+    accesses.push(access);
+  }
+  // Sub-tasks first, so a parent goes without them.
+  accesses.sort((a, b) => Number(!a.task.parentTaskId) - Number(!b.task.parentTaskId));
+  for (const access of accesses) await removeTask(ctx, access, { undoingCreation: true });
+}
+
 /** Longest task title kept in a `task_deleted` row (§7). */
 export const TASK_DELETED_TITLE_MAX = 200;
 
 export async function removeTask(
   ctx: MutationCtx,
   access: TaskAccess,
-  options: { deleteEntries?: boolean } = {},
+  options: { deleteEntries?: boolean; undoingCreation?: boolean } = {},
 ): Promise<void> {
-  assertCanDelete(access);
+  if (!options.undoingCreation) assertCanDelete(access);
   const { task, auth } = access;
   const children = await childrenOf(ctx, task);
 
@@ -1228,7 +1579,7 @@ export async function removeTask(
     type: "task_deleted",
     metadata: {
       identifier: task.identifier,
-      title: task.title.slice(0, TASK_DELETED_TITLE_MAX),
+      title: cutText(task.title, TASK_DELETED_TITLE_MAX),
       projectCode: project && project.orgId === task.orgId ? project.code : undefined,
       subtaskCount: children.length,
       deletedTimeEntries: entryCount,
@@ -1266,7 +1617,7 @@ export async function reorderTask(
 /**
  * Reorders a parent's sub-tasks: the siblings' existing sort keys are
  * permuted into the new order (they stay where they were in the global
- * space).
+ * space). Only sub-tasks whose key changes are written.
  */
 export async function reorderSubtasks(
   ctx: MutationCtx,
@@ -1279,7 +1630,7 @@ export async function reorderSubtasks(
   for (const id of orderedIds) {
     const sub = await ctx.db.get(id);
     if (!sub || sub.orgId !== parent.orgId || sub.parentTaskId !== parent._id) {
-      throw new ConvexError("Subtask does not belong to this parent");
+      throw new ConvexError("Sub-task does not belong to this parent");
     }
     subs.push(sub);
   }
@@ -1294,6 +1645,7 @@ export async function reorderSubtasks(
   }
   const now = Date.now();
   for (const [i, sub] of subs.entries()) {
+    if (sub.sortKey === keys[i]) continue;
     await ctx.db.patch(sub._id, { sortKey: keys[i], updatedAt: now });
   }
 }
@@ -1314,7 +1666,7 @@ export async function placeSubtask(
   if (anchorId === subtaskId) throw new ConvexError("A sub-task cannot be placed relative to itself");
   const siblings = (await childrenOf(ctx, parentAccess.task)).filter((t) => !t.archivedAt).sort(compareBySortKey);
   const current = siblings.map((t) => t._id);
-  if (!current.includes(subtaskId)) throw new ConvexError("Subtask does not belong to this parent");
+  if (!current.includes(subtaskId)) throw new ConvexError("Sub-task does not belong to this parent");
   if (!current.includes(anchorId)) {
     throw new ConvexError("after / before must name another active sub-task of the same parent");
   }

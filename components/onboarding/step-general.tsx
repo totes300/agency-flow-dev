@@ -35,8 +35,8 @@ export function StepGeneral({
   onRoundingChange: (v: RoundingMinutes) => void
 }) {
   return (
-    <div className="space-y-6">
-      <div className="space-y-2">
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-2">
         <Label htmlFor="timezone">Timezone</Label>
         <Select value={timezone} onValueChange={onTimezoneChange}>
           <SelectTrigger id="timezone">
@@ -52,7 +52,7 @@ export function StepGeneral({
         </Select>
       </div>
 
-      <div className="space-y-2">
+      <div className="flex flex-col gap-2">
         <Label htmlFor="currency">Default currency</Label>
         <Select value={currency} onValueChange={(v) => onCurrencyChange(v as Currency)}>
           <SelectTrigger id="currency">
@@ -68,7 +68,7 @@ export function StepGeneral({
         </Select>
       </div>
 
-      <div className="space-y-2">
+      <div className="flex flex-col gap-2">
         <Label>Invoice rounding</Label>
         <p className="text-xs text-muted-foreground">
           New invoices round each line&apos;s time up to this increment.
@@ -77,7 +77,7 @@ export function StepGeneral({
         <RadioGroup
           value={String(rounding)}
           onValueChange={(v) => onRoundingChange(Number(v) as RoundingMinutes)}
-          className="space-y-1"
+          className="flex flex-col gap-1"
         >
           {ROUNDING_OPTIONS.map((opt) => (
             <div key={opt} className="flex items-center gap-2">

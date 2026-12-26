@@ -93,9 +93,9 @@ export function ViewTabs({
         )}
       </DragDropProvider>
       <Button
-        variant="ghost"
+        variant="quiet"
         size="icon-sm"
-        className="shrink-0 text-muted-foreground"
+        className="shrink-0"
         aria-label="New view"
         title="New view"
         onClick={actions.onNew}
@@ -144,10 +144,10 @@ function ViewTab({
           role="tab"
           aria-selected={active}
           className={cn(
-            "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
+            "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-3 text-ui whitespace-nowrap transition-colors focus-ring",
             active
-              ? "bg-foreground/[0.07] font-medium text-foreground"
-              : "bg-background text-muted-foreground ring-1 ring-border ring-inset hover:bg-muted/60 hover:text-foreground",
+              ? "bg-accent font-medium text-foreground"
+              : "bg-card text-muted-foreground ring-1 ring-border ring-inset hover:bg-muted hover:text-foreground",
             isDragging && "opacity-60",
           )}
           onPointerDown={(e) => {

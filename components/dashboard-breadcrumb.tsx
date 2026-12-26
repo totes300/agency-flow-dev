@@ -1,6 +1,7 @@
 "use client"
 
-import { useContext } from "react"
+import { Fragment, useContext } from "react"
+import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
   Breadcrumb,
@@ -16,7 +17,7 @@ import { BreadcrumbTitleContext } from "@/lib/hooks/use-breadcrumb-title"
 
 export function DashboardBreadcrumb() {
   const pathname = usePathname()
-  const { title: dynamicTitle } = useContext(BreadcrumbTitleContext)
+  const { title: dynamicTitle, parents } = useContext(BreadcrumbTitleContext)
 
   const segments = pathname.split("/").filter(Boolean)
 
@@ -35,8 +36,12 @@ export function DashboardBreadcrumb() {
   }
 
   // For nested routes like /clients/[id]
-  const parentPath = `/${segments[0]}`
-  const parentLabel = routeLabels[parentPath] ?? segments[0]
+  // Invoices have no list page of their own: they live in Billing.
+  const inInvoices = segments[0] === "invoices"
+  const parentPath = inInvoices ? "/billing?view=invoices" : `/${segments[0]}`
+  const parentLabel = routeLabels[inInvoices ? "/billing" : parentPath] ?? segments[0]
+
+  const steps = parents ?? [{ label: parentLabel, href: parentPath }]
 
   // Title resolution priority:
   //   1. Dynamic title set by the detail page via useBreadcrumbTitle()
@@ -48,19 +53,26 @@ export function DashboardBreadcrumb() {
   const currentLabel = dynamicTitle ?? routeLabels[pathname] ?? null
 
   return (
-    <Breadcrumb>
-      <BreadcrumbList>
-        <BreadcrumbItem>
-          <BreadcrumbLink href={parentPath}>
-            {parentLabel}
-          </BreadcrumbLink>
-        </BreadcrumbItem>
-        <BreadcrumbSeparator />
-        <BreadcrumbItem>
+    <Breadcrumb className="min-w-0">
+      <BreadcrumbList className="flex-nowrap">
+        {steps.map((step, i) => (
+          // On a phone only the last step fits beside the title.
+          <Fragment key={step.href}>
+            <BreadcrumbItem className={i < steps.length - 1 ? "hidden min-w-0 md:inline-flex" : "min-w-0"}>
+              <BreadcrumbLink asChild>
+                <Link href={step.href} className="truncate">
+                  {step.label}
+                </Link>
+              </BreadcrumbLink>
+            </BreadcrumbItem>
+            <BreadcrumbSeparator className={i < steps.length - 1 ? "hidden md:block" : undefined} />
+          </Fragment>
+        ))}
+        <BreadcrumbItem className="min-w-0">
           {currentLabel === null ? (
             <Skeleton className="h-4 w-24" />
           ) : (
-            <BreadcrumbPage>{currentLabel}</BreadcrumbPage>
+            <BreadcrumbPage className="truncate">{currentLabel}</BreadcrumbPage>
           )}
         </BreadcrumbItem>
       </BreadcrumbList>

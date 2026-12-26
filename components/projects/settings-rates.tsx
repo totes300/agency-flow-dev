@@ -4,8 +4,10 @@ import { useState } from "react"
 import { useQuery, useMutation } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card"
+import { Card, CardDescription, CardHeader, CardTitle, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import {
   Select,
   SelectContent,
@@ -21,7 +23,7 @@ import {
 } from "@/components/ui/tooltip"
 import { toast } from "sonner"
 import { toastError } from "@/lib/toast-helpers"
-import { Loader2Icon, RotateCcwIcon } from "lucide-react"
+import { RotateCcwIcon } from "lucide-react"
 import { useDefaultAssignees, type DefaultAssignee } from "@/lib/hooks/use-default-assignees"
 import { cn } from "@/lib/utils"
 
@@ -30,8 +32,6 @@ type ProjectData = {
   currency: string
 }
 
-const INLINE_INPUT = "h-8 w-24 border-0 bg-transparent px-0 text-sm shadow-none outline-none ring-0 focus-visible:ring-0 tabular-nums"
-const INLINE_TRIGGER = "h-8 border-0 bg-transparent px-0 shadow-none ring-0 text-sm focus:ring-0 [&_svg:last-child]:hidden"
 
 export function SettingsRates({
   projectId,
@@ -101,18 +101,18 @@ export function SettingsRates({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Billable Rates</CardTitle>
+        <CardTitle>Billable rates</CardTitle>
+        <CardDescription>
+          Rates default to workspace category rates. Override per category for this project only.
+        </CardDescription>
       </CardHeader>
       <CardContent>
-        <p className="mb-4 text-sm text-muted-foreground">
-          Rates default to workspace category rates. Override per category for this project only.
-        </p>
 
         {/* Header */}
-        <div className={`grid ${hasTeam ? "grid-cols-[minmax(120px,2fr)_120px_minmax(110px,1.5fr)]" : "grid-cols-[minmax(140px,2fr)_120px]"} items-center gap-3 border-b px-1 pb-2 text-xs font-medium text-muted-foreground`}>
+        <div className={`grid ${hasTeam ? "grid-cols-[minmax(120px,2fr)_120px_minmax(110px,1.5fr)]" : "grid-cols-[minmax(140px,2fr)_120px]"} items-center gap-3 px-1 pb-1 text-xs font-medium text-muted-foreground`}>
           <span>Category</span>
           <span>Rate ({project.currency}/h)</span>
-          {hasTeam && <span>Default Assignee</span>}
+          {hasTeam && <span>Default assignee</span>}
         </div>
 
         {/* Rows */}
@@ -184,14 +184,14 @@ function CategoryRateRow({
 
   return (
     <div className={cn(
-      "grid items-center gap-3 border-b px-1 py-1.5 last:border-0",
+      "grid items-center gap-3 px-1 py-1",
       hasTeam ? "grid-cols-[minmax(120px,2fr)_120px_minmax(110px,1.5fr)]" : "grid-cols-[minmax(140px,2fr)_120px]",
     )}>
       <span className="text-sm">{categoryName}</span>
 
       <div className="flex items-center gap-1">
         {saving ? (
-          <Loader2Icon className="size-3.5 animate-spin text-muted-foreground" />
+          <Spinner className="size-3.5 text-muted-foreground" />
         ) : (
           <>
             <Input
@@ -203,24 +203,25 @@ function CategoryRateRow({
               onFocus={() => setDraft(displayValue)}
               onBlur={handleBlur}
               placeholder={placeholderText}
-              className={cn(
-                INLINE_INPUT,
-                !isOverride && draft === null && "text-muted-foreground",
-              )}
+              aria-label={`Rate for ${categoryName}`}
+              variant="cell"
+              inputSize="sm"
+              className={cn("tabular-nums", !isOverride && draft === null && "text-muted-foreground")}
             />
             {isOverride && onReset && (
               <TooltipProvider delayDuration={300}>
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <button
+                    <Button
                       onClick={onReset}
-                      className="flex size-5 items-center justify-center rounded text-muted-foreground/50 hover:text-foreground transition-colors"
+                      variant="quiet"
+                      size="icon-xs"
                       aria-label={`Reset ${categoryName} to workspace default`}
                     >
-                      <RotateCcwIcon className="size-3" />
-                    </button>
+                      <RotateCcwIcon />
+                    </Button>
                   </TooltipTrigger>
-                  <TooltipContent side="top" className="text-xs">
+                  <TooltipContent side="top">
                     Reset to default{defaultRate != null ? ` (${defaultRate})` : ""}
                   </TooltipContent>
                 </Tooltip>
@@ -236,7 +237,7 @@ function CategoryRateRow({
           value={assignee}
           onValueChange={(v) => onAssigneeChange(v === "__none__" ? "" : v)}
         >
-          <SelectTrigger className={INLINE_TRIGGER}>
+          <SelectTrigger variant="ghost" aria-label={`Person for ${categoryName}`}>
             <SelectValue placeholder="None" />
           </SelectTrigger>
           <SelectContent>

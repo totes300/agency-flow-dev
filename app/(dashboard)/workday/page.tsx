@@ -81,7 +81,7 @@ export default function WorkdayPage() {
 
   return (
     <>
-      <div className="mx-auto w-full max-w-screen-2xl">
+      <div className="mx-auto flex w-full max-w-screen-2xl flex-col gap-6">
         <WorkdayHeader
           selectedWeek={selectedWeek}
           onSelectWeek={setWeek}

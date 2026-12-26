@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Billing hub — mockup v1</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    /* app/globals.css tokens (light only) */
+    --background: oklch(1 0 0);
+    --foreground: oklch(0.248 0.002 90);
+    --muted: oklch(0.98 0.002 247.84);
+    --muted-foreground: oklch(0.5806 0.0084 80.71);
+    --border: oklch(0.922 0 0);
+    --border-soft: oklch(0.955 0 0);
+    --primary: oklch(0.604 0.161 252.33);
+    --destructive: oklch(0.577 0.245 27.325);
+    --sidebar: oklch(0.967 0.001 286.375);
+    --sidebar-accent: oklch(0.928 0.003 286.3);
+    --sidebar-border: oklch(0.9 0.004 286.3);
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    font-family: Inter, system-ui, sans-serif;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--foreground);
+    background: var(--sidebar);
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* ── Shell ─────────────────────────────────────────────── */
+  .shell { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; min-width: 1240px; }
+  .side { padding: 14px 10px; display: flex; flex-direction: column; gap: 2px; }
+  .org { display: flex; align-items: center; gap: 10px; padding: 6px 8px 14px; }
+  .org-logo { width: 28px; height: 28px; border-radius: 7px; background: var(--foreground); }
+  .org b { display: block; font-weight: 500; font-size: 13px; line-height: 16px; }
+  .org span { font-size: 12px; color: var(--muted-foreground); }
+  .side h6 { margin: 14px 8px 4px; font-size: 12px; font-weight: 400; color: var(--muted-foreground); }
+  .nav { display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 8px; border-radius: 6px; font-size: 13.5px; }
+  .nav svg { width: 15px; height: 15px; flex: none; opacity: .8; }
+  .nav.on { background: var(--sidebar-accent); font-weight: 500; }
+  .nav .count { margin-left: auto; min-width: 18px; padding: 0 5px; height: 18px; border-radius: 9px; background: oklch(0.63 0.22 27); color: #fff; font-size: 11px; font-weight: 500; line-height: 18px; text-align: center; }
+
+  .panel { margin: 8px 8px 8px 0; background: var(--background); border: 1px solid var(--sidebar-border); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+  .crumb { height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 18px; border-bottom: 1px solid var(--border-soft); font-size: 13.5px; color: var(--muted-foreground); }
+  .crumb svg { width: 15px; height: 15px; }
+  .crumb b { font-weight: 500; color: var(--foreground); }
+
+  .page { width: 100%; max-width: 1120px; margin: 0 auto; padding: 36px 32px 64px; }
+
+  /* ── Header ────────────────────────────────────────────── */
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
+  h1 { margin: 0; font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -0.015em; }
+  .sub { margin-top: 2px; color: var(--muted-foreground); font-size: 13.5px; }
+
+  /* ── Metrics ───────────────────────────────────────────── */
+  .metrics { margin-top: 24px; display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--border); border-radius: var(--radius); }
+  .metric { padding: 16px 20px 15px; }
+  .metric + .metric { border-left: 1px solid var(--border); }
+  .metric .k { font-size: 12.5px; color: var(--muted-foreground); }
+  .metric .v { margin-top: 6px; font-size: 24px; line-height: 30px; font-weight: 600; letter-spacing: -0.02em; }
+  .metric .d { margin-top: 2px; font-size: 12.5px; color: var(--muted-foreground); }
+  .metric .d .bad { color: var(--destructive); }
+
+  /* ── Tabs + toolbar ────────────────────────────────────── */
+  .bar { margin-top: 28px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); }
+  .tabs { display: flex; gap: 22px; }
+  .tab { position: relative; padding: 0 0 11px; background: none; border: 0; font-size: 14px; color: var(--muted-foreground); }
+  .tab .n { margin-left: 6px; font-size: 12.5px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+  .tab.on { color: var(--foreground); font-weight: 500; }
+  .tab.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--foreground); border-radius: 2px; }
+  .tools { display: flex; gap: 2px; padding-bottom: 7px; }
+  .ghost { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border: 0; background: none; border-radius: 6px; font-size: 13px; color: var(--muted-foreground); }
+  .ghost:hover { background: var(--muted); color: var(--foreground); }
+  .ghost svg { width: 14px; height: 14px; }
+
+  .seg { display: flex; gap: 2px; padding: 10px 0 2px; }
+  .seg button { height: 26px; padding: 0 9px; border: 0; background: none; border-radius: 6px; font-size: 13px; color: var(--muted-foreground); }
+  .seg button i { font-style: normal; margin-left: 5px; opacity: .75; font-variant-numeric: tabular-nums; }
+  .seg button.on { background: var(--sidebar-accent); color: var(--foreground); font-weight: 500; }
+
+  /* ── Table ─────────────────────────────────────────────── */
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  th { height: 36px; padding: 0 12px; text-align: left; font-size: 12px; font-weight: 400; color: var(--muted-foreground); border-bottom: 1px solid var(--border); white-space: nowrap; }
+  td { height: 56px; padding: 0 12px; border-bottom: 1px solid var(--border-soft); vertical-align: middle; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  th:first-child, td:first-child { padding-left: 4px; }
+  th:last-child, td:last-child { padding-right: 0; }
+  tbody tr:hover { background: var(--muted); }
+  .r { text-align: right; }
+  .t1 { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+  .t2 { font-size: 12.5px; line-height: 17px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; }
+  .amt { font-weight: 500; }
+  .mut { color: var(--muted-foreground); }
+  .inv td { height: 44px; }
+  tfoot td { height: 44px; border-bottom: 0; border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: 13px; }
+  tfoot .amt { color: var(--foreground); }
+
+  /* chips — components/ui/colored-pill-badge */
+  .chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px 3px 6px; border-radius: 5px; font-size: 12px; line-height: 18px; }
+  .chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .chip.blue { background: rgb(59 130 246 / .13); color: #1d4ed8; }
+  .chip.blue::before { background: #3b82f6; }
+  .chip.amber { background: rgb(245 158 11 / .15); color: #92400e; }
+  .chip.amber::before { background: #f59e0b; }
+  .chip.red { background: rgb(239 68 68 / .13); color: #b91c1c; }
+  .chip.red::before { background: #ef4444; }
+  .chip.green { background: rgb(34 197 94 / .14); color: #15803d; }
+  .chip.green::before { background: #22c55e; }
+  .chip.grey { background: oklch(0.96 0 0); color: var(--muted-foreground); }
+  .chip.grey::before { background: oklch(0.72 0 0); }
+
+  .act { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+  .btn { height: 28px; padding: 0 11px; border-radius: 6px; border: 1px solid var(--border); background: var(--background); font-size: 13px; font-weight: 500; box-shadow: 0 1px 1px rgb(0 0 0 / .03); }
+  .btn:hover { background: var(--muted); }
+  .btn.dark { background: var(--foreground); border-color: var(--foreground); color: #fff; }
+  .btn.dark:hover { opacity: .88; }
+  .dots { width: 28px; height: 28px; display: grid; place-items: center; border: 0; background: none; border-radius: 6px; color: var(--muted-foreground); }
+  .dots:hover { background: var(--sidebar-accent); color: var(--foreground); }
+  .dots svg { width: 15px; height: 15px; }
+  .cb { width: 15px; height: 15px; border: 1px solid oklch(0.82 0 0); border-radius: 4px; display: block; }
+
+  [hidden] { display: none !important; }
+
+  /* ── Notes (outside the app) ───────────────────────────── */
+  .notes { max-width: 1120px; margin: 0 auto; padding: 8px 32px 56px; color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
+  .notes h2 { font-size: 13px; font-weight: 600; color: var(--foreground); margin: 24px 0 6px; }
+  .notes ul { margin: 0; padding-left: 18px; }
+  .notes b { color: var(--foreground); font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="org"><div class="org-logo"></div><div><b>Konverted Web Agency</b><span>Organization</span></div></div>
+    <a class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/></svg>Inbox</a>
+    <h6>Overview</h6>
+    <a class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Dashboard</a>
+    <h6>Work</h6>
+    <a class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>My Tasks</a>
+    <a class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>Tasks</a>
+    <h6>Manage</h6>
+    <a class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 20a6.5 6.5 0 0 0-2-4.7"/></svg>Clients</a>
+    <a class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg>Projects</a>
+    <h6>Insights</h6>
+    <a class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Workday</a>
+    <a class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Planner</a>
+    <h6>Finance</h6>
+    <a class="nav on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9.5 8h5M9.5 12h5"/></svg>Billing<span class="count">7</span></a>
+    <a class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>My Time</a>
+  </aside>
+
+  <main class="panel">
+    <div class="crumb">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
+      <b>Billing</b>
+    </div>
+
+    <div class="page">
+      <div class="head">
+        <div>
+          <h1>Billing</h1>
+          <div class="sub">December 2026 · month-end in 12 days</div>
+        </div>
+      </div>
+
+      <div class="metrics">
+        <div class="metric">
+          <div class="k">Unbilled</div>
+          <div class="v num">$11,498.33</div>
+          <div class="d">7 periods ready · 3 drafts</div>
+        </div>
+        <div class="metric">
+          <div class="k">Outstanding</div>
+          <div class="v num">$1,550.00</div>
+          <div class="d"><span class="bad">1 past due</span> · 0 invoiced</div>
+        </div>
+        <div class="metric">
+          <div class="k">Paid this month</div>
+          <div class="v num">$0.00</div>
+          <div class="d">0 invoices</div>
+        </div>
+      </div>
+
+      <div class="bar">
+        <div class="tabs">
+          <button class="tab on" data-tab="action">Needs action<span class="n">7</span></button>
+          <button class="tab" data-tab="invoices">Invoices<span class="n">5</span></button>
+        </div>
+        <div class="tools">
+          <button class="ghost"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M7 12h10M10 18h4"/></svg>Filter</button>
+        </div>
+      </div>
+
+      <!-- ── Needs action: one row per project ── -->
+      <section id="action">
+        <table>
+          <colgroup><col><col style="width:150px"><col style="width:190px"><col style="width:130px"><col style="width:190px"></colgroup>
+          <thead>
+            <tr><th>Project</th><th>Status</th><th>Period</th><th class="r">Amount</th><th></th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><div class="t1">Apr: 9h billable + 2h non-billable</div><div class="t2">SEED: T&amp;M (hourly billing) · T&amp;M</div></td>
+              <td><span class="chip red">Past due</span></td>
+              <td><div>Apr 2026</div><div class="t2">INV-002 · due Nov 24</div></td>
+              <td class="r num amt">$1,550.00</td>
+              <td><div class="act"><button class="btn">Mark as paid</button><button class="dots" aria-label="More"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button></div></td>
+            </tr>
+            <tr>
+              <td><div class="t1">Ongoing</div><div class="t2">Pragmatico · T&amp;M</div></td>
+              <td><span class="chip blue">Ready to invoice</span></td>
+              <td><div>Apr 2026</div><div class="t2">+3 more periods</div></td>
+              <td class="r num amt">$2,525.00</td>
+              <td><div class="act"><button class="btn dark">Review &amp; invoice</button><button class="dots" aria-label="More"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button></div></td>
+            </tr>
+            <tr>
+              <td><div class="t1">Feb–Apr closed, 30h of 24h budget → cycle Ready row</div><div class="t2">SEED: 3-month rollover (cycle had overage) · Retainer</div></td>
+              <td><span class="chip blue">Ready to invoice</span></td>
+              <td><div>Feb – Apr 2026</div></td>
+              <td class="r num amt">$840.00</td>
+              <td><div class="act"><button class="btn dark">Review &amp; invoice</button><button class="dots" aria-label="More"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button></div></td>
+            </tr>
+            <tr>
+              <td><div class="t1">$5,000 sold · 12h of 40h estimate</div><div class="t2">SEED: Fixed price project · Fixed fee</div></td>
+              <td><span class="chip amber">Draft</span></td>
+              <td><div class="mut">—</div></td>
+              <td class="r num amt">$5,000.00</td>
+              <td><div class="act"><button class="btn">Open draft</button><button class="dots" aria-label="More"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button></div></td>
+            </tr>
+            <tr>
+              <td><div class="t1">Feb–Apr closed, 18h of 24h budget</div><div class="t2">SEED: 3-month rollover (cycle within budget) · Retainer</div></td>
+              <td><span class="chip amber">Draft</span></td>
+              <td><div>Feb – Apr 2026</div></td>
+              <td class="r num amt">$1,560.00</td>
+              <td><div class="act"><button class="btn">Open draft</button><button class="dots" aria-label="More"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button></div></td>
+            </tr>
+            <tr>
+              <td><div class="t1">8h/mo · Apr overage · May in budget</div><div class="t2">SEED: Monthly retainer (no rollover) · Retainer</div></td>
+              <td><span class="chip amber">Draft</span></td>
+              <td><div>Apr 2026</div></td>
+              <td class="r num amt">$400.00</td>
+              <td><div class="act"><button class="btn">Open draft</button><button class="dots" aria-label="More"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button></div></td>
+            </tr>
+            <tr>
+              <td><div class="t1">Arlow monthly retainer</div><div class="t2">Arlow · Retainer</div></td>
+              <td><span class="chip blue">Ready to close</span></td>
+              <td><div>Jan 2026</div><div class="t2">+10 more periods</div></td>
+              <td class="r num amt">$1,173.33</td>
+              <td><div class="act"><button class="btn">Review &amp; close</button><button class="dots" aria-label="More"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button></div></td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- ── Invoices ── -->
+      <section id="invoices" hidden>
+        <div class="seg">
+          <button class="on">All<i>5</i></button><button>Draft<i>3</i></button><button>Invoiced<i>0</i></button><button>Past due<i>1</i></button><button>Paid<i>0</i></button><button>Void<i>1</i></button>
+        </div>
+        <table class="inv">
+          <colgroup><col style="width:30px"><col style="width:100px"><col><col style="width:150px"><col style="width:90px"><col style="width:90px"><col style="width:120px"><col style="width:110px"><col style="width:32px"></colgroup>
+          <thead>
+            <tr><th></th><th>Invoice</th><th>Client</th><th>Period</th><th>Issued</th><th>Due</th><th class="r">Amount</th><th>Status</th><th></th></tr>
+          </thead>
+          <tbody>
+            <tr><td><span class="cb"></span></td><td class="num t1">INV-002</td><td>SEED: T&amp;M (hourly billing)</td><td>Apr 2026</td><td class="num mut">Oct 25</td><td class="num mut">Nov 24</td><td class="r num amt">$1,550.00</td><td><span class="chip red">Past due</span></td><td><button class="dots"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button></td></tr>
+            <tr><td></td><td class="mut">Draft</td><td>SEED: Monthly retainer (no rollover)</td><td>Apr 2026</td><td class="mut">—</td><td class="mut">—</td><td class="r num amt">$400.00</td><td><span class="chip amber">Draft</span></td><td><button class="dots"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button></td></tr>
+            <tr><td></td><td class="mut">Draft</td><td>SEED: Fixed price project</td><td class="mut">—</td><td class="mut">—</td><td class="mut">—</td><td class="r num amt">$5,000.00</td><td><span class="chip amber">Draft</span></td><td><button class="dots"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button></td></tr>
+            <tr><td></td><td class="mut">Draft</td><td>SEED: 3-month rollover (cycle within budget)</td><td>Feb – Apr 2026</td><td class="mut">—</td><td class="mut">—</td><td class="r num amt">$1,560.00</td><td><span class="chip amber">Draft</span></td><td><button class="dots"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button></td></tr>
+            <tr><td></td><td class="num t1 mut">INV-001</td><td class="mut">SEED: Monthly retainer (no rollover)</td><td class="mut">Apr 2026</td><td class="num mut">Oct 17</td><td class="num mut">Nov 16</td><td class="r num mut">$400.00</td><td><span class="chip grey">Void</span></td><td><button class="dots"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button></td></tr>
+          </tbody>
+        </table>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div class="notes">
+  <h2>Mit mutat ez a mockup</h2>
+  <ul>
+    <li><b>Egy sor = egy projekt.</b> A sor a projekt következő lépését mutatja (a legrégebbi nyitott időszakot, piszkozatot vagy lejárt számlát); a mögötte várakozó hónapok „+10 more periods" szövegként látszanak, nem külön blokkolt sorokként. A hónapok továbbra is egyenként zárhatók.</li>
+    <li><b>Lapos tábla, státusz oszloppal.</b> Sorrend: Past due → Needs rate → Ready to invoice → Draft → Ready to close. A 31 sorból 7 lett.</li>
+    <li><b>Amount</b> = a projekt teljes kiszámlázatlan összege (nyitott időszakok + piszkozat), lejárt számlánál a számla összege.</li>
+    <li><b>Három mutató</b>, a „Months to close" kiesett. A számlálók sima szövegek, nem pill badge-ek.</li>
+    <li>Az állapotnevek, akciógombok és a sor ⋯ menüje a meglévő szerveroldali szabályokból jönnek (<code>periodState.ts</code>), nem változnak.</li>
+    <li>A sorra kattintva a projekt Billing füle nyílik, ahol minden hónap látszik.</li>
+  </ul>
+</div>
+
+<script>
+  document.querySelectorAll(".tab").forEach(function (t) {
+    t.addEventListener("click", function () {
+      document.querySelectorAll(".tab").forEach(function (x) { x.classList.toggle("on", x === t); });
+      document.getElementById("action").hidden = t.dataset.tab !== "action";
+      document.getElementById("invoices").hidden = t.dataset.tab !== "invoices";
+    });
+  });
+</script>
+</body>
+</html>

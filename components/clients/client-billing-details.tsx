@@ -23,7 +23,7 @@ function BillingRow({
       <span className="shrink-0 text-xs text-muted-foreground">{label}</span>
       <span
         className={cn(
-          "min-w-0 break-words text-right text-[13px]",
+          "min-w-0 break-words text-right text-ui",
           multiline && "whitespace-pre-line",
         )}
       >
@@ -44,7 +44,7 @@ export function ClientBillingDetails({ client }: { client: ClientBilling }) {
     client.billingCountry
   return (
     <div className="flex flex-col gap-4">
-      <h2 className="text-sm font-medium">Billing</h2>
+      <h2 className="text-sm font-semibold">Billing</h2>
       {hasBilling ? (
         <div className="flex flex-col gap-2.5">
           <BillingRow label="Company" value={client.billingName} />

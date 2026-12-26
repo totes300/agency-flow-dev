@@ -9,7 +9,7 @@ export function PlannerEmptyState({
   description?: string
 } = {}) {
   return (
-    <div className="flex min-h-[280px] items-center justify-center px-4 py-10">
+    <div className="flex min-h-70 items-center justify-center px-4 py-10">
       <EmptyState icon={CalendarRangeIcon} title={title} description={description} />
     </div>
   )

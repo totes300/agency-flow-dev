@@ -175,7 +175,7 @@ export function SettingsRetainer({
     <>
       <Card id="retainer-section">
         <CardHeader>
-          <CardTitle>Retainer Configuration</CardTitle>
+          <CardTitle>Retainer</CardTitle>
           <CardAction>
             <div className="flex items-center gap-2">
               <RetainerStatusBadge status={retainerStatus} />
@@ -191,7 +191,7 @@ export function SettingsRetainer({
         <CardContent className="flex flex-col gap-6">
           {/* Budget */}
           <div className="flex flex-col gap-4">
-            <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Budget</p>
+            <p className="text-xs font-medium text-muted-foreground">Budget</p>
             <div className="grid gap-4 sm:grid-cols-3">
               <Field>
                 <FieldLabel htmlFor="ret-hours">Monthly hours</FieldLabel>
@@ -251,7 +251,7 @@ export function SettingsRetainer({
 
           {/* Schedule */}
           <div className="flex flex-col gap-4">
-            <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Schedule</p>
+            <p className="text-xs font-medium text-muted-foreground">Schedule</p>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel htmlFor="ret-start-date">Start date</FieldLabel>
@@ -285,7 +285,7 @@ export function SettingsRetainer({
               server forces rollover off below 2 months). */}
           {(parseInt(cycleLength) || 1) >= 2 ? (
             <div className="flex items-start justify-between gap-4 rounded-lg border p-3">
-              <div className="space-y-0.5">
+              <div className="flex flex-col gap-0.5">
                 <p className="text-sm font-medium">Rollover unused hours</p>
                 <p className="text-xs text-muted-foreground">
                   {rolloverEnabled

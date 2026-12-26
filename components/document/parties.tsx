@@ -3,6 +3,8 @@
 import { useState } from "react"
 
 import { CompanyDetailsDialog } from "@/components/invoices/company-details-dialog"
+import { Button } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
 
 type PartyInfo = {
   name?: string
@@ -19,8 +21,7 @@ type PartyInfo = {
 }
 
 function AddressLine({ value, placeholder }: { value?: string; placeholder: string }) {
-  if (value) return <p className="text-sm">{value}</p>
-  return <p className="text-sm text-muted-foreground/50">{placeholder}</p>
+  return <p className={cn("text-ui", !value && "text-muted-foreground")}>{value || placeholder}</p>
 }
 
 function PartyBlock({ label, info }: { label: string; info: PartyInfo }) {
@@ -33,18 +34,20 @@ function PartyBlock({ label, info }: { label: string; info: PartyInfo }) {
 
   return (
     <div className="flex flex-col gap-1">
-      <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{label}</p>
-      <AddressLine value={info.name} placeholder="No name set" />
+      <h2 className="text-xs text-muted-foreground">{label}</h2>
+      <div className="font-medium">
+        <AddressLine value={info.name} placeholder="No name set" />
+      </div>
       <AddressLine value={hasAddress ? addressDisplay : undefined} placeholder="No address set" />
-      {info.taxId && <p className="text-sm text-muted-foreground">{info.taxId}</p>}
-      {info.email && <p className="text-sm text-muted-foreground">{info.email}</p>}
-      {info.phone && <p className="text-sm text-muted-foreground">{info.phone}</p>}
+      {info.taxId && <p className="text-ui text-muted-foreground">{info.taxId}</p>}
+      {info.email && <p className="text-ui text-muted-foreground">{info.email}</p>}
+      {info.phone && <p className="text-ui text-muted-foreground">{info.phone}</p>}
     </div>
   )
 }
 
 /**
- * From / To block at the top of invoice and monthly report documents.
+ * From / Bill to block at the top of an invoice.
  * Brand info on the left, client billing info on the right.
  */
 export function DocumentParties({
@@ -55,7 +58,7 @@ export function DocumentParties({
   client: { name: string; billingName?: string; billingEmail?: string; billingStreet?: string; billingStreet2?: string; billingCity?: string; billingZip?: string; billingCountry?: string; taxId?: string } | null
 }) {
   return (
-    <div className="grid grid-cols-2 gap-8">
+    <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
       <div className="flex flex-col gap-1.5">
         <PartyBlock
           label="From"
@@ -74,7 +77,7 @@ export function DocumentParties({
         {!brand?.brandName && <AddCompanyDetailsAction />}
       </div>
       <PartyBlock
-        label="To"
+        label="Bill to"
         info={{
           name: client?.billingName ?? client?.name,
           street: client?.billingStreet,
@@ -94,13 +97,9 @@ function AddCompanyDetailsAction() {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="text-sm font-medium text-primary hover:underline print:hidden"
-      >
-        Add your company details →
-      </button>
+      <Button type="button" variant="link" size="inline" className="self-start print:hidden" onClick={() => setOpen(true)}>
+        Add company details
+      </Button>
       <CompanyDetailsDialog open={open} onOpenChange={setOpen} />
     </>
   )

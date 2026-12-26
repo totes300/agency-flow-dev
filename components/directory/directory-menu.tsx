@@ -11,6 +11,7 @@ import {
   DropdownMenuRadioItem,
 } from "@/components/ui/dropdown-menu"
 import { DisplayNavIcon } from "@/components/icons/nav-icons"
+import { Dot } from "@/components/ui/dot"
 
 /**
  * The directory's display options (sort / group). Same round trigger as the
@@ -29,15 +30,16 @@ export function DirectoryDisplayMenu({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
+          shape="pill"
           variant="outline"
           size="icon-sm"
-          className="relative rounded-full"
+          className="relative"
           aria-label={modified ? `${label} (modified)` : label}
           title={label}
         >
           <DisplayNavIcon />
           {modified ? (
-            <span className="absolute top-1 right-1 size-1.5 rounded-full bg-primary ring-2 ring-background" />
+            <Dot size="sm" tone="primary" className="absolute top-1 right-1 ring-2 ring-background" />
           ) : null}
         </Button>
       </DropdownMenuTrigger>

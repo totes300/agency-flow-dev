@@ -50,6 +50,8 @@ export function useInlineEdit<T>({
   const [draft, setDraft] = useState(() => serialize(value))
   const [prevValue, setPrevValue] = useState(value)
   const savingRef = useRef(false)
+  // Escape is followed by a blur, and that blur still sees the typed draft.
+  const cancelledRef = useRef(false)
 
   // Adjust draft when `value` changes externally (React docs: "Adjusting
   // some state when a prop changes" — done in render, not useEffect, so the
@@ -63,12 +65,13 @@ export function useInlineEdit<T>({
   }
 
   function beginEdit() {
+    cancelledRef.current = false
     setDraft(serialize(value))
     setEditing(true)
   }
 
   async function commit() {
-    if (savingRef.current) return
+    if (savingRef.current || cancelledRef.current) return
     savingRef.current = true
     let saved = false
     let failed = false
@@ -94,6 +97,7 @@ export function useInlineEdit<T>({
   }
 
   function cancel() {
+    cancelledRef.current = true
     setDraft(serialize(value))
     setEditing(false)
   }

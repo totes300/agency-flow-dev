@@ -5,6 +5,7 @@ import {
   searchClients,
   searchComments,
   searchDailyNotes,
+  searchDocs,
   searchInvoices,
   searchMembers,
   searchProjects,
@@ -162,5 +163,20 @@ export const dailyNotes = query({
   handler: async (ctx, args) => {
     const auth = await getMcpAuthContext(ctx);
     return await searchDailyNotes(ctx, auth, args);
+  },
+});
+
+/** Pages the caller may open: text, titles and transcripts; without a query the latest ones. */
+export const docs = query({
+  args: {
+    offset: v.number(),
+    limit: v.number(),
+    query: v.optional(v.string()),
+    client: v.optional(v.string()),
+    project: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const auth = await getMcpAuthContext(ctx);
+    return await searchDocs(ctx, auth, args);
   },
 });

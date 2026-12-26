@@ -15,6 +15,9 @@
 //   W2     a 25-item `save_tasks` with a webhook endpoint adds one
 //          `webhookEndpoints` range per activity row, nothing more
 //          (docs/prd-agent-first-backlog.md §5.4)
+//   ST     sub-tasks (docs/prd-subtasks.md §2): a breakdown and a batch of
+//          moves of 25 items with their parent lines, a search page of 100
+//          parents with 25 next steps, a changes page naming both ends
 // The counter wraps `ctx.db` inside `t.run`, so the numbers are exactly what
 // the shared cores (convex/lib/mcpDelete.ts, convex/tasks/lookup.ts,
 // convex/lib/mcpSaveTasks.ts) read.
@@ -27,8 +30,11 @@ import type { MutationCtx } from "../_generated/server";
 import type { McpAuthContext } from "../lib/mcpAuth";
 import { deleteRecords } from "../lib/mcpDelete";
 import { findTaskDocsForAuth } from "../tasks/lookup";
-import { saveTasks } from "../lib/mcpSaveTasks";
+import { saveTasks, type SaveTaskItem } from "../lib/mcpSaveTasks";
 import { ATTACHMENT_HIT_CAP, searchTasks } from "../lib/mcpSearch";
+import { listChanges } from "../lib/mcpChanges";
+import { NEXT_STEP_SHOWN_CAP } from "../../lib/mcp/limits";
+import { countingCtx } from "./helpers/countingCtx";
 import { statusRow, taskRow } from "./helpers/taskFixtures";
 
 const modules = (
@@ -40,56 +46,6 @@ const modules = (
 const ORG = "org_budget";
 
 const createT = () => convexTest(schema, modules);
-
-// ─── Range counter ───────────────────────────────────────────────────────────
-
-/** A query chain's consuming methods: each is one index range in Convex. */
-const TERMINALS = new Set<string | symbol>(["collect", "take", "first", "unique", "paginate", Symbol.asyncIterator]);
-
-/**
- * `ctx` with its `db` wrapped so `ranges()` tells how many index ranges the
- * code under test read: one per `get` (a point read is a range of one row)
- * and one per terminal of a `query(...)` chain. Writes are not ranges.
- */
-function countingCtx(ctx: MutationCtx): { ctx: MutationCtx; ranges: () => number; rangesOf: (table: string) => number } {
-  let ranges = 0;
-  const byTable = new Map<string, number>();
-  const wrapChain = (chain: object, table: string): object =>
-    new Proxy(chain, {
-      get(target, prop, receiver) {
-        const value = Reflect.get(target, prop, receiver);
-        if (typeof value !== "function") return value;
-        if (TERMINALS.has(prop)) {
-          return (...args: unknown[]) => {
-            ranges += 1;
-            byTable.set(table, (byTable.get(table) ?? 0) + 1);
-            return value.apply(target, args);
-          };
-        }
-        // withIndex / withSearchIndex / order / filter / fullTableScan: still the same chain.
-        return (...args: unknown[]) => {
-          const next = value.apply(target, args);
-          return next !== null && typeof next === "object" ? wrapChain(next, table) : next;
-        };
-      },
-    });
-  const db = new Proxy(ctx.db, {
-    get(target, prop, receiver) {
-      const value = Reflect.get(target, prop, receiver);
-      if (prop === "get") {
-        return (...args: unknown[]) => {
-          ranges += 1;
-          return (value as (...a: unknown[]) => unknown).apply(target, args);
-        };
-      }
-      if (prop === "query") {
-        return (...args: unknown[]) => wrapChain((value as (...a: unknown[]) => object).apply(target, args), String(args[0]));
-      }
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-  });
-  return { ctx: { ...ctx, db } as MutationCtx, ranges: () => ranges, rangesOf: (table) => byTable.get(table) ?? 0 };
-}
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
 
@@ -216,9 +172,9 @@ describe("MCP read budgets", () => {
     expect(parents).toHaveLength(PARENTS);
 
     // Measured 2026-10-25: 3,001 before CVX-4 = 1 edge range + 600 parent gets
-    // + 600 checklist ranges + 1,800 redundant edge re-checks (one per parent,
+    // + 600 sub-task ranges + 1,800 redundant edge re-checks (one per parent,
     // one per sub-task). 1,201 after = 1 + 600 + 600: one get per assigned
-    // task and one range per checklist, nothing re-checked.
+    // task and one range per parent, nothing re-checked.
     expect(ranges).toBeLessThan(1600);
   });
   it(`a ${SAVED_TASKS}-item save_tasks with a webhook endpoint adds one range per activity row`, async () => {
@@ -244,9 +200,92 @@ describe("MCP read budgets", () => {
     expect(result.deliveries).toBe(result.events);
     expect(result.webhookRanges).toBe(result.events);
     // Measured 2026-10-25: 300 ranges for 25 tasks (25 activity rows), of
-    // which 25 are the webhook endpoint reads.
+    // which 25 are the webhook endpoint reads. 327 on 2026-12-25: the result
+    // shows each created task's status and assignees.
     expect(result.ranges).toBeLessThan(390);
   });
+
+  it(`${SAVED_TASKS}-item save_tasks calls that create and move sub-tasks stay bounded with their parent lines`, async () => {
+    const t = createT();
+    const f = await t.run(setupOrg);
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("statuses", statusRow({ orgId: ORG, createdBy: f.admin, name: "Backlog", category: "backlog", isDefault: true }));
+    });
+    const run = (items: SaveTaskItem[]) =>
+      t.run(async (raw) => {
+        const auth = await adminAuth(raw, f);
+        const { ctx, ranges } = countingCtx(raw);
+        const result = await saveTasks(ctx, auth, items, now);
+        return { result, ranges: ranges() };
+      });
+
+    const breakdown = await run([
+      { title: "Card", assignees: ["me"] },
+      ...Array.from({ length: SAVED_TASKS - 1 }, (_, i) => ({ parent: "#1", title: `Step ${i}` })),
+    ]);
+    expect(breakdown.result.parents).toMatchObject([{ done: 0, total: SAVED_TASKS - 1 }]);
+
+    // The most parent lines: every item moves a step from its own parent to its own new one.
+    const steps: string[] = [];
+    const targets: string[] = [];
+    for (let i = 0; i < SAVED_TASKS; i += 1) {
+      const { result } = await run([{ title: `From ${i}` }, { parent: "#1", title: `Moving ${i}` }, { parent: "#1", title: "Stays" }, { title: `To ${i}` }]);
+      steps.push(result.items[1].identifier);
+      targets.push(result.items[3].identifier);
+    }
+    const moves = await run(steps.map((ref, i) => ({ ref, parent: targets[i] })));
+    expect(moves.result.parents).toHaveLength(2 * SAVED_TASKS);
+
+    // Measured 2026-12-25: 571 ranges for the breakdown, 1,051 for 25 moves with 50 parent lines.
+    expect(breakdown.ranges).toBeLessThan(740);
+    expect(moves.ranges).toBeLessThan(1370);
+  });
+
+  it(`a search page of 100 parents reads ${NEXT_STEP_SHOWN_CAP} next steps; a changes page names both ends within budget`, async () => {
+    const t = createT();
+    const f = await t.run(setupOrg);
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 100; i += 1) {
+        const parent = await ctx.db.insert(
+          "tasks",
+          { ...taskRow({ orgId: ORG, title: `Card ${i}`, statusId: f.statusId, createdBy: f.admin, statusCategory: "started", assigneeIds: [f.alice], subtaskCount: 1, createdAt: now }), searchText: `Card ${i}` },
+        );
+        await ctx.db.insert("taskAssignees", { orgId: ORG, taskId: parent, userId: f.alice, assignedAt: now, assignedBy: f.admin });
+        const step = await ctx.db.insert(
+          "tasks",
+          { ...taskRow({ orgId: ORG, title: `Step ${i}`, statusId: f.statusId, createdBy: f.admin, statusCategory: "started", parentTaskId: parent, assigneeIds: [f.alice], createdAt: now }), searchText: `Step ${i}` },
+        );
+        await ctx.db.insert("activityLog", { orgId: ORG, taskId: parent, userId: f.admin, type: "subtask_created", metadata: { subtaskId: step, title: `Step ${i}` }, createdAt: now });
+      }
+    });
+    const search = await t.run(async (raw) => {
+      const auth = await adminAuth(raw, f);
+      const { ctx, ranges } = countingCtx(raw);
+      // Parents only: the steps have no counters and would fill half of the page.
+      const page = await searchTasks(ctx, auth, { offset: 0, limit: 100, query: "Card", due: {}, updated: {}, now });
+      return { page, ranges: ranges() };
+    });
+    expect(search.page.rows).toHaveLength(100);
+    expect(search.page.rows.filter((r) => r.subtasks?.next)).toHaveLength(NEXT_STEP_SHOWN_CAP);
+    expect(search.page.nextStepsCut).toBe(true);
+
+    const feed = await t.run(async (raw) => {
+      const auth = await memberAuth(raw, f);
+      const { ctx, ranges } = countingCtx(raw);
+      const page = await listChanges(ctx, auth, { excludeSelf: false, includeText: true, limit: 100, now: now + 60_000 });
+      return { page, ranges: ranges() };
+    });
+    expect(feed.page.changes).toHaveLength(100);
+    expect(feed.page.changes.every((c) => "subtask" in c)).toBe(true);
+
+    // Measured 2026-12-25: 55 ranges for the search (25 are the next steps), 504 for
+    // a member's changes page (per change the parent, its sub-task and their edge checks).
+    expect(search.ranges).toBeLessThan(72);
+    expect(feed.ranges).toBeLessThan(655);
+  });
+
   it(`a full-text task search with ${ATTACHMENT_HIT_CAP} matching files stays bounded`, async () => {
     const t = createT();
     const f = await t.run(setupOrg);

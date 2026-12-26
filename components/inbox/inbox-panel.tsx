@@ -6,16 +6,21 @@ import { useQuery, useMutation, useConvexAuth } from "convex/react"
 import { ArchiveIcon, CheckCheckIcon, ListFilterIcon, XIcon } from "lucide-react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { EmptyState } from "@/components/empty-state"
+import { Segmented, SegmentedItem } from "@/components/ui/segmented"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Separator } from "@/components/ui/separator"
 import { InboxEmptyState } from "@/components/inbox/inbox-empty-state"
+import { NeedsMeRow, needHref, type NeedsMeRun } from "@/components/inbox/needs-me-row"
 import { NotificationRow } from "@/components/inbox/notification-row"
 import { InboxActionButton } from "@/components/inbox/notification-row-actions"
 import { groupInbox, type InboxGroup, type InboxRowBase } from "@/lib/inbox"
+import { commentHref, docHref } from "@/lib/docs/places"
 import { buildTaskDeepLink } from "@/lib/task-detail"
 import { useOpenTaskId } from "@/components/task-detail/open-task-store"
+import { useOptionalQuery } from "@/lib/hooks/use-optional-query"
 import { useOrgTimezone } from "@/lib/hooks/use-org-timezone"
-import { toastError } from "@/lib/toast-helpers"
+import { extractErrorMessage, toastError } from "@/lib/toast-helpers"
 import { cn } from "@/lib/utils"
 
 function InboxSkeleton() {
@@ -42,8 +47,7 @@ function InboxSkeleton() {
  *
  * variant "sidebar": persistent panel. Row clicks navigate but the panel
  * STAYS OPEN (sequential triage; the panel doubles as a live monitor);
- * the header shows an explicit close button, and the row whose task is
- * currently open gets an active highlight.
+ * the row whose task is currently open gets an active highlight.
  *
  * variant "sheet": overlay. Row clicks also close it (mobile behavior).
  */
@@ -51,8 +55,11 @@ export function InboxPanel({
   variant = "sheet",
   onClose,
   now,
+  open = true,
 }: {
   variant?: "sidebar" | "sheet"
+  /** The desktop panel stays mounted while closed; what needs you is only read while it is open. */
+  open?: boolean
   onClose: () => void
   /** Week-bucket anchor; defaults to mount time (the Sheet remounts per open). */
   now?: number
@@ -64,6 +71,8 @@ export function InboxPanel({
   // Ephemeral UI state — the panel isn't a route, so no URL persistence
   const [view, setView] = useState<"inbox" | "archived">("inbox")
   const [unreadOnly, setUnreadOnly] = useState(false)
+  const [needsOnly, setNeedsOnly] = useState(false)
+  const showsNeeds = view === "inbox" && needsOnly
   const [mountedAt] = useState(() => Date.now())
   const bucketAnchor = now ?? mountedAt
 
@@ -75,6 +84,7 @@ export function InboxPanel({
     api.notifications.listArchived,
     isAuthenticated && view === "archived" ? {} : "skip",
   )
+  const needs = useOptionalQuery(api.agents.runs.needsMe, isAuthenticated && open && view === "inbox" ? {} : "skip")
   const markRead = useMutation(api.notifications.markRead)
   const markAllRead = useMutation(api.notifications.markAllRead)
 
@@ -104,12 +114,17 @@ export function InboxPanel({
       )
     }
     if (variant === "sheet") onClose()
-    router.push(
-      buildTaskDeepLink(
-        group.taskId,
-        group.typeClass === "comment" ? group.latest.commentId : undefined,
-      ),
-    )
+    const { page, commentId } = group.latest
+    if (page) router.push(page.commentId ? commentHref(page.docId, page.commentId) : docHref(page.docId))
+    else if (group.taskId) {
+      const atComment = group.typeClass === "comment" || group.typeClass === "agent"
+      router.push(buildTaskDeepLink(group.taskId, atComment ? commentId : undefined))
+    }
+  }
+
+  function openNeed(run: NeedsMeRun) {
+    if (variant === "sheet") onClose()
+    router.push(needHref(run))
   }
 
   return (
@@ -124,20 +139,23 @@ export function InboxPanel({
           )}
         </h2>
         <div className="flex items-center gap-0.5">
-          <InboxActionButton
-            label="Mark all as read"
-            disabled={view === "archived" || !hasUnread}
-            onClick={() =>
-              void markAllRead({}).catch((err) =>
-                toastError(err, "Failed to mark all as read"),
-              )
-            }
-          >
-            <CheckCheckIcon className="size-4" />
-          </InboxActionButton>
+          {/* What needs you stays until it is settled, read or not. */}
+          {!showsNeeds && (
+            <InboxActionButton
+              label="Mark all as read"
+              disabled={view === "archived" || !hasUnread}
+              onClick={() =>
+                void markAllRead({}).catch((err) =>
+                  toastError(err, "Failed to mark all as read"),
+                )
+              }
+            >
+              <CheckCheckIcon className="size-4" />
+            </InboxActionButton>
+          )}
           <InboxActionButton
             label={unreadOnly ? "Show all" : "Unread only"}
-            disabled={view === "archived"}
+            disabled={view === "archived" || needsOnly}
             onClick={() => setUnreadOnly((v) => !v)}
             className={cn(unreadOnly && "bg-accent text-foreground")}
           >
@@ -150,23 +168,46 @@ export function InboxPanel({
           >
             <ArchiveIcon className="size-4" />
           </InboxActionButton>
-          {variant === "sidebar" && (
-            <>
-              <Separator orientation="vertical" className="mx-1 data-vertical:h-4" />
-              <InboxActionButton label="Close inbox" onClick={onClose}>
-                <XIcon className="size-4" />
-              </InboxActionButton>
-            </>
-          )}
+          <Separator orientation="vertical" className="mx-1 data-vertical:h-4" />
+          <InboxActionButton label="Close inbox" onClick={onClose}>
+            <XIcon className="size-4" />
+          </InboxActionButton>
         </div>
       </div>
       <Separator />
+      {view === "inbox" && (
+        <div className="flex px-3 pt-2">
+          <Segmented value={needsOnly ? "needs" : "all"} size="sm" onValueChange={(next) => setNeedsOnly(next === "needs")} aria-label="Show">
+            <SegmentedItem value="all">All</SegmentedItem>
+            <SegmentedItem value="needs">
+              Needs me
+              {needs.data && needs.data.length > 0 ? <span className="tabular-nums text-muted-foreground">{needs.data.length}</span> : null}
+            </SegmentedItem>
+          </Segmented>
+        </div>
+      )}
       <div className="flex flex-1 flex-col overflow-y-auto">
-        {visibleSections === undefined ? (
+        {showsNeeds ? (
+          needs.error ? (
+            <EmptyState title="Couldn't load what needs you" description={extractErrorMessage(needs.error, "Reload the page to try again.")} />
+          ) : needs.data === undefined ? (
+            <InboxSkeleton />
+          ) : needs.data.length === 0 ? (
+            <div className="flex flex-1 flex-col py-10">
+              <InboxEmptyState view="needs" />
+            </div>
+          ) : (
+            <div className="flex flex-col p-2">
+              {needs.data.map((run) => (
+                <NeedsMeRow key={run.id} run={run} isActive={variant === "sidebar" && run.item.id === activeTaskId} onOpen={openNeed} />
+              ))}
+            </div>
+          )
+        ) : visibleSections === undefined ? (
           <InboxSkeleton />
         ) : visibleSections.length === 0 ? (
           <div className="flex flex-1 flex-col py-10">
-            <InboxEmptyState view={view} />
+            <InboxEmptyState view={view} onShowAll={view === "inbox" && unreadOnly ? () => setUnreadOnly(false) : undefined} />
           </div>
         ) : (
           <div className="flex flex-col p-2">
@@ -180,7 +221,7 @@ export function InboxPanel({
                     key={group.key}
                     group={group}
                     view={view}
-                    isActive={variant === "sidebar" && group.taskId === activeTaskId}
+                    isActive={variant === "sidebar" && group.taskId !== null && group.taskId === activeTaskId}
                     onOpen={handleOpen}
                   />
                 ))}

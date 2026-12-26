@@ -13,6 +13,7 @@ import {
   FormModalTitle,
 } from "@/components/ui/form-modal"
 import { Button } from "@/components/ui/button"
+import { formatHoursShort } from "@/lib/format"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "sonner"
@@ -128,7 +129,7 @@ export function BudgetEstimatesModal({
       onOpenChange={(v) => { if (!saving) onOpenChange(v) }}
       size="md"
     >
-      <FormModalHeader align="start">
+      <FormModalHeader>
         <FormModalTitle>Set scope estimates</FormModalTitle>
         <FormModalDescription>
           Estimated hours per category. Unlocks Expected hourly rate and scope-creep tracking.
@@ -145,7 +146,7 @@ export function BudgetEstimatesModal({
           </p>
         ) : (
           <div className="flex flex-col gap-2">
-            <div className="grid grid-cols-[1fr_auto] items-center gap-3 border-b px-1 pb-2 text-xs font-medium text-muted-foreground">
+            <div className="grid grid-cols-[1fr_auto] items-center gap-3 px-1 pb-1 text-xs font-medium text-muted-foreground">
               <span>Category</span>
               <span className="w-24 text-right">Hours</span>
             </div>
@@ -167,18 +168,20 @@ export function BudgetEstimatesModal({
                     }))
                   }
                   placeholder="0"
-                  className="h-8 w-24 text-right tabular-nums"
+                  aria-label={`Hours for ${cat.name}`}
+                  inputSize="sm"
+                  className="w-24 text-right tabular-nums"
                 />
               </div>
             ))}
             <div className="mt-2 flex items-center justify-between border-t px-1 pt-2 text-sm">
               <span className="font-medium">Total</span>
-              <span className="font-semibold tabular-nums">{totalHours.toFixed(1)} h</span>
+              <span className="font-semibold tabular-nums">{formatHoursShort(Math.round(totalHours * 60))}</span>
             </div>
           </div>
         )}
 
-        <FormModalFooter align="row">
+        <FormModalFooter>
           <DialogClose asChild>
             <Button variant="outline" disabled={saving}>
               Cancel

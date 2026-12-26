@@ -107,7 +107,7 @@ export const weekGrid = query({
     const rowUserById = new Map<string, RowUser>();
     linkedMemberships.forEach((m, i) => {
       const u = userDocs[i];
-      if (!u || u.deletedAt) return;
+      if (!u || u.deletedAt || u.isAgent) return;
       rowUserById.set(u._id.toString(), {
         _id: u._id,
         name: u.name,

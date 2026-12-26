@@ -119,11 +119,11 @@ function BoardColumn({
       aria-label={column.label}
       className={cn(
         "flex max-h-full min-h-60 shrink-0 flex-col gap-2 rounded-2xl bg-muted p-2 transition-colors",
-        fill ? "w-[17rem] md:w-auto md:min-w-0 md:flex-1 md:shrink" : "w-[19rem]",
+        fill ? "w-68 md:w-auto md:min-w-0 md:flex-1 md:shrink" : "w-76",
         isDropTarget && "ring-2 ring-primary/25",
       )}
     >
-      <header className="flex h-9 shrink-0 items-center gap-2 pr-1 pl-2 text-[13px] font-medium">
+      <header className="flex h-9 shrink-0 items-center gap-2 pr-1 pl-2 text-ui font-medium">
         <GroupIcon header={column.header} />
         <span className="min-w-0 truncate">{column.label}</span>
         <span className="font-normal text-muted-foreground tabular-nums">{column.rows.length > 0 ? column.rows.length : null}</span>

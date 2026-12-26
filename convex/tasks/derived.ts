@@ -119,11 +119,11 @@ export async function touchLastActivity(
 export async function onActivity(
   ctx: MutationCtx,
   taskId: Id<"tasks">,
-  event: { kind: ActivityType; actorId: Id<"users">; at: number },
+  { viaAgent, ...event }: { kind: ActivityType; actorId: Id<"users">; at: number; viaAgent: boolean },
 ): Promise<void> {
   await touchLastActivity(ctx, taskId, event);
   const task = await ctx.db.get(taskId);
-  if (task) await onTaskChanged(ctx, task, { type: event.kind, actorId: event.actorId });
+  if (task) await onTaskChanged(ctx, task, { type: event.kind, actorId: event.actorId, viaAgent });
 }
 
 /**
@@ -154,7 +154,7 @@ export async function onComment(
   await patchDerivedFields(ctx, taskId, await commentStats(ctx, taskId));
 }
 
-/** A sub-task of `parentId` was created, changed category, archived, restored or deleted. */
+/** A sub-task of `parentId` was created, moved in or out, changed category, archived, restored or deleted. */
 export async function onSubtaskChange(ctx: MutationCtx, parentId: Id<"tasks">): Promise<void> {
   const parent = await ctx.db.get(parentId);
   if (!parent) return;

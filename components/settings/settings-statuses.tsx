@@ -16,6 +16,7 @@ import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { StatusSettingsRow } from "@/convex/statuses"
 import { CATEGORY_LABELS, TASK_CATEGORIES, statusIconFor, type TaskCategory } from "@/convex/tasks/model"
+import { SettingsSection } from "@/components/settings/settings-section"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
@@ -31,7 +32,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { StatusIcon } from "@/components/icons/status-icon"
-import { toStatusColor } from "@/components/settings/color-swatch-picker"
+import { toStatusColor } from "@/lib/hues"
 import {
   InlineEditRow,
   MenuItemWithHint,
@@ -69,7 +70,7 @@ function StatusesSkeleton() {
         <div key={i} className="flex flex-col">
           <Skeleton className="h-9 w-full rounded-md" />
           {Array.from({ length: i === 2 ? 3 : 1 }).map((__, j) => (
-            <div key={j} className="flex h-10 items-center gap-3 border-b border-border/60 pl-6">
+            <div key={j} className="flex h-10 items-center gap-3 pl-6">
               <Skeleton className="size-3.5 rounded-full" />
               <Skeleton className="h-3.5 w-28" />
             </div>
@@ -166,7 +167,7 @@ export function SettingsStatuses() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <SettingsSection title="Statuses" description="The steps a task goes through. New tasks start in the default of their group.">
       {groups.map((group) => {
         const sortable = canEdit && editing === null && group.rows.length > 1
         const rowNodes = group.rows.map((row, index) =>
@@ -217,8 +218,8 @@ export function SettingsStatuses() {
 
         return (
           <section key={group.category} aria-label={`${group.label} statuses`} className="flex flex-col">
-            <div className="flex h-9 items-center gap-2 rounded-md bg-muted/50 pr-1 pl-3">
-              <span className="text-[13px] font-medium">{group.label}</span>
+            <div className="flex h-9 items-center gap-2 rounded-lg bg-muted pr-1 pl-3">
+              <span className="text-ui font-medium">{group.label}</span>
               <span className="text-xs text-muted-foreground tabular-nums">{group.rows.length}</span>
               <span className="flex-1" />
               {canEdit ? (
@@ -274,7 +275,7 @@ export function SettingsStatuses() {
           if (target) void run(() => removeStatus({ id: target._id }), "Failed to delete status")
         }}
       />
-    </div>
+    </SettingsSection>
   )
 }
 

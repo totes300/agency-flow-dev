@@ -3,6 +3,7 @@ import type { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { addDaysToDateString } from "@/convex/lib/todayPlan"
 import { buildRowModels, type RefIndex, type TaskRowDTO, type TaskRowModel } from "@/components/task-view/row-model"
+import { formatShortDate, formatWeekday } from "@/lib/format"
 
 /**
  * My Tasks Today (docs/prd-tasks-refactor.md U8, §5.6): the client model of
@@ -24,7 +25,7 @@ export type TodaySections = {
 export const EMPTY_SECTIONS: TodaySections = { carried: [], today: [], done: [] }
 
 export function buildTodaySections(result: TodayListResult, index: RefIndex): TodaySections {
-  const rows = buildRowModels(result.rows, result.perUser, index)
+  const rows = buildRowModels(result.rows, result.perUser, index, result.parents)
   const byId = new Map(rows.map((r) => [r.task._id, r]))
   return {
     carried: result.carried.flatMap((e) => {
@@ -57,23 +58,10 @@ export function moveInOrder<T>(ids: readonly T[], from: number, to: number): T[]
   return next
 }
 
-const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" })
-const SHORT_DATE = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" })
-
 /** "yesterday", "Thu" (this past week) or "Oct 9" — when a carried task was last planned. */
 export function plannedOnLabel(plannedOn: string, today: string): string {
   if (plannedOn === addDaysToDateString(today, -1)) return "yesterday"
-  const [y, m, d] = plannedOn.split("-").map(Number)
-  const date = new Date(Date.UTC(y, m - 1, d))
-  return plannedOn >= addDaysToDateString(today, -6) ? WEEKDAY.format(date) : SHORT_DATE.format(date)
-}
-
-/** "Saturday, October 18" for the Today header. */
-export function todayHeading(today: string): string {
-  const [y, m, d] = today.split("-").map(Number)
-  return new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" }).format(
-    new Date(Date.UTC(y, m - 1, d)),
-  )
+  return plannedOn >= addDaysToDateString(today, -6) ? formatWeekday(plannedOn, "short") : formatShortDate(plannedOn)
 }
 
 /** Due within this many days counts as "due soon" in the picker. */

@@ -13,6 +13,7 @@ import {
   canDelete,
   canEditField,
   filterReadableTasks,
+  loadTaskForReadOrNull,
   type TaskAccess,
   type TaskField,
 } from "./access";
@@ -69,6 +70,9 @@ export const OPEN_CATEGORIES: readonly TaskCategory[] = TASK_CATEGORIES.filter((
 export const CLOSED_CATEGORIES: readonly TaskCategory[] = TASK_CATEGORIES.filter(isClosedCategory);
 
 export type Loaded = { tasks: Doc<"tasks">[]; truncated: boolean };
+
+/** The caller's own assignee edges (up to the cap), when the list loader read them. */
+type OwnEdges = ReadonlySet<Id<"tasks">> | undefined;
 
 function capped<T>(rows: T[], cap: number): { rows: T[]; truncated: boolean } {
   return { rows: rows.slice(0, cap), truncated: rows.length > cap };
@@ -135,13 +139,13 @@ export async function loadProjectTasks(
   return { tasks, truncated: false };
 }
 
-/** Tasks with an assignee edge for `userId` (any category). */
+/** Tasks with an assignee edge for `userId` (any category); `edges` = the task ids of the edges read. */
 export async function loadAssignedTo(
   ctx: ReadCtx,
   orgId: string,
   userId: Id<"users">,
   edgeCap: number = ASSIGNEE_EDGE_CAP,
-): Promise<Loaded> {
+): Promise<Loaded & { edges: ReadonlySet<Id<"tasks">> }> {
   const edges = await ctx.db
     .query("taskAssignees")
     .withIndex("by_orgId_userId_taskId", (q) => q.eq("orgId", orgId).eq("userId", userId))
@@ -151,6 +155,7 @@ export async function loadAssignedTo(
   return {
     tasks: docs.filter((t): t is Doc<"tasks"> => t !== null && t.orgId === orgId),
     truncated: page.truncated,
+    edges: new Set(page.rows.map((e) => e.taskId)),
   };
 }
 
@@ -343,6 +348,70 @@ export function toRowDTO(task: Doc<"tasks">): TaskRowDTO {
   };
 }
 
+/**
+ * A task's parent as its sub-task's context (a dimmed parent row, "Sub-task
+ * of …"). Someone assigned only to the step sees the parent's key, title and
+ * project, but not its status or progress (`canOpen` false).
+ */
+export type ParentRef = {
+  _id: Id<"tasks">;
+  identifier: string | null;
+  title: string;
+  canOpen: boolean;
+  statusId: Id<"statuses"> | null;
+  projectId: Id<"projects"> | null;
+  subtaskCount: number | null;
+  subtaskDoneCount: number | null;
+};
+
+function toParentRef(parent: Doc<"tasks">, canOpen: boolean): ParentRef {
+  return {
+    _id: parent._id,
+    identifier: parent.identifier ?? null,
+    title: parent.title,
+    canOpen,
+    statusId: canOpen ? parent.statusId : null,
+    projectId: parent.projectId ?? null,
+    subtaskCount: canOpen ? (parent.subtaskCount ?? 0) : null,
+    subtaskDoneCount: canOpen ? (parent.subtaskDoneCount ?? 0) : null,
+  };
+}
+
+/**
+ * The parents of `rows` that are not themselves in `rows`. The caller must
+ * have checked read access to `rows`. One get per distinct parent; a member's
+ * `canOpen` comes from their own edges, read in at most one range (none when
+ * the loader passes `ownEdges`), never one lookup per parent. For a member
+ * past the edge cap a parent may show as context only.
+ */
+export async function loadParentRefs(
+  ctx: ReadCtx,
+  auth: AuthContext,
+  rows: readonly Doc<"tasks">[],
+  ownEdges?: OwnEdges,
+): Promise<ParentRef[]> {
+  const shown = new Set(rows.map((t) => t._id));
+  const missing = [
+    ...new Set(rows.flatMap((t) => (t.parentTaskId && !shown.has(t.parentTaskId) ? [t.parentTaskId] : []))),
+  ];
+  if (missing.length === 0) return [];
+  const parents = (await Promise.all(missing.map((id) => ctx.db.get(id)))).filter(
+    (p): p is Doc<"tasks"> => p !== null && p.orgId === auth.orgId,
+  );
+  if (auth.isAdmin) return parents.map((p) => toParentRef(p, true));
+  // Parents are top-level, so an own edge is the only way in.
+  const edges = ownEdges ?? (await loadOwnEdges(ctx, auth));
+  return parents.map((p) => toParentRef(p, edges.has(p._id)));
+}
+
+async function loadOwnEdges(ctx: ReadCtx, auth: AuthContext): Promise<ReadonlySet<Id<"tasks">>> {
+  const edges = await ctx.db
+    .query("taskAssignees")
+    .withIndex("by_orgId_userId_taskId", (q) => q.eq("orgId", auth.orgId).eq("userId", auth.userId))
+    .take(ASSIGNEE_EDGE_CAP);
+  return new Set(edges.map((e) => e.taskId));
+}
+
 /** The caller's per-row state (§5.4). Rows absent from the map have the defaults. */
 export type PerUserRowState = {
   unreadComments: number;
@@ -358,7 +427,7 @@ export const DEFAULT_PER_USER: PerUserRowState = {
 
 export type TaskDetailDTO = TaskRowDTO & {
   description: string | null;
-  parent: { _id: Id<"tasks">; identifier: string | null; title: string } | null;
+  parent: ParentRef | null;
   /** What the caller may change (§5.3) — the UI's affordances, not the guard. */
   permissions: {
     isAssignee: boolean;
@@ -380,6 +449,7 @@ const TASK_FIELDS: readonly TaskField[] = [
   "estimate",
   "labels",
   "subtasks",
+  "parent",
   "project",
   "workCategory",
   "billable",
@@ -391,24 +461,26 @@ export async function toDetailDTO(
   options: { today?: string } = {},
 ): Promise<TaskDetailDTO> {
   const { task, auth } = access;
-  const parentDoc = task.parentTaskId ? await ctx.db.get(task.parentTaskId) : null;
+  const parentAccess = task.parentTaskId ? await loadTaskForReadOrNull(ctx, task.parentTaskId, auth) : null;
+  // Not openable: the sub-task's assignee still sees which task it belongs to.
+  const parentDoc = parentAccess?.task ?? (task.parentTaskId ? await ctx.db.get(task.parentTaskId) : null);
   const state = await ctx.db
     .query("taskUserState")
     .withIndex("by_taskId_userId", (q) => q.eq("taskId", task._id).eq("userId", auth.userId))
     .first();
   const today = await todayFor(ctx, auth.orgId, options.today);
   const inToday = await myTodayTaskIds(ctx, auth.orgId, auth.userId, today);
+  // Moving a sub-task also needs access to the parent it leaves (write.ts `planParentChange`).
+  const canLeaveParent = !task.parentTaskId || parentAccess !== null;
+  const canEdit = (field: TaskField) => canEditField(access, field) && (field !== "parent" || canLeaveParent);
   return {
     ...toRowDTO(task),
     description: task.description ?? null,
-    parent:
-      parentDoc && parentDoc.orgId === task.orgId
-        ? { _id: parentDoc._id, identifier: parentDoc.identifier ?? null, title: parentDoc.title }
-        : null,
+    parent: parentDoc && parentDoc.orgId === task.orgId ? toParentRef(parentDoc, parentAccess !== null) : null,
     permissions: {
       isAssignee: access.isAssignee,
       viaParent: access.viaParent,
-      editable: Object.fromEntries(TASK_FIELDS.map((f) => [f, canEditField(access, f)])) as Record<
+      editable: Object.fromEntries(TASK_FIELDS.map((f) => [f, canEdit(f)])) as Record<
         TaskField,
         boolean
       >,
@@ -493,6 +565,8 @@ export type ViewLoad = {
   /** More closed rows exist beyond `closedLimit` ("Load more"). */
   hasMoreClosed: boolean;
   plan: LoadPlan;
+  /** For `loadParentRefs`. */
+  ownEdges: OwnEdges;
 };
 
 /**
@@ -516,14 +590,21 @@ export async function loadView(
   const categories = categoriesOf(input.filters);
   let truncated = false;
   let candidates: Doc<"tasks">[] = [];
+  let ownEdges: OwnEdges;
 
   switch (plan.kind) {
     case "assignee": {
       const loaded = await loadAssignedTo(ctx, orgId, plan.userId);
       truncated = loaded.truncated;
       candidates = loaded.tasks;
-      // §11.5: a member also sees the sub-tasks of their assigned parents.
-      if (input.showSubtasks && plan.userId === auth.userId) {
+      // Every candidate below comes from these edges, so the set decides
+      // access even when it was cut at the cap: no lookup per row.
+      if (plan.userId === auth.userId) ownEdges = loaded.edges;
+      // §11.5: a member also sees the sub-tasks of their assigned parents
+      // (an "assigned to me" view would filter every one of them out again).
+      const pinned = pinnedValue(input.filters, "assignee");
+      const onlyMine = pinned !== undefined && resolveFilterValue(pinned, auth.userId) === auth.userId;
+      if (input.showSubtasks && plan.userId === auth.userId && !onlyMine) {
         const via = await loadViaParentSubtasks(ctx, orgId, candidates);
         truncated ||= via.truncated;
         candidates = [...candidates, ...via.tasks];
@@ -567,7 +648,7 @@ export async function loadView(
     }
   }
 
-  const readable = await filterReadableTasks(ctx, auth, candidates);
+  const readable = await filterReadableTasks(ctx, auth, candidates, ownEdges);
   const visible = readable.filter(
     (t) =>
       // A14: a project list is that project's tasks for every role — the
@@ -596,6 +677,7 @@ export async function loadView(
     truncated,
     hasMoreClosed: closed.length > input.closedLimit,
     plan,
+    ownEdges,
   };
 }
 

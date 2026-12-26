@@ -146,9 +146,18 @@ export const reuploadFromUrl = action({
 
 export const BLOB_ALREADY_ATTACHED = "This file is already attached. Upload it again to attach another copy.";
 
+export const MAX_FILE_NAME_LENGTH = 255;
+
+/** What any file on a comment must be: a fair name, a type a browser will not run, at most 10 MB. */
+export function assertCommentFile(file: Pick<AttachmentFileInput, "fileName" | "fileSize" | "mimeType">): void {
+  if (file.fileName.length > MAX_FILE_NAME_LENGTH) throw new ConvexError("File name too long");
+  if (isMimeTypeBlocked(file.mimeType)) throw new ConvexError("This file type is not allowed");
+  if (file.fileSize > MAX_FILE_SIZE) throw new ConvexError("File exceeds 10MB limit");
+}
+
 /**
  * One blob, one attachment: a stored file already referenced by a task or
- * comment attachment (in any org), or already read for any org, is refused,
+ * comment attachment, or a comment on a page (in any org), or already read for any org, is refused,
  * so deleting one attachment can never break or expose another record.
  */
 export async function assertBlobUnattached(ctx: MutationCtx, fileId: Id<"_storage">): Promise<void> {
@@ -156,10 +165,13 @@ export async function assertBlobUnattached(ctx: MutationCtx, fileId: Id<"_storag
   const onComment = onTask
     ? null
     : await ctx.db.query("commentAttachments").withIndex("by_fileId", (q) => q.eq("fileId", fileId)).first();
-  const read = onTask || onComment
+  const onPage = onTask || onComment
+    ? null
+    : await ctx.db.query("docComments").withIndex("by_image", (q) => q.eq("image.fileId", fileId)).first();
+  const read = onTask || onComment || onPage
     ? null
     : await ctx.db.query("attachmentContents").withIndex("by_storageId", (q) => q.eq("storageId", fileId)).first();
-  if (onTask || onComment || read) throw new ConvexError(BLOB_ALREADY_ATTACHED);
+  if (onTask || onComment || onPage || read) throw new ConvexError(BLOB_ALREADY_ATTACHED);
 }
 
 export type AttachmentFileInput = {

@@ -19,7 +19,7 @@ export function RowActionMenu({ children }: { children: ReactNode }) {
           size="icon-sm"
           onClick={(e) => e.stopPropagation()}
         >
-          <MoreHorizontalIcon className="size-4" />
+          <MoreHorizontalIcon />
           <span className="sr-only">Actions</span>
         </Button>
       </DropdownMenuTrigger>

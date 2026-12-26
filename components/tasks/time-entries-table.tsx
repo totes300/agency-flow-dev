@@ -1,13 +1,12 @@
 "use client"
-
 import { useState } from "react"
 import { useMutation } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { UserAvatar } from "@/components/user-avatar"
-import { CategoryBadge } from "@/components/category-badge"
-import { formatShortDate, firstName } from "@/lib/format"
+import { Dot } from "@/components/ui/dot"
+import { Button } from "@/components/ui/button"
+import { firstName, formatMinutes, formatShortDate } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import { formatMinutesDisplay } from "@/lib/duration"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -67,7 +66,7 @@ export type TimeEntry = {
 } & EntryCloseSnapshot
 
 // Date | Person | Note | Category | Time | lock/dot | menu
-const COL = "grid-cols-[70px_110px_1fr_120px_60px_18px_28px]"
+const COL = "grid-cols-[70px_110px_1fr_120px_64px_18px_28px]"
 
 export function TimeEntriesTable({
   entries,
@@ -106,14 +105,14 @@ export function TimeEntriesTable({
 
   return (
     <>
-      <div className="overflow-hidden rounded-lg border border-border/40">
+      <div className="-mx-2">
         {/* Header */}
-        <div className={`grid ${COL} items-center gap-x-2 px-3.5 py-1.5 bg-muted/30 border-b border-border/40`}>
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Date</span>
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Person</span>
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Note</span>
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Category</span>
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground text-right">Time</span>
+        <div className={`grid ${COL} items-center h-9 gap-x-2 px-2 text-xs text-muted-foreground`}>
+          <span>Date</span>
+          <span>Person</span>
+          <span>Note</span>
+          <span>Category</span>
+          <span className="text-right">Time</span>
           <span />
           <span />
         </div>
@@ -147,42 +146,34 @@ export function TimeEntriesTable({
               key={entry._id}
               data-locked={isLocked || undefined}
               className={cn(
-                `group/entry grid ${COL} items-center gap-x-2 px-3.5 h-[38px] border-b border-border/20 last:border-b-0 hover:bg-muted/20 transition-colors`,
+                `group/entry grid ${COL} items-center h-10 gap-x-2 rounded-lg px-2 transition-colors hover:bg-muted-subtle`,
                 // Mirrors the project Time tab's locked treatment so a
                 // row reads identically across surfaces.
-                isLocked && "opacity-[0.72]",
+                isLocked && "opacity-70",
               )}
             >
               {/* Date */}
-              <span className="text-[13px] text-foreground">{formatShortDate(entry.date)}</span>
+              <span className="text-ui text-foreground">{formatShortDate(entry.date)}</span>
 
               {/* Person */}
               <div className="flex items-center gap-1.5 min-w-0">
-                <UserAvatar
-                  name={entry.userName}
-                  imageUrl={entry.userImageUrl}
-                  className="size-5 text-[8px]"
-                />
-                <span className="text-[13px] text-foreground truncate">{firstName(entry.userName)}</span>
+                <UserAvatar size="xs" name={entry.userName} imageUrl={entry.userImageUrl} />
+                <span className="text-ui text-foreground truncate">{firstName(entry.userName)}</span>
               </div>
 
               {/* Note */}
-              <span className="text-[13px] text-muted-foreground truncate">
-                {entry.note || "—"}
+              <span className="text-ui text-muted-foreground truncate">
+                {entry.note}
               </span>
 
               {/* Category */}
               <div className="min-w-0">
-                {category ? (
-                  <CategoryBadge name={category.name} color={category.color} />
-                ) : (
-                  <span className="text-[13px] text-muted-foreground/50">—</span>
-                )}
+                {category ? <span className="block truncate text-ui text-muted-foreground">{category.name}</span> : null}
               </div>
 
               {/* Duration */}
-              <span className="text-[13px] font-mono font-medium text-foreground text-right">
-                {formatMinutesDisplay(entry.durationMinutes)}
+              <span className="text-ui text-foreground text-right tabular-nums">
+                {formatMinutes(entry.durationMinutes)}
               </span>
 
               {/* Lock or billable dot — `🔒` wins when the row is
@@ -211,12 +202,11 @@ export function TimeEntriesTable({
                     />
                   )
                 ) : (
-                  <div
-                    className={cn(
-                      "size-1.5 rounded-full",
-                      entry.isBillable ? "bg-green-500" : "bg-border",
-                    )}
+                  <Dot
+                    size="sm"
+                    tone={entry.isBillable ? "success" : "empty"}
                     title={entry.isBillable ? "Billable" : "Non-billable"}
+                    aria-label={entry.isBillable ? "Billable" : "Non-billable"}
                   />
                 )}
               </div>
@@ -226,24 +216,26 @@ export function TimeEntriesTable({
                 {canEdit ? (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <button
+                      <Button
                         type="button"
                         aria-label="Time entry actions"
-                        className="flex size-6 items-center justify-center rounded text-muted-foreground/40 opacity-0 transition-opacity group-hover/entry:opacity-100 focus-visible:opacity-100 hover:!text-foreground hover:bg-muted"
+                        variant="quiet"
+                        size="icon-xs"
+                        className="reveal group-hover/entry:opacity-100"
                       >
-                        <MoreHorizontalIcon className="size-3.5" />
-                      </button>
+                        <MoreHorizontalIcon />
+                      </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-32">
                       <DropdownMenuItem onClick={() => onEditEntry(entry)}>
-                        <PencilIcon className="size-3.5" />
+                        <PencilIcon />
                         Edit
                       </DropdownMenuItem>
                       <DropdownMenuItem
-                        className="text-destructive focus:text-destructive"
+                        variant="destructive"
                         onClick={() => setDeleteTarget(entry._id)}
                       >
-                        <Trash2Icon className="size-3.5" />
+                        <Trash2Icon />
                         Delete
                       </DropdownMenuItem>
                     </DropdownMenuContent>

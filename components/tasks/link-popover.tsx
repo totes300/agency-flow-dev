@@ -4,6 +4,8 @@ import { useState, useRef, useEffect } from "react"
 import { useTiptap } from "@tiptap/react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { ToolbarButton } from "@/components/toolbar-button"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { LinkIcon, CheckIcon, XIcon } from "lucide-react"
 
 export function LinkPopover() {
@@ -63,12 +65,14 @@ export function LinkPopover() {
           onSubmit={(e) => { e.preventDefault(); handleApply() }}
           className="flex items-center gap-1.5"
         >
-          <input
+          <Input
             ref={inputRef}
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             placeholder="https://example.com"
-            className="flex-1 rounded-md border border-border bg-transparent px-2.5 py-1.5 text-sm outline-none focus:border-primary/40 placeholder:text-muted-foreground/40"
+            aria-label="Link address"
+            inputSize="sm"
+            className="flex-1"
             onKeyDown={(e) => {
               if (e.key === "Escape") {
                 setOpen(false)
@@ -76,20 +80,19 @@ export function LinkPopover() {
               }
             }}
           />
-          <button
-            type="submit"
-            className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground transition-colors hover:bg-primary/90"
-          >
-            <CheckIcon className="size-3.5" />
-          </button>
+          <Button type="submit" size="icon-sm" aria-label="Apply link">
+            <CheckIcon />
+          </Button>
           {isActive && (
-            <button
+            <Button
               type="button"
               onClick={handleRemove}
-              className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+              aria-label="Remove link"
+              variant="quiet-destructive"
+              size="icon-sm"
             >
-              <XIcon className="size-3.5" />
-            </button>
+              <XIcon />
+            </Button>
           )}
         </form>
       </PopoverContent>

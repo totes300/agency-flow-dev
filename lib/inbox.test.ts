@@ -3,7 +3,7 @@ import {
   groupInbox,
   typeClass,
   groupVerb,
-  formatActorNames,
+  otherActors,
   type InboxRowBase,
   type NotificationType,
 } from "./inbox"
@@ -74,6 +74,16 @@ describe("groupInbox — week sections", () => {
 })
 
 describe("groupInbox — grouping", () => {
+  it("groups comments on a page by thread, under the page's title", () => {
+    const onPage = (threadId: string, createdAt: number) =>
+      row({ createdAt, taskId: null, taskTitle: "", page: { docId: "d1", title: "Plan", kind: "page", threadId, commentId: `c${createdAt}` } })
+    const [section] = grouped([onPage("t1", NOW - 1000), onPage("t2", NOW - 2000), onPage("t1", NOW - 3000)])
+    expect(section.groups.map((g) => [g.title, g.taskId, g.latest.page?.threadId])).toEqual([
+      ["Plan", null, "t1"],
+      ["Plan", null, "t2"],
+    ])
+  })
+
   it("groups same task + typeClass, splits different typeClasses", () => {
     const sections = grouped([
       row({ createdAt: NOW - 1000, type: "comment" }),
@@ -147,17 +157,42 @@ describe("groupVerb", () => {
   })
 })
 
-describe("formatActorNames", () => {
-  const actor = (name: string) => ({ actorId: name, actorName: name })
+describe("otherActors", () => {
+  it("counts those beside the two that are named", () => {
+    expect([1, 2, 3, 4].map(otherActors)).toEqual(["", "", " and 1 other", " and 2 others"])
+  })
+})
 
-  it("formats 1, 2, and many actors", () => {
-    expect(formatActorNames([actor("Maddie")])).toBe("Maddie")
-    expect(formatActorNames([actor("Maddie"), actor("Frances")])).toBe("Maddie, Frances")
-    expect(
-      formatActorNames([actor("Maddie"), actor("Frances"), actor("Anna")]),
-    ).toBe("Maddie, Frances and 1 other")
-    expect(
-      formatActorNames([actor("Maddie"), actor("Frances"), actor("Anna"), actor("Bela")]),
-    ).toBe("Maddie, Frances and 2 others")
+describe("rows about an agent's work", () => {
+  it("say what happened, and stay apart from the comments of the task", () => {
+    const [section] = grouped([
+      row({ createdAt: NOW - 1000, type: "agent_done", actorName: "Grok Bot", actorIsAgent: true }),
+      row({ createdAt: NOW - 2000, type: "agent_question", inboxState: "read", actorName: "Grok Bot", actorIsAgent: true }),
+      row({ createdAt: NOW - 3000 }),
+    ])
+    expect(section.groups.map((g) => [g.typeClass, g.memberIds.length, groupVerb(g)])).toEqual([["agent", 1, "finished"], ["agent", 1, "asked you in"], ["comment", 1, "commented in"]])
+    expect(section.groups[0].actors).toMatchObject([{ actorIsAgent: true }])
+  })
+
+  it("are one sentence per agent and state, also for two apps of one person", () => {
+    const agent = (over: Parameters<typeof row>[0]) => row({ type: "agent_question", actorIsAgent: true, ...over })
+    const [section] = grouped([
+      agent({ createdAt: NOW - 1000, actorId: "bot1", actorName: "Grok Bot" }),
+      agent({ createdAt: NOW - 2000, actorId: "bot2", actorName: "Second Bot" }),
+      agent({ createdAt: NOW - 3000, actorId: "ada", actorName: "Claude" }),
+      agent({ createdAt: NOW - 4000, actorId: "ada", actorName: "ChatGPT" }),
+      agent({ createdAt: NOW - 5000, actorId: "bot1", actorName: "Grok Bot", inboxState: "read" }),
+    ])
+    expect(section.groups.map((g) => [g.actors.map((a) => a.actorName).join(), g.memberIds.length])).toEqual([["Grok Bot", 2], ["Second Bot", 1], ["Claude", 1], ["ChatGPT", 1]])
+    expect(new Set(section.groups.map((g) => g.key)).size).toBe(4)
+  })
+
+  it("on two pages without a thread are two groups", () => {
+    const page = (docId: string) => ({ docId, title: docId, kind: "page" as const, threadId: null, commentId: null })
+    const [section] = grouped([
+      row({ createdAt: NOW - 1000, type: "agent_failed", taskId: null, page: page("d1") }),
+      row({ createdAt: NOW - 2000, type: "agent_failed", taskId: null, page: page("d2") }),
+    ])
+    expect(section.groups.map((g) => g.title)).toEqual(["d1", "d2"])
   })
 })

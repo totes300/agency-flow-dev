@@ -1,5 +1,5 @@
 import type { EntryCloseStatus } from "./entryStatus";
-import type { Doc } from "../_generated/dataModel";
+import type { VisibleProject } from "./moneyVisibility";
 
 /**
  * What a ledger row knows about the live close settling its entry
@@ -24,11 +24,13 @@ export type EntryCloseSnapshot = {
  * the returned shape so consumers don't have to look up the client
  * themselves.
  *
+ * Prices are present for admins only (`VisibleProject`).
+ *
  * Used as the explicit return type of `api.projects.list` so new
  * project-fetching queries that forget to spread `currency` fail type
  * checking instead of silently shipping `undefined` to the UI.
  */
-export type ResolvedProjectListItem = Doc<"projects"> & {
+export type ResolvedProjectListItem = VisibleProject & {
   clientName: string;
   clientPrefix: string;
   clientUsePrefix: boolean | undefined;
@@ -40,7 +42,7 @@ export type ResolvedProjectListItem = Doc<"projects"> & {
  * returns the minimum set needed by the project detail header; the list
  * variant carries the extra denormalized fields consumed by task surfaces.
  */
-export type ResolvedProjectDetail = Doc<"projects"> & {
+export type ResolvedProjectDetail = VisibleProject & {
   clientName: string;
   currency: string;
 };

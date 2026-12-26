@@ -559,51 +559,6 @@ export function flattenInvoiceRows(rows: InvoiceRowLike[]): FlatInvoiceRow[] {
   }));
 }
 
-// ─── Close queue rows (billingViews.getCloseQueue) ──────────────────────────
-
-export type CloseQueueRowLike = {
-  billingType: string;
-  isCloseRow: boolean;
-  projectName: string;
-  clientName: string;
-  /** YYYY-MM of the committable period's first month. */
-  periodToken: string;
-  periodLabel: string;
-  amount: number;
-  currency: string;
-  overageHours: number | null;
-  pendingPeriods: number;
-};
-
-export type FlatReadyRow = {
-  /** "retainer" | "t_and_m", or "retainer-close" for a within-budget Close & report. */
-  kind: string;
-  projectName: string;
-  clientName: string;
-  /** YYYY-MM of the period's first month. */
-  period: string;
-  periodLabel: string;
-  amount: number;
-  currency: string;
-  overageHours: number | null;
-  /** Further elapsed periods of the project waiting behind this one. */
-  pendingPeriods: number;
-};
-
-export function flattenReadyRows(rows: CloseQueueRowLike[]): FlatReadyRow[] {
-  return rows.map((r) => ({
-    kind: r.isCloseRow ? `${r.billingType}-close` : r.billingType,
-    projectName: r.projectName,
-    clientName: r.clientName,
-    period: r.periodToken,
-    periodLabel: r.periodLabel,
-    amount: round2(r.amount),
-    currency: r.currency,
-    overageHours: r.overageHours,
-    pendingPeriods: r.pendingPeriods,
-  }));
-}
-
 // ─── Invoice detail (invoices.getInvoice) ───────────────────────────────────
 
 export type InvoiceDetailLike = {

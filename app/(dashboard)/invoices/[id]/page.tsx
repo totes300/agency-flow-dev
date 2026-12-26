@@ -1,148 +1,91 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { useParams, useSearchParams } from "next/navigation"
-import { useQuery } from "convex/react"
-import { useConvexAuth } from "convex/react"
-import { api } from "@/convex/_generated/api"
-import { ArrowLeftIcon, InfoIcon, XIcon } from "lucide-react"
 import Link from "next/link"
-import { Alert, AlertDescription, AlertAction } from "@/components/ui/alert"
+import { useParams, useRouter, useSearchParams } from "next/navigation"
+import { useConvexAuth, useQuery } from "convex/react"
+import { api } from "@/convex/_generated/api"
+import { BillingEmptyPage } from "@/components/billing/empty-page"
+import { RailLayout } from "@/components/billing/rail"
+import { InvoiceDocument, type InvoiceDetail } from "@/components/invoices/invoice-document"
+import { useInvoiceRail } from "@/components/invoices/invoice-rail"
 import { Button } from "@/components/ui/button"
-import { InvoiceDocument } from "@/components/invoices/invoice-document"
-import { InvoiceSidebar } from "@/components/invoices/invoice-sidebar"
-import { InvoiceEditorSkeleton } from "@/components/invoices/invoice-editor-skeleton"
-import { InvoiceDeletedState } from "@/components/invoices/invoice-deleted-state"
-import { formatInvoiceIdentifier } from "@/lib/format"
+import { Skeleton } from "@/components/ui/skeleton"
+import { formatInvoiceNumber } from "@/lib/format"
 import { useBreadcrumbTitle } from "@/lib/hooks/use-breadcrumb-title"
 
-export default function InvoiceEditorPage() {
+/** /invoices/[id]: one invoice. `id` is its number ("INV-035") or its document id; `?from` is where Back returns. */
+export default function InvoicePage() {
   const { isAuthenticated } = useConvexAuth()
-  const params = useParams()
+  const identifier = useParams().id as string
   const searchParams = useSearchParams()
-  // The `[id]` route segment now carries the friendly identifier ("INV-035").
-  // The backend resolver also accepts a raw Convex doc ID for backwards compat
-  // with bookmarks saved before the URL refactor.
-  const invoiceIdentifier = params.id as string
-  const [nudgeDismissed, setNudgeDismissed] = useState(false)
+  const router = useRouter()
+  const data = useQuery(api.invoices.getInvoice, isAuthenticated ? { identifier } : "skip")
 
-  const data = useQuery(api.invoices.getInvoice, isAuthenticated ? { identifier: invoiceIdentifier } : "skip")
-  const printRequested = searchParams.get("print") === "1"
-  const breadcrumbTitle =
-    data && data !== null
-      ? formatInvoiceIdentifier(data.invoice.prefix, data.invoice.number)
-      : null
-  useBreadcrumbTitle(breadcrumbTitle)
-
-  // A9: Back returns where the invoice was opened from (project Billing tab,
-  // hub view + filters, the workspace) — a same-app path only.
+  // A path inside the app only; browsers drop tabs and line breaks, so "/<tab>/host" would leave it.
   const from = searchParams.get("from")
-  const backHref = from && from.startsWith("/") && !from.startsWith("//") ? from : "/billing?view=invoices"
+  const backHref = from && /^\/(?![/\\])[^\t\n\r]*$/.test(from) ? from : "/billing?view=invoices"
 
+  const number = data?.invoice.number
+  useBreadcrumbTitle(data ? (number != null ? formatInvoiceNumber(data.invoice.prefix, number) : "Draft") : null)
+
+  const printRequested = searchParams.get("print") === "1"
+  const loaded = Boolean(data)
   useEffect(() => {
-    if (!printRequested || data === undefined || data === null) return
+    if (!printRequested || !loaded) return
     const timeout = window.setTimeout(() => window.print(), 250)
     return () => window.clearTimeout(timeout)
-  }, [data, printRequested])
+  }, [loaded, printRequested])
 
-  if (data === undefined) return <InvoiceEditorSkeleton />
-  // `data === null` means either:
-  //   (a) the invoice was just deleted (this user clicked Delete in the
-  //       sidebar and the optimistic router.replace is mid-flight), or
-  //   (b) another user / another tab deleted it while we were viewing, or
-  //   (c) the URL points at a non-existent ID (genuinely bad link).
-  //
-  // We render the same "Invoice deleted" state for all three. Case (a)
-  // flickers for a frame at most before the sidebar's router.replace lands;
-  // cases (b) and (c) match the Linear / Notion pattern of telling the user
-  // explicitly what happened with a back button rather than 404'ing.
-  if (data === null) return <InvoiceDeletedState backHref={backHref} />
+  // An invoice that was open and is gone was deleted: go back to where it was opened from.
+  const [openedId, setOpenedId] = useState<string | null>(null)
+  if (data && openedId !== identifier) setOpenedId(identifier)
+  const deleted = data === null && openedId === identifier
+  useEffect(() => {
+    if (deleted) router.replace(backHref)
+  }, [deleted, router, backHref])
 
-  const { invoice, categoryGroups, lineItems, project, client, brand, timezone, orgInvoiceCount, fixedBilled, retainerUsage, period, org } = data
-  const readOnly = invoice.status !== "draft"
+  if (data === undefined || deleted) return <InvoiceSkeleton />
+  if (data === null) {
+    return (
+      <BillingEmptyPage
+        title="Invoice not found"
+        description="It was deleted, or the link is wrong."
+        action={
+          <Button variant="outline" size="sm" asChild>
+            <Link href={backHref}>Back</Link>
+          </Button>
+        }
+      />
+    )
+  }
+  return <Invoice data={data} />
+}
 
-  const brandIncomplete = !brand?.brandName || !brand?.brandAddress
-  const showBrandNudge = orgInvoiceCount <= 1 && brandIncomplete && !nudgeDismissed
-
+function Invoice({ data }: { data: InvoiceDetail }) {
+  const { rail, button, dialogs } = useInvoiceRail(data)
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
-      <nav
-        aria-label="Document navigation"
-        className="flex items-center gap-3 print:hidden"
-      >
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Back"
-          className="size-8"
-          asChild
-        >
-          <Link href={backHref}>
-            <ArrowLeftIcon className="size-4" />
-          </Link>
-        </Button>
-      </nav>
-
-      {showBrandNudge && (
-        <Alert variant="info" className="print:hidden">
-          <InfoIcon />
-          <AlertDescription>
-            Complete your agency details in{" "}
-            <Link href="/settings" className="font-medium">Settings</Link>{" "}
-            for professional invoices.
-          </AlertDescription>
-          <AlertAction>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-6"
-              onClick={() => setNudgeDismissed(true)}
-              aria-label="Dismiss tip"
-            >
-              <XIcon className="size-3.5" />
-            </Button>
-          </AlertAction>
-        </Alert>
-      )}
-
-      {/* Two-column layout */}
-      <div className="flex flex-col gap-8 lg:flex-row">
-        {/* Left: The Paper */}
-        <div className="min-w-0 flex-1 print:w-full">
-          <InvoiceDocument
-            invoice={invoice}
-            categoryGroups={categoryGroups}
-            lineItems={lineItems}
-            project={project}
-            client={client}
-            brand={brand}
-            retainerUsage={retainerUsage}
-            periodMonths={period?.months ?? null}
-            org={org}
-            readOnly={readOnly}
-          />
+    <>
+      <RailLayout paper rail={rail} action={button}>
+        <div className="px-3 py-6 sm:px-6 sm:py-8 print:p-0">
+          <InvoiceDocument data={data} />
         </div>
+      </RailLayout>
+      {dialogs}
+    </>
+  )
+}
 
-        {/* Right: Sidebar */}
-        <div className="w-full print:hidden lg:w-80 lg:shrink-0">
-          <div className="lg:sticky lg:top-20">
-            <InvoiceSidebar
-              invoice={invoice}
-              project={project}
-              timezone={timezone}
-              readOnly={readOnly}
-              backHref={backHref}
-              fixedBilled={fixedBilled}
-              periodMonths={period?.months ?? null}
-              fixedLine={(() => {
-                const fx = lineItems.find((li) => li.lineType === "fixed")
-                return fx ? { id: fx._id, amount: fx.amount } : null
-              })()}
-              onPrint={() => window.print()}
-              brandMissing={!brand?.brandName}
-            />
-          </div>
-        </div>
+function InvoiceSkeleton() {
+  return (
+    <div data-full-bleed aria-busy="true" aria-label="Loading the invoice" className="flex flex-1 border-t border-border-subtle">
+      <div className="flex-1 bg-muted px-6 py-8">
+        <Skeleton className="mx-auto h-120 max-w-180 bg-card" />
+      </div>
+      <div className="hidden w-80 flex-col gap-3 border-l border-border-subtle px-5 pt-5 lg:flex">
+        <Skeleton className="h-5 w-20" />
+        <Skeleton className="h-9 w-36" />
+        <Skeleton className="h-8 w-full" />
       </div>
     </div>
   )

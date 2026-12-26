@@ -61,62 +61,57 @@ export function WorkdayGrid({
   const gridTemplate = `200px repeat(${dayCount}, minmax(168px, 1fr))`
 
   return (
-    <div className="flex flex-col">
-      <div
-        className="grid"
-        style={{ gridTemplateColumns: gridTemplate }}
-      >
-        {/* invisible "user" column header — reserves the 200px identity column */}
-        <div className="px-[14px] pb-[10px] pt-[6px]" aria-hidden />
+    // Narrow windows scroll the days sideways instead of cutting them off.
+    <div className="overflow-x-auto pb-1">
+      <div className="flex flex-col" style={{ minWidth: `${200 + dayCount * 168}px` }}>
+        <div
+          className="grid"
+          style={{ gridTemplateColumns: gridTemplate }}
+        >
+          {/* invisible "user" column header — reserves the 200px identity column */}
+          <div className="px-3.5 pb-2.5 pt-1.5" aria-hidden />
 
-        {dates.map((date, idx) => {
-          const { name, num, month } = dayLabel(date, idx)
-          const isToday = todayFlags[idx]
-          return (
-            <div
-              key={date}
-              className="flex items-baseline justify-center gap-1.5 px-[14px] pb-[10px] pt-[10px]"
-              style={
-                isToday
-                  ? {
-                      backgroundColor:
-                        "color-mix(in srgb, var(--primary) 3%, transparent)",
-                    }
-                  : undefined
-              }
-            >
-              <span
-                className={cn(
-                  "text-[12.5px] font-medium",
-                  isToday ? "text-primary opacity-80" : "text-muted-foreground/70",
-                )}
+          {dates.map((date, idx) => {
+            const { name, num, month } = dayLabel(date, idx)
+            const isToday = todayFlags[idx]
+            return (
+              <div
+                key={date}
+                className="flex items-baseline justify-center gap-1.5 px-3.5 pb-2.5 pt-2.5"
               >
-                {name}
-              </span>
-              <span
-                className={cn(
-                  "text-[14px] font-semibold leading-none tracking-[-0.01em]",
-                  isToday ? "text-primary" : "text-foreground",
-                )}
-              >
-                {month ? `${month} ${num}` : num}
-              </span>
-            </div>
-          )
-        })}
-      </div>
+                <span
+                  className={cn(
+                    "text-ui font-medium",
+                    isToday ? "text-primary opacity-80" : "text-muted-foreground",
+                  )}
+                >
+                  {name}
+                </span>
+                <span
+                  className={cn(
+                    "text-sm font-semibold leading-none tracking-tight",
+                    isToday ? "text-primary" : "text-foreground",
+                  )}
+                >
+                  {month ? `${month} ${num}` : num}
+                </span>
+              </div>
+            )
+          })}
+        </div>
 
-      <div className="flex flex-col gap-2.5">
-        {data.users.map((row) => (
-          <WorkdayUserRow
-            key={row.user._id}
-            row={row}
-            gridTemplate={gridTemplate}
-            weekendFlags={weekendFlags}
-            todayFlags={todayFlags}
-            onOpenTask={onOpenTask}
-          />
-        ))}
+        <div className="flex flex-col gap-2.5">
+          {data.users.map((row) => (
+            <WorkdayUserRow
+              key={row.user._id}
+              row={row}
+              gridTemplate={gridTemplate}
+              weekendFlags={weekendFlags}
+              todayFlags={todayFlags}
+              onOpenTask={onOpenTask}
+            />
+          ))}
+        </div>
       </div>
     </div>
   )

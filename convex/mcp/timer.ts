@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "../_generated/server";
 import { getMcpAuthContext } from "../lib/mcpAuth";
-import { mcpActor, recordIdempotent, replayIdempotent, requestFingerprint } from "../lib/mcpWrites";
+import { mcpActor, recordWrite, replayIdempotent, requestFingerprint } from "../lib/mcpWrites";
 import { startTimer, stopTimer, timerState } from "../lib/mcpTimer";
 import { orgClock } from "../lib/mcpRecords";
 
@@ -26,7 +26,7 @@ export const start = mutation({
     const replay = await replayIdempotent(ctx, auth, "timer", args.idempotencyKey, fingerprint, now);
     if (replay) return { ...replay, replayed: true };
     const result = await startTimer(ctx, auth, args.task);
-    await recordIdempotent(ctx, auth, "timer", args.idempotencyKey, fingerprint, result, now);
+    await recordWrite(ctx, auth, "timer", args.idempotencyKey, fingerprint, result, now);
     return { ...result, replayed: false };
   },
 });
@@ -44,7 +44,7 @@ export const stop = mutation({
     const replay = await replayIdempotent(ctx, auth, "timer", args.idempotencyKey, fingerprint, now);
     if (replay) return { ...replay, replayed: true };
     const result = await stopTimer(ctx, auth, args.note);
-    await recordIdempotent(ctx, auth, "timer", args.idempotencyKey, fingerprint, result, now);
+    await recordWrite(ctx, auth, "timer", args.idempotencyKey, fingerprint, result, now);
     return { ...result, replayed: false };
   },
 });

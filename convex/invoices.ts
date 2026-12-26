@@ -3,18 +3,13 @@ import { v, ConvexError } from "convex/values";
 import { assertAdmin, requireAdmin, validateStringLength, type AuthContext } from "./lib/auth";
 import { getOrgSettings } from "./lib/orgHelpers";
 import { getDateInTimezone, ORG_TIMEZONE_FALLBACK } from "./lib/timer";
-import {
-  classifyMarkPaid,
-  classifyUndo,
-  type PriorState,
-} from "./lib/markPaid";
 import { resolveInvoiceByIdentifier } from "./lib/invoiceIdentifier";
 import type { Doc, Id } from "./_generated/dataModel";
 import { fromMinor } from "./lib/billing/money";
 import { formatInvoiceNumber } from "./lib/billing/labels";
 import { closeRetainerUsage } from "./lib/billing/usageBlock";
 import { absMonthOf } from "./lib/billing/periods";
-import { deleteDraftInvoice, transitionInvoice } from "./lib/billing/invoiceLifecycle";
+import { deleteDraftInvoice, nextInvoiceNumber, transitionInvoice } from "./lib/billing/invoiceLifecycle";
 import { toInvoiceView, toLineView } from "./lib/billing/invoiceView";
 
 // ─── Queries ──────────────────────────────────────────────────────────────────
@@ -163,7 +158,7 @@ export const hasAnyInvoice = query({
 /**
  * Org-wide invoice buckets: per-currency sums + counts for Draft, Unpaid,
  * Past due, Paid This Month (+ Outstanding). No UI reads it since the billing
- * redesign (the hub tiles come from `billingViews.getNeedsAction`); it stays
+ * redesign (the hub tiles come from `billingViews.getHub`); it stays
  * internal as the app-side parity fixture of the MCP `invoice_metrics` report,
  * whose core is `getInvoiceMetricsForAuth` (docs/prd-mcp.md).
  *
@@ -359,11 +354,7 @@ export async function getInvoiceForAuth(ctx: QueryCtx, auth: AuthContext, identi
     clientRaw && clientRaw.orgId === orgId ? clientRaw : null;
   const orgSettings = await getOrgSettings(ctx, orgId);
 
-  // Count org invoices for first-time brand info nudge (only need to know if <= 1)
-  const orgInvoiceSample = await ctx.db
-    .query("invoices")
-    .withIndex("by_orgId", (q) => q.eq("orgId", orgId))
-    .take(2);
+  const next = invoice.status === "draft" && orgSettings ? nextInvoiceNumber(orgSettings, invoice) : null;
 
   // Fixed Fee: total billed from lineType:"fixed" items across finalized
   // project invoices only (drafts are provisional).
@@ -401,7 +392,6 @@ export async function getInvoiceForAuth(ctx: QueryCtx, auth: AuthContext, identi
     invoice: view,
     lineItems,
     categoryGroups: grouped,
-    orgInvoiceCount: orgInvoiceSample.length,
     fixedBilled: fromMinor(fixedBilledMinor, invoice.currency),
     period: close
       ? {
@@ -441,7 +431,14 @@ export async function getInvoiceForAuth(ctx: QueryCtx, auth: AuthContext, identi
           brandPhone: orgSettings.brandPhone,
         }
       : null,
-    timezone: orgSettings?.timezone ?? ORG_TIMEZONE_FALLBACK,
+    today: getDateInTimezone(Date.now(), orgSettings?.timezone ?? ORG_TIMEZONE_FALLBACK),
+    /** The number issuing this draft would claim; null when it has one already. */
+    nextNumber: next ? formatInvoiceNumber(next.prefix, next.number) : null,
+    /** The payment day in the organization's timezone, as the server and the MCP report count it. */
+    paidOn:
+      invoice.paidAt != null
+        ? getDateInTimezone(invoice.paidAt, orgSettings?.timezone ?? ORG_TIMEZONE_FALLBACK)
+        : null,
     // Org-level template surfaces rendered on the invoice document.
     // Bundled with `getInvoice` so the editor doesn't need a second
     // `orgSettings.get` round-trip — same trip-saving as `brand`.
@@ -560,6 +557,8 @@ export const changeInvoiceStatus = mutation({
   args: {
     id: v.id("invoices"),
     newStatus: statusValidator,
+    /** With `paid`: the day the money arrived (YYYY-MM-DD). Omitted = today. */
+    paidOn: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const { orgId, userId } = await requireAdmin(ctx);
@@ -569,148 +568,10 @@ export const changeInvoiceStatus = mutation({
       throw new ConvexError("Invoice not found.");
     }
 
-    const result = await transitionInvoice(ctx, { orgId, userId }, invoice, args.newStatus);
+    const result = await transitionInvoice(ctx, { orgId, userId }, invoice, args.newStatus, {
+      paidOn: args.paidOn,
+    });
     if (!result.ok) throw new ConvexError(result.reason);
-  },
-});
-
-/**
- * Inbox bulk mark-paid — admin-only, idempotent, returns a `priorStates`
- * snapshot the UI hands to `undoMarkInvoicesPaid` within the 5s undo window.
- *
- * Decision logic (per-row classify + patch outcome) lives in
- * `convex/lib/markPaid.ts` so it can be unit-tested without convex-test.
- *
- * Behavior recap (PRD § Concurrency rules · US 7, 48):
- *   - Already `paid`        → no-op (counted as `updated`, snapshot included).
- *   - `invoiced`            → patch `{status: "paid", paidAt: now}`.
- *   - `draft` / `void`      → skipped with reason (defensive — Inbox only
- *                             surfaces overdue rows, but stale UI state on a
- *                             second tab could include other statuses).
- *   - Cross-tenant / missing → skipped with reason.
- *
- * Last-write wins: no version check on the mark side. The snapshot allows
- * the undo path to detect a race and skip without overwriting.
- */
-export const markInvoicesPaid = mutation({
-  args: {
-    invoiceIds: v.array(v.id("invoices")),
-  },
-  handler: async (ctx, args) => {
-    const { orgId, userId } = await requireAdmin(ctx);
-    const now = Date.now();
-
-    let updated = 0;
-    const priorStates: PriorState[] = [];
-    const skipped: { id: Id<"invoices">; reason: string }[] = [];
-
-    for (const id of args.invoiceIds) {
-      const invoice = await ctx.db.get(id);
-      if (!invoice || invoice.orgId !== orgId) {
-        skipped.push({ id, reason: "Invoice not found." });
-        continue;
-      }
-      const outcome = classifyMarkPaid(
-        { status: invoice.status, paidAt: invoice.paidAt },
-        now,
-      );
-      if (outcome.kind === "skip") {
-        skipped.push({ id, reason: outcome.reason });
-        continue;
-      }
-      priorStates.push({
-        id,
-        status: outcome.prior.status,
-        paidAt: outcome.prior.paidAt,
-      });
-      updated += 1;
-      if (outcome.kind === "patch") {
-        // Same lifecycle as `changeInvoiceStatus`, so the paid event (N10)
-        // is written exactly once. `paidAt` comes from the lifecycle's `now`.
-        const result = await transitionInvoice(ctx, { orgId, userId }, invoice, "paid");
-        if (!result.ok) {
-          // Should be unreachable — classifyMarkPaid only patches when
-          // current=invoiced, and invoiced → paid is in VALID_TRANSITIONS.
-          // Treat as skip rather than throw so the rest of the batch ships.
-          skipped.push({ id, reason: result.reason });
-          updated -= 1;
-          priorStates.pop();
-        }
-      }
-      // `noop`: counted in `updated`, no DB write.
-    }
-
-    return { updated, skipped, priorStates };
-  },
-});
-
-/**
- * Inbox undo — reverts a prior `markInvoicesPaid` batch within the 5s window.
- *
- * Skip rule: if an invoice's current status is no longer "paid", another
- * admin (or another tab) transitioned it during our window. Per the PRD we
- * NEVER overwrite their edit — that row is added to `skipped` with a reason
- * the UI surfaces in the toast.
- */
-export const undoMarkInvoicesPaid = mutation({
-  args: {
-    priorStates: v.array(
-      v.object({
-        id: v.id("invoices"),
-        status: v.union(
-          v.literal("draft"),
-          v.literal("invoiced"),
-          v.literal("paid"),
-          v.literal("void"),
-        ),
-        paidAt: v.union(v.number(), v.null()),
-      }),
-    ),
-  },
-  handler: async (ctx, args) => {
-    const { orgId, userId } = await requireAdmin(ctx);
-    const now = Date.now();
-
-    let reverted = 0;
-    const skipped: { id: Id<"invoices">; reason: string }[] = [];
-
-    for (const snapshot of args.priorStates) {
-      const invoice = await ctx.db.get(snapshot.id);
-      if (!invoice || invoice.orgId !== orgId) {
-        skipped.push({ id: snapshot.id, reason: "Invoice not found." });
-        continue;
-      }
-      const outcome = classifyUndo(
-        { status: invoice.status, paidAt: invoice.paidAt },
-        { status: snapshot.status, paidAt: snapshot.paidAt },
-      );
-      if (outcome.kind === "skip") {
-        skipped.push({ id: snapshot.id, reason: outcome.reason });
-        continue;
-      }
-      // Through the lifecycle, like the mark side. In practice undo only
-      // reverts paid → invoiced, which clears paidAt (snapshot.paidAt is
-      // null then). An idempotent mark (snapshot already "paid") has no
-      // transition to undo, so it restores paidAt directly.
-      if (outcome.setStatus === invoice.status) {
-        // No status change — just restore paidAt from snapshot (covers
-        // the idempotent-mark noop revert case).
-        await ctx.db.patch(snapshot.id, {
-          paidAt: outcome.setPaidAt ?? undefined,
-          updatedAt: now,
-        });
-        reverted += 1;
-        continue;
-      }
-      const result = await transitionInvoice(ctx, { orgId, userId }, invoice, outcome.setStatus);
-      if (!result.ok) {
-        skipped.push({ id: snapshot.id, reason: result.reason });
-        continue;
-      }
-      reverted += 1;
-    }
-
-    return { reverted, skipped };
   },
 });
 

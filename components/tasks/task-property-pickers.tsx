@@ -14,7 +14,10 @@ import {
 import { StatusIcon } from "@/components/icons/status-icon"
 import { CategoryBadge } from "@/components/category-badge"
 import { UserAvatar } from "@/components/user-avatar"
-import { firstName, getClientDisplayName } from "@/lib/format"
+import { AssigneeOptions, AssigneeOptionsNote, type AssignableMember } from "@/components/tasks/assignee-options"
+import { assigneeSummary } from "@/components/tasks/assignees"
+import { firstName, formatShortDate, getClientDisplayName } from "@/lib/format"
+import { cn } from "@/lib/utils"
 import {
   FolderIcon,
   ChevronDownIcon,
@@ -23,8 +26,8 @@ import {
   CheckIcon,
   CalendarIcon,
 } from "lucide-react"
-import { format } from "date-fns"
-import { Calendar } from "@/components/ui/calendar"
+import { Button } from "@/components/ui/button"
+import { DueDatePanel } from "@/components/tasks/due-date-panel"
 import type { Id } from "@/convex/_generated/dataModel"
 
 /**
@@ -75,11 +78,11 @@ export function ProjectPicker({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button className="flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted/30">
-          <FolderIcon className="size-3 text-muted-foreground" />
+        <Button type="button" variant="outline" size="sm">
+          <FolderIcon className="text-muted-foreground" />
           {selectedLabel ?? "Select project..."}
-          <ChevronDownIcon className="size-3 text-muted-foreground" />
-        </button>
+          <ChevronDownIcon className="text-muted-foreground" />
+        </Button>
       </PopoverTrigger>
       <PopoverContent className="w-56 p-0" align="start">
         <Command>
@@ -96,7 +99,7 @@ export function ProjectPicker({
                 {clientProjects.map((p) => (
                   <CommandItem key={p._id} onSelect={() => { onChange(p._id); setOpen(false) }}>
                     {p.name}
-                    {value === p._id && <CheckIcon className="ml-auto size-3.5" />}
+                    {value === p._id && <CheckIcon className="ml-auto" />}
                   </CommandItem>
                 ))}
               </CommandGroup>
@@ -131,7 +134,7 @@ export function StatusPicker({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button className="flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-[11px] font-medium transition-colors hover:bg-muted/30">
+        <Button type="button" variant="outline" size="sm">
           {shown ? (
             <>
               <StatusIcon icon={shown.icon} color={shown.color} size={12} />
@@ -140,7 +143,7 @@ export function StatusPicker({
           ) : (
             <span className="text-muted-foreground">Status</span>
           )}
-        </button>
+        </Button>
       </PopoverTrigger>
       <PopoverContent className="w-60 p-0" align="start">
         <Command>
@@ -152,7 +155,7 @@ export function StatusPicker({
                 <CommandItem key={s._id} value={s.name} onSelect={() => { onChange(s._id); setOpen(false) }} className="px-2 py-1.5">
                   <StatusIcon icon={s.icon} color={s.color} size={14} />
                   <span className="truncate text-xs">{s.name}</span>
-                  {value === s._id && <CheckIcon className="ml-auto size-3.5 text-muted-foreground" />}
+                  {value === s._id && <CheckIcon className="ml-auto text-muted-foreground" />}
                 </CommandItem>
               ))}
             </CommandGroup>
@@ -168,98 +171,86 @@ export function AssigneePicker({
   value,
   onChange,
   selected,
+  quiet = false,
+  me,
+  onCloseAutoFocus,
 }: {
-  members: Array<{ _id: Id<"users">; name: string; imageUrl?: string }>
+  members: AssignableMember[]
   value: Id<"users">[]
   onChange: (ids: Id<"users">[]) => void
-  selected: Array<{ _id: Id<"users">; name: string; imageUrl?: string }>
+  /** People first (`peopleFirst`). */
+  selected: AssignableMember[]
+  /** Who assigns: added when only an agent is picked. */
+  me?: Id<"users"> | null
+  /** A borderless muted trigger with everyone's photo (the sub-task composer). */
+  quiet?: boolean
+  onCloseAutoFocus?: (event: Event) => void
 }) {
   const [open, setOpen] = useState(false)
-  const valueSet = new Set(value.map(String))
-
-  function toggle(id: Id<"users">) {
-    if (valueSet.has(id.toString())) {
-      onChange(value.filter((v) => v !== id))
-    } else {
-      onChange([...value, id])
-    }
-  }
+  const withAgent = selected.some((m) => m.isAgent)
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button className="flex items-center gap-1.5 rounded-md border border-dashed border-border px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-muted/30">
+        <Button type="button" variant={quiet ? "quiet" : "dashed"} size="sm" className="min-w-0 font-normal">
           {selected.length > 0 ? (
             <>
-              <UserAvatar name={selected[0].name} imageUrl={selected[0].imageUrl} className="size-4 text-[7px]" />
-              <span className="font-medium text-foreground">
-                {firstName(selected[0].name)}
-                {selected.length > 1 && ` +${selected.length - 1}`}
+              {selected.slice(0, quiet ? 3 : 1).map((m) => (
+                <UserAvatar key={m._id} size="xs" name={m.name} imageUrl={m.imageUrl} isAgent={m.isAgent} className="not-first:-ml-1.5" />
+              ))}
+              <span className={cn("truncate", !quiet && "font-medium text-foreground")}>
+                {withAgent ? assigneeSummary(selected, 1) : quiet && selected.length === 2
+                  ? selected.map((m) => firstName(m.name)).join(", ")
+                  : `${firstName(selected[0].name)}${selected.length > 1 ? ` +${selected.length - 1}` : ""}`}
               </span>
             </>
           ) : (
             <>
-              <UserIcon className="size-3" />
+              <UserIcon />
               Assignee
             </>
           )}
-        </button>
+        </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-60 p-0" align="start">
+      <PopoverContent className="w-60 p-0" align="start" onCloseAutoFocus={onCloseAutoFocus}>
         <Command>
           <CommandInput placeholder="Search..." />
           <CommandList>
             <CommandEmpty>No members.</CommandEmpty>
-            <CommandGroup>
-              {members.map((m) => (
-                <CommandItem key={m._id} onSelect={() => toggle(m._id)}>
-                  <UserAvatar name={m.name} imageUrl={m.imageUrl} className="size-5 text-[8px]" />
-                  <span className="truncate">{m.name}</span>
-                  {valueSet.has(m._id.toString()) && <CheckIcon className="ml-auto size-3.5" />}
-                </CommandItem>
-              ))}
-            </CommandGroup>
+            <AssigneeOptions members={members} value={value} onChange={onChange} me={me} />
           </CommandList>
+          <AssigneeOptionsNote members={members} value={value} />
         </Command>
       </PopoverContent>
     </Popover>
   )
 }
 
-/**
- * Due-date pill in the same property-pill language (the boxed
- * `ui/date-picker` is for forms; this is the task-draft variant).
- * Clicking the selected day again clears it.
- */
+/** A quiet due date for a task that does not exist yet: the date panel of every other task surface. */
 export function DueDatePicker({
   value,
   onChange,
+  onCloseAutoFocus,
 }: {
-  value: Date | undefined
-  onChange: (date: Date | undefined) => void
+  value: string | undefined // YYYY-MM-DD
+  onChange: (date: string | undefined) => void
+  onCloseAutoFocus?: (event: Event) => void
 }) {
   const [open, setOpen] = useState(false)
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button className="flex items-center gap-1.5 rounded-md border border-dashed border-border px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-muted/30">
-          <CalendarIcon className="size-3" />
-          {value ? (
-            <span className="font-medium text-foreground">
-              {format(value, "MMM d")}
-            </span>
-          ) : (
-            "Due date"
-          )}
-        </button>
+        <Button type="button" variant="quiet" size="sm" className="font-normal" aria-label={value ? `Due ${formatShortDate(value)}` : undefined}>
+          <CalendarIcon />
+          {value ? formatShortDate(value) : "Due date"}
+        </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-auto p-0" align="start">
-        <Calendar
-          mode="single"
-          selected={value}
+      <PopoverContent className="w-95 gap-0 p-0" align="start" onCloseAutoFocus={onCloseAutoFocus}>
+        <DueDatePanel
+          dueDate={value ?? null}
           onSelect={(date) => {
-            onChange(date)
+            onChange(date ?? undefined)
             setOpen(false)
           }}
         />
@@ -284,16 +275,16 @@ export function CategoryPicker({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button className="flex items-center gap-1.5 rounded-md border border-dashed border-border px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-muted/30">
+        <Button type="button" variant="dashed" size="sm">
           {selected ? (
-            <CategoryBadge name={selected.name} color={selected.color} className="text-[11px]" />
+            <CategoryBadge name={selected.name} color={selected.color} className="text-2xs" />
           ) : (
             <>
-              <TagIcon className="size-3" />
+              <TagIcon />
               Category
             </>
           )}
-        </button>
+        </Button>
       </PopoverTrigger>
       <PopoverContent className="w-60 p-0" align="start">
         <Command>
@@ -305,7 +296,7 @@ export function CategoryPicker({
               {categories.map((c) => (
                   <CommandItem key={c._id} onSelect={() => { onChange(c._id); setOpen(false) }} className="px-2 py-1.5">
                     <CategoryBadge name={c.name} color={c.color} />
-                    {value === c._id && <CheckIcon className="ml-auto size-3.5 text-muted-foreground" />}
+                    {value === c._id && <CheckIcon className="ml-auto text-muted-foreground" />}
                   </CommandItem>
               ))}
             </CommandGroup>

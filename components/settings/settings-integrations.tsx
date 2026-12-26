@@ -22,11 +22,11 @@ import {
   CheckCircle2Icon,
   ExternalLinkIcon,
   KeyIcon,
-  Loader2Icon,
   PlugIcon,
 } from "lucide-react"
 import { toast } from "sonner"
 import { api } from "@/convex/_generated/api"
+import { SettingsSection } from "@/components/settings/settings-section"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import {
@@ -40,6 +40,9 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Tag } from "@/components/ui/tag"
+import { Spinner } from "@/components/ui/spinner"
+import { formatTimestampDate } from "@/lib/format"
 import { toastError } from "@/lib/toast-helpers"
 
 function IntegrationsSkeleton() {
@@ -114,46 +117,31 @@ export function SettingsIntegrations() {
   }
 
   return (
-    <div className="flex flex-col gap-8">
-      <div className="flex flex-col gap-1">
-        <h2 className="text-base font-semibold">AI integration</h2>
-        <p className="text-sm text-muted-foreground">
-          Worksheet AI summaries use your own API key. Calls bill directly to
-          the connected account — we never charge you for AI usage.
-        </p>
-      </div>
-
+    <SettingsSection
+      title="AI integration"
+      description="Worksheet AI summaries use your own API key. Calls bill directly to the connected account — we never charge you for AI usage."
+    >
       <div className="rounded-lg border bg-card p-5">
         <div className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 flex-col gap-2">
             <div className="flex items-center gap-2">
               <h3 className="text-sm font-semibold">Anthropic</h3>
               {status.configured ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-green-50 px-2 py-0.5 text-xs font-medium text-green-700 ring-1 ring-green-200 dark:bg-green-950/40 dark:text-green-300 dark:ring-green-900">
-                  <CheckCircle2Icon className="size-3" aria-hidden />
-                  Connected
-                </span>
+                <Tag tone="success" icon={<CheckCircle2Icon aria-hidden />}>Connected</Tag>
               ) : (
-                <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground ring-1 ring-border">
-                  <PlugIcon className="size-3" aria-hidden />
-                  Not configured
-                </span>
+                <Tag icon={<PlugIcon aria-hidden />}>Not configured</Tag>
               )}
             </div>
 
             {status.configured ? (
               <div className="flex flex-col gap-1 text-sm">
-                <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground/80 w-fit">
+                <code className="rounded-xs bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground w-fit">
                   {status.mask ?? "sk-ant-…"}
                 </code>
                 {status.configuredAt && (
                   <p className="text-xs text-muted-foreground">
                     Set {status.configuredByName ? `by ${status.configuredByName} ` : ""}
-                    on {new Date(status.configuredAt).toLocaleDateString(undefined, {
-                      month: "short",
-                      day: "numeric",
-                      year: "numeric",
-                    })}
+                    on {formatTimestampDate(status.configuredAt)}
                   </p>
                 )}
               </div>
@@ -185,7 +173,7 @@ export function SettingsIntegrations() {
                   disabled={testPending}
                 >
                   {testPending ? (
-                    <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
+                    <Spinner />
                   ) : null}
                   {testPending ? "Testing…" : "Test"}
                 </Button>
@@ -197,17 +185,16 @@ export function SettingsIntegrations() {
                   Replace
                 </Button>
                 <Button
-                  variant="ghost"
+                  variant="destructive"
                   size="sm"
                   onClick={() => setRemoveOpen(true)}
-                  className="text-destructive hover:text-destructive"
                 >
                   Remove
                 </Button>
               </>
             ) : (
               <Button size="sm" onClick={() => setSetupOpen(true)}>
-                <KeyIcon className="size-3.5" aria-hidden />
+                <KeyIcon aria-hidden />
                 Add API key
               </Button>
             )}
@@ -230,7 +217,7 @@ export function SettingsIntegrations() {
         variant="destructive"
         onConfirm={handleRemove}
       />
-    </div>
+    </SettingsSection>
   )
 }
 
@@ -334,7 +321,7 @@ function SetupKeyDialog({
           )}
         </div>
 
-        <DialogFooter className="gap-2">
+        <DialogFooter>
           <Button
             variant="outline"
             onClick={() => handleOpenChange(false)}
@@ -347,7 +334,7 @@ function SetupKeyDialog({
             disabled={pending || !plaintext.trim()}
           >
             {pending ? (
-              <Loader2Icon className="size-4 animate-spin" aria-hidden />
+              <Spinner />
             ) : null}
             {pending ? "Validating…" : "Validate & save"}
           </Button>

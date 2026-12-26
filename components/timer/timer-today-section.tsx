@@ -4,7 +4,7 @@ import { useState } from "react"
 import { useQuery } from "convex/react"
 import { useConvexAuth } from "convex/react"
 import { api } from "@/convex/_generated/api"
-import { formatDuration } from "@/lib/duration"
+import { formatHoursShort } from "@/lib/format"
 import { ChevronRightIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 
@@ -24,7 +24,7 @@ export function TimerTodaySection() {
         <button
           type="button"
           onClick={() => setExpanded(prev => !prev)}
-          className="flex items-center justify-between"
+          className="flex items-center justify-between rounded-md focus-ring"
           aria-expanded={expanded}
         >
           <div className="flex items-center gap-1.5">
@@ -35,12 +35,12 @@ export function TimerTodaySection() {
               )}
               strokeWidth={2}
             />
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+            <span className="text-xs font-medium text-muted-foreground">
               Today
             </span>
           </div>
-          <span className="font-mono text-xs text-muted-foreground">
-            {formatDuration(totalMinutes)}
+          <span className="tabular-nums text-xs text-muted-foreground">
+            {formatHoursShort(totalMinutes)}
           </span>
         </button>
 
@@ -51,8 +51,8 @@ export function TimerTodaySection() {
                 <div className="flex flex-col">
                   <span className="text-xs font-medium text-foreground">{entry.taskName}</span>
                 </div>
-                <span className="font-mono text-xs text-muted-foreground">
-                  {formatDuration(entry.durationMinutes)}
+                <span className="tabular-nums text-xs text-muted-foreground">
+                  {formatHoursShort(entry.durationMinutes)}
                 </span>
               </div>
             ))}

@@ -1,12 +1,12 @@
 import { ConvexError } from "convex/values";
 import type { MutationCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
-import type { McpAuthContext } from "./mcpAuth";
+import { isOwnWriting, type McpAuthContext } from "./mcpAuth";
 import { createRefResolver } from "./mcpRefs";
 import { isMimeTypeBlocked } from "./content_validation";
 import { loadTaskForWrite } from "../tasks/access";
-import { saveTaskAttachmentForAuth, type AttachmentFileInput } from "../attachments";
-import { COMMENT_ATTACH_AUTHOR_ONLY, MAX_FILE_NAME_LENGTH, saveCommentAttachmentForAuth } from "../commentAttachments";
+import { MAX_FILE_NAME_LENGTH, saveTaskAttachmentForAuth, type AttachmentFileInput } from "../attachments";
+import { COMMENT_ATTACH_AUTHOR_ONLY, saveCommentAttachmentForAuth } from "../commentAttachments";
 import { loadContent } from "../attachmentContents";
 import type { AttachFileResult, CreateUploadResult } from "./mcpWriteResults";
 import { MAX_FILE_SIZE } from "../../lib/attachment";
@@ -224,7 +224,7 @@ export async function attachFile(
   } else if (target.type === "comment") {
     // The core refuses someone else's comment (D-COMMENTATTACH); checked
     // first here so a refused attach never touches the upload.
-    if (target.comment.userId !== auth.userId) throw new ConvexError(COMMENT_ATTACH_AUTHOR_ONLY);
+    if (!isOwnWriting(auth, target.comment, auth.clientId)) throw new ConvexError(COMMENT_ATTACH_AUTHOR_ONLY);
     const input = await file();
     const { id } = await saveCommentAttachmentForAuth(ctx, auth, target.comment._id, input);
     saved = {

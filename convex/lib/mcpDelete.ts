@@ -16,8 +16,10 @@ import { removeSegmentForAuth } from "../planner";
 import { referenceClientPrefix } from "./helpers";
 import { removeTaskAttachmentForAuth } from "../attachments";
 import { removeCommentAttachmentForAuth } from "../commentAttachments";
-import { loadTaskForReadOrNull } from "../tasks/access";
+import { agentTaskCheck, loadTaskForReadOrNull } from "../tasks/access";
 import { parseRef } from "../../lib/mcp/refs";
+import { removeOwnComment } from "../docs/comments";
+import { archiveDoc } from "../docs/write";
 
 /**
  * MCP `delete` (docs/prd-mcp.md §6, D6): exactly the app's delete paths and
@@ -27,7 +29,8 @@ import { parseRef } from "../../lib/mcp/refs";
  *   its sub-tasks are deleted permanently. Logged time blocks it unless
  *   `deleteTimeEntries` (the dialog's "Delete task + logged time");
  *   invoiced or settled time always blocks (archive it in the app).
- * - Comment → `removeCommentForAuth`: your own, or any as an admin.
+ * - Comment → `removeCommentForAuth`: your own, or any as an admin. On a page
+ *   → `removeOwnComment`: your own; the first one takes its thread along.
  * - Time entry → `removeTimeEntryForAuth`: your own, or any as an admin
  *   (members cannot even resolve others' entries); an entry settled by a
  *   close (closed period, draft or final invoice) is refused with the
@@ -46,6 +49,9 @@ import { parseRef } from "../../lib/mcp/refs";
  *   `removeCommentAttachmentForAuth`, the drawer's file "Delete": your own,
  *   or any as an admin; the blob and its extracted text go with it. A file
  *   on a task the caller cannot read is "not found" (I3).
+ * - Page → `archiveDoc`, the app's own "Archive": the page and the pages
+ *   inside it leave the tree and can be restored there. Whoever may read a
+ *   page may archive it; not a brief, and not what is under "For agents".
  * - Members and daily notes have no delete in the app; invoices are deleted
  *   through billing_preview / billing_commit.
  *
@@ -70,15 +76,19 @@ const UNSUPPORTED: Partial<Record<RefType, string>> = {
 type Target =
   | { index: number; input: string; type: "task"; id: Id<"tasks">; label: string }
   | { index: number; input: string; type: "comment"; id: Id<"comments">; label: string }
+  | { index: number; input: string; type: "doc_comment"; id: Id<"docComments">; label: string }
   | { index: number; input: string; type: "time_entry"; id: Id<"timeEntries">; label: string }
   | { index: number; input: string; type: "project"; id: Id<"projects">; label: string }
   | { index: number; input: string; type: "client"; id: Id<"clients">; label: string }
   | { index: number; input: string; type: "plan_segment"; id: Id<"planSegments">; label: string }
+  | { index: number; input: string; type: "doc"; id: Id<"docs">; label: string }
   | { index: number; input: string; type: "file"; id: Id<"attachments">; label: string }
   | { index: number; input: string; type: "comment_file"; id: Id<"commentAttachments">; label: string };
 
 /** What delete removes, for model-facing errors. */
-const DELETABLE = "tasks, comments, time entries, projects, clients, planner bars and files";
+const DELETABLE = "tasks, comments, time entries, projects, clients, planner bars, files and pages (archived)";
+
+const UNOPENED = "a task you cannot open";
 
 const FILE_NOT_FOUND = 'File ids are listed by fetch with include ["files"].';
 
@@ -118,6 +128,7 @@ export async function deleteRecords(
   options: { deleteTimeEntries: boolean },
 ): Promise<DeleteResult> {
   const resolver = createRefResolver(ctx, auth);
+  const mayOpen = agentTaskCheck(ctx, auth);
   const targets: Target[] = [];
   const seen = new Set<string>();
   for (const [index, input] of refs.entries()) {
@@ -140,6 +151,8 @@ export async function deleteRecords(
             id: resolved.comment._id,
             label: `comment on ${resolved.access.task.identifier ?? resolved.access.task._id}`,
           };
+        case "doc_comment":
+          return { index, input, type: "doc_comment", id: resolved.comment._id, label: `comment on ${resolved.doc.title || "Untitled"}` };
         case "time_entry": {
           const { entry } = resolved;
           const task = await ctx.db.get(entry.taskId);
@@ -149,7 +162,7 @@ export async function deleteRecords(
             input,
             type: "time_entry",
             id: entry._id,
-            label: `time entry ${entry.date} · ${formatDuration(entry.durationMinutes)} · ${member?.name ?? "Former member"} on ${task?.identifier ?? entry.taskId}`,
+            label: `time entry ${entry.date} · ${formatDuration(entry.durationMinutes)} · ${member?.name ?? "Former member"} on ${(await mayOpen(entry.taskId)) ? (task?.identifier ?? entry.taskId) : UNOPENED}`,
           };
         }
         case "project": {
@@ -171,9 +184,11 @@ export async function deleteRecords(
             input,
             type: "plan_segment",
             id: segment._id,
-            label: `planner bar ${dates} · ${member?.name ?? "Former member"} on ${task?.identifier ?? segment.taskId}`,
+            label: `planner bar ${dates} · ${member?.name ?? "Former member"} on ${(await mayOpen(segment.taskId)) ? (task?.identifier ?? segment.taskId) : UNOPENED}`,
           };
         }
+        case "doc":
+          return { index, input, type: "doc", id: resolved.doc._id, label: `page ${resolved.doc.title || "Untitled"}` };
         case "invoice":
           throw new ConvexError(
             `delete removes ${DELETABLE}. "${input}" is an invoice: a never-numbered draft is deleted with billing_preview (action delete_draft) and billing_commit.`,
@@ -192,6 +207,19 @@ export async function deleteRecords(
   const items: DeleteResult["items"] = [];
   for (const target of targets) {
     const action = await runItem(target.index, target.input, async () => {
+      if (target.type === "doc") {
+        // Archived before, or along with a page above it in this call.
+        if ((await ctx.db.get(target.id))?.archivedAt !== undefined) return "already_archived" as const;
+        await archiveDoc(ctx, auth, target.id);
+        return "archived" as const;
+      }
+      if (target.type === "doc_comment") {
+        const comment = await ctx.db.get(target.id);
+        // Gone with the first comment of its thread, in this same call.
+        if (!comment || comment.deletedAt !== undefined || (await ctx.db.get(comment.threadId))?.state === "deleted") return "already_deleted" as const;
+        await removeOwnComment(ctx, auth, target.id);
+        return "deleted" as const;
+      }
       if ((await ctx.db.get(target.id)) === null) return "already_deleted" as const;
       if (target.type === "task") {
         const access = await loadTaskForWrite(ctx, target.id, auth);
@@ -213,7 +241,7 @@ export async function deleteRecords(
       }
       return "deleted" as const;
     });
-    const type = target.type === "comment_file" ? "file" : target.type;
+    const type = target.type === "comment_file" ? "file" : target.type === "doc_comment" ? "comment" : target.type;
     items.push({ input: target.input, type, label: target.label, action });
   }
   return { tool: "delete", items };

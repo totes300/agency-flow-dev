@@ -1,4 +1,4 @@
-import { toast } from "sonner"
+import { toast, type ExternalToast } from "sonner"
 import { ConvexError } from "convex/values"
 
 /** Extract a user-friendly message from a ConvexError or standard Error. */
@@ -30,9 +30,9 @@ export type TimerRescueResult = {
  * Success toast for archive actions that may have rescued running timers.
  * Nothing about the rescue is silent: saved time is named per person, and a
  * timer that COULDN'T be saved (e.g. missing rate) is called out as still
- * running.
+ * running. `options` go to the success toast, e.g. an Undo.
  */
-export function toastArchiveSuccess(result: TimerRescueResult, baseMessage: string): void {
+export function toastArchiveSuccess(result: TimerRescueResult, baseMessage: string, options?: ExternalToast): void {
   const saved = result?.autoSavedTimers ?? []
   const failed = result?.timerSaveFailures ?? []
 
@@ -40,9 +40,9 @@ export function toastArchiveSuccess(result: TimerRescueResult, baseMessage: stri
     const detail = saved
       .map((s) => `${s.userName}'s running timer (${formatSavedMinutes(s.minutes)})`)
       .join(", ")
-    toast.success(`${baseMessage} — saved ${detail} as a time entry`)
+    toast.success(`${baseMessage} — saved ${detail} as a time entry`, options)
   } else {
-    toast.success(baseMessage)
+    toast.success(baseMessage, options)
   }
 
   for (const f of failed) {

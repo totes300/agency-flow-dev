@@ -41,7 +41,7 @@ export function TeamSwitcher() {
     )
   }
 
-  const activeName = organization?.name ?? "Personal Account"
+  const activeName = organization?.name ?? "Personal account"
 
   return (
     <SidebarMenu>
@@ -82,7 +82,7 @@ export function TeamSwitcher() {
               className="gap-2 p-2"
             >
               <div className="flex size-6 items-center justify-center rounded-md border">
-                <UserIcon className="size-3.5" />
+                <UserIcon />
               </div>
               Personal Account
             </DropdownMenuItem>
@@ -95,7 +95,7 @@ export function TeamSwitcher() {
                 className="gap-2 p-2"
               >
                 <div className="flex size-6 items-center justify-center rounded-md border">
-                  <BuildingIcon className="size-3.5" />
+                  <BuildingIcon />
                 </div>
                 {mem.organization.name}
               </DropdownMenuItem>
@@ -106,7 +106,7 @@ export function TeamSwitcher() {
               onClick={() => setShowCreate(true)}
             >
               <div className="flex size-6 items-center justify-center rounded-md border bg-transparent">
-                <PlusIcon className="size-4" />
+                <PlusIcon />
               </div>
               <div className="font-medium text-muted-foreground">
                 Create Organization

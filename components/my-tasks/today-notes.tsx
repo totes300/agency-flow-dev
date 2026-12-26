@@ -7,7 +7,7 @@ import { useDailyNotes } from "@/lib/hooks/use-daily-notes"
 import { DailyNotesPanel } from "@/components/my-tasks/daily-notes-panel"
 
 /**
- * My Tasks' side panel (toolbar panel button, open by default): the existing
+ * My Tasks' side panel, a white card on the sheet like the task panel (toolbar panel button, open by default): the existing
  * Daily Notes, as on the old My Tasks page. An admin opening
  * `/my-tasks?user=<id>` reads that member's notes.
  */
@@ -31,7 +31,7 @@ export function TodayNotes({
   )
 
   return (
-    <aside className="hidden w-[480px] shrink-0 overflow-hidden border-l border-border/60 pt-4 lg:flex lg:flex-col" aria-label="Daily notes">
+    <aside className="surface-float mr-2 mb-2 ml-1 hidden w-100 shrink-0 overflow-hidden rounded-lg pt-4 lg:flex lg:flex-col" aria-label="Daily notes">
       <DailyNotesPanel
         today={today}
         content={note?.content ?? null}

@@ -32,7 +32,7 @@ export function normalizeExternalRef(raw: string): string {
 /** Normalized, de-duplicated refs of one item. */
 export function normalizeExternalRefs(raw: readonly string[]): string[] {
   if (raw.length > EXTERNAL_REFS_PER_ITEM_MAX) {
-    throw new ConvexError(`Add at most ${EXTERNAL_REFS_PER_ITEM_MAX} external refs per task in one call.`);
+    throw new ConvexError(`Add at most ${EXTERNAL_REFS_PER_ITEM_MAX} external refs per item in one call.`);
   }
   return [...new Set(raw.map(normalizeExternalRef))];
 }
@@ -50,6 +50,21 @@ export async function externalRefOwner(ctx: QueryCtx, orgId: string, ref: string
   if (!row) return null;
   const task = await ctx.db.get(row.taskId);
   return task && task.orgId === orgId ? task._id : null;
+}
+
+/** The page that owns `ref` in the org, or null; the caller's access is checked by who asks (docs/access.ts). */
+export async function externalRefDoc(ctx: QueryCtx, orgId: string, ref: string): Promise<Id<"docs"> | null> {
+  const row = await ctx.db
+    .query("docExternalRefs")
+    .withIndex("by_orgId_ref", (q) => q.eq("orgId", orgId).eq("ref", ref))
+    .first();
+  return row && (await ctx.db.get(row.docId)) ? row.docId : null;
+}
+
+/** A page's refs (docs/write.ts keeps them bounded). */
+export async function listDocExternalRefs(ctx: QueryCtx, docId: Id<"docs">): Promise<string[]> {
+  const rows = await ctx.db.query("docExternalRefs").withIndex("by_docId", (q) => q.eq("docId", docId)).take(50);
+  return rows.map((r) => r.ref);
 }
 
 /**

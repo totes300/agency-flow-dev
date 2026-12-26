@@ -1,7 +1,7 @@
 import { ConvexError } from "convex/values";
 import type { QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { McpAuthContext } from "./mcpAuth";
+import { isOwnWriting, type McpAuthContext } from "./mcpAuth";
 import { orgClock, richTextMarkdown, userNames } from "./mcpRecords";
 import { loadTaskForReadOrNull } from "../tasks/access";
 import { capText } from "../../lib/mcp/tiptap-markdown";
@@ -23,12 +23,18 @@ import { CHANGES_LIMIT_MAX, CHANGE_COMMENT_TEXT_MAX, CHANGE_TYPES, type ChangeTy
  *   (same user AND same client): a teammate on the same client still shows.
  * - `comment_added` carries the comment's text capped at 500 characters
  *   (D29) unless `includeText` is false.
+ * - The rows of one sub-task change point at each other: a row on the
+ *   sub-task names its parent, a row on the parent the sub-task and the
+ *   parent's current progress. Both only when the caller can read the named
+ *   task and it still belongs there: a sub-task that has moved on since
+ *   leaves its title, as logged.
  *
  * Read budget (Convex: 4,096 index ranges, 32,000 documents per call): two
  * activity ranges (≤ 301 rows), per distinct task one read plus (members)
- * up to two edge checks, one per distinct actor, one per returned comment
- * (≤ 100) and two per distinct user mentioned in them: at most ~2,000
- * ranges and ~1,500 documents.
+ * up to two edge checks — also for the parent or sub-task a returned change
+ * (≤ 100) names —, one per distinct actor, one per returned comment (≤ 100)
+ * and two per distinct user mentioned in them: at most ~2,300 ranges and
+ * ~1,700 documents.
  */
 
 /** Activity rows examined per call; the cursor moves past filtered rows too. */
@@ -108,6 +114,28 @@ export async function listChanges(ctx: QueryCtx, auth: McpAuthContext, args: Cha
     if (!readable.has(taskId)) readable.set(taskId, (await loadTaskForReadOrNull(ctx, taskId, auth))?.task ?? null);
     return readable.get(taskId) ?? null;
   };
+  /** The other end of a sub-task change, for tasks that still belong together. */
+  const relatedTask = async (row: Doc<"activityLog">, task: Doc<"tasks">) => {
+    switch (row.type) {
+      case "subtask_created":
+      case "subtask_completed":
+      case "subtask_moved": {
+        const step = await readableTask(row.metadata.subtaskId);
+        if (step?.parentTaskId !== task._id || step.archivedAt) return {};
+        return {
+          subtask: {
+            identifier: step.identifier ?? step._id,
+            done: task.subtaskDoneCount ?? 0,
+            total: task.subtaskCount ?? 0,
+          },
+        };
+      }
+      default: {
+        const parent = task.parentTaskId ? await readableTask(task.parentTaskId) : null;
+        return parent ? { parent: parent.identifier ?? parent._id } : {};
+      }
+    }
+  };
   const nameOf = userNames(ctx);
   const markdown = richTextMarkdown(ctx, auth.orgId);
 
@@ -124,13 +152,13 @@ export async function listChanges(ctx: QueryCtx, auth: McpAuthContext, args: Cha
     const skipped =
       row.type === "description_changed" ||
       (types && !types.has(row.type)) ||
-      (args.excludeSelf && row.via?.clientId === auth.clientId && row.userId === auth.userId);
+      (args.excludeSelf && row.via?.clientId === auth.clientId && isOwnWriting(auth, row, auth.clientId));
     // A deleted task (§7) is told from its row: its access edges went with it,
     // so admins see every deletion and members their own.
     const task = skipped
       ? null
       : row.type === "task_deleted"
-        ? auth.isAdmin || row.userId === auth.userId
+        ? auth.isAdmin || isOwnWriting(auth, row, auth.clientId)
           ? { _id: row.taskId, identifier: row.metadata.identifier, title: row.metadata.title, deleted: true }
           : null
         : await readableTask(row.taskId);
@@ -158,6 +186,7 @@ export async function listChanges(ctx: QueryCtx, auth: McpAuthContext, args: Cha
       actor: await nameOf(row.userId),
       type: row.type,
       metadata: row.metadata,
+      ...("deleted" in task ? {} : await relatedTask(row, task)),
       via: row.via?.clientName ?? null,
       comment,
     };

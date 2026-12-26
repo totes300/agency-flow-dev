@@ -9,6 +9,7 @@ import type { NodeViewProps } from "@tiptap/react"
 import { NodeViewWrapper } from "@tiptap/react"
 import { CloudUploadIcon, FileIcon, XIcon } from "lucide-react"
 import { consumePendingFiles } from "@/components/tasks/image-upload-node/image-upload-node-extension"
+import { Button } from "@/components/ui/button"
 import "./image-upload-node.css"
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -225,13 +226,15 @@ function ImageUploadPreview({
               {fileItem.progress}%
             </span>
           )}
-          <button
+          <Button
             type="button"
             onClick={(e) => { e.stopPropagation(); onRemove() }}
-            className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            aria-label="Remove image"
+            variant="quiet"
+            size="icon-xs"
           >
-            <XIcon className="size-3.5" />
-          </button>
+            <XIcon />
+          </Button>
         </div>
       </div>
     </div>
@@ -244,7 +247,7 @@ function DropZoneContent({ maxSize, limit }: { maxSize: number; limit: number })
   return (
     <>
       <div className="tiptap-image-upload-dropzone-icon">
-        <FileIcon className="size-10 text-muted-foreground/30" />
+        <FileIcon className="size-10 text-subtle-foreground" />
         <div className="tiptap-image-upload-icon-badge">
           <CloudUploadIcon className="size-3.5 text-primary-foreground" />
         </div>
@@ -354,13 +357,14 @@ export const ImageUploadNodeComponent: React.FC<NodeViewProps> = (props) => {
           {fileItems.length > 1 && (
             <div className="tiptap-image-upload-header">
               <span>Uploading {fileItems.length} files</span>
-              <button
+              <Button
                 type="button"
                 onClick={(e) => { e.stopPropagation(); clearAllFiles() }}
-                className="text-xs text-muted-foreground hover:text-foreground"
+                variant="quiet"
+                size="xs"
               >
                 Clear All
-              </button>
+              </Button>
             </div>
           )}
           {fileItems.map((fileItem) => (

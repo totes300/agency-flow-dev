@@ -5,9 +5,8 @@ import { ChevronDownIcon, UsersIcon } from "lucide-react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Checkbox } from "@/components/ui/checkbox"
+import { Option } from "@/components/ui/option"
 import { UserAvatar } from "@/components/user-avatar"
-import { cn } from "@/lib/utils"
 import type { Id } from "@/convex/_generated/dataModel"
 
 export type Member = {
@@ -81,88 +80,72 @@ export function MemberFilter({
       }}
     >
       <PopoverTrigger asChild>
-        <Button
-          variant="ghost"
-          className="h-8 gap-1.5 px-2.5 text-[13px] font-medium"
-        >
-          <UsersIcon className="size-3.5 text-muted-foreground" />
+        <Button size="sm" variant="ghost">
+          <UsersIcon className="text-muted-foreground" />
           {label}
-          <ChevronDownIcon className="size-3.5 text-muted-foreground" />
+          <ChevronDownIcon className="text-muted-foreground" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[280px] p-0">
+      <PopoverContent align="end" className="w-70 p-0">
         <div className="border-b border-border p-2">
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search members…"
-            className="h-8 text-[13px]"
+            aria-label="Search members"
+            inputSize="sm"
             autoFocus
           />
         </div>
 
-        <div className="max-h-[280px] overflow-y-auto py-1">
+        <div className="max-h-70 overflow-y-auto p-1">
           {filtered.length === 0 ? (
-            <div className="px-3 py-6 text-center text-[12px] text-muted-foreground">
+            <div className="px-3 py-6 text-center text-xs text-muted-foreground">
               No matches
             </div>
           ) : (
             filtered.map((m) => {
               const checked = selectedSet.has(m._id.toString())
               return (
-                <div
+                <Option
                   key={m._id}
-                  role="button"
-                  tabIndex={0}
+                  check
+                  selected={checked}
                   aria-pressed={checked}
                   onClick={() => toggle(m._id)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault()
-                      toggle(m._id)
-                    }
-                  }}
-                  className={cn(
-                    "flex w-full cursor-pointer items-center gap-2.5 px-2 py-1.5 text-left outline-none",
-                    "transition-colors hover:bg-muted/60 focus-visible:bg-muted/60",
-                  )}
                 >
-                  <Checkbox checked={checked} className="pointer-events-none" />
-                  <UserAvatar
-                    name={m.name}
-                    imageUrl={m.imageUrl}
-                    size="sm"
-                    className="size-[22px]"
-                  />
+                  <UserAvatar size="xs" name={m.name} imageUrl={m.imageUrl} />
                   <div className="flex min-w-0 flex-1 items-baseline justify-between gap-2">
-                    <span className="truncate text-[13px] text-foreground">
+                    <span className="truncate text-ui text-foreground">
                       {m.name}
                     </span>
-                    <span className="shrink-0 text-[11px] capitalize text-muted-foreground">
+                    <span className="shrink-0 text-2xs capitalize text-muted-foreground">
                       {m.role}
                     </span>
                   </div>
-                </div>
+                </Option>
               )
             })
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-border px-2 py-1.5 text-[12px]">
-          <button
+        <div className="flex items-center justify-between border-t border-border px-2 py-1.5 text-xs">
+          <Button
             type="button"
             onClick={selectAll}
-            className="rounded px-1.5 py-1 text-muted-foreground hover:text-foreground"
+            variant="quiet"
+            size="xs"
           >
             Select all
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
             onClick={clear}
-            className="rounded px-1.5 py-1 text-muted-foreground hover:text-foreground"
+            variant="quiet"
+            size="xs"
           >
             Clear
-          </button>
+          </Button>
         </div>
       </PopoverContent>
     </Popover>

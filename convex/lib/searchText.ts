@@ -1,3 +1,4 @@
+import { cutText } from "../../lib/plain-line";
 import { safeParseDoc } from "./notificationEvents";
 
 /**
@@ -29,9 +30,7 @@ export function searchableText(content: unknown): string {
   return walk(content as Node).trim();
 }
 
-function cap(text: string): string {
-  return text.length > SEARCH_TEXT_MAX ? text.slice(0, SEARCH_TEXT_MAX) : text;
-}
+const cap = (text: string) => cutText(text, SEARCH_TEXT_MAX);
 
 /** A task's search text: its title, then its description (stored TipTap JSON string). */
 export function taskSearchText(title: string, description: string | undefined): string {

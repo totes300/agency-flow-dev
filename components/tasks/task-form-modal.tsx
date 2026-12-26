@@ -17,7 +17,10 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { peopleFirst } from "@/components/tasks/assignees"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Input } from "@/components/ui/input"
 import { toast } from "sonner"
 import { toastError } from "@/lib/toast-helpers"
 import { AlignLeftIcon, XIcon } from "lucide-react"
@@ -29,7 +32,7 @@ const TiptapEditor = dynamic(
   () => import("@/components/tasks/tiptap-editor").then((mod) => ({ default: mod.TiptapEditor })),
   {
     ssr: false,
-    loading: () => <div className="h-[80px] animate-pulse rounded-lg bg-muted/40" />,
+    loading: () => <Skeleton className="h-20 rounded-lg" />,
   },
 )
 
@@ -100,7 +103,7 @@ export function TaskFormModal({
             clientUsePrefix: client?.usePrefix,
           }
         }),
-      orgMembers: refs.members.map((m) => ({ _id: m._id, name: m.name, imageUrl: m.imageUrl ?? undefined })),
+      orgMembers: refs.members.map((m) => ({ _id: m._id, name: m.name, imageUrl: m.imageUrl ?? undefined, isAgent: m.isAgent })),
       // What the server picks without a status: the backlog default (§4.1).
       defaultStatus: activeStatuses.find((st) => st.category === "backlog" && st.isDefault),
     }
@@ -171,26 +174,28 @@ export function TaskFormModal({
   const selectedProject = projects.find((p) => p._id === projectId)
   const selectedStatus = statuses.find((s) => s._id === statusId)
   const selectedCategory = categories.find((c) => c._id === workCategoryId)
-  const selectedAssignees = orgMembers.filter((m) => assigneeIds.includes(m._id))
+  const selectedAssignees = peopleFirst(orgMembers.filter((m) => assigneeIds.includes(m._id)))
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogFullscreenContent>
         <div
           data-expanded={showDescription}
-          className="relative flex max-h-[80vh] w-full flex-col gap-0 overflow-hidden rounded-xl bg-background p-0 ring-1 ring-foreground/10 shadow-xl outline-none transition-[max-width] duration-200 ease-out max-w-[560px] data-[expanded=true]:max-w-[760px]"
+          className="relative flex max-h-[80vh] w-full flex-col gap-0 overflow-hidden rounded-xl surface-raised bg-background p-0 ring-1 ring-border shadow-xl outline-none transition-[max-width] duration-200 ease-out max-w-140 data-[expanded=true]:max-w-190"
           onKeyDown={handleKeyDown}
         >
         <DialogTitle className="sr-only">Create task</DialogTitle>
         <DialogDescription className="sr-only">Fill in the details to create a new task</DialogDescription>
-        <button
+        <Button
           type="button"
           onClick={() => onOpenChange(false)}
-          className="absolute top-3 right-3 z-10 inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          variant="quiet"
+          size="icon-sm"
+          className="absolute top-3 right-3 z-10"
           aria-label="Close"
         >
-          <XIcon className="size-4" />
-        </button>
+          <XIcon />
+        </Button>
         {/* Project picker */}
         <div className="flex items-center gap-2 px-5 pt-4 pb-3">
           <ProjectPicker
@@ -202,13 +207,15 @@ export function TaskFormModal({
         </div>
 
         {/* Title */}
-        <div className="px-5 pb-2">
-          <input
+        <div className="px-5 pb-2 text-lg font-medium">
+          <Input
             ref={titleRef}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Task name"
-            className="w-full text-lg font-medium text-foreground outline-none placeholder:text-muted-foreground/40"
+            aria-label="Task name"
+            variant="ghost"
+            inputSize="inherit"
           />
         </div>
 
@@ -235,13 +242,15 @@ export function TaskFormModal({
               }}
             />
           ) : (
-            <button
+            <Button
               onClick={() => setShowDescription(true)}
-              className="flex items-center gap-2 text-sm text-muted-foreground/50 transition-colors hover:text-muted-foreground"
+              variant="quiet"
+              size="sm"
+              className="-ml-2.5"
             >
-              <AlignLeftIcon className="size-3.5" />
+              <AlignLeftIcon />
               Add description
-            </button>
+            </Button>
           )}
         </div>
 
@@ -259,6 +268,7 @@ export function TaskFormModal({
             value={assigneeIds}
             onChange={setAssigneeIds}
             selected={selectedAssignees}
+            me={refs?.me}
           />
           <CategoryPicker
             categories={categories}
@@ -269,8 +279,8 @@ export function TaskFormModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-2 border-t bg-muted/30 px-5 py-3">
-          <span className="mr-auto text-[10px] text-muted-foreground/40">
+        <div className="flex items-center justify-end gap-2 border-t bg-muted-subtle px-5 py-3">
+          <span className="mr-auto text-3xs text-muted-foreground">
             {typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent) ? "\u2318" : "Ctrl"}+Enter
           </span>
           <Button

@@ -9,6 +9,9 @@ import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import { Textarea } from "@/components/ui/textarea"
 import { DialogClose } from "@/components/ui/dialog"
+import { Spinner } from "@/components/ui/spinner"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Field, FieldLabel } from "@/components/ui/field"
 import {
   FormModal,
   FormModalDescription,
@@ -23,7 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { ImageIcon, Loader2Icon, Trash2Icon } from "lucide-react"
+import { ImageIcon, Trash2Icon } from "lucide-react"
 import { CURRENCIES } from "@/convex/lib/constants"
 import { toast } from "sonner"
 import { extractErrorMessage } from "@/lib/toast-helpers"
@@ -250,8 +253,8 @@ export function ClientFormModal({ open, onOpenChange, client, defaultCurrency = 
       onOpenChange={(v) => { if (!submitting) onOpenChange(v) }}
       size="3xl"
     >
-      <FormModalHeader align="start">
-        <FormModalTitle>{isEdit ? "Edit Client" : "New Client"}</FormModalTitle>
+      <FormModalHeader>
+        <FormModalTitle>{isEdit ? "Edit client" : "New client"}</FormModalTitle>
         <FormModalDescription>
           {isEdit ? "Update client details and billing information." : "Add a new client to your organization."}
         </FormModalDescription>
@@ -261,7 +264,7 @@ export function ClientFormModal({ open, onOpenChange, client, defaultCurrency = 
           <div className="flex flex-col gap-6 sm:flex-row sm:gap-0">
             {/* ── Left column: Client ──────────────────── */}
             <div className="flex flex-1 flex-col gap-6 sm:pr-8">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <p className="text-xs font-medium text-muted-foreground">
                 Client
               </p>
 
@@ -278,16 +281,17 @@ export function ClientFormModal({ open, onOpenChange, client, defaultCurrency = 
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-dashed border-border bg-muted/50 transition-colors hover:bg-muted"
+                  aria-label="Upload client logo"
+                  className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-dashed border-border bg-muted-subtle transition-colors hover:bg-muted focus-ring"
                 >
                   {uploading ? (
-                    <Loader2Icon className="m-auto size-4 animate-spin text-muted-foreground" />
+                    <Spinner className="m-auto size-4 text-muted-foreground" />
                   ) : displayLogoUrl ? (
                     <div className="relative size-full">
                       <Image src={displayLogoUrl} alt="" fill className="object-contain" />
                     </div>
                   ) : (
-                    <ImageIcon className="m-auto size-4 text-muted-foreground/50" />
+                    <ImageIcon className="m-auto size-4 text-subtle-foreground" />
                   )}
                 </button>
                 <div className="flex flex-col gap-0.5">
@@ -298,22 +302,22 @@ export function ClientFormModal({ open, onOpenChange, client, defaultCurrency = 
                     {displayLogoUrl && (
                       <Button
                         type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        className="size-5"
+                        variant="quiet-destructive"
+                        size="icon-xs"
+                        aria-label="Remove logo"
                         onClick={handleRemoveLogo}
                       >
-                        <Trash2Icon className="size-3" />
+                        <Trash2Icon />
                       </Button>
                     )}
                   </div>
-                  <p className="text-[11px] text-muted-foreground">PNG, JPG or SVG · Max 2MB</p>
+                  <p className="text-2xs text-muted-foreground">PNG, JPG or SVG · Max 2MB</p>
                 </div>
               </div>
 
               {/* Client Name */}
-              <div className="space-y-1.5">
-                <Label htmlFor="client-name">Client Name</Label>
+              <Field>
+                <FieldLabel htmlFor="client-name">Client name</FieldLabel>
                 <Input
                   id="client-name"
                   value={name}
@@ -321,12 +325,12 @@ export function ClientFormModal({ open, onOpenChange, client, defaultCurrency = 
                   placeholder="e.g. Acme Corp"
                   autoFocus
                 />
-              </div>
+              </Field>
 
               {/* Currency + Prefix — 50/50 */}
               <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <Label htmlFor="client-currency">Currency</Label>
+                <Field>
+                  <FieldLabel htmlFor="client-currency">Currency</FieldLabel>
                   <Select
                     value={currency}
                     onValueChange={setCurrency}
@@ -341,9 +345,9 @@ export function ClientFormModal({ open, onOpenChange, client, defaultCurrency = 
                       ))}
                     </SelectContent>
                   </Select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="client-prefix">Prefix</Label>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="client-prefix">Prefix</FieldLabel>
                   <Input
                     id="client-prefix"
                     value={prefix}
@@ -351,25 +355,24 @@ export function ClientFormModal({ open, onOpenChange, client, defaultCurrency = 
                     placeholder="Auto from name"
                     maxLength={10}
                   />
-                </div>
+                </Field>
               </div>
 
               {/* Use prefix toggle */}
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
+              <Field orientation="horizontal">
+                <Checkbox
+                  id="client-use-prefix"
                   checked={usePrefix}
-                  onChange={(e) => setUsePrefix(e.target.checked)}
-                  className="size-4 rounded border-border accent-primary"
+                  onCheckedChange={(checked) => setUsePrefix(checked === true)}
                 />
-                <span className="text-sm text-muted-foreground">
+                <FieldLabel htmlFor="client-use-prefix" className="font-normal text-muted-foreground">
                   Use prefix instead of full name in task lists
-                </span>
-              </label>
+                </FieldLabel>
+              </Field>
 
               {/* Notes */}
-              <div className="space-y-1.5">
-                <Label htmlFor="client-notes">Notes</Label>
+              <Field>
+                <FieldLabel htmlFor="client-notes">Notes</FieldLabel>
                 <Textarea
                   id="client-notes"
                   value={notes}
@@ -377,7 +380,7 @@ export function ClientFormModal({ open, onOpenChange, client, defaultCurrency = 
                   placeholder="Internal notes about this client..."
                   rows={3}
                 />
-              </div>
+              </Field>
             </div>
 
             {/* ── Divider ──────────────────────────────── */}
@@ -386,24 +389,24 @@ export function ClientFormModal({ open, onOpenChange, client, defaultCurrency = 
 
             {/* ── Right column: Billing ────────────────── */}
             <div className="flex flex-1 flex-col gap-6 sm:pl-8">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <p className="text-xs font-medium text-muted-foreground">
                 Billing
               </p>
 
               {/* Company Name — 100% */}
-              <div className="space-y-1.5">
-                <Label htmlFor="billing-name">Company Name</Label>
+              <Field>
+                <FieldLabel htmlFor="billing-name">Company name</FieldLabel>
                 <Input
                   id="billing-name"
                   value={billingName}
                   onChange={(e) => setBillingName(e.target.value)}
                   placeholder="e.g. Acme Corporation Kft."
                 />
-              </div>
+              </Field>
 
               {/* Billing Email — 100% */}
-              <div className="space-y-1.5">
-                <Label htmlFor="billing-email">Billing Email</Label>
+              <Field>
+                <FieldLabel htmlFor="billing-email">Billing email</FieldLabel>
                 <Input
                   id="billing-email"
                   type="email"
@@ -411,86 +414,86 @@ export function ClientFormModal({ open, onOpenChange, client, defaultCurrency = 
                   onChange={(e) => setBillingEmail(e.target.value)}
                   placeholder="billing@example.com"
                 />
-              </div>
+              </Field>
 
               {/* Tax ID — 100% */}
-              <div className="space-y-1.5">
-                <Label htmlFor="tax-id">Tax ID</Label>
+              <Field>
+                <FieldLabel htmlFor="tax-id">Tax ID</FieldLabel>
                 <Input
                   id="tax-id"
                   value={taxId}
                   onChange={(e) => setTaxId(e.target.value)}
                   placeholder="e.g. HU12345678"
                 />
-              </div>
+              </Field>
 
               {/* Country + Zip Code — 50/50 */}
               <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <Label htmlFor="billing-country">Country</Label>
+                <Field>
+                  <FieldLabel htmlFor="billing-country">Country</FieldLabel>
                   <Input
                     id="billing-country"
                     value={billingCountry}
                     onChange={(e) => setBillingCountry(e.target.value)}
                     placeholder="e.g. Hungary"
                   />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="billing-zip">Zip Code</Label>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="billing-zip">Zip code</FieldLabel>
                   <Input
                     id="billing-zip"
                     value={billingZip}
                     onChange={(e) => setBillingZip(e.target.value)}
                     placeholder="e.g. 1011"
                   />
-                </div>
+                </Field>
               </div>
 
               {/* City — 100% */}
-              <div className="space-y-1.5">
-                <Label htmlFor="billing-city">City</Label>
+              <Field>
+                <FieldLabel htmlFor="billing-city">City</FieldLabel>
                 <Input
                   id="billing-city"
                   value={billingCity}
                   onChange={(e) => setBillingCity(e.target.value)}
                   placeholder="e.g. Budapest"
                 />
-              </div>
+              </Field>
 
               {/* Street Address — 100% */}
-              <div className="space-y-1.5">
-                <Label htmlFor="billing-street">Street Address</Label>
+              <Field>
+                <FieldLabel htmlFor="billing-street">Street address</FieldLabel>
                 <Input
                   id="billing-street"
                   value={billingStreet}
                   onChange={(e) => setBillingStreet(e.target.value)}
                   placeholder="e.g. Fő utca 1."
                 />
-              </div>
+              </Field>
 
               {/* Address Line 2 — 100% */}
-              <div className="space-y-1.5">
-                <Label htmlFor="billing-street2">Address Line 2</Label>
+              <Field>
+                <FieldLabel htmlFor="billing-street2">Address line 2</FieldLabel>
                 <Input
                   id="billing-street2"
                   value={billingStreet2}
                   onChange={(e) => setBillingStreet2(e.target.value)}
                   placeholder="Floor, suite, unit (optional)"
                 />
-              </div>
+              </Field>
             </div>
           </div>
 
           {error && <p className="mt-4 text-sm text-destructive">{error}</p>}
 
-          <FormModalFooter align="row">
+          <FormModalFooter>
             <DialogClose asChild>
               <Button type="button" variant="outline" disabled={submitting}>
                 Cancel
               </Button>
             </DialogClose>
             <Button type="submit" disabled={!name.trim() || submitting}>
-              {submitting ? "Saving..." : isEdit ? "Save Changes" : "Create Client"}
+              {submitting ? "Saving..." : isEdit ? "Save changes" : "Create client"}
             </Button>
           </FormModalFooter>
         </form>

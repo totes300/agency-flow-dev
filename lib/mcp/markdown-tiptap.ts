@@ -20,12 +20,15 @@
  *   without its summary or closing tag stays text;
  * - inline: `**bold**` / `__bold__`, `*italic*` / `_italic_`, `~~strike~~`,
  *   `` `code` ``, `[text](https://…)` links (http, https and mailto only),
- *   `\` escapes, and `@email` mentions when the caller resolves the email
- *   (`options.mention`) — otherwise the text stays as written.
+ *   `\` escapes, and `@email` / `@agent:<id>` mentions when the caller resolves them
+ *   (`options.mention`) — otherwise the text stays as written. `@<email>` and
+ *   `@<agent:<id>>` are the same where a word touches them (mention-handle.ts).
  * Anything else (other images, HTML) stays as plain text. Container nesting
  * deeper than `MARKDOWN_MAX_DEPTH` throws `MarkdownTooDeepError`. Parsing is
  * linear in the input: failed delimiter searches are remembered.
  */
+
+import { readMention } from "./mention-handle";
 
 /** Blockquote / list nesting accepted (the editor's own content limit is 24 levels). */
 export const MARKDOWN_MAX_DEPTH = 24;
@@ -54,30 +57,50 @@ export type MentionTarget = { id: string; label: string };
 
 export type MarkdownToTiptapOptions = {
   /**
-   * Resolves an `@email` (lowercased) to a member; null keeps the text.
+   * Resolves an `@email` (lowercased) to a member, or `agent:<id>` to a
+   * coworker agent; null keeps the text.
    * Called once per mention outside code, in document order.
    */
   mention?: (email: string) => MentionTarget | null;
   /** Image srcs that become image nodes (this workspace's storage); others stay text. */
   imageSrcPrefixes?: readonly string[];
+  /**
+   * The syntax only pages have (lib/docs/markdown.ts); absent for descriptions
+   * and comments. `- [ ] FERN-17 …` is that task's line, `[FERN-17](task:FERN-17)`
+   * its tag, `@2027-01-08` a date, `[Title](doc:<id>)` a page, `[^12]` a line of
+   * the transcript and `> [!NOTE]` a callout.
+   */
+  page?: {
+    /** The task a key names, or null to keep the text. */
+    task: (key: string) => string | null;
+    /** Whether this is a page (its title is never stored); otherwise the text stays. */
+    doc: (id: string) => boolean;
+  };
 };
 
+const TASK_KEY_LINE = /^([A-Z][A-Z0-9]{0,15}-\d{1,9})(?=\s|$)/;
+const DATE_AT = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?!\d)/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([\w+#.-]*)\s*$/;
-const HEADING = /^ {0,3}(#{1,6})\s+(.*)$/;
+// `[^]`: a line may hold U+2028, which `.` does not match.
+const HEADING = /^ {0,3}(#{1,6})\s+([^]*)$/;
 const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
-const QUOTE = /^ {0,3}>\s?(.*)$/;
-const LIST_ITEM = /^(\s*)([-*+]|\d{1,3}[.)])\s+(.*)$/;
-const TASK_PREFIX = /^\[([ xX])\]\s+(.*)$/;
-const EMAIL_AT = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}/;
+const QUOTE = /^ {0,3}>\s?([^]*)$/;
+const LIST_ITEM = /^(\s*)([-*+]|\d{1,3}[.)])\s+([^]*)$/;
+const ITEM_MARKERS = /^\s*(?:(?:[-*+]|\d{1,3}[.)])\s+(?:\[[ xX]\]\s+)?)+/;
+const TASK_PREFIX = /^\[([ xX])\](?:\s+([^]*))?$/;
 const IMAGE_LINE = /^\s*!\[([^\]\n]{0,500})\]\((\S{1,2000}?)(?: "([^"\n]{0,500})")?\)\s*$/;
 const TABLE_DELIMITER = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
+/** The same with one or two dashes, which GFM allows too: only with pipes, and as many cells as the header has. */
+const SHORT_DELIMITER = /^\s*\|\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 const TABLE_ROW = /^\s*\|/;
-const SAFE_HREF = /^(https?:\/\/|mailto:)[^\s<>]+$/i;
+export const SAFE_HREF = /^(https?:\/\/|mailto:)[^\s<>]+$/i;
+/** `[text](href)`: the text may hold `\]`, the address a pair of brackets, as many of Wikipedia's do. */
+const LINK_AT = /^\[((?:\\.|[^\]\\\n]){1,1000})\]\(((?:[^()\s]|\([^()\s]{0,2000}\)|\(){1,2000})\)/;
 const ESCAPABLE = /[\\`*_{}[\]()#+\-.!~>|@<]/;
 /** `<details>` / `<details open>` alone on a line, optionally followed by its summary. */
-const DETAILS_OPEN = /^ {0,3}<details(\s+open(?:="[^"]*")?)?\s*>\s*(?:<summary>(.*)<\/summary>\s*)?$/i;
+const DETAILS_OPEN = /^ {0,3}<details(\s+open(?:="[^"]*")?)?\s*>\s*(?:<summary>([^]*)<\/summary>\s*)?$/i;
 const DETAILS_CLOSE = /^ {0,3}<\/details>\s*$/i;
-const SUMMARY_LINE = /^ {0,3}<summary>(.*)<\/summary>\s*$/i;
+const SUMMARY_LINE = /^ {0,3}<summary>([^]*)<\/summary>\s*$/i;
 
 function isBlank(line: string): boolean {
   return line.trim() === "";
@@ -91,6 +114,12 @@ function isBlockStart(line: string): boolean {
   return (
     FENCE.test(line) || HEADING.test(line) || RULE.test(line) || QUOTE.test(line) || LIST_ITEM.test(line) || DETAILS_OPEN.test(line)
   );
+}
+
+function isTableStart(lines: string[], i: number): boolean {
+  if (!TABLE_ROW.test(lines[i]) || i + 1 >= lines.length) return false;
+  const next = lines[i + 1];
+  return TABLE_DELIMITER.test(next) || (SHORT_DELIMITER.test(next) && tableCells(next).length === tableCells(lines[i]).length);
 }
 
 // ─── Inline ──────────────────────────────────────────────────────────────────
@@ -122,24 +151,61 @@ function isWordChar(ch: string | undefined): boolean {
 function findClosing(text: string, from: number, delim: string, failed: Map<string, number>): number {
   const knownFail = failed.get(delim);
   if (knownFail !== undefined && from >= knownFail) return -1;
-  const found = scanClosing(text, from, delim);
+  const found = scanClosing(text, from, delim, failed);
   if (found === -1) failed.set(delim, Math.min(from, knownFail ?? from));
   return found;
 }
 
-function scanClosing(text: string, from: number, delim: string): number {
-  for (let k = text.indexOf(delim, from); k !== -1; k = text.indexOf(delim, k + 1)) {
-    if (k === from) continue;
-    if (/\s/.test(text[k - 1])) continue;
-    if (text[k - 1] === "\\") continue;
-    if (delim.length === 1) {
-      // A lone `*` / `_`: skip ones that belong to a `**` / `__` run.
-      if (text[k - 1] === delim || text[k + 1] === delim) continue;
-      if (delim === "_" && isWordChar(text[k + 1])) continue;
+/**
+ * Skips escapes and code. A run longer than `delim` closes two marks: which
+ * end of it is this one's depends on whether the other mark was opened inside.
+ */
+function scanClosing(text: string, from: number, delim: string, failed: Map<string, number>): number {
+  const [ch, size] = [delim[0], delim.length];
+  let otherOpen = false;
+  for (let k = from; k < text.length; ) {
+    if (text[k] === "\\") {
+      k += 2;
+      continue;
     }
-    return k;
+    if (text[k] === "`") {
+      const code = codeAt(text, k, failed);
+      k = code ? code.end : k + runLength(text, k);
+      continue;
+    }
+    if (text[k] !== ch) {
+      k += 1;
+      continue;
+    }
+    const run = runLength(text, k);
+    const at = run > size && size < 3 && ch !== "~" && otherOpen ? k + Math.min(run, 3) - size : k;
+    const other = size < 3 && run === 3 - size;
+    if (other) otherOpen = !otherOpen;
+    else if (run >= size && at > from && !/\s/.test(text[k - 1]) && !(delim === "_" && isWordChar(text[at + 1]))) return at;
+    k += run;
   }
   return -1;
+}
+
+/** How often the character at `at` is repeated from there. */
+function runLength(text: string, at: number): number {
+  let end = at + 1;
+  while (text[end] === text[at]) end += 1;
+  return end - at;
+}
+
+/** The code span that opens at `at`, up to a run of as many backticks; null when nothing closes it. */
+function codeAt(text: string, at: number, failed: Map<string, number>): { code: string; end: number } | null {
+  const size = runLength(text, at);
+  const key = `code:${size}`;
+  if (at >= (failed.get(key) ?? Infinity)) return null;
+  for (let k = text.indexOf("`", at + size); k !== -1; ) {
+    const run = runLength(text, k);
+    if (run === size) return { code: text.slice(at + size, k), end: k + size };
+    k = text.indexOf("`", k + run);
+  }
+  failed.set(key, at);
+  return null;
 }
 
 function parseInline(text: string, marks: TiptapMark[], options: MarkdownToTiptapOptions, out: TiptapNode[] = []): TiptapNode[] {
@@ -168,22 +234,18 @@ function parseInline(text: string, marks: TiptapMark[], options: MarkdownToTipta
       continue;
     }
     if (ch === "`") {
-      const run = /^`+/.exec(rest)![0];
-      const key = `code:${run.length}`;
-      const knownFail = failed.get(key);
-      const close = knownFail !== undefined && p >= knownFail ? -1 : text.indexOf(run, p + run.length);
-      if (close === -1) failed.set(key, Math.min(p, knownFail ?? p));
-      if (close !== -1 && text[close + run.length] !== "`") {
-        let code = text.slice(p + run.length, close);
-        if (code.length > 1 && code.startsWith(" ") && code.endsWith(" ")) code = code.slice(1, -1);
+      const span = codeAt(text, p, failed);
+      if (span) {
+        const { code } = span;
         flush();
         // Tiptap's code mark excludes every other mark.
-        pushText(out, code, [{ type: "code" }]);
-        p = close + run.length;
+        pushText(out, code.length > 1 && code.startsWith(" ") && code.endsWith(" ") ? code.slice(1, -1) : code, [{ type: "code" }]);
+        p = span.end;
         continue;
       }
-      buffer += run;
-      p += run.length;
+      const run = runLength(text, p);
+      buffer += "`".repeat(run);
+      p += run;
       continue;
     }
     if (ch === "!" && text[p + 1] === "[") {
@@ -196,11 +258,34 @@ function parseInline(text: string, marks: TiptapMark[], options: MarkdownToTipta
       }
     }
     if (ch === "[") {
-      const link = /^\[([^\]\n]{1,1000})\]\(([^)\s]{1,2000})\)/.exec(rest);
+      const link = LINK_AT.exec(rest);
+      const node = link && options.page ? pageLink(link[2], options.page) : null;
+      if (link && node) {
+        flush();
+        out.push(node);
+        p += link[0].length;
+        continue;
+      }
+      const cite = options.page ? /^\[\^(\d{1,6})\]/.exec(rest) : null;
+      if (cite) {
+        flush();
+        out.push({ type: "citation", attrs: { line: cite[1] } });
+        p += cite[0].length;
+        continue;
+      }
       if (link && SAFE_HREF.test(link[2])) {
         flush();
         parseInline(link[1], withMark({ type: "link", attrs: { href: link[2] } }), options, out);
         p += link[0].length;
+        continue;
+      }
+    }
+    if (rest.startsWith("***") && !/[\s*]/.test(text[p + 3] ?? " ")) {
+      const close = findClosing(text, p + 3, "***", failed);
+      if (close !== -1) {
+        flush();
+        parseInline(text.slice(p + 3, close), [...marks, { type: "bold" }, { type: "italic" }], options, out);
+        p = close + 3;
         continue;
       }
     }
@@ -223,16 +308,25 @@ function parseInline(text: string, marks: TiptapMark[], options: MarkdownToTipta
         continue;
       }
     }
-    if (ch === "@" && options.mention && !isWordChar(text[p - 1]) && text[p - 1] !== "@") {
-      const email = EMAIL_AT.exec(text.slice(p + 1, p + 360));
-      if (email) {
-        const target = options.mention(email[0].toLowerCase());
-        if (target) {
-          flush();
-          out.push({ type: "mention", attrs: { id: target.id, label: target.label } });
-          p += 1 + email[0].length;
-          continue;
-        }
+    if (ch === "@" && options.page) {
+      // `@<2027-01-08>` is the same where a word touches it, as for mentions.
+      const closed = text[p + 1] === "<";
+      const date = closed || !isWordChar(text[p - 1]) ? DATE_AT.exec(text.slice(p + 1 + Number(closed), p + 13)) : null;
+      if (date && (!closed || text[p + 2 + date[0].length] === ">")) {
+        flush();
+        out.push({ type: "dateMention", attrs: { date: date[0] } });
+        p += 1 + date[0].length + (closed ? 2 : 0);
+        continue;
+      }
+    }
+    if (ch === "@" && options.mention) {
+      const read = readMention(text, p);
+      const target = read && options.mention(read.handle);
+      if (read && target) {
+        flush();
+        out.push({ type: "mention", attrs: { id: target.id, label: target.label } });
+        p += read.length;
+        continue;
       }
     }
     buffer += ch;
@@ -240,6 +334,19 @@ function parseInline(text: string, marks: TiptapMark[], options: MarkdownToTipta
   }
   flush();
   return out;
+}
+
+/** `doc:<id>` and `task:<key>` links of a page; null when the target is unknown. */
+function pageLink(href: string, page: NonNullable<MarkdownToTiptapOptions["page"]>): TiptapNode | null {
+  if (href.startsWith("doc:")) {
+    const docId = href.slice(4);
+    return page.doc(docId) ? { type: "pageMention", attrs: { docId } } : null;
+  }
+  if (href.startsWith("task:")) {
+    const taskId = page.task(href.slice(5));
+    return taskId === null ? null : { type: "taskTag", attrs: { taskId } };
+  }
+  return null;
 }
 
 /** A paragraph-like block's inline content: lines joined by hard breaks. */
@@ -265,6 +372,7 @@ function parseList(lines: string[], start: number, options: MarkdownToTiptapOpti
   const first = LIST_ITEM.exec(lines[start])!;
   const indent = first[1].length;
   const ordered = /^\d/.test(first[2]);
+  const checklist = TASK_PREFIX.test(first[3]);
   const items: string[][] = [];
   let i = start;
   while (i < lines.length) {
@@ -300,11 +408,12 @@ function parseList(lines: string[], start: number, options: MarkdownToTiptapOpti
       break;
     }
     items.push(body);
-    // Blank lines between items of the same list (a loose list).
+    // Blank lines between items of the same list (a loose list). Bullets and a
+    // checklist after a blank line are two lists.
     let j = i;
     while (j < lines.length && isBlank(lines[j])) j += 1;
     const next = j < lines.length ? LIST_ITEM.exec(lines[j]) : null;
-    if (j > i && next && next[1].length >= indent && next[1].length < indent + 2 && /^\d/.test(next[2]) === ordered) {
+    if (j > i && next && next[1].length >= indent && next[1].length < indent + 2 && /^\d/.test(next[2]) === ordered && TASK_PREFIX.test(next[3]) === checklist) {
       i = j;
     }
   }
@@ -315,7 +424,14 @@ function parseList(lines: string[], start: number, options: MarkdownToTiptapOpti
       {
         type: "taskList",
         content: items.map((body) => {
-          const [, mark, text] = TASK_PREFIX.exec(body[0])!;
+          const [, mark, text = ""] = TASK_PREFIX.exec(body[0])!;
+          const key = options.page ? TASK_KEY_LINE.exec(text)?.[1] : undefined;
+          const taskId = key ? options.page!.task(key) : null;
+          if (taskId !== null) {
+            // The rest of the line is the task's title, which the page never stores.
+            const inside = parseBlocks(body.slice(1), options, depth + 1);
+            return { type: "taskItem", attrs: { checked: false, taskId }, content: [{ type: "paragraph" }, ...inside] };
+          }
           return {
             type: "taskItem",
             attrs: { checked: mark.toLowerCase() === "x" },
@@ -333,10 +449,10 @@ function parseList(lines: string[], start: number, options: MarkdownToTiptapOpti
   return [node, i];
 }
 
-/** GFM table cells of one row: split on unescaped pipes, outer pipes dropped. */
+/** GFM table cells of one row: split on unescaped pipes, outer pipes dropped. An escaped one is a pipe, also in code. */
 function tableCells(line: string): string[] {
   const trimmed = line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "");
-  return trimmed.split(/(?<!\\)\|/).map((cell) => cell.trim());
+  return trimmed.split(/(?<!\\)\|/).map((cell) => cell.trim().replace(/\\\|/g, "|"));
 }
 
 function parseTable(lines: string[], start: number, options: MarkdownToTiptapOptions): [TiptapNode, number] {
@@ -388,16 +504,23 @@ function parseDetails(lines: string[], start: number, options: MarkdownToTiptapO
 
   let nested = 0;
   let fence: string | null = null;
+  /** Where the text of the list item starts that the fence began; 0 outside a list. */
+  let inItem = 0;
   let close = -1;
   for (let j = i; j < lines.length; j += 1) {
     const line = lines[j];
-    const fenceMatch = FENCE.exec(line);
+    // The item ends, and its fence with it, at a line that does not reach its text.
+    if (fence && inItem && !isBlank(line) && line.search(/\S/) < inItem) fence = null;
+    // A list item can begin with a fence; its closing one is then indented as deep as the item.
+    const fenceMatch: RegExpExecArray | null = FENCE.exec(fence && inItem ? line.trimStart() : line) ?? (fence ? null : FENCE.exec(line.replace(ITEM_MARKERS, "")));
     if (fence) {
       if (fenceMatch && fenceMatch[1][0] === fence[0] && fenceMatch[1].length >= fence.length && fenceMatch[2] === "") fence = null;
       continue;
     }
     if (fenceMatch) {
       fence = fenceMatch[1];
+      // The checkbox belongs to the text: what follows is indented as deep as the marker.
+      inItem = FENCE.test(line) ? 0 : ITEM_MARKERS.exec(line)![0].replace(/\[[ xX]\]\s+/g, "").trimEnd().length + 1;
       continue;
     }
     if (DETAILS_OPEN.test(line)) nested += 1;
@@ -478,7 +601,12 @@ function parseBlocks(lines: string[], options: MarkdownToTiptapOptions, depth = 
         quoted.push(QUOTE.exec(lines[i])![1]);
         i += 1;
       }
-      const content = parseBlocks(quoted, options, depth + 1);
+      const callout = options.page !== undefined && /^\[!\w+\]\s*$/.test(quoted[0]);
+      const content = parseBlocks(callout ? quoted.slice(1) : quoted, options, depth + 1);
+      if (callout) {
+        out.push({ type: "callout", content: content.length > 0 ? content : [{ type: "paragraph" }] });
+        continue;
+      }
       out.push(content.length > 0 ? { type: "blockquote", content } : { type: "blockquote", content: [{ type: "paragraph" }] });
       continue;
     }
@@ -490,7 +618,7 @@ function parseBlocks(lines: string[], options: MarkdownToTiptapOptions, depth = 
       continue;
     }
 
-    if (TABLE_ROW.test(line) && i + 1 < lines.length && TABLE_DELIMITER.test(lines[i + 1])) {
+    if (isTableStart(lines, i)) {
       const [table, next] = parseTable(lines, i, options);
       out.push(table);
       i = next;
@@ -515,7 +643,7 @@ function parseBlocks(lines: string[], options: MarkdownToTiptapOptions, depth = 
     }
 
     const paragraph: string[] = [];
-    while (i < lines.length && !isBlank(lines[i]) && (paragraph.length === 0 || !isBlockStart(lines[i]))) {
+    while (i < lines.length && !isBlank(lines[i]) && (paragraph.length === 0 || !(isBlockStart(lines[i]) || isTableStart(lines, i) || imageBlock(lines[i], options)))) {
       paragraph.push(lines[i]);
       i += 1;
     }
@@ -530,8 +658,8 @@ export function markdownToTiptap(markdown: string, options: MarkdownToTiptapOpti
   return { type: "doc", content: parseBlocks(lines, options) };
 }
 
-/** Every `@email` mention outside code, lowercased and deduplicated, in document order. */
-export function markdownMentionEmails(markdown: string): string[] {
+/** Every `@email` (lowercased) and `@agent:<id>` mention outside code, without the `@`, deduplicated, in document order. */
+export function markdownMentions(markdown: string): string[] {
   const emails: string[] = [];
   markdownToTiptap(markdown, {
     mention: (email) => {

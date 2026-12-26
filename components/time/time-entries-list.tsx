@@ -1,11 +1,12 @@
 "use client"
-
 import { useState } from "react"
 import { useMutation } from "convex/react"
 import { api } from "@/convex/_generated/api"
-import { formatDuration } from "@/lib/duration"
-import { formatShortDate, getInitials } from "@/lib/format"
+import { formatHoursShort, formatShortDate } from "@/lib/format"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { Dot } from "@/components/ui/dot"
+import { Button } from "@/components/ui/button"
+import { UserAvatar } from "@/components/user-avatar"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -63,14 +64,11 @@ export function TimeEntriesList({
       <div className="flex flex-col gap-2">
         {entries.map((entry) => {
           const canEdit = isAdmin || (currentUserId && entry.userId === currentUserId)
-          const initials = getInitials(entry.userName)
 
           return (
             <div key={entry._id} className="flex items-start gap-2">
               {/* Avatar */}
-              <div className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-muted">
-                <span className="text-[9px] font-semibold text-muted-foreground">{initials}</span>
-              </div>
+              <UserAvatar size="sm" name={entry.userName} className="mt-0.5" />
               {/* Content */}
               <div className="flex flex-1 flex-col gap-0.5">
                 <div className="flex items-center justify-between">
@@ -79,28 +77,24 @@ export function TimeEntriesList({
                   </span>
                   <div className="flex items-center gap-1.5">
                     {entry.isBillable && (
-                      <span
-                        className="size-1.5 rounded-full bg-green-500"
-                        title="Billable"
-                        aria-label="Billable"
-                      />
+                      <Dot size="sm" tone="success" title="Billable" aria-label="Billable" />
                     )}
-                    <span className="font-mono text-xs text-muted-foreground">
-                      {formatDuration(entry.durationMinutes)}
+                    <span className="tabular-nums text-xs text-muted-foreground">
+                      {formatHoursShort(entry.durationMinutes)}
                     </span>
                     {canEdit && (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <button className="ml-0.5 flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground">
-                            <MoreHorizontalIcon className="size-3.5" />
-                          </button>
+                          <Button variant="quiet" size="icon-xs" className="ml-0.5" aria-label="Time entry actions">
+                            <MoreHorizontalIcon />
+                          </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-32">
                           <DropdownMenuItem
-                            className="text-destructive focus:text-destructive"
+                            variant="destructive"
                             onClick={() => setDeleteTarget(entry._id)}
                           >
-                            <Trash2Icon className="size-3.5" />
+                            <Trash2Icon />
                             Delete
                           </DropdownMenuItem>
                         </DropdownMenuContent>
@@ -109,7 +103,7 @@ export function TimeEntriesList({
                   </div>
                 </div>
                 {entry.note && (
-                  <span className="text-[11px] text-muted-foreground">{entry.note}</span>
+                  <span className="text-2xs text-muted-foreground">{entry.note}</span>
                 )}
               </div>
             </div>

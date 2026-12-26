@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, type CSSProperties } from "react"
+import { useMemo } from "react"
 import { DragDropProvider } from "@dnd-kit/react"
 import { isSortable } from "@dnd-kit/react/sortable"
 import type { Id } from "@/convex/_generated/dataModel"
@@ -8,19 +8,19 @@ import { Button } from "@/components/ui/button"
 import { InlineAddButton } from "@/components/inline-add-button"
 import { PlusNavIcon, SunNavIcon } from "@/components/icons/nav-icons"
 import { StatusIcon } from "@/components/icons/status-icon"
-import { formatMinutesDisplay } from "@/lib/duration"
-import { cn } from "@/lib/utils"
+import { formatHoursShort, formatLongDate } from "@/lib/format"
 import type { CellContext } from "@/components/task-view/columns"
+import { listTemplate } from "@/components/task-view/column-rules"
 import { GroupHeaderRow } from "@/components/task-view/group-header"
 import type { StatusRef, TaskRowModel } from "@/components/task-view/row-model"
-import { LIST_DRAG_SENSORS, TaskGrid, TaskTableHeader, type HeaderSelectionState } from "@/components/task-view/task-table"
-import { ROW_GRID_CLASS, SortableTaskRow, TaskRow } from "@/components/task-view/task-row"
+import { LIST_DRAG_SENSORS, TaskGrid } from "@/components/task-view/task-table"
+import { SortableTaskRow, TaskRow } from "@/components/task-view/task-row"
 import { CarriedOver, type TodayRowProps } from "@/components/my-tasks/carried-over"
-import { moveInOrder, todayHeading, type TodaySections } from "@/components/my-tasks/today-model"
+import { moveInOrder, type TodaySections } from "@/components/my-tasks/today-model"
 
 /**
  * My Tasks → Today (U8, §5.6; prototype v4): the date and a muted summary,
- * then on one aligned grid (the shared header and row) "Carried over", the
+ * then on one aligned grid (the shared row) "Carried over", the
  * Today list in the user's hand-made order and the collapsed "Done today".
  *
  * The Today rows are sortable in their own dnd-kit provider with their own
@@ -32,8 +32,6 @@ export function TodayList({
   sections,
   ctx,
   rowProps,
-  headerSelection,
-  onToggleAll,
   collapsed,
   onToggleSection,
   doneStatus,
@@ -48,8 +46,6 @@ export function TodayList({
   sections: TodaySections
   ctx: CellContext
   rowProps: TodayRowProps
-  headerSelection: HeaderSelectionState
-  onToggleAll: () => void
   collapsed: { carried: boolean; done: boolean }
   onToggleSection: (section: "carried" | "done") => void
   /** The org's default completed status (Done today's icon). */
@@ -61,8 +57,7 @@ export function TodayList({
   onRemoveCarried: (taskId: Id<"tasks">) => void
   onReorder: (orderedIds: Id<"tasks">[]) => void
 }) {
-  const { columns } = rowProps
-  const titleColumn = columns.indexOf("title") + 1
+  const { columns, layout } = rowProps
 
   // The group header already says Today: rows carry no sun (prototype v4). T or
   // the selection bar takes a task out of today.
@@ -71,7 +66,7 @@ export function TodayList({
   const summary = [
     `${sections.today.length} planned`,
     `${sections.done.length} done`,
-    trackedTodayMinutes !== undefined ? `${formatMinutesDisplay(trackedTodayMinutes)} tracked today` : null,
+    trackedTodayMinutes !== undefined ? `${formatHoursShort(trackedTodayMinutes)} tracked today` : null,
   ]
     .filter(Boolean)
     .join(" · ")
@@ -90,18 +85,11 @@ export function TodayList({
 
   return (
     <>
-      <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 px-4 pt-4 pb-3">
-        <h2 className="text-[15px] font-semibold">{todayHeading(today)}</h2>
-        <span className="text-[13px] text-muted-foreground tabular-nums">{summary}</span>
+      <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 px-5 pt-1 pb-2">
+        <h2 className="text-sm font-semibold">{formatLongDate(today)}</h2>
+        <span className="text-ui text-muted-foreground tabular-nums">{summary}</span>
       </div>
-      <TaskGrid columns={columns}>
-        <TaskTableHeader
-          columns={columns}
-          hasSelection={rowProps.hasSelection}
-          headerSelection={headerSelection}
-          onToggleAll={onToggleAll}
-        />
-
+      <TaskGrid columns={columns} template={listTemplate(columns, layout)}>
         <CarriedOver
           carried={sections.carried}
           today={today}
@@ -114,7 +102,7 @@ export function TodayList({
           rowProps={rowProps}
         />
 
-        <GroupHeaderRow label="Today" count={sections.today.length} icon={<SunNavIcon size={14} strokeWidth={1.7} className="text-warning" />}>
+        <GroupHeaderRow label="Today" count={sections.today.length} icon={<SunNavIcon size={14} strokeWidth={1.7} className="text-today" />}>
           <Button variant="ghost" size="icon-xs" aria-label="Add tasks to today" title="Add tasks (T)" onClick={onPick}>
             <PlusNavIcon />
           </Button>
@@ -137,13 +125,14 @@ export function TodayList({
             <SortableTaskRow key={row.task._id} sortableId={`today:${row.task._id}`} index={index} {...rowBase(row, plainCtx)} />
           ))}
         </DragDropProvider>
-        <div role="row" className={cn(ROW_GRID_CLASS, "h-10 border-b border-border/60 text-[13px]")}>
-          <div role="gridcell" style={{ gridColumnStart: titleColumn } as CSSProperties} className="-ml-2.5 flex min-w-0 items-center">
-            <InlineAddButton onClick={onPick} label="Add tasks to today" />
+        {sections.today.length === 0 ? (
+          <div role="row" className="flex h-11 items-center px-8">
+            <div role="gridcell">
+              <InlineAddButton onClick={onPick} label="Add tasks to today" />
+            </div>
           </div>
-        </div>
+        ) : null}
 
-        <div className="h-4" aria-hidden="true" />
         <GroupHeaderRow
           label="Done today"
           count={sections.done.length}

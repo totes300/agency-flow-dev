@@ -8,9 +8,10 @@ import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import { toast } from "sonner"
 import { toastError } from "@/lib/toast-helpers"
-import { formatCurrency, formatMinutes } from "@/lib/format"
-import { BanIcon, DollarSignIcon, LoaderIcon, XIcon } from "lucide-react"
+import { formatCurrency, formatHoursShort } from "@/lib/format"
+import { BanIcon, DollarSignIcon, XIcon } from "lucide-react"
 import type { TimeEntryRow } from "@/components/projects/project-time-table"
+import { Spinner } from "@/components/ui/spinner"
 
 /**
  * Renders when one or more time entries are selected. Operates on the full
@@ -35,7 +36,7 @@ export function ProjectTimeSelectionToolbar({
 
   const count = selectedEntries.length
   const totalMinutes = selectedEntries.reduce((sum, e) => sum + e.durationMinutes, 0)
-  const totalAmount = selectedEntries.reduce((sum, e) => sum + e.amount, 0)
+  const totalAmount = selectedEntries.reduce((sum, e) => sum + (e.amount ?? 0), 0)
 
   // Bulk button visibility: only show when there's something to flip, and
   // skip close-locked rows (the backend rejects them). UI filters for
@@ -87,20 +88,19 @@ export function ProjectTimeSelectionToolbar({
           transition={{ duration: 0.15, ease: "easeOut" }}
           className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2"
         >
-          <div className="flex items-center gap-2 rounded-xl border border-border bg-background px-3 py-2 shadow-lg">
+          <div className="flex items-center gap-2 rounded-xl border border-border surface-raised bg-background px-3 py-2 shadow-lg">
             <div className="flex items-center gap-2 pr-2">
               <span className="text-sm font-medium tabular-nums">
-                {count} {count === 1 ? "entry" : "entries"} · {formatMinutes(totalMinutes)}
+                {count} {count === 1 ? "entry" : "entries"} · {formatHoursShort(totalMinutes)}
               </span>
               <Button
                 type="button"
-                variant="ghost"
-                size="icon"
+                variant="quiet"
+                size="icon-xs"
                 aria-label="Clear selection"
                 onClick={onDeselectAll}
-                className="size-6 text-muted-foreground"
               >
-                <XIcon className="size-3.5" />
+                <XIcon />
               </Button>
             </div>
 
@@ -118,9 +118,9 @@ export function ProjectTimeSelectionToolbar({
                 disabled={bulkInFlight !== null}
               >
                 {bulkInFlight === "billable" ? (
-                  <LoaderIcon data-icon="inline-start" className="animate-spin" />
+                  <Spinner data-icon="inline-start" />
                 ) : (
-                  <DollarSignIcon data-icon="inline-start" className="size-3.5" />
+                  <DollarSignIcon data-icon="inline-start" />
                 )}
                 Mark Billable
               </Button>
@@ -135,11 +135,11 @@ export function ProjectTimeSelectionToolbar({
                 disabled={bulkInFlight !== null}
               >
                 {bulkInFlight === "non_billable" ? (
-                  <LoaderIcon data-icon="inline-start" className="animate-spin" />
+                  <Spinner data-icon="inline-start" />
                 ) : (
-                  <BanIcon data-icon="inline-start" className="size-3.5" />
+                  <BanIcon data-icon="inline-start" />
                 )}
-                Mark Non-Billable
+                Mark non-billable
               </Button>
             )}
           </div>

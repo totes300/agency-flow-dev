@@ -18,7 +18,7 @@ export function PlannerQuickAdd({ onClose }: { onClose: () => void }) {
   const createTask = useMutation(api.tasks.create)
 
   return (
-    <div className="mb-2 flex flex-col gap-1.5 rounded-[10px] border border-dashed border-[color-mix(in_srgb,var(--primary)_50%,var(--border))] bg-[color-mix(in_srgb,var(--primary)_4%,transparent)] px-[11px] py-[9px]">
+    <div className="mb-2 flex flex-col gap-1.5 rounded-lg border border-dashed border-primary/50 bg-primary/5 px-2.5 py-2">
       <PlannerCreateForm
         submitLabel="Add task"
         clearTitleOnSubmit

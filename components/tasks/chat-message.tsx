@@ -2,10 +2,13 @@
 
 import { useState, useCallback, useEffect, memo, type ReactNode } from "react"
 import { UserAvatar } from "@/components/user-avatar"
+import { AgentMark } from "@/components/agents/runs"
 import { CommentAttachmentChip } from "@/components/comment-attachment-chip"
 import { CommentLinkPreview } from "@/components/comment-link-preview"
 import { EmojiPickerPopover } from "@/components/emoji-picker-popover"
-import { formatActivityTimestamp, formatRelativeTime } from "@/lib/format"
+import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
+import { formatActivityTimestamp, formatClockTime, formatRelativeTime } from "@/lib/format"
 import {
   Tooltip,
   TooltipTrigger,
@@ -32,12 +35,6 @@ import {
 import type { FeedItem } from "@/lib/task-detail"
 import type { Id } from "@/convex/_generated/dataModel"
 import { cn } from "@/lib/utils"
-
-/** Format timestamp as short 24h time: "16:05" */
-function formatShortTime(timestamp: number): string {
-  return new Date(timestamp)
-    .toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false })
-}
 
 /** Extract plain text from TipTap JSON content for preview (first ~60 chars). */
 function extractPreviewText(content: unknown, maxLen = 60): string {
@@ -146,7 +143,7 @@ function renderNode(node: TiptapNode, key: number): ReactNode {
     return (
       <span
         key={key}
-        className="mention inline rounded px-1 py-0.5 text-[12px] font-medium"
+        className="mention inline rounded-xs px-1 py-0.5 text-xs font-medium"
       >
         @{label}
       </span>
@@ -216,14 +213,14 @@ function renderNode(node: TiptapNode, key: number): ReactNode {
   }
   if (node.type === "tableHeader") {
     return (
-      <th key={key} className="border border-border/50 bg-muted/50 px-2 py-1 text-left font-medium">
+      <th key={key} className="border border-border-subtle bg-muted-subtle px-2 py-1 text-left font-medium">
         {node.content?.map((child, i) => renderNode(child, i))}
       </th>
     )
   }
   if (node.type === "tableCell") {
     return (
-      <td key={key} className="border border-border/50 px-2 py-1">
+      <td key={key} className="border border-border-subtle px-2 py-1">
         {node.content?.map((child, i) => renderNode(child, i))}
       </td>
     )
@@ -262,7 +259,8 @@ interface ChatMessageProps {
   }>
   onReply: (commentId: string, userName: string) => void
   onToggleReaction: (commentId: string, emoji: string) => void
-  onEdit?: (commentId: string, content: unknown) => void
+  /** False when it was not saved: what was written stays open. */
+  onEdit?: (commentId: string, content: unknown) => Promise<boolean>
   onDelete?: (commentId: string) => void
   onResolve?: (commentId: string) => void
   onUnresolve?: (commentId: string) => void
@@ -288,6 +286,7 @@ export const ChatMessage = memo(function ChatMessage({
 }: ChatMessageProps) {
   const [isEditing, setIsEditing] = useState(false)
   const [editContent, setEditContent] = useState<unknown>(null)
+  const [isSaving, setIsSaving] = useState(false)
   const [resolvedExpanded, setResolvedExpanded] = useState(false)
 
   const isOwn = currentUserId && item.userId === currentUserId
@@ -302,9 +301,12 @@ export const ChatMessage = memo(function ChatMessage({
     setIsEditing(true)
   }, [item.content])
 
-  const handleSaveEdit = useCallback(() => {
+  const handleSaveEdit = useCallback(async () => {
     if (editContent && onEdit) {
-      onEdit(item.id, editContent)
+      setIsSaving(true)
+      const saved = await onEdit(item.id, editContent)
+      setIsSaving(false)
+      if (!saved) return
     }
     setIsEditing(false)
     setEditContent(null)
@@ -328,45 +330,49 @@ export const ChatMessage = memo(function ChatMessage({
         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setResolvedExpanded(true) } }}
       >
         {/* Hover toolbar — reply + re-open */}
-        <div className="absolute top-0 right-1 z-10 flex items-center gap-0.5 rounded-lg border border-border/50 bg-background px-1 py-0.5 opacity-0 shadow-sm transition-opacity duration-100 group-hover/msg:opacity-100">
-          <button
+        <div className="absolute top-0 right-1 z-10 flex items-center gap-0.5 reveal rounded-lg surface-float px-1 py-0.5 transition-opacity duration-100 group-hover/msg:opacity-100">
+          <Button
             type="button"
             onClick={(e) => { e.stopPropagation(); onReply(item.id, item.userName ?? "Someone") }}
             aria-label="Reply"
-            className="flex size-6 items-center justify-center rounded text-muted-foreground/60 transition-colors hover:bg-muted hover:text-foreground"
+            variant="quiet"
+            size="icon-xs"
           >
-            <MessageSquareIcon className="size-3.5" />
-          </button>
+            <MessageSquareIcon />
+          </Button>
           {onUnresolve && (
-            <button
+            <Button
               type="button"
               onClick={(e) => { e.stopPropagation(); onUnresolve(item.id) }}
               aria-label="Re-open"
-              className="flex size-6 items-center justify-center rounded text-muted-foreground/60 transition-colors hover:bg-muted hover:text-foreground"
+              variant="quiet"
+              size="icon-xs"
             >
-              <RotateCcwIcon className="size-3.5" />
-            </button>
+              <RotateCcwIcon />
+            </Button>
           )}
         </div>
 
         {/* Line 1: avatar + name + preview */}
         <div className="flex items-center gap-2">
           <UserAvatar
+            size="sm"
             name={item.userName ?? "?"}
             imageUrl={isDefaultAvatar(item.userImageUrl) ? null : item.userImageUrl}
-            className="size-6 shrink-0 text-[9px] opacity-50"
+            isAgent={item.isAgent}
+            className="opacity-50"
           />
-          <span className="text-[13.5px] font-semibold text-foreground opacity-50">
+          <span className="text-ui font-semibold text-foreground opacity-50">
             {item.userName}
           </span>
-          <span className="truncate text-[12.5px] text-muted-foreground/40">
+          <span className="truncate text-ui text-muted-foreground">
             &ldquo;{extractPreviewText(item.content)}&rdquo;
           </span>
         </div>
 
         {/* Line 2: resolved badge */}
         {item.resolvedByName && (
-          <div className="mt-1 flex items-center gap-1 pl-8 text-[11px] font-medium text-primary/70">
+          <div className="mt-1 flex items-center gap-1 pl-8 text-2xs font-medium text-primary">
             <CircleCheckIcon className="size-3.5" strokeWidth={2} />
             Resolved by {item.resolvedByName} · {formatRelativeTime(item.resolvedAt!)}
           </div>
@@ -388,90 +394,94 @@ export const ChatMessage = memo(function ChatMessage({
     >
       {/* Floating action toolbar — Slack-style pill, top-right */}
       {!isEditing && (
-        <div className="absolute top-0 right-1 z-10 flex items-center gap-0.5 rounded-lg border border-border/50 bg-background px-1 py-0.5 opacity-0 shadow-sm transition-opacity duration-100 group-hover/msg:opacity-100">
+        <div className="absolute top-0 right-1 z-10 flex items-center gap-0.5 reveal rounded-lg surface-float px-1 py-0.5 transition-opacity duration-100 group-hover/msg:opacity-100">
           {isResolved ? (
             <>
-              <button
+              <Button
                 type="button"
                 onClick={() => onReply(item.id, item.userName ?? "Someone")}
                 aria-label="Reply"
-                className="flex size-6 items-center justify-center rounded text-muted-foreground/60 transition-colors hover:bg-muted hover:text-foreground"
+                variant="quiet"
+                size="icon-xs"
               >
-                <MessageSquareIcon className="size-3.5" />
-              </button>
+                <MessageSquareIcon />
+              </Button>
               {onUnresolve && (
-                <button
+                <Button
                   type="button"
                   onClick={() => onUnresolve(item.id)}
                   aria-label="Re-open"
-                  className="flex size-6 items-center justify-center rounded text-muted-foreground/60 transition-colors hover:bg-muted hover:text-foreground"
+                  variant="quiet"
+                  size="icon-xs"
                 >
-                  <RotateCcwIcon className="size-3.5" />
-                </button>
+                  <RotateCcwIcon />
+                </Button>
               )}
             </>
           ) : (
             <>
-              <button
+              <Button
                 type="button"
                 onClick={() => onToggleReaction(item.id, "\u{1F44D}")}
                 aria-label="Toggle thumbs up reaction"
-                className="flex size-6 items-center justify-center rounded text-muted-foreground/60 transition-colors hover:bg-muted hover:text-foreground"
+                variant="quiet"
+                size="icon-xs"
               >
-                <ThumbsUpIcon className="size-3.5" />
-              </button>
+                <ThumbsUpIcon />
+              </Button>
               <EmojiPickerPopover
                 onSelect={(emoji) => onToggleReaction(item.id, emoji)}
               >
-                <button
+                <Button
                   type="button"
                   aria-label="Add reaction"
-                  className="flex size-6 items-center justify-center rounded text-muted-foreground/60 transition-colors hover:bg-muted hover:text-foreground"
+                  variant="quiet"
+                  size="icon-xs"
                 >
-                  <SmilePlusIcon className="size-3.5" />
-                </button>
+                  <SmilePlusIcon />
+                </Button>
               </EmojiPickerPopover>
-              <button
+              <Button
                 type="button"
                 onClick={() => onReply(item.id, item.userName ?? "Someone")}
                 aria-label="Reply"
-                className="flex size-6 items-center justify-center rounded text-muted-foreground/60 transition-colors hover:bg-muted hover:text-foreground"
+                variant="quiet"
+                size="icon-xs"
               >
-                <MessageSquareIcon className="size-3.5" />
-              </button>
+                <MessageSquareIcon />
+              </Button>
               {isTopLevel && onResolve && (
-                <button
+                <Button
                   type="button"
                   onClick={() => onResolve(item.id)}
                   aria-label="Resolve"
-                  className="flex size-6 items-center justify-center rounded text-muted-foreground/60 transition-colors hover:bg-primary/10 hover:text-primary"
+                  variant="quiet"
+                  size="icon-xs"
+                  className="hover:bg-primary/10 hover:text-primary"
                 >
-                  <CircleCheckIcon className="size-3.5" />
-                </button>
+                  <CircleCheckIcon />
+                </Button>
               )}
               {(canEdit || canDelete) && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <button
-                      type="button"
-                      className="flex size-6 items-center justify-center rounded text-muted-foreground/60 transition-colors hover:bg-muted hover:text-foreground"
-                    >
-                      <MoreHorizontalIcon className="size-3.5" />
-                    </button>
+                    <Button type="button" variant="quiet" size="icon-xs" aria-label="Comment actions">
+                      <MoreHorizontalIcon />
+                    </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-32">
                     {canEdit && (
                       <DropdownMenuItem onClick={handleStartEdit}>
-                        <PencilIcon className="mr-2 size-3.5" />
+                        <PencilIcon />
                         Edit
                       </DropdownMenuItem>
                     )}
                     {canDelete && (
                       <DropdownMenuItem
+                        variant="destructive"
                         onClick={() => onDelete!(item.id)}
-                        className="text-destructive focus:text-destructive"
                       >
-                        <TrashIcon className="mr-2 size-3.5" />
+                        <TrashIcon />
                         Delete
                       </DropdownMenuItem>
                     )}
@@ -488,20 +498,24 @@ export const ChatMessage = memo(function ChatMessage({
         {!isGrouped && (
           <div className="flex items-center gap-2 mb-1">
             <UserAvatar
+              size="sm"
               name={item.userName ?? "?"}
               imageUrl={isDefaultAvatar(item.userImageUrl) ? null : item.userImageUrl}
-              className="size-6 shrink-0 text-[9px]"
+              isAgent={item.isAgent}
             />
-            <span className="text-[13.5px] font-semibold text-foreground">
+            <span className="text-ui font-semibold text-foreground">
               {item.userName}
             </span>
-            {item.viaName ? (
-              <span className="text-xs text-muted-foreground/60">via {item.viaName}</span>
+            {/* An agent says it is one; its app would only repeat that. */}
+            {item.isAgent ? (
+              <AgentMark />
+            ) : item.viaName ? (
+              <span className="text-xs text-muted-foreground">via {item.viaName}</span>
             ) : null}
             <Tooltip>
               <TooltipTrigger asChild>
-                <span className="text-xs text-muted-foreground/50">
-                  {formatShortTime(item.createdAt)}
+                <span className="text-xs text-muted-foreground">
+                  {formatClockTime(item.createdAt)}
                 </span>
               </TooltipTrigger>
               <TooltipContent side="top">
@@ -509,13 +523,13 @@ export const ChatMessage = memo(function ChatMessage({
               </TooltipContent>
             </Tooltip>
             {item.updatedAt && item.updatedAt !== item.createdAt && (
-              <span className="text-[10px] text-muted-foreground/55">(edited)</span>
+              <span className="text-3xs text-muted-foreground">(edited)</span>
             )}
           </div>
         )}
 
         {/* Content */}
-        <div className="min-w-0 max-w-[820px] overflow-hidden break-words pl-8">
+        <div className="min-w-0 max-w-205 overflow-hidden break-words pl-8">
           {/* Reply label */}
           {item.parentCommentId && (
             <button
@@ -529,7 +543,7 @@ export const ChatMessage = memo(function ChatMessage({
                   el.classList.add("comment-highlight")
                 }
               }}
-              className="flex items-center gap-1 text-[11px] font-normal text-muted-foreground/58 transition-colors hover:text-foreground/80"
+              className="flex max-w-full items-center gap-1 rounded-xs text-2xs text-muted-foreground focus-ring transition-colors hover:text-foreground"
             >
               <CornerDownRightIcon className="size-3 shrink-0" />
               <span className="truncate">
@@ -547,11 +561,12 @@ export const ChatMessage = memo(function ChatMessage({
               <ChatEditArea
                 content={editContent}
                 onChange={setEditContent}
-                onSave={handleSaveEdit}
+                onSave={() => void handleSaveEdit()}
+                isSaving={isSaving}
                 onCancel={handleCancelEdit}
               />
             ) : (
-              <div className="text-sm leading-[1.75] text-foreground">
+              <div className="text-sm leading-relaxed text-foreground">
                 {renderTiptapContent(item.content)}
               </div>
             )}
@@ -582,19 +597,17 @@ export const ChatMessage = memo(function ChatMessage({
                 {reactions.map((r) => (
                   <Tooltip key={r.emoji}>
                     <TooltipTrigger asChild>
-                      <button
+                      <Button
                         type="button"
+                        variant="outline"
+                        size="xs"
+                        shape="pill"
+                        aria-pressed={r.hasReacted}
                         onClick={() => onToggleReaction(item.id, r.emoji)}
-                        className={cn(
-                          "inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition-colors hover:bg-muted",
-                          r.hasReacted
-                            ? "border-primary/30 bg-primary/5"
-                            : "border-border",
-                        )}
                       >
                         <span>{r.emoji}</span>
                         <span>{r.count}</span>
-                      </button>
+                      </Button>
                     </TooltipTrigger>
                     <TooltipContent side="top">
                       <span className="text-xs">{r.userNames.join(", ")}</span>
@@ -607,14 +620,16 @@ export const ChatMessage = memo(function ChatMessage({
 
           {/* Resolved tag — bottom of expanded view */}
           {isResolved && item.resolvedByName && (
-            <button
+            <Button
               type="button"
               onClick={() => setResolvedExpanded(false)}
-              className="mt-2 flex items-center gap-1 text-[11px] font-medium text-primary/70 transition-colors hover:text-primary"
+              variant="link"
+              size="inline"
+              className="mt-2 text-2xs"
             >
-              <CircleCheckIcon className="size-3.5" strokeWidth={2} />
+              <CircleCheckIcon strokeWidth={2} />
               Resolved by {item.resolvedByName} · {formatRelativeTime(item.resolvedAt!)}
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -629,11 +644,13 @@ function ChatEditArea({
   onChange,
   onSave,
   onCancel,
+  isSaving,
 }: {
   content: unknown
   onChange: (content: unknown) => void
   onSave: () => void
   onCancel: () => void
+  isSaving: boolean
 }) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [TiptapEditor, setTiptapEditor] = useState<React.ComponentType<any> | null>(null)
@@ -646,36 +663,40 @@ function ChatEditArea({
 
   if (!TiptapEditor) {
     return (
-      <div className="rounded-lg border border-border/40 p-3">
-        <div className="h-5 w-2/3 animate-pulse rounded bg-muted" />
+      <div className="rounded-lg border border-border-subtle p-3">
+        <Skeleton className="h-5 w-2/3" />
       </div>
     )
   }
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="rounded-lg border border-border/60 focus-within:border-primary/40">
+      <div className="rounded-lg border border-border-subtle focus-within:border-primary/40">
         <TiptapEditor
           content={content}
           onUpdate={onChange}
+          editable={!isSaving}
           autoFocus
         />
       </div>
       <div className="flex items-center justify-end gap-2">
-        <button
+        <Button
           type="button"
           onClick={onCancel}
-          className="rounded px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          disabled={isSaving}
+          variant="ghost"
+          size="sm"
         >
           Cancel
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
           onClick={onSave}
-          className="rounded bg-primary px-2.5 py-1 text-xs text-primary-foreground transition-colors hover:bg-primary/90"
+          disabled={isSaving}
+          size="sm"
         >
           Save
-        </button>
+        </Button>
       </div>
     </div>
   )

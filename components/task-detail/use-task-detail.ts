@@ -13,9 +13,15 @@ import { sunStateFor, whoseToday, type SunState } from "@/components/task-view/s
 import { useTaskActions } from "@/components/task-view/use-task-actions"
 import { useTodayActions } from "@/components/task-view/use-today-actions"
 import { useToggleTaskTimer } from "@/components/task-view/use-toggle-task-timer"
+import { overlayOpen } from "@/lib/overlay-open"
 
 /** `tasks.queries.getDetail` / `getByIdentifier` (§5.4): the row DTO + description, parent, permissions, per-user state. */
 export type TaskDetailDTO = NonNullable<FunctionReturnType<typeof api.tasks.queries.getDetail>>
+
+/** Sub-tasks are one level deep (D6), and an archived task takes no new ones. */
+export function canAddSubtask(task: TaskDetailDTO): boolean {
+  return task.parentTaskId === null && task.archivedAt === null && task.permissions.editable.subtasks
+}
 
 const NO_MEMBERS: ReadonlyMap<Id<"users">, MemberRef> = new Map()
 
@@ -54,6 +60,12 @@ export function useTaskDetailController(task: TaskDetailDTO | null | undefined, 
   const subtaskRows: TaskRowModel[] | undefined = useMemo(
     () => (subtasks && index ? buildRowModels(subtasks.rows, subtasks.perUser, index) : undefined),
     [subtasks, index],
+  )
+
+  // Added up here, not stored. Unknown (null) while loading and when only the first sub-tasks were read.
+  const subtaskMinutes = useMemo(
+    () => (subtasks && !subtasks.truncated ? subtasks.rows.reduce((sum, r) => sum + r.trackedMinutes, 0) : null),
+    [subtasks],
   )
 
   // ─── Property menu (priority, labels, start date + sub-task cells) ─────────
@@ -120,6 +132,7 @@ export function useTaskDetailController(task: TaskDetailDTO | null | undefined, 
     memberById,
     row,
     subtaskRows,
+    subtaskMinutes,
     subtasksTruncated: subtasks?.truncated ?? false,
     actions,
     menu,
@@ -135,14 +148,19 @@ export type TaskDetailController = ReturnType<typeof useTaskDetailController>
 
 /**
  * Keys inside an open task (U10): J/K step through the list it was opened
- * from, T plans it for today (D9), Y starts/stops its timer. Ignored while
- * typing, with a modifier held, or while a dialog/menu is open.
+ * from, T plans it for today (D9), Y starts/stops its timer, D marks it done,
+ * M goes to the comment field, ⌘⇧O (Ctrl+Shift+O) adds a sub-task. A key
+ * without a handler is left alone. Ignored while typing (⌘⇧O works inside the
+ * sub-task composer), with another modifier held, or while a dialog/menu is open.
  */
 export function useTaskDetailKeys(handlers: {
   enabled: boolean
-  onStep: (direction: "next" | "prev") => void
-  onToday: () => void
-  onTimer: () => void
+  onStep?: (direction: "next" | "prev") => void
+  onToday?: () => void
+  onTimer?: () => void
+  onDone?: () => void
+  onComment?: () => void
+  onAddSubtask?: () => void
 }) {
   const ref = useRef(handlers)
   useEffect(() => {
@@ -152,29 +170,29 @@ export function useTaskDetailKeys(handlers: {
     function onKeyDown(e: KeyboardEvent) {
       const h = ref.current
       if (!h.enabled || e.defaultPrevented) return
-      if (e.metaKey || e.ctrlKey || e.altKey) return
+      const addSubtask = (e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "o"
+      if ((e.metaKey || e.ctrlKey || e.altKey) && !addSubtask) return
       const target = e.target
       if (
         target instanceof HTMLElement &&
-        (target.isContentEditable || target.closest("input, textarea, select, [contenteditable='true']"))
+        (target.isContentEditable || target.closest("input, textarea, select, [contenteditable='true']")) &&
+        !(addSubtask && target.closest("[data-subtask-composer]"))
       ) {
         return
       }
-      if (document.querySelector("[role='dialog'][data-state='open'], [role='menu'][data-state='open']")) return
-      switch (e.key.toLowerCase()) {
-        case "j":
-          e.preventDefault()
-          return h.onStep("next")
-        case "k":
-          e.preventDefault()
-          return h.onStep("prev")
-        case "t":
-          e.preventDefault()
-          return h.onToday()
-        case "y":
-          e.preventDefault()
-          return h.onTimer()
-      }
+      if (overlayOpen()) return
+      const { onStep } = h
+      const run = addSubtask ? h.onAddSubtask : {
+        j: onStep && (() => onStep("next")),
+        k: onStep && (() => onStep("prev")),
+        t: h.onToday,
+        y: h.onTimer,
+        d: h.onDone,
+        m: h.onComment,
+      }[e.key.toLowerCase()]
+      if (!run) return
+      e.preventDefault()
+      run()
     }
     document.addEventListener("keydown", onKeyDown)
     return () => document.removeEventListener("keydown", onKeyDown)

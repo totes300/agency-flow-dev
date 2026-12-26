@@ -16,6 +16,8 @@ import {
   Plus,
   X,
 } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Separator } from "@/components/ui/separator"
 import { cn } from "@/lib/utils"
 import "yet-another-react-lightbox/styles.css"
 
@@ -36,55 +38,19 @@ type TiptapLightboxProps = {
 
 // ─── Notion-style chrome ─────────────────────────────────────────────────────
 
-type IconType = React.ComponentType<{ className?: string; strokeWidth?: number }>
+// The chrome floats on a photo, so it is always dark: the `dark` class on it
+// makes the shared components resolve to their dark tokens.
+const CHROME = "dark fixed z-10000 rounded-full bg-popover text-foreground shadow-lg"
 
-function ChromeButton({
-  label,
-  onClick,
-  disabled,
-  icon: Icon,
-  className,
-}: {
-  label: string
-  onClick?: () => void
-  disabled?: boolean
-  icon: IconType
-  className?: string
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      onClick={onClick}
-      disabled={disabled}
-      className={cn(
-        "inline-flex h-8 w-8 items-center justify-center rounded-md text-white/80 transition hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent",
-        className,
-      )}
-    >
-      <Icon className="h-4 w-4" strokeWidth={2} />
-    </button>
-  )
-}
-
-function CloseButton({ onClose }: { onClose: () => void }) {
-  return (
-    <button
-      type="button"
-      aria-label="Close"
-      onClick={onClose}
-      className="fixed right-4 top-4 z-[10000] inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/40 text-white/80 backdrop-blur-md transition hover:bg-black/60 hover:text-white"
-    >
-      <X className="h-4 w-4" strokeWidth={2} />
-    </button>
-  )
+function ChromeButton({ label, ...props }: { label: string } & React.ComponentProps<typeof Button>) {
+  return <Button type="button" variant="quiet" size="icon" aria-label={label} {...props} />
 }
 
 function CounterPill() {
   const { currentIndex, slides } = useLightboxState()
   if (slides.length <= 1) return null
   return (
-    <div className="pointer-events-none fixed left-4 top-4 z-[10000] inline-flex h-9 items-center rounded-full bg-black/40 px-3 text-xs font-medium tabular-nums text-white/80 backdrop-blur-md">
+    <div className={cn(CHROME, "pointer-events-none top-4 left-4 inline-flex h-9 items-center px-3 text-xs font-medium tabular-nums")}>
       {currentIndex + 1} / {slides.length}
     </div>
   )
@@ -95,7 +61,7 @@ function CaptionStrip() {
   const alt = (currentSlide as { alt?: string } | undefined)?.alt
   if (!alt) return null
   return (
-    <div className="pointer-events-none fixed bottom-20 left-1/2 z-[9999] max-w-[80vw] -translate-x-1/2 truncate px-4 text-center text-xs text-white/60">
+    <div className="dark pointer-events-none fixed bottom-20 left-1/2 z-9999 max-w-[80vw] -translate-x-1/2 truncate px-4 text-center text-xs text-muted-foreground">
       {alt}
     </div>
   )
@@ -126,32 +92,35 @@ function BottomToolbar({
     <div
       role="toolbar"
       aria-label="Image controls"
-      className="pointer-events-auto fixed bottom-6 left-1/2 z-[10000] flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-white/10 bg-black/60 px-1.5 py-1 shadow-2xl backdrop-blur-xl"
+      className={cn(CHROME, "bottom-6 left-1/2 flex -translate-x-1/2 items-center gap-0.5 border px-1.5 py-1")}
     >
       {hasNav && (
         <>
           <ChromeButton
             label="Previous image"
-            icon={ChevronLeft}
             onClick={() => controller.prev()}
             disabled={atStart}
-          />
+          >
+            <ChevronLeft />
+          </ChromeButton>
           <ChromeButton
             label="Next image"
-            icon={ChevronRight}
             onClick={() => controller.next()}
             disabled={atEnd}
-          />
-          <span aria-hidden className="mx-1 h-5 w-px bg-white/15" />
+          >
+            <ChevronRight />
+          </ChromeButton>
+          <Separator orientation="vertical" className="mx-1 data-vertical:h-5 data-vertical:self-auto" />
         </>
       )}
       <ChromeButton
         label="Zoom out"
-        icon={Minus}
         onClick={() => zoomRef.current?.zoomOut()}
         disabled={!canZoomOut}
-      />
-      <button
+      >
+        <Minus />
+      </ChromeButton>
+      <Button
         type="button"
         aria-label={canZoomOut ? "Reset zoom" : "Zoom in"}
         onClick={() => {
@@ -160,24 +129,27 @@ function BottomToolbar({
           if (z.zoom > MIN_ZOOM) z.changeZoom(MIN_ZOOM)
           else z.zoomIn()
         }}
-        className="inline-flex h-8 min-w-[44px] items-center justify-center rounded-md px-2 text-xs font-medium tabular-nums text-white/80 transition hover:bg-white/10 hover:text-white"
+        variant="quiet"
+        className="min-w-11 text-xs tabular-nums"
       >
         {Math.round(zoom * 100)}%
-      </button>
+      </Button>
       <ChromeButton
         label="Zoom in"
-        icon={Plus}
         onClick={() => zoomRef.current?.zoomIn()}
         disabled={!canZoomIn}
-      />
-      <span aria-hidden className="mx-1 h-5 w-px bg-white/15" />
+      >
+        <Plus />
+      </ChromeButton>
+      <Separator orientation="vertical" className="mx-1 data-vertical:h-5 data-vertical:self-auto" />
       <ChromeButton
         label="Download"
-        icon={Download}
         onClick={() => currentSlide && onDownload(currentSlide)}
         disabled={!currentSlide}
-      />
-      <ChromeButton label="Close" icon={X} onClick={onClose} />
+      >
+        <Download />
+      </ChromeButton>
+      <ChromeButton label="Close" onClick={onClose}><X /></ChromeButton>
     </div>
   )
 }
@@ -239,7 +211,9 @@ export function TiptapLightbox({ open, index, slides, onClose }: TiptapLightboxP
         controls: () => (
           <>
             <CounterPill />
-            <CloseButton onClose={onClose} />
+            <ChromeButton label="Close" onClick={onClose} className={cn(CHROME, "top-4 right-4")}>
+              <X />
+            </ChromeButton>
             <CaptionStrip />
             <BottomToolbar
               zoom={zoom}
@@ -251,7 +225,7 @@ export function TiptapLightbox({ open, index, slides, onClose }: TiptapLightboxP
         ),
       }}
       styles={{
-        container: { backgroundColor: "rgba(15, 15, 16, 0.92)" },
+        container: { backgroundColor: "var(--overlay-strong)" },
         slide: { padding: 0 },
       }}
     />

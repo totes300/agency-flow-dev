@@ -1,27 +1,45 @@
 import type { LucideIcon } from "lucide-react"
 import type { ReactNode } from "react"
 
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty"
+
+/**
+ * Every "nothing here": one line of what, one line of what to do, and the
+ * action. A whole screen or panel gets an icon, a list does not.
+ */
 export function EmptyState({
   icon: Icon,
   title,
   description,
   action,
+  className,
 }: {
-  icon: LucideIcon
+  icon?: LucideIcon
   title: string
-  description: string
+  description?: string
   action?: ReactNode
+  /** Layout only: `min-h-64` in a list, `h-full` to centre it in a panel. */
+  className?: string
 }) {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-5">
-      <div className="flex size-14 items-center justify-center rounded-2xl bg-muted/60">
-        <Icon className="size-7 text-muted-foreground/60" />
-      </div>
-      <div className="max-w-sm text-center">
-        <h2 className="text-base font-semibold">{title}</h2>
-        <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{description}</p>
-      </div>
-      {action}
-    </div>
+    <Empty className={className}>
+      <EmptyHeader>
+        {Icon ? (
+          <EmptyMedia variant="icon">
+            <Icon />
+          </EmptyMedia>
+        ) : null}
+        <EmptyTitle>{title}</EmptyTitle>
+        {description ? <EmptyDescription>{description}</EmptyDescription> : null}
+      </EmptyHeader>
+      {action ? <EmptyContent>{action}</EmptyContent> : null}
+    </Empty>
   )
 }

@@ -19,9 +19,9 @@ export function PaymentInstructionsBlock({
   return (
     <section
       aria-label="Payment instructions"
-      className="border-t border-border pt-4 text-xs text-muted-foreground"
+      className="border-t border-border-subtle pt-4 text-ui"
     >
-      <h3 className="mb-1 uppercase tracking-wider text-muted-foreground/70">
+      <h3 className="mb-1 text-xs text-muted-foreground">
         Payment instructions
       </h3>
       <p className="whitespace-pre-line leading-relaxed">{paymentInstructions}</p>

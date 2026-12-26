@@ -1,6 +1,5 @@
 "use client"
-
-import { useState, useMemo } from "react"
+import { useState, useMemo, type ReactNode } from "react"
 import { useMutation, useQuery } from "convex/react"
 import { useConvexAuth } from "convex/react"
 import { api } from "@/convex/_generated/api"
@@ -46,12 +45,9 @@ import {
 } from "@/components/ui/command"
 import { UserAvatar } from "@/components/user-avatar"
 import { CategoryBadge } from "@/components/category-badge"
-import {
-  parseDuration,
-  formatMinutesDisplay,
-  QUICK_DURATIONS,
-} from "@/lib/duration"
-import { formatDateToYMD, parseYMDToLocalDate } from "@/lib/format"
+import { Spinner } from "@/components/ui/spinner"
+import { parseDuration, QUICK_DURATIONS } from "@/lib/duration"
+import { formatDateToYMD, formatMinutes, parseYMDToLocalDate } from "@/lib/format"
 import { anchorStartedAt, reanchorStartedAt, getYMDInTimezone } from "@/lib/workday"
 import { useOrgTimezone } from "@/lib/hooks/use-org-timezone"
 import { extractErrorMessage, toastError } from "@/lib/toast-helpers"
@@ -59,7 +55,6 @@ import { toast } from "sonner"
 import {
   CheckIcon,
   ChevronsUpDownIcon,
-  LoaderIcon,
   PlusIcon,
 } from "lucide-react"
 
@@ -123,10 +118,14 @@ export function TimeEntryModal({
   currentUserId,
   orgMembers,
   categories,
+  footerAction,
   ...modeProps
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** An extra action at the start of the footer, e.g. moving the entry to another period. */
+  /** Told whether the form holds changes that are not saved. */
+  footerAction?: (unsaved: boolean) => ReactNode
 } & TimeEntryModalSharedProps &
   (CreateProps | EditProps)) {
   const { isAuthenticated } = useConvexAuth()
@@ -138,12 +137,14 @@ export function TimeEntryModal({
       ? { surface: "project", projectId, spec: TASK_PICKER_SPEC, closedLimit: TASK_PICKER_CLOSED_LIMIT }
       : "skip",
   )
-  const projectTasks = useMemo(
-    () =>
-      projectList?.rows
+  const projectTasks = useMemo(() => {
+    if (!projectList) return undefined
+    const titleById = new Map([...projectList.parents, ...projectList.rows].map((t) => [t._id, t.title]))
+    return projectList.rows
         .map((t): TaskOption => ({
           _id: t._id,
           title: t.title,
+          parentTitle: t.parentTaskId ? titleById.get(t.parentTaskId) : undefined,
           billable: t.billable,
           workCategoryId: t.workCategoryId ?? undefined,
           statusCategory: t.statusCategory ?? "backlog",
@@ -152,9 +153,8 @@ export function TimeEntryModal({
           (a, b) =>
             TASK_CATEGORIES.indexOf(a.statusCategory) - TASK_CATEGORIES.indexOf(b.statusCategory) ||
             a.title.localeCompare(b.title),
-        ),
-    [projectList],
-  )
+        )
+  }, [projectList])
   const { timezone, isReady: timezoneReady } = useOrgTimezone()
   const createEntry = useMutation(api.timeEntries.create)
   const updateEntry = useMutation(api.timeEntries.update)
@@ -175,7 +175,7 @@ export function TimeEntryModal({
       onOpenChange={onOpenChange}
       size="lg"
     >
-      <FormModalHeader align="start">
+      <FormModalHeader>
         <FormModalTitle>
           {mode === "create" ? "Add time" : "Edit time entry"}
         </FormModalTitle>
@@ -202,6 +202,7 @@ export function TimeEntryModal({
         categories={categories}
         timezone={timezone}
         timezoneReady={timezoneReady}
+        footerAction={footerAction}
         onClose={() => onOpenChange(false)}
         onCreateTask={async (args) => {
           const id = await createTask({ ...args, projectId })
@@ -221,9 +222,23 @@ const TASK_PICKER_CLOSED_LIMIT = 500
 type TaskOption = {
   _id: Id<"tasks">
   title: string
+  /** Set on a sub-task: many tasks have a "Design" or a "QA". */
+  parentTitle: string | undefined
   billable: boolean
   workCategoryId: Id<"workCategories"> | undefined
   statusCategory: TaskCategory
+}
+
+/** The title, and the parent's muted after it on a sub-task. */
+function TaskOptionLabel({ task }: { task: TaskOption }) {
+  return (
+    <span className="flex min-w-0 items-baseline gap-2">
+      <span className="truncate">{task.title}</span>
+      {task.parentTitle ? (
+        <span className="min-w-0 shrink-3 truncate text-xs text-muted-foreground">{task.parentTitle}</span>
+      ) : null}
+    </span>
+  )
 }
 
 function TimeEntryModalForm({
@@ -238,6 +253,7 @@ function TimeEntryModalForm({
   categories,
   timezone,
   timezoneReady,
+  footerAction,
   onClose,
   onCreateTask,
   onSubmitCreate,
@@ -254,6 +270,7 @@ function TimeEntryModalForm({
   categories: Doc<"workCategories">[] | undefined
   timezone: string
   timezoneReady: boolean
+  footerAction?: (unsaved: boolean) => ReactNode
   onClose: () => void
   onCreateTask: (args: {
     title: string
@@ -298,7 +315,7 @@ function TimeEntryModalForm({
   const orgTodayDate = parseYMDToLocalDate(getYMDInTimezone(new Date(), timezone))
   const effectiveDate = date ?? orgTodayDate
   const [durationInput, setDurationInput] = useState<string>(() =>
-    editEntry ? formatMinutesDisplay(editEntry.durationMinutes) : "",
+    editEntry ? formatMinutes(editEntry.durationMinutes) : "",
   )
   const [isBillable, setIsBillable] = useState<boolean>(
     editEntry?.isBillable ?? true,
@@ -397,6 +414,15 @@ function TimeEntryModalForm({
   // If the project has no team defined, the picker falls back to all org
   // members (no toggle).
   const shouldShowAllSection = !hasProjectTeam || showAllMembers
+
+  const unsaved =
+    editEntry !== undefined &&
+    (taskId !== editEntry.taskId ||
+      (effectiveDate && formatDateToYMD(effectiveDate)) !== editEntry.date ||
+      durationInput.trim() !== formatMinutes(editEntry.durationMinutes) ||
+      isBillable !== editEntry.isBillable ||
+      categoryId !== editEntry.snapshotCategoryId ||
+      note.trim() !== (editEntry.note ?? "").trim())
 
   async function handleQuickCreateTask() {
     const trimmed = taskTitle.trim()
@@ -502,7 +528,7 @@ function TimeEntryModalForm({
     <form onSubmit={handleSubmit}>
       <FormModalBody>
         {hasNoTasks && mode === "create" && !taskId && (
-          <div className="rounded-lg border border-dashed bg-muted/30 p-5">
+          <div className="rounded-lg border border-dashed bg-muted-subtle p-5">
             <p className="text-sm font-medium">No tasks yet on this project</p>
             <p className="mt-1 text-xs text-muted-foreground">
               Time entries must belong to a task. Create one here to get started.
@@ -579,7 +605,7 @@ function TimeEntryModalForm({
                   size="sm"
                 >
                   {creatingTask ? (
-                    <LoaderIcon data-icon="inline-start" className="animate-spin" />
+                    <Spinner data-icon="inline-start" />
                   ) : (
                     <PlusIcon data-icon="inline-start" />
                   )}
@@ -601,7 +627,8 @@ function TimeEntryModalForm({
               <Button
                 type="button"
                 id="entry-task"
-                variant="outline"
+                variant="field"
+                size="lg"
                 role="combobox"
                 aria-expanded={taskPickerOpen}
                 disabled={
@@ -609,16 +636,15 @@ function TimeEntryModalForm({
                   projectTasks === undefined ||
                   projectTasks.length === 0
                 }
-                className="h-10 w-full justify-between px-3 font-normal"
+                className="w-full justify-between"
               >
                 {selectedTask ? (
-                  <span className="truncate">{selectedTask.title}</span>
+                  <TaskOptionLabel task={selectedTask} />
                 ) : (
                   <span className="text-muted-foreground">Select a task</span>
                 )}
                 <ChevronsUpDownIcon
-                  aria-hidden
-                  className="size-4 shrink-0 text-muted-foreground"
+                  aria-hidden className="text-muted-foreground"
                 />
               </Button>
             </PopoverTrigger>
@@ -635,15 +661,15 @@ function TimeEntryModalForm({
                       <CommandItem
                         key={t._id}
                         value={t._id}
-                        keywords={[t.title]}
+                        keywords={t.parentTitle ? [t.title, t.parentTitle] : [t.title]}
                         onSelect={() => {
                           handleTaskChange(t._id)
                           setTaskPickerOpen(false)
                         }}
                       >
-                        <span className="truncate">{t.title}</span>
+                        <TaskOptionLabel task={t} />
                         {taskId === t._id && (
-                          <CheckIcon aria-hidden className="ml-auto size-4" />
+                          <CheckIcon aria-hidden className="ml-auto" />
                         )}
                       </CommandItem>
                     ))}
@@ -725,14 +751,16 @@ function TimeEntryModalForm({
           {!isLocked && (
             <div className="flex flex-wrap gap-1.5 pt-1.5">
               {QUICK_DURATIONS.map((d) => (
-                <button
+                <Button
+                  shape="pill"
                   key={d.label}
                   type="button"
                   onClick={() => setDurationInput(d.label)}
-                  className="rounded-full border border-border px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                  variant="outline"
+                  size="xs"
                 >
                   {d.label}
-                </button>
+                </Button>
               ))}
             </div>
           )}
@@ -755,7 +783,7 @@ function TimeEntryModalForm({
 
         {isAdmin && (
           <Field>
-            <FieldLabel htmlFor="entry-member">Team Member</FieldLabel>
+            <FieldLabel htmlFor="entry-member">Team member</FieldLabel>
             <Select
               value={memberId ?? ""}
               onValueChange={(v) => setMemberId(v as Id<"users">)}
@@ -807,12 +835,12 @@ function TimeEntryModalForm({
                     <Button
                       type="button"
                       variant="link"
-                      size="sm"
+                      size="inline"
                       onClick={(e) => {
                         e.preventDefault()
                         setShowAllMembers(true)
                       }}
-                      className="h-auto px-0 text-xs text-muted-foreground hover:text-foreground"
+                      className="text-xs text-muted-foreground"
                     >
                       Show all org members ({otherOrgMembers.length})
                     </Button>
@@ -843,7 +871,8 @@ function TimeEntryModalForm({
         {error && <p className="text-sm text-destructive">{error}</p>}
       </FormModalBody>
 
-      <FormModalFooter align="row">
+      <FormModalFooter>
+        {footerAction ? <div className="mr-auto">{footerAction(unsaved)}</div> : null}
         <DialogClose asChild>
           <Button type="button" variant="outline" disabled={isSubmitting}>
             Cancel
@@ -852,7 +881,7 @@ function TimeEntryModalForm({
         {!isLocked && (
           <Button type="submit" disabled={isSubmitting || !timezoneReady}>
             {isSubmitting && (
-              <LoaderIcon data-icon="inline-start" className="animate-spin" />
+              <Spinner data-icon="inline-start" />
             )}
             {mode === "create" ? "Add time" : "Save changes"}
           </Button>

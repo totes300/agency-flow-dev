@@ -162,14 +162,14 @@ describe("URL → draft", () => {
   })
 
   it("applies valid display overrides incl. layout", () => {
-    const draft = draftFromSearchParams(params("layout=board&group=assignee&order=title&props=title,due&sub=1&empty=1"), active)
+    const draft = draftFromSearchParams(params("layout=board&group=assignee&order=title&props=title,due&sub=0&empty=1"), active)
     expect(draft.display).toEqual({
       ...displayOf(active.spec),
       layout: "board",
       groupBy: "assignee",
       orderBy: "title",
       visibleProperties: ["title", "due"],
-      showSubtasks: true,
+      showSubtasks: false,
       showEmptyGroups: true,
     })
   })
@@ -231,7 +231,7 @@ describe("draft → URL", () => {
         groupBy: "none",
         orderBy: "createdAt",
         visibleProperties: ["priority", "title", "labels"],
-        showSubtasks: true,
+        showSubtasks: false,
         showEmptyGroups: true,
       },
       chips: [{ property: "assignee", operator: "is", values: ["none"] }],
@@ -262,7 +262,7 @@ describe("modified detection", () => {
     expect(isDraftModified({ ...d, display: { ...d.display, layout: "board" } }, active)).toBe(true)
     expect(isDraftModified({ ...d, chips: [{ property: "priority", operator: "is", values: ["1"] }] }, active)).toBe(true)
     expect(isDraftModified({ ...draftOf(saved), chips: [] }, saved)).toBe(true)
-    expect(diffOverrides({ ...d, display: { ...d.display, showSubtasks: true } }, active)).toEqual({ showSubtasks: true })
+    expect(diffOverrides({ ...d, display: { ...d.display, showSubtasks: false } }, active)).toEqual({ showSubtasks: false })
   })
 
   it("matches what the URL carries", () => {
@@ -280,13 +280,13 @@ describe("listView args", () => {
   })
 
   it("sends the scope + showSubtasks only, with display fields pinned", () => {
-    const d = { ...draftOf(active), display: { ...draftOf(active).display, showSubtasks: true } }
+    const d = { ...draftOf(active), display: { ...draftOf(active).display, showSubtasks: false } }
     expect(listViewQueryFor(active, d)).toEqual({
-      spec: { ...SYSTEM_VIEWS.tasks.all.spec, filters: active.spec.filters, showSubtasks: true },
+      spec: { ...SYSTEM_VIEWS.tasks.all.spec, filters: active.spec.filters, showSubtasks: false },
     })
     const a = listViewQueryFor(saved, draftOf(saved))
     const b = listViewQueryFor(saved, { ...draftOf(saved), display: { ...draftOf(saved).display, groupBy: "status" }, chips: [] })
     expect(a).toEqual(b)
-    expect(a).toEqual({ spec: { ...SYSTEM_VIEWS.tasks.all.spec, filters: [SAVED_SPEC.filters[0]], showSubtasks: false } })
+    expect(a).toEqual({ spec: { ...SYSTEM_VIEWS.tasks.all.spec, filters: [SAVED_SPEC.filters[0]], showSubtasks: true } })
   })
 })

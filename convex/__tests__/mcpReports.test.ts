@@ -382,31 +382,29 @@ describe("numbers match the app (§14 row 5 exit)", () => {
     }
   });
 
-  it("close_queue = the Billing hub's Needs action (getNeedsAction); invoice_metrics = the internal invoice metrics", async () => {
+  it("close_queue = the Billing hub (getHub); invoice_metrics = the internal invoice metrics", async () => {
     const t = createT();
     await setup(t);
-    // One draft finalized and past its due date, so every hub group but Needs rate is present.
-    const before = await inApp(t, "admin").query(api.billingViews.getNeedsAction, {});
+    const before = await inApp(t, "admin").query(api.billingViews.getHub, {});
     const draftId = before.rows.find((r) => r.group === "draft")!.invoice!.id;
     await inApp(t, "admin").mutation(api.invoices.changeInvoiceStatus, { id: draftId, newStatus: "invoiced" });
     await t.run(async (ctx) => ctx.db.patch(draftId, { dueDate: "2026-06-30" }));
     const mcp = await as(t, "admin").query(api.mcp.report.closeQueue, {});
-    const hub = await inApp(t, "admin").query(api.billingViews.getNeedsAction, {});
-    expect(new Set(mcp.rows.map((r) => r.group))).toEqual(new Set(["ready_to_invoice", "ready_to_close", "past_due"]));
-    expect([mcp.needsActionCount, mcp.pastDueCount, mcp.today]).toEqual([hub.needsActionCount, hub.pastDueCount, hub.today]);
-    expect(mcp.rows.length).toBeGreaterThan(0);
-    expect(mcp.rows.map((r) => [r.group, r.projectName, r.period?.key ?? null, r.invoice?.id ?? null, r.amountMinor, r.currency, r.action?.label ?? null])).toEqual(
-      hub.rows.map((r) => [r.group, r.projectName, r.period?.key ?? null, r.invoice?.id ?? null, r.amountMinor, r.currency, r.action?.label ?? null]),
-    );
-    const sums = (rows: Array<{ currency: string; minor: number }>) => Object.fromEntries(rows.map((x) => [x.currency, x.minor]));
-    expect(sums(mcp.tiles.unbilled.byCurrency)).toEqual(hub.tiles.unbilled.minorByCurrency);
-    expect(sums(mcp.tiles.outstanding.byCurrency)).toEqual(hub.tiles.outstanding.minorByCurrency);
-    expect(sums(mcp.tiles.paidThisMonth.byCurrency)).toEqual(hub.tiles.paidThisMonth.minorByCurrency);
-    expect(mcp.tiles.monthsToClose).toEqual(hub.tiles.monthsToClose);
-    for (const r of mcp.rows) {
-      if (r.group === "past_due") expect(r.invoice!.daysOverdue).toBe(10); // due 2026-06-30, today 2026-07-10
-      else expect(r.invoice?.daysOverdue ?? null).toBeNull();
-    }
+    const hub = await inApp(t, "admin").query(api.billingViews.getHub, {});
+    expect(mcp.rows.map((r) => r.group)).toEqual(expect.arrayContaining(["ready_to_invoice", "past_due"]));
+    expect([mcp.today, mcp.totals]).toEqual([hub.today, hub.totals]);
+    const pick = (r: (typeof mcp.rows)[number] | (typeof hub.rows)[number]) => [
+      r.group, r.projectName, r.typeLabel, r.period?.key ?? null, r.waitingCount, r.usedMinutes, r.includedMinutes, r.invoice?.id ?? null, r.amountMinor, r.currency,
+    ];
+    expect(mcp.rows.map(pick)).toEqual(hub.rows.map(pick));
+    expect(mcp.rows.map((r) => r.action)).toEqual(hub.rows.map((r) => r.action.label));
+    expect(mcp.retainers.map((r) => without(r, "projectCode"))).toEqual(hub.retainers);
+    // Every unpaid invoice past its date is there, with or without a close behind it.
+    expect(mcp.rows.filter((r) => r.group === "past_due").map((r) => [r.invoice!.dueDate, r.invoice!.daysOverdue])).toEqual([
+      ["2026-06-30", 10],
+      ["2026-07-01", 9],
+    ]);
+    expect(mcp.rows.every((r) => r.group === "past_due" || (r.invoice?.daysOverdue ?? null) === null)).toBe(true);
 
     const metrics = await as(t, "admin").query(api.mcp.report.invoiceMetrics, {});
     const appMetrics = await inApp(t, "admin").query(internal.invoices.getInvoiceMetrics, {});

@@ -1,7 +1,7 @@
 import Link from "next/link"
 import { FolderIcon } from "lucide-react"
 import { Skeleton } from "@/components/ui/skeleton"
-import { BillingTypeBadge, type BillingType } from "@/components/billing-type-badge"
+import { BILLING_TYPE_LABELS, type BillingType } from "@/lib/billing/type-labels"
 
 type ClientProject = { _id: string; name: string; billingType: BillingType }
 
@@ -15,7 +15,7 @@ export function ClientProjectsSection({
   return (
     <section className="flex flex-col gap-3">
       <div className="flex items-center gap-2">
-        <h2 className="text-sm font-medium">Projects</h2>
+        <h2 className="text-sm font-semibold">Projects</h2>
         {projects && (
           <span className="text-xs tabular-nums text-muted-foreground">
             {projects.length}
@@ -29,18 +29,18 @@ export function ClientProjectsSection({
           No active projects for this client.
         </p>
       ) : (
-        <ul className="divide-y divide-border/60 border-y border-border/60">
+        <ul className="-mx-2">
           {projects.map((project) => (
             <li key={project._id}>
               <Link
                 href={`/projects/${project._id}`}
-                className="flex min-h-11 items-center gap-3 px-2 py-2 text-[13px] transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex min-h-11 items-center gap-3 rounded-lg px-2 py-2 text-ui transition-colors hover:bg-muted-subtle focus-ring"
               >
                 <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate font-medium">
                   {project.name}
                 </span>
-                <BillingTypeBadge type={project.billingType} />
+                <span className="text-muted-foreground">{BILLING_TYPE_LABELS[project.billingType]}</span>
               </Link>
             </li>
           ))}

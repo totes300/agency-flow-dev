@@ -35,7 +35,7 @@ export function PriorityIcon({
   if (priority === PRIORITY.urgent) {
     return (
       <svg width={size} height={size} viewBox="0 0 16 16" className={cn("shrink-0", className)} {...a11y}>
-        <rect x="1.5" y="1.5" width="13" height="13" rx="3" className="fill-foreground/70" />
+        <rect x="1.5" y="1.5" width="13" height="13" rx="3" className="fill-muted-foreground" />
         <path d="M8 4.3v4.4" stroke="var(--background)" strokeWidth="1.7" strokeLinecap="round" />
         <circle cx="8" cy="11.3" r="1" fill="var(--background)" />
       </svg>
@@ -53,7 +53,7 @@ export function PriorityIcon({
           width="3"
           height={4.75 + i * 3}
           rx=".9"
-          className={i < filled ? "fill-foreground/70" : "fill-foreground/15"}
+          className={i < filled ? "fill-muted-foreground" : "fill-border"}
         />
       ))}
     </svg>

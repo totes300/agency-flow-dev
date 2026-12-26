@@ -49,14 +49,26 @@ describe("sunStateFor", () => {
   const admin = { me: ME, isAdmin: true }
   const member = { me: ME, isAdmin: false }
 
-  it("is hidden on sub-tasks, closed and archived tasks", () => {
-    expect(sunStateFor(row({ assigneeIds: [ME], parentTaskId: "p" as Id<"tasks"> }), member, {}, members).kind).toBe("hidden")
+  it("is hidden on closed and archived tasks", () => {
     expect(sunStateFor(row({ assigneeIds: [ME] }, { isClosed: true }), member, {}, members).kind).toBe("hidden")
     expect(sunStateFor(row({ assigneeIds: [ME], archivedAt: 1 }), member, {}, members).kind).toBe("hidden")
   })
 
+  it("works on a sub-task like on any task", () => {
+    const sub = row({ assigneeIds: [BOB, ME], parentTaskId: "p" as Id<"tasks"> })
+    expect(sunStateFor(sub, member, {}, members)).toMatchObject({ kind: "off", targets: [ME] })
+    expect(sunStateFor(sub, admin, { t1: [BOB, ME] }, members).kind).toBe("on")
+  })
+
   it("is disabled with 'Assign first' without assignees", () => {
     expect(sunStateFor(row({}), admin, {}, members)).toEqual({ kind: "disabled", label: ASSIGN_FIRST_LABEL })
+  })
+
+  it("plans people only: an agent on the task is left out", () => {
+    const bot = u("bot")
+    const withBot = new Map<Id<"users">, { name: string; isAgent?: boolean }>([...members, [bot, { name: "Grok Bot", isAgent: true }]])
+    expect(sunStateFor(row({ assigneeIds: [BOB, bot] }), admin, {}, withBot)).toMatchObject({ kind: "off", targets: [BOB] })
+    expect(sunStateFor(row({ assigneeIds: [bot] }), admin, {}, withBot).kind).toBe("disabled")
   })
 
   it("is on only when every target has the task today", () => {

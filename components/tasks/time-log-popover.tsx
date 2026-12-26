@@ -5,7 +5,7 @@ import { useQuery } from "convex/react"
 import { useConvexAuth } from "convex/react"
 import { useOrganization } from "@clerk/nextjs"
 import { api } from "@/convex/_generated/api"
-import { formatDuration } from "@/lib/duration"
+import { formatHoursShort } from "@/lib/format"
 import { TimeEntriesList } from "@/components/time/time-entries-list"
 import { TimeLogForm } from "@/components/tasks/time-log-form"
 import {
@@ -74,7 +74,7 @@ export function TimeLogPopover({
         </PopoverTrigger>
       )}
       <PopoverContent
-        className="w-[340px] p-0"
+        className="w-85 p-0"
         align={align}
         sideOffset={4}
       >
@@ -87,11 +87,11 @@ export function TimeLogPopover({
 
         {/* Time entries section — same surface, hairline divider, refined density */}
         {entries && entries.length > 0 && (
-          <div className="flex flex-col border-t border-border/40 px-4 py-2.5">
+          <div className="flex flex-col border-t border-border-subtle px-4 py-2.5">
             <button
               type="button"
               onClick={() => setEntriesExpanded((prev) => !prev)}
-              className="flex items-center justify-between"
+              className="flex items-center justify-between rounded-md focus-ring"
               aria-expanded={entriesExpanded}
             >
               <div className="flex items-center gap-1.5">
@@ -106,8 +106,8 @@ export function TimeLogPopover({
                   Time entries ({entries.length})
                 </span>
               </div>
-              <span className="font-mono text-xs text-muted-foreground">
-                {formatDuration(totalMinutes)}
+              <span className="tabular-nums text-xs text-muted-foreground">
+                {formatHoursShort(totalMinutes)}
               </span>
             </button>
             {entriesExpanded && (

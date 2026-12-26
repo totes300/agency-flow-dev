@@ -16,7 +16,8 @@ import {
   generateClientPrefix,
   normalizeClientPrefix,
 } from "./lib/helpers";
-import { deleteProjectRows, projectDeleteBlocker } from "./lib/projectDelete";
+import { deleteProjectRows, hasPages, projectDeleteBlocker } from "./lib/projectDelete";
+import { visibleClient } from "./lib/moneyVisibility";
 import { currencyValidator } from "./lib/validators";
 
 // ─── Queries ────────────────────────────────────────────────────────────────────
@@ -26,15 +27,16 @@ export const list = query({
     includeArchived: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    const { orgId } = await getAuthContext(ctx);
+    const { orgId, isAdmin } = await getAuthContext(ctx);
 
     const clients = await ctx.db
       .query("clients")
       .withIndex("by_orgId", (q) => q.eq("orgId", orgId))
       .collect();
 
-    if (args.includeArchived) return clients;
-    return clients.filter((c) => !c.archivedAt);
+    return clients
+      .filter((c) => args.includeArchived || !c.archivedAt)
+      .map((c) => visibleClient({ isAdmin }, c));
   },
 });
 
@@ -43,7 +45,7 @@ export const listWithContacts = query({
     includeArchived: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    const { orgId } = await getAuthContext(ctx);
+    const { orgId, isAdmin } = await getAuthContext(ctx);
 
     const clients = await ctx.db
       .query("clients")
@@ -84,7 +86,7 @@ export const listWithContacts = query({
         }
 
         return {
-          ...client,
+          ...visibleClient({ isAdmin }, client),
           logoUrl,
           primaryContact: primary
             ? { name: primary.name, email: primary.email }
@@ -101,7 +103,7 @@ export const listWithContacts = query({
 export const get = query({
   args: { id: v.id("clients") },
   handler: async (ctx, args) => {
-    const { orgId } = await getAuthContext(ctx);
+    const { orgId, isAdmin } = await getAuthContext(ctx);
     const client = await ctx.db.get(args.id);
     if (!client || client.orgId !== orgId) {
       return null;
@@ -113,7 +115,7 @@ export const get = query({
       logoUrl = await ctx.storage.getUrl(client.logoStorageId);
     }
 
-    return { ...client, logoUrl };
+    return { ...visibleClient({ isAdmin }, client), logoUrl };
   },
 });
 
@@ -416,6 +418,10 @@ export async function removeClientForAuth(
         `Cannot delete a client whose project ${project.code} has ${blocker.kind} — archive it instead`,
       );
     }
+  }
+
+  if (await hasPages(ctx, orgId, `client:${args.id}`)) {
+    throw new ConvexError("Cannot delete a client that has pages in Docs — archive it instead");
   }
 
   // Cascade delete contacts

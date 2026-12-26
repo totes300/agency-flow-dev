@@ -7,7 +7,7 @@
 import { ConvexError } from "convex/values";
 import type { GenericDatabaseReader } from "convex/server";
 import type { DataModel, Doc, Id } from "../../_generated/dataModel";
-import { getProjectEntries } from "../projectEntries";
+import { getOpenProjectEntries, getProjectEntries } from "../projectEntries";
 import { toMinor } from "./money";
 import { absMonthOf } from "./periods";
 import type { PricedEntry, PricingProject } from "./pricing";
@@ -68,19 +68,23 @@ export function toPricingProject(project: ClosableProject, currency: string): Pr
   };
 }
 
+/** Every close of a project (released ones included), oldest first. */
+async function getCloses(ctx: Reader, orgId: string, projectId: Id<"projects">): Promise<Doc<"billingCloses">[]> {
+  return ctx.db
+    .query("billingCloses")
+    .withIndex("by_orgId_projectId_periodStart", (q) =>
+      q.eq("orgId", orgId).eq("projectId", projectId),
+    )
+    .collect();
+}
+
 /** Live (draft or final) closes of a project, oldest first. */
 export async function getLiveCloses(
   ctx: Reader,
   orgId: string,
   projectId: Id<"projects">,
 ): Promise<Doc<"billingCloses">[]> {
-  const closes = await ctx.db
-    .query("billingCloses")
-    .withIndex("by_orgId_projectId_periodStart", (q) =>
-      q.eq("orgId", orgId).eq("projectId", projectId),
-    )
-    .collect();
-  return closes.filter((c) => c.status !== "released");
+  return (await getCloses(ctx, orgId, projectId)).filter((c) => c.status !== "released");
 }
 
 /**
@@ -115,16 +119,23 @@ export type CloseContext = {
   entries: BillingEntry[];
   liveCloses: Doc<"billingCloses">[];
   livePeriods: { start: string; end: string }[];
+  /** Periods someone released (reopened, draft deleted, invoice voided): never closed automatically again. */
+  releasedPeriods: { start: string; end: string }[];
 };
 
 /**
  * Everything the scope rule and pricing need for one project. Verifies the
  * project and its client belong to `orgId` (tenant boundary).
+ *
+ * `openOnly` loads only the entries no live close has locked. That is all an
+ * OPEN period can contain, so commits, the hub and the sidebar count use it
+ * and never read a project's settled history.
  */
 export async function loadCloseContext(
   ctx: Reader,
   orgId: string,
   projectId: Id<"projects">,
+  opts: { openOnly?: boolean } = {},
 ): Promise<CloseContext> {
   const project = await ctx.db.get(projectId);
   if (!project || project.orgId !== orgId) throw new ConvexError("Project not found.");
@@ -134,8 +145,11 @@ export async function loadCloseContext(
   const client = await ctx.db.get(project.clientId);
   if (!client || client.orgId !== orgId) throw new ConvexError("Client not found for project.");
   const currency = client.currency;
-  const docs = await getProjectEntries(ctx, orgId, projectId);
-  const liveCloses = await getLiveCloses(ctx, orgId, projectId);
+  const docs = opts.openOnly
+    ? await getOpenProjectEntries(ctx, orgId, projectId)
+    : await getProjectEntries(ctx, orgId, projectId);
+  const closes = await getCloses(ctx, orgId, projectId);
+  const liveCloses = closes.filter((c) => c.status !== "released");
   return {
     project,
     client,
@@ -143,6 +157,9 @@ export async function loadCloseContext(
     entries: docs.map((d) => toBillingEntry(d, currency)),
     liveCloses,
     livePeriods: liveCloses.map((c) => ({ start: c.periodStart, end: c.periodEnd })),
+    releasedPeriods: closes
+      .filter((c) => c.status === "released")
+      .map((c) => ({ start: c.periodStart, end: c.periodEnd })),
   };
 }
 

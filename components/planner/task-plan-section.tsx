@@ -6,6 +6,7 @@ import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { MetadataRow } from "@/components/task-detail/task-properties"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Button } from "@/components/ui/button"
 import { formatSegmentRange, spanDays } from "@/lib/planner"
 import { toastError } from "@/lib/toast-helpers"
 import { cn } from "@/lib/utils"
@@ -27,7 +28,7 @@ export function TaskPlanSection({
 }: {
   taskId: Id<"tasks">
   isAdmin: boolean
-  variant?: "inline" | "stacked"
+  variant?: "inline" | "stacked" | "sidebar"
 }) {
   const { isAuthenticated } = useConvexAuth()
   const plan = useQuery(
@@ -45,14 +46,14 @@ export function TaskPlanSection({
   const segments = plan?.segments
 
   return (
-    <MetadataRow icon={CalendarRangeIcon} label="Plan" variant={variant}>
+    <MetadataRow icon={CalendarRangeIcon} label="Plan" variant={variant} wide={!!segments?.length}>
       {plan === undefined || segments === undefined ? (
         <div className="py-0.5">
           <Skeleton className="h-4 w-3/4" />
         </div>
       ) : segments.length === 0 ? (
         <div className="flex items-center gap-2 py-0.5">
-          <span className="text-[13px] text-foreground/50">Not scheduled</span>
+          <span className="text-ui text-muted-foreground">Not scheduled</span>
         </div>
       ) : (
         <ul className="flex flex-col gap-1 py-0.5">
@@ -63,38 +64,40 @@ export function TaskPlanSection({
               <li
                 key={seg._id}
                 className={cn(
-                  "group/plan flex min-w-0 items-center gap-1.5 rounded px-1 text-[13px] text-foreground",
-                  seg.coversToday && "bg-amber-500/10",
+                  "group/plan flex min-w-0 items-center gap-1.5 rounded-xs px-1 text-ui text-foreground",
+                  seg.coversToday && "bg-today/10",
                 )}
               >
                 {seg.coversToday ? (
-                  <SunIcon className="size-3 shrink-0 text-amber-500" />
+                  <SunIcon className="size-3 shrink-0 text-today" />
                 ) : null}
                 <span className="whitespace-nowrap tabular-nums">
                   {formatSegmentRange(seg.startDate, seg.endDate)}
                 </span>
-                <span className="text-muted-foreground/60">·</span>
+                <span className="text-subtle-foreground">·</span>
                 <span className="min-w-0 truncate text-muted-foreground">
                   {seg.userName}
                 </span>
-                <span className="text-muted-foreground/60">·</span>
-                <span className="whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground">
+                <span className="text-subtle-foreground">·</span>
+                <span className="whitespace-nowrap text-2xs tabular-nums text-muted-foreground">
                   {spanDays(seg)}d
                 </span>
                 {seg.partCount > 1 ? (
-                  <span className="flex-none rounded bg-muted px-[5px] py-px font-mono text-[10px] tabular-nums text-muted-foreground">
+                  <span className="flex-none rounded-xs bg-muted px-1 py-px text-3xs tabular-nums text-muted-foreground">
                     {seg.partIndex}/{seg.partCount}
                   </span>
                 ) : null}
                 {canRemove ? (
-                  <button
+                  <Button
                     type="button"
                     aria-label="Unschedule this sitting"
                     onClick={() => handleRemove(seg._id)}
-                    className="ml-auto flex-none rounded p-0.5 text-muted-foreground/50 opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/plan:opacity-100"
+                    variant="quiet"
+                    size="icon-xs"
+                    className="-my-0.5 ml-auto reveal group-hover/plan:opacity-100"
                   >
-                    <XIcon className="size-3.5" />
-                  </button>
+                    <XIcon />
+                  </Button>
                 ) : null}
               </li>
             )

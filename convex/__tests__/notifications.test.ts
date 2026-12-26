@@ -336,6 +336,35 @@ describe("assignment fan-out", () => {
     expect(await notificationsFor(t, s.admin)).toHaveLength(0);
   });
 
+  it("the inbox names the parent of a sub-task", async () => {
+    const t = createT();
+    const s = await seed(t);
+    const asAdmin = t.withIdentity(identityFor("clerk_admin", "admin"));
+    const parentTaskId = await asAdmin.mutation(api.tasks.create, { title: "Homepage", assigneeIds: [s.memberB] });
+    await asAdmin.mutation(api.tasks.create, { title: "Design", parentTaskId, assigneeIds: [s.memberC] });
+
+    const inboxOf = async (subject: string) =>
+      (await t.withIdentity(identityFor(subject, "member")).query(api.notifications.listInbox, {})).map((n) => [
+        n.taskTitle,
+        n.parentTitle,
+      ]);
+    expect(await inboxOf("clerk_b")).toEqual([["Homepage", null]]);
+    expect(await inboxOf("clerk_c")).toEqual([["Design", "Homepage"]]);
+  });
+
+  it("the inbox does not name a parent the recipient cannot open", async () => {
+    const t = createT();
+    const s = await seed(t);
+    const asAdmin = t.withIdentity(identityFor("clerk_admin", "admin"));
+    const from = await asAdmin.mutation(api.tasks.create, { title: "Homepage", assigneeIds: [s.admin] });
+    const secret = await asAdmin.mutation(api.tasks.create, { title: "Secret", assigneeIds: [s.admin] });
+    const id = await asAdmin.mutation(api.tasks.create, { title: "Design", parentTaskId: from, assigneeIds: [s.memberC] });
+    await asAdmin.mutation(api.tasks.update, { id, parentTaskId: secret, assigneeIds: [s.admin] });
+
+    const [row] = await t.withIdentity(identityFor("clerk_c", "member")).query(api.notifications.listInbox, {});
+    expect([row.taskTitle, row.parentTitle]).toEqual(["Design", null]);
+  });
+
   it("tasks.update notifies only newly added assignees", async () => {
     const t = createT();
     const s = await seed(t);

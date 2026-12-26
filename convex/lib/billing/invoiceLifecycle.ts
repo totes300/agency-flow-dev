@@ -16,7 +16,7 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import { getOrgSettings } from "../orgHelpers";
-import { ORG_TIMEZONE_FALLBACK, getDateInTimezone } from "../timer";
+import { ORG_TIMEZONE_FALLBACK, getDateInTimezone, timestampOnDate } from "../timer";
 import { releaseClose, type Actor } from "./closeLifecycle";
 import { appendBillingEvent } from "./events";
 import { fromMinor, roundHalfUp, toMinor } from "./money";
@@ -43,7 +43,7 @@ export const NEVER_NUMBERED_VOID = "This draft was never numbered; delete it ins
  * null when it already has one (reverted, then re-finalized: it keeps it).
  * Reads only; `applyTransition` claims it.
  */
-function nextInvoiceNumber(
+export function nextInvoiceNumber(
   orgSettings: Doc<"orgSettings">,
   invoice: Doc<"invoices">,
 ): { orgSettingsId: Id<"orgSettings">; number: number; prefix: string } | null {
@@ -123,6 +123,8 @@ export type TransitionPlan = {
   close: Doc<"billingCloses"> | null;
   /** First finalize only: the number claimed from the org series. */
   allocate: { orgSettingsId: Id<"orgSettings">; number: number; prefix: string } | null;
+  /** Marking as paid on an earlier day; absent = paid now. */
+  paidAt?: number;
 };
 
 /** Plans a status change with every rule `transitionInvoice` applies; reads only. */
@@ -131,6 +133,7 @@ export async function planTransition(
   orgId: string,
   invoice: Doc<"invoices">,
   newStatus: InvoiceStatus,
+  opts: { paidOn?: string } = {},
 ): Promise<{ ok: true; plan: TransitionPlan } | { ok: false; reason: string }> {
   if (!VALID_TRANSITIONS[invoice.status].includes(newStatus)) {
     return { ok: false, reason: `Cannot transition from "${invoice.status}" to "${newStatus}".` };
@@ -154,7 +157,32 @@ export async function planTransition(
     if (!fixedCheck.ok) return fixedCheck;
     allocate = nextInvoiceNumber(orgSettings, invoice);
   }
-  return { ok: true, plan: { invoice, newStatus, close, allocate } };
+  let paidAt: number | undefined;
+  if (opts.paidOn !== undefined) {
+    if (newStatus !== "paid") return { ok: false, reason: "Only a payment has a date." };
+    const checked = await checkPaidOn(ctx, orgId, invoice, opts.paidOn);
+    if (!checked.ok) return checked;
+    paidAt = checked.paidAt;
+  }
+  return { ok: true, plan: { invoice, newStatus, close, allocate, ...(paidAt !== undefined ? { paidAt } : {}) } };
+}
+
+/** The day the money arrived: between the issue date and today (org timezone). Today means now. */
+async function checkPaidOn(
+  ctx: QueryCtx,
+  orgId: string,
+  invoice: Doc<"invoices">,
+  paidOn: string,
+): Promise<{ ok: true; paidAt?: number } | { ok: false; reason: string }> {
+  const parsed = new Date(`${paidOn}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== paidOn) {
+    return { ok: false, reason: "Enter a valid payment date." };
+  }
+  const timezone = (await getOrgSettings(ctx, orgId))?.timezone ?? ORG_TIMEZONE_FALLBACK;
+  const today = getDateInTimezone(Date.now(), timezone);
+  if (paidOn > today) return { ok: false, reason: "The payment date cannot be in the future." };
+  if (paidOn < invoice.issueDate) return { ok: false, reason: "The payment date cannot be before the issue date." };
+  return paidOn === today ? { ok: true } : { ok: true, paidAt: timestampOnDate(paidOn, timezone) };
 }
 
 /** Writes a planned status change and its one billing event (N10). */
@@ -196,7 +224,7 @@ export async function applyTransition(
   }
 
   // invoiced ↔ paid
-  if (newStatus === "paid") patch.paidAt = now;
+  if (newStatus === "paid") patch.paidAt = plan.paidAt ?? now;
   else patch.paidAt = undefined;
   await ctx.db.patch(invoice._id, patch);
   await appendBillingEvent(ctx, { ...event, type: newStatus === "paid" ? "invoice_paid" : "invoice_unpaid" });
@@ -207,8 +235,9 @@ export async function transitionInvoice(
   actor: Actor,
   invoice: Doc<"invoices">,
   newStatus: InvoiceStatus,
+  opts: { paidOn?: string } = {},
 ): Promise<TransitionResult> {
-  const planned = await planTransition(ctx, actor.orgId, invoice, newStatus);
+  const planned = await planTransition(ctx, actor.orgId, invoice, newStatus, opts);
   if (!planned.ok) return planned;
   await applyTransition(ctx, actor, planned.plan);
   return { ok: true };

@@ -5,7 +5,7 @@ import { useQuery, useMutation } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { Button } from "@/components/ui/button"
-import { Card, CardHeader, CardTitle, CardContent, CardFooter } from "@/components/ui/card"
+import { Card, CardAction, CardDescription, CardHeader, CardTitle, CardContent, CardFooter } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import {
   Select,
@@ -23,8 +23,9 @@ import {
 } from "@/components/ui/tooltip"
 import { toast } from "sonner"
 import { toastError } from "@/lib/toast-helpers"
-import { PlusIcon, Trash2Icon, RotateCcwIcon } from "lucide-react"
+import { TagIcon, PlusIcon, Trash2Icon, RotateCcwIcon } from "lucide-react"
 import { Spinner } from "@/components/ui/spinner"
+import { EmptyState } from "@/components/empty-state"
 import { useDefaultAssignees, type DefaultAssignee } from "@/lib/hooks/use-default-assignees"
 import { cn } from "@/lib/utils"
 
@@ -38,8 +39,6 @@ type ProjectData = {
   currency: string
 }
 
-const INLINE_INPUT = "h-8 w-full border-0 bg-transparent px-0 text-sm shadow-none outline-none ring-0 focus-visible:ring-0 focus-visible:border-0 tabular-nums"
-const INLINE_TRIGGER = "h-8 border-0 bg-transparent px-0 shadow-none ring-0 text-sm focus:ring-0 hover:bg-transparent data-[state=open]:bg-transparent [&_svg:last-child]:hidden"
 
 export function SettingsBudgetEstimates({
   projectId,
@@ -176,28 +175,25 @@ export function SettingsBudgetEstimates({
   return (
     <Card id="budget-estimates-section">
       <CardHeader>
-        <div className="flex items-center justify-between">
-          <CardTitle>Budget & Rates</CardTitle>
+        <CardTitle>Budget & rates</CardTitle>
+        <CardDescription>Set estimated hours and billable rates per category. Rates default to workspace settings.</CardDescription>
+        <CardAction>
           <Button variant="outline" size="sm" onClick={addRow}>
             <PlusIcon data-icon="inline-start" /> Add category
           </Button>
-        </div>
+        </CardAction>
       </CardHeader>
       <CardContent>
-        <p className="mb-4 text-sm text-muted-foreground">
-          Set estimated hours and billable rates per category. Rates default to workspace settings.
-        </p>
       {rows.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed py-12 text-center">
-          <p className="text-sm font-medium">No categories added</p>
-          <p className="text-xs text-muted-foreground">
-            Add categories to estimate hours and set rates.
-          </p>
-        </div>
+        <EmptyState
+          icon={TagIcon}
+          title="No categories added"
+          description="Add categories to estimate hours and set rates."
+        />
       ) : (
         <div className="overflow-x-auto">
           {/* Header */}
-          <div className={`grid min-w-[420px] ${gridCols} items-center gap-3 border-b px-1 pb-2 text-xs font-medium text-muted-foreground`}>
+          <div className={`grid min-w-105 ${gridCols} items-center gap-3 px-1 pb-1 text-xs font-medium text-muted-foreground`}>
             <span>Category</span>
             <span>Hours</span>
             <span>Rate ({currency}/h)</span>
@@ -208,15 +204,14 @@ export function SettingsBudgetEstimates({
           {rows.map((row, i) => {
             const override = row.workCategoryId ? overrideMap.get(row.workCategoryId) : undefined
             const defaultRate = row.workCategoryId ? defaultRateMap.get(row.workCategoryId) : undefined
-            const isRateOverride = override != null
 
             return (
-              <div key={i} className={`grid min-w-[420px] ${gridCols} items-center gap-3 border-b px-1 py-1.5 last:border-0`}>
+              <div key={i} className={`group/row grid min-w-105 ${gridCols} items-center gap-3 px-1 py-1`}>
                 <Select
                   value={row.workCategoryId}
                   onValueChange={(v) => handleCategorySelect(i, v)}
                 >
-                  <SelectTrigger className={INLINE_TRIGGER}>
+                  <SelectTrigger variant="ghost" aria-label="Category">
                     <SelectValue placeholder="Select..." />
                   </SelectTrigger>
                   <SelectContent>
@@ -230,10 +225,16 @@ export function SettingsBudgetEstimates({
                   </SelectContent>
                 </Select>
                 <Input
-                  type="number" min="0" step="0.5"
-                  value={row.hours} onChange={(e) => updateRow(i, "hours", e.target.value)}
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  value={row.hours}
+                  onChange={(e) => updateRow(i, "hours", e.target.value)}
                   placeholder="0"
-                  className={INLINE_INPUT}
+                  aria-label={`Hours for ${categories?.find((c) => c._id === row.workCategoryId)?.name ?? "new category"}`}
+                  variant="cell"
+                  inputSize="sm"
+                  className="tabular-nums"
                 />
                 <RateCell
                   workCategoryId={row.workCategoryId as Id<"workCategories">}
@@ -248,7 +249,7 @@ export function SettingsBudgetEstimates({
                     value={assigneeForCategory(row.workCategoryId)}
                     onValueChange={(v) => handleAssigneeChange(row.workCategoryId, v === "__none__" ? "" : v)}
                   >
-                    <SelectTrigger className={INLINE_TRIGGER}>
+                    <SelectTrigger variant="ghost" aria-label={`Person for ${categories?.find((c) => c._id === row.workCategoryId)?.name ?? "new category"}`}>
                       <SelectValue placeholder="None" />
                     </SelectTrigger>
                     <SelectContent>
@@ -261,13 +262,15 @@ export function SettingsBudgetEstimates({
                     </SelectContent>
                   </Select>
                 )}
-                <button
+                <Button
                   onClick={() => removeRow(i)}
-                  className="flex size-6 items-center justify-center rounded text-transparent transition-colors [div:hover>&]:text-muted-foreground/40 hover:!text-destructive"
+                  variant="quiet-destructive"
+                  size="icon-xs"
+                  className="reveal group-hover/row:opacity-100"
                   aria-label="Remove row"
                 >
-                  <Trash2Icon className="size-3.5" />
-                </button>
+                  <Trash2Icon />
+                </Button>
               </div>
             )
           })}
@@ -322,24 +325,25 @@ function RateCell({
         onFocus={() => setDraft(displayValue)}
         onBlur={handleBlur}
         placeholder={placeholderText}
-        className={cn(
-          INLINE_INPUT,
-          !isOverride && draft === null && "text-muted-foreground",
-        )}
+        aria-label="Rate per hour"
+        variant="cell"
+        inputSize="sm"
+        className={cn("tabular-nums", !isOverride && draft === null && "text-muted-foreground")}
       />
       {isOverride && onReset && (
         <TooltipProvider delayDuration={300}>
           <Tooltip>
             <TooltipTrigger asChild>
-              <button
+              <Button
                 onClick={onReset}
-                className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground/50 hover:text-foreground transition-colors"
+                variant="quiet"
+                size="icon-xs"
                 aria-label="Reset to default"
               >
-                <RotateCcwIcon className="size-3" />
-              </button>
+                <RotateCcwIcon />
+              </Button>
             </TooltipTrigger>
-            <TooltipContent side="top" className="text-xs">
+            <TooltipContent side="top">
               Reset to default{defaultRate != null ? ` (${defaultRate})` : ""}
             </TooltipContent>
           </Tooltip>

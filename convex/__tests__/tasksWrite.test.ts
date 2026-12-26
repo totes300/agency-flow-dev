@@ -8,6 +8,7 @@
 //   T6  assigneeIds/labelIds caches == edges; counters == recomputation (randomized ops)
 //   T8  one-level sub-tasks share the parent's project/client; archive/restore cascade
 //   T1  access matrix over the rewired mutations (admin / assigned / unassigned / other org)
+// The sub-task rules of docs/prd-subtasks.md §1 are in tasksSubtasks.test.ts.
 // T2 (single writer) is the static test in tasksWriteBoundary.test.ts.
 
 import { describe, it, expect } from "vitest";
@@ -204,7 +205,7 @@ const doc = (text: string) => ({ type: "doc", content: [{ type: "paragraph", con
 
 // ─── Create paths ───────────────────────────────────────────────────────────
 
-describe("create paths (all five go through write.ts)", () => {
+describe("create paths (all go through write.ts)", () => {
   it("tasks.create numbers per project and per org, fills the model and the legacy fields", async () => {
     const t = createT();
     const f = await setup(t);
@@ -267,14 +268,14 @@ describe("create paths (all five go through write.ts)", () => {
     ).rejects.toThrow(/can't number tasks/);
   });
 
-  it("createSubtask inherits project, client, assignees and category; one level only (T8)", async () => {
+  it("tasks.create under a parent inherits project, client, assignees and category; one level only (T8)", async () => {
     const t = createT();
     const f = await setup(t);
     const admin = as(t, "admin");
     const parent = await admin.mutation(api.tasks.create, {
       title: "Parent", projectId: f.arlo, assigneeIds: [f.alice], workCategoryId: f.design,
     });
-    const sub = await admin.mutation(api.tasks.createSubtask, { parentTaskId: parent, title: "Child" });
+    const sub = await admin.mutation(api.tasks.create, { parentTaskId: parent, title: "Child" });
     expect(await getTask(t, sub)).toMatchObject({
       parentTaskId: parent,
       projectId: f.arlo,
@@ -285,7 +286,7 @@ describe("create paths (all five go through write.ts)", () => {
     });
     expect(await getTask(t, parent)).toMatchObject({ subtaskCount: 1, subtaskDoneCount: 0 });
     expect(await activityTypes(t, parent)).toContain("subtask_created");
-    await expect(admin.mutation(api.tasks.createSubtask, { parentTaskId: sub, title: "Grandchild" })).rejects.toThrow(
+    await expect(admin.mutation(api.tasks.create, { parentTaskId: sub, title: "Grandchild" })).rejects.toThrow(
       "max 1 level",
     );
     await expectTaskInvariants(t, parent);
@@ -363,8 +364,8 @@ describe("T3/T4: status category and completedAt across transitions", () => {
     const f = await setup(t);
     const admin = as(t, "admin");
     const parent = await admin.mutation(api.tasks.create, { title: "Parent" });
-    const a = await admin.mutation(api.tasks.createSubtask, { parentTaskId: parent, title: "A" });
-    const b = await admin.mutation(api.tasks.createSubtask, { parentTaskId: parent, title: "B" });
+    const a = await admin.mutation(api.tasks.create, { parentTaskId: parent, title: "A" });
+    const b = await admin.mutation(api.tasks.create, { parentTaskId: parent, title: "B" });
     await admin.mutation(api.tasks.update, { id: a, statusId: f.status.Done });
     await admin.mutation(api.tasks.update, { id: b, statusId: f.status.Canceled });
     expect(await getTask(t, parent)).toMatchObject({ subtaskCount: 2, subtaskDoneCount: 2 });
@@ -404,7 +405,7 @@ describe("T5: identifiers", () => {
     const f = await setup(t);
     const admin = as(t, "admin");
     const parent = await admin.mutation(api.tasks.create, { title: "Mover", projectId: f.arlo });
-    const sub = await admin.mutation(api.tasks.createSubtask, { parentTaskId: parent, title: "Rider" });
+    const sub = await admin.mutation(api.tasks.create, { parentTaskId: parent, title: "Rider" });
 
     await admin.mutation(api.tasks.update, { id: parent, projectId: f.prag });
     expect(await getTask(t, parent)).toMatchObject({ identifier: "PRAG-1", clientId: f.pragClient, projectId: f.prag });
@@ -427,7 +428,7 @@ describe("T5: identifiers", () => {
     const f = await setup(t);
     const admin = as(t, "admin");
     const parent = await admin.mutation(api.tasks.create, { title: "Parent", projectId: f.arlo });
-    const sub = await admin.mutation(api.tasks.createSubtask, { parentTaskId: parent, title: "Child" });
+    const sub = await admin.mutation(api.tasks.create, { parentTaskId: parent, title: "Child" });
     await expect(admin.mutation(api.tasks.update, { id: sub, projectId: f.prag })).rejects.toThrow(
       "parent's project",
     );
@@ -506,17 +507,18 @@ describe("T6: caches equal edges, counters equal recomputation", () => {
     const users = [f.admin, f.alice, f.bob];
     const labels = [f.bug, f.feature];
     const tasks: Id<"tasks">[] = [];
-    for (let i = 0; i < 3; i++) {
-      tasks.push(await admin.mutation(api.tasks.create, { title: `Root ${i}`, projectId: f.arlo }));
+    for (const [i, projectId] of [f.arlo, f.arlo, f.arlo, f.prag, undefined].entries()) {
+      tasks.push(await admin.mutation(api.tasks.create, { title: `Root ${i}`, projectId }));
     }
+    const moves = { set: 0, changed: 0, cleared: 0, crossProject: 0 };
     const comments: Id<"comments">[] = [];
     const entries: Id<"timeEntries">[] = [];
     const ops = [
       "assignees", "labels", "comment", "uncomment", "subtask", "status", "archive", "restore",
-      "log", "edit", "unlog", "addAssignee", "removeAssignee",
+      "log", "edit", "unlog", "addAssignee", "removeAssignee", "move", "move", "move", "duplicate",
     ] as const;
 
-    for (let step = 0; step < 60; step++) {
+    for (let step = 0; step < 200; step++) {
       const id = r.pick(tasks);
       const task = await getTask(t, id);
       switch (r.pick(ops)) {
@@ -542,7 +544,7 @@ describe("T6: caches equal edges, counters equal recomputation", () => {
           break;
         case "subtask":
           if (!task.parentTaskId && !task.archivedAt) {
-            tasks.push(await admin.mutation(api.tasks.createSubtask, { parentTaskId: id, title: `Sub ${step}` }));
+            tasks.push(await admin.mutation(api.tasks.create, { parentTaskId: id, title: `Sub ${step}` }));
           }
           break;
         case "status":
@@ -551,11 +553,46 @@ describe("T6: caches equal edges, counters equal recomputation", () => {
         case "archive":
           await admin.mutation(api.tasks.archive, { id });
           break;
-        case "restore":
-          if (task.archivedAt) await admin.mutation(api.tasks.restore, { id });
+        case "restore": {
+          const parent = task.parentTaskId ? await getTask(t, task.parentTaskId) : null;
+          if (task.archivedAt && !parent?.archivedAt) await admin.mutation(api.tasks.restore, { id });
+          break;
+        }
+        case "move": {
+          // Under any allowed target, or out of the parent; sometimes with a status change.
+          const all = await Promise.all(tasks.map((x) => getTask(t, x)));
+          const hasChildren = all.some((x) => x.parentTaskId === id);
+          const logged = await t.run(async (ctx) =>
+            await ctx.db.query("timeEntries").withIndex("by_taskId", (q) => q.eq("taskId", id)).first(),
+          );
+          const targets = hasChildren ? [] : all.filter(
+            (x) => x._id !== id && x._id !== task.parentTaskId && !x.parentTaskId && !x.archivedAt &&
+              (!logged || x.projectId === task.projectId),
+          );
+          const target = r.pick([...targets, ...(task.parentTaskId ? [null, null] : [])]);
+          if (target === undefined) break;
+          await admin.mutation(api.tasks.update, {
+            id,
+            parentTaskId: target?._id ?? null,
+            ...(r.next() < 0.5 ? { statusId: r.pick(Object.values(f.status)) } : {}),
+          });
+          moves[target === null ? "cleared" : task.parentTaskId ? "changed" : "set"]++;
+          if (target && target.projectId !== task.projectId) moves.crossProject++;
+          break;
+        }
+        case "duplicate":
+          if (tasks.length < 25 && !task.archivedAt) {
+            const copy = await admin.mutation(api.tasks.duplicate, { id });
+            tasks.push(copy);
+            for (const child of await t.run(async (ctx) =>
+              await ctx.db.query("tasks").withIndex("by_orgId", (q) => q.eq("orgId", ORG)).collect(),
+            )) {
+              if (child.parentTaskId === copy) tasks.push(child._id);
+            }
+          }
           break;
         case "log":
-          if (!task.archivedAt) {
+          if (!task.archivedAt && task.projectId) {
             entries.push(await admin.mutation(api.timeEntries.create, {
               taskId: id, durationMinutes: 5 + Math.floor(r.next() * 60), startedAt: Date.now(), isBillable: false,
             }));
@@ -563,12 +600,14 @@ describe("T6: caches equal edges, counters equal recomputation", () => {
           break;
         case "edit":
           if (entries.length > 0) {
+            const entryId = r.pick(entries);
+            const entry = (await t.run(async (ctx) => await ctx.db.get(entryId)))!;
             const target = r.pick(tasks.filter((x) => x !== id));
             const targetDoc = await getTask(t, target);
             await admin.mutation(api.timeEntries.update, {
-              id: r.pick(entries),
+              id: entryId,
               durationMinutes: 10 + Math.floor(r.next() * 30),
-              ...(targetDoc.archivedAt ? {} : { taskId: target }),
+              ...(targetDoc.archivedAt || targetDoc.projectId !== entry.projectId ? {} : { taskId: target }),
             });
           }
           break;
@@ -580,7 +619,19 @@ describe("T6: caches equal edges, counters equal recomputation", () => {
       }
     }
 
-    for (const id of tasks) await expectTaskInvariants(t, id);
+    // The sequence really moved tasks, every way it can.
+    for (const [kind, count] of Object.entries(moves)) expect(count, kind).toBeGreaterThan(0);
+    for (const id of tasks) {
+      await expectTaskInvariants(t, id);
+      // T8: one level, the parent's project and client, nothing live under an archived parent.
+      const task = await getTask(t, id);
+      if (!task.parentTaskId) continue;
+      const parent = await getTask(t, task.parentTaskId);
+      expect(parent.parentTaskId).toBeUndefined();
+      expect({ project: task.projectId, client: task.clientId }).toEqual({ project: parent.projectId, client: parent.clientId });
+      if (parent.archivedAt) expect(task.archivedAt).toBeDefined();
+    }
+    await expectIdentifiersUnique(t);
   });
 });
 
@@ -592,8 +643,8 @@ describe("T8: archive/restore cascade and delete", () => {
     const f = await setup(t);
     const admin = as(t, "admin");
     const parent = await admin.mutation(api.tasks.create, { title: "Parent", projectId: f.arlo });
-    const early = await admin.mutation(api.tasks.createSubtask, { parentTaskId: parent, title: "Archived first" });
-    const later = await admin.mutation(api.tasks.createSubtask, { parentTaskId: parent, title: "Cascaded" });
+    const early = await admin.mutation(api.tasks.create, { parentTaskId: parent, title: "Archived first" });
+    const later = await admin.mutation(api.tasks.create, { parentTaskId: parent, title: "Cascaded" });
     await admin.mutation(api.tasks.archive, { id: early });
     expect(await getTask(t, parent)).toMatchObject({ subtaskCount: 1 });
 
@@ -618,7 +669,7 @@ describe("T8: archive/restore cascade and delete", () => {
     const parent = await admin.mutation(api.tasks.create, {
       title: "Doomed", projectId: f.arlo, assigneeIds: [f.alice], labelIds: [f.bug],
     });
-    const sub = await admin.mutation(api.tasks.createSubtask, { parentTaskId: parent, title: "Child" });
+    const sub = await admin.mutation(api.tasks.create, { parentTaskId: parent, title: "Child" });
     await admin.mutation(api.tasks.update, { id: parent, projectId: f.prag }); // creates aliases
     await admin.mutation(api.tasks.remove, { id: parent });
 
@@ -640,7 +691,7 @@ describe("T8: archive/restore cascade and delete", () => {
     const f = await setup(t);
     const admin = as(t, "admin");
     const parent = await admin.mutation(api.tasks.create, { title: "Parent", assigneeIds: [f.alice] });
-    const sub = await admin.mutation(api.tasks.createSubtask, { parentTaskId: parent, title: "Child" });
+    const sub = await admin.mutation(api.tasks.create, { parentTaskId: parent, title: "Child" });
     const elsewhere = await admin.mutation(api.tasks.create, { title: "Elsewhere" });
     await t.run(async (ctx) => {
       const now = Date.now();
@@ -668,7 +719,7 @@ describe("T8: archive/restore cascade and delete", () => {
     await setup(t);
     const admin = as(t, "admin");
     const parent = await admin.mutation(api.tasks.create, { title: "Parent" });
-    const sub = await admin.mutation(api.tasks.createSubtask, { parentTaskId: parent, title: "Child" });
+    const sub = await admin.mutation(api.tasks.create, { parentTaskId: parent, title: "Child" });
     await admin.mutation(api.tasks.remove, { id: sub });
     expect(await getTask(t, parent)).toMatchObject({ subtaskCount: 0, subtaskDoneCount: 0 });
     expect(await activityTypes(t, parent)).toContain("subtask_deleted");
@@ -692,19 +743,23 @@ async function outcome(run: () => Promise<unknown>): Promise<Outcome> {
 /**
  * A task (ARLO) assigned to Alice with one inherited sub-task, a sub-task
  * assigned to the admin only (Alice reaches it via the parent, §11.5), plus
- * an archived copy.
+ * an archived copy and, for parent changes, `loose` and `elsewhere` (PRAG) of
+ * Alice's and the admin's own `adminTask`.
  */
 async function accessFixture(t: T) {
   const f = await setup(t);
   const admin = as(t, "admin");
   const task = await admin.mutation(api.tasks.create, { title: "Shared", projectId: f.arlo, assigneeIds: [f.alice] });
-  const sub = await admin.mutation(api.tasks.createSubtask, { parentTaskId: task, title: "Sub" });
-  const adminSub = await admin.mutation(api.tasks.createSubtask, {
+  const sub = await admin.mutation(api.tasks.create, { parentTaskId: task, title: "Sub" });
+  const adminSub = await admin.mutation(api.tasks.create, {
     parentTaskId: task, title: "Admin's sub", assigneeIds: [f.admin],
   });
   const archived = await admin.mutation(api.tasks.create, { title: "Old", projectId: f.arlo, assigneeIds: [f.alice] });
   await admin.mutation(api.tasks.archive, { id: archived });
-  return { f, task, sub, adminSub, archived };
+  const loose = await admin.mutation(api.tasks.create, { title: "Loose", projectId: f.arlo, assigneeIds: [f.alice] });
+  const elsewhere = await admin.mutation(api.tasks.create, { title: "Elsewhere", projectId: f.prag, assigneeIds: [f.alice] });
+  const adminTask = await admin.mutation(api.tasks.create, { title: "Admin's", projectId: f.arlo, assigneeIds: [f.admin] });
+  return { f, task, sub, adminSub, archived, loose, elsewhere, adminTask };
 }
 
 const CALLERS: Caller[] = ["admin", "assigned", "unassigned", "otherOrg"];
@@ -752,9 +807,38 @@ describe("T1: access matrix for every rewired public mutation", () => {
       run: (t, c, x) => as(t, c).mutation(api.tasks.updateDescription, { id: x.task, description: JSON.stringify(doc(c)) }),
     },
     {
-      name: "tasks.createSubtask",
+      name: "tasks.create (sub-task)",
       expected: { admin: "ok", assigned: "ok", ...DENIED },
-      run: (t, c, x) => as(t, c).mutation(api.tasks.createSubtask, { parentTaskId: x.task, title: "New sub" }),
+      run: (t, c, x) => as(t, c).mutation(api.tasks.create, { parentTaskId: x.task, title: "New sub" }),
+    },
+    {
+      name: "tasks.update (parent) under a task of one's own",
+      expected: { admin: "ok", assigned: "ok", ...DENIED },
+      run: (t, c, x) => as(t, c).mutation(api.tasks.update, { id: x.loose, parentTaskId: x.task }),
+    },
+    {
+      name: "tasks.update (parent) under a task in another project: admin-only",
+      expected: { admin: "ok", assigned: "Only admins can change the task's project", ...DENIED },
+      run: (t, c, x) => as(t, c).mutation(api.tasks.update, { id: x.loose, parentTaskId: x.elsewhere }),
+    },
+    {
+      name: "tasks.update (parent) under a task only the admin can open",
+      expected: { admin: "ok", assigned: "Task not found", ...DENIED },
+      run: (t, c, x) => as(t, c).mutation(api.tasks.update, { id: x.loose, parentTaskId: x.adminTask }),
+    },
+    {
+      name: "tasks.update (parent cleared) on a sub-task of one's own",
+      expected: { admin: "ok", assigned: "ok", ...DENIED },
+      run: (t, c, x) => as(t, c).mutation(api.tasks.update, { id: x.sub, parentTaskId: null }),
+    },
+    {
+      name: "sub-task via parent (§11.5): tasks.update (parent cleared) would lock a member out",
+      expected: {
+        admin: "ok",
+        assigned: "Assign yourself first: without its parent you would lose access to this task",
+        ...DENIED,
+      },
+      run: (t, c, x) => as(t, c).mutation(api.tasks.update, { id: x.adminSub, parentTaskId: null }),
     },
     {
       name: "tasks.reorderSubtasks",
@@ -876,7 +960,7 @@ describe("T1: access matrix for every rewired public mutation", () => {
   it("assignment to a sub-task alone grants that sub-task, not its parent or siblings (§11.5)", async () => {
     const t = createT();
     const x = await accessFixture(t);
-    const bobSub = await as(t, "admin").mutation(api.tasks.createSubtask, {
+    const bobSub = await as(t, "admin").mutation(api.tasks.create, {
       parentTaskId: x.task, title: "Bob's sub", assigneeIds: [x.f.bob],
     });
     const bob = as(t, "unassigned");
@@ -886,7 +970,7 @@ describe("T1: access matrix for every rewired public mutation", () => {
       "Task not found",
     );
     expect(
-      await outcome(() => bob.mutation(api.tasks.createSubtask, { parentTaskId: x.task, title: "Sibling" })),
+      await outcome(() => bob.mutation(api.tasks.create, { parentTaskId: x.task, title: "Sibling" })),
     ).toBe("Task not found");
   });
 

@@ -174,26 +174,27 @@ export type CommittableResult = {
   pendingAfter: number;
 };
 
-/**
- * The project's committable period: the EARLIEST elapsed period without a
- * live close —
- *   - retainer: every period from the project start counts, empty ones too
- *     (a zero-usage "Close period" keeps the oldest-first chain moving);
- *   - T&M: only periods whose scope is non-empty.
- * Elapsed = `period.end < todayStr` (org timezone, resolved by the caller).
- */
-export function committablePeriod(input: {
+type DueInput = {
   project: ScopeProject;
   entries: ScopeEntry[];
   liveCloses: LiveClose[];
   todayStr: string;
-}): CommittableResult {
+};
+
+/**
+ * Every elapsed period without a live close, oldest first —
+ *   - retainer: every period from the project start counts, empty ones too
+ *     (closing them keeps the oldest-first chain moving);
+ *   - T&M: only periods whose scope is non-empty.
+ * Elapsed = `period.end < todayStr` (org timezone, resolved by the caller).
+ */
+export function duePeriods(input: DueInput): Period[] {
   const { project, liveCloses, todayStr } = input;
   const due: Period[] = [];
 
   if (project.billingType === "retainer") {
     const first = firstProjectPeriod(project);
-    if (!first) return { period: null, pendingAfter: 0 };
+    if (!first) return [];
     for (let p = first; p.end < todayStr; p = nextPeriod(project, p)) {
       if (!isPeriodClosed(p, liveCloses)) due.push(p);
     }
@@ -207,6 +208,12 @@ export function committablePeriod(input: {
     due.push(...[...starts.values()].sort((a, b) => (a.start < b.start ? -1 : 1)));
   }
 
+  return due;
+}
+
+/** The project's committable period: the EARLIEST due one. */
+export function committablePeriod(input: DueInput): CommittableResult {
+  const due = duePeriods(input);
   return { period: due[0] ?? null, pendingAfter: Math.max(0, due.length - 1) };
 }
 

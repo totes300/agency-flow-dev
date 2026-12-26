@@ -354,10 +354,10 @@ export function PlannerGrid({
         <div className="flex min-h-full w-max min-w-full flex-col">
           {/* Header row — sticky under vertical scroll */}
           <div
-            className="sticky top-0 z-[6] grid border-b border-border bg-card"
+            className="sticky top-0 z-6 grid border-b border-border bg-card"
             style={{ gridTemplateColumns: gridTemplate }}
           >
-            <div className="sticky left-0 z-[7] flex items-end border-r border-border bg-card px-3.5 pb-[7px] pt-2 text-[11px] font-semibold uppercase tracking-[0.07em] text-muted-foreground">
+            <div className="text-xs font-medium sticky left-0 z-7 flex items-end border-r border-border bg-card px-3.5 pb-1.5 pt-2 text-muted-foreground">
               Team
             </div>
             {days.map((date, idx) => {
@@ -370,16 +370,14 @@ export function PlannerGrid({
                 <div
                   key={date}
                   className={cn(
-                    "border-l pb-1.5 pt-[7px] text-center text-[12px] tabular-nums",
-                    weekStartFlags?.[idx] ? "border-border" : "border-border/60",
-                    weekendFlags[idx]
-                      ? "text-muted-foreground/55"
-                      : "text-muted-foreground",
+                    "border-l pb-1.5 pt-1.5 text-center text-xs tabular-nums",
+                    weekStartFlags?.[idx] ? "border-border" : "border-border-subtle",
+                    "text-muted-foreground",
                   )}
                 >
                   <span
                     className={cn(
-                      "block text-[9.5px] font-semibold uppercase leading-none tracking-[0.08em] text-primary",
+                      "text-xs font-medium block leading-none text-primary",
                       !showMonth && "invisible",
                     )}
                   >
@@ -480,7 +478,7 @@ export function PlannerGrid({
             className="grid flex-1"
             style={{ gridTemplateColumns: gridTemplate, minHeight: "48px" }}
           >
-            <div className="sticky left-0 z-[5] border-r border-border bg-card" />
+            <div className="sticky left-0 z-5 border-r border-border bg-card" />
             <div className="relative" style={{ gridColumn: "2 / -1" }}>
               <PlannerDayStripes
                 days={days}
@@ -494,9 +492,10 @@ export function PlannerGrid({
         </div>
       </div>
 
-      {/* No-plan overlay — rows exist but nothing is scheduled in the window */}
+      {/* No-plan overlay — rows exist but nothing is scheduled in the window
+          (not on phones: there it would cover the names) */}
       {!hasAnyPlan ? (
-        <div className="pointer-events-none absolute inset-0 z-[8] flex items-center justify-center">
+        <div className="pointer-events-none absolute inset-0 z-8 flex items-center justify-center max-md:hidden">
           <PlannerEmptyState
             title="Nothing planned yet"
             description={

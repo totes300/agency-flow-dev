@@ -6,7 +6,6 @@ import { useMutation } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,12 +14,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { ConfirmDialog } from "@/components/confirm-dialog"
-import { BillingTypeBadge } from "@/components/billing-type-badge"
 import { RetainerStatusBadge } from "@/components/retainer-status-badge"
 import { AdHocExportDialog } from "@/components/worksheet/ad-hoc-export-dialog"
+import { ArchivedBadge } from "@/components/archived-badge"
 import { toast } from "sonner"
 import { toastError, toastArchiveSuccess } from "@/lib/toast-helpers"
-import { formatShortDate, formatMinutes } from "@/lib/format"
+import { billingTypeLabel } from "@/convex/lib/billing/labels"
+import { formatShortDate, formatHoursShort } from "@/lib/format"
 import {
   MoreHorizontalIcon,
   ArchiveIcon,
@@ -39,6 +39,8 @@ type ProjectHeaderProps = {
     billingType: "fixed" | "retainer" | "t_and_m" | "non_billable"
     retainerStatus?: string
     includedMinutesPerMonth?: number
+    rolloverEnabled?: boolean
+    cycleLength?: number
     startDate?: string
     archivedAt?: number
   }
@@ -94,25 +96,22 @@ export function ProjectDetailHeader({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-base font-medium tracking-tight">{project.name}</h1>
-              <BillingTypeBadge type={project.billingType} />
               {project.billingType === "retainer" && project.retainerStatus ? (
                 <RetainerStatusBadge status={project.retainerStatus} />
               ) : null}
-              {project.archivedAt ? (
-                <Badge variant="secondary" className="text-xs">Archived</Badge>
-              ) : null}
+              {project.archivedAt ? <ArchivedBadge /> : null}
             </div>
             <div className="mt-0.5 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <span className="font-mono text-xs">{project.code}</span>
               <span>&middot;</span>
               <span>{project.clientName}</span>
               <span>&middot;</span>
-              <span>{project.currency}</span>
+              <span>{billingTypeLabel(project)}</span>
               {project.billingType === "retainer" && project.includedMinutesPerMonth ? (
                 <>
                   <span>&middot;</span>
                   <span className="tabular-nums">
-                    {formatMinutes(project.includedMinutesPerMonth)} h/mo
+                    {formatHoursShort(project.includedMinutesPerMonth)} per month
                   </span>
                 </>
               ) : null}
@@ -128,7 +127,7 @@ export function ProjectDetailHeader({
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="icon-sm" className="rounded-full" aria-label="Project actions">
+                <Button shape="pill" variant="outline" size="icon-sm" aria-label="Project actions">
                   <MoreHorizontalIcon />
                 </Button>
               </DropdownMenuTrigger>
@@ -148,7 +147,7 @@ export function ProjectDetailHeader({
                 )}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
-                  className="text-destructive focus:text-destructive"
+                  variant="destructive"
                   onClick={() => setDeleteOpen(true)}
                 >
                   <Trash2Icon /> Delete

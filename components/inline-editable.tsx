@@ -3,13 +3,15 @@
 import * as React from "react"
 import { useInlineEdit } from "@/lib/hooks/use-inline-edit"
 import { toastError } from "@/lib/toast-helpers"
+import { parseAmount } from "@/lib/parse-amount"
 import { cn } from "@/lib/utils"
+import { Input } from "@/components/ui/input"
 
 // ─── Chip surface (Notion / Stripe pattern) ─────────────────────────────────
 //
 // The chip is a single visual unit holding `prefix? + input + suffix?`. It's
-// the ONE element responsible for visible chrome — the input itself is naked
-// (no border, no padding, transparent). Visual state is driven entirely by
+// the ONE element responsible for visible chrome — the input itself is the
+// `ghost` variant (no border, no padding, transparent). Visual state is driven entirely by
 // `:hover` and `:focus-within` on the chip; there is no DOM swap between view
 // and edit modes.
 //
@@ -19,14 +21,9 @@ import { cn } from "@/lib/utils"
 const chipSurface =
   "inline-flex items-center cursor-text rounded-md " +
   "px-1.5 py-0.5 transition-[background-color,box-shadow] " +
-  "bg-transparent hover:bg-accent/60 " +
+  "bg-transparent hover:bg-muted-subtle " +
   "focus-within:bg-background focus-within:hover:bg-background " +
-  "focus-within:shadow-[inset_0_0_0_1px_var(--color-border)]"
-
-// Strips every default browser style — the chip alone owns the visual chrome.
-const nakedInput =
-  "min-w-0 border-0 bg-transparent p-0 outline-none " +
-  "focus:outline-none focus:ring-0"
+  "focus-within:inset-ring focus-within:inset-ring-border"
 
 function selectAllOnFocus(e: React.FocusEvent<HTMLInputElement>) {
   e.currentTarget.select()
@@ -44,17 +41,8 @@ function blurOnSubmitOrCancel(e: React.KeyboardEvent<HTMLInputElement>) {
   }
 }
 
-// Allow only digits and a single decimal point. Anything else (letters,
-// extra dots, signs) is silently dropped before it reaches the draft.
-function sanitizeNumericInput(raw: string): string {
-  const stripped = raw.replace(/[^0-9.]/g, "")
-  const firstDot = stripped.indexOf(".")
-  if (firstDot === -1) return stripped
-  return (
-    stripped.slice(0, firstDot + 1) +
-    stripped.slice(firstDot + 1).replace(/\./g, "")
-  )
-}
+// Letters and signs never reach the draft; which mark is the decimal one is settled on save (`parseAmount`).
+const keepAmountCharacters = (raw: string) => raw.replace(/[^0-9.,]/g, "")
 
 // ─── Text ────────────────────────────────────────────────────────────────────
 
@@ -118,7 +106,9 @@ export function InlineEditable({
 
   return (
     <label className={cn(chipSurface, "w-full", className)}>
-      <input
+      <Input
+        variant="ghost"
+        inputSize="inherit"
         type="text"
         aria-label={ariaLabel}
         value={display}
@@ -136,10 +126,7 @@ export function InlineEditable({
           edit.handleKeyDown(e)
           blurOnSubmitOrCancel(e)
         }}
-        className={cn(
-          nakedInput,
-          "w-full text-left placeholder:text-muted-foreground",
-        )}
+        className="text-left text-ellipsis"
       />
     </label>
   )
@@ -192,7 +179,7 @@ export function InlineEditableNumber({
     value,
     serialize: (v) => String(v),
     onCommit: async (draft) => {
-      const parsed = parseFloat(draft)
+      const parsed = parseAmount(draft)
       if (Number.isNaN(parsed)) return false
       // Clamp to non-negative.
       const clamped = Math.max(0, parsed)
@@ -202,7 +189,8 @@ export function InlineEditableNumber({
         return true
       } catch (err) {
         toastError(err, errorMessage ?? "Failed to save")
-        throw err
+        // A refused number must not stay on screen as if it were saved: back to the stored one.
+        return false
       }
     },
   })
@@ -239,7 +227,9 @@ export function InlineEditableNumber({
           {prefix}
         </span>
       )}
-      <input
+      <Input
+        variant="ghost"
+        inputSize="inherit"
         type="text"
         inputMode="decimal"
         size={inputSize}
@@ -251,14 +241,14 @@ export function InlineEditableNumber({
         }}
         onChange={(e) => {
           if (!edit.editing) edit.beginEdit()
-          edit.setDraft(sanitizeNumericInput(e.target.value))
+          edit.setDraft(keepAmountCharacters(e.target.value))
         }}
         onBlur={() => void edit.commit()}
         onKeyDown={(e) => {
           edit.handleKeyDown(e)
           blurOnSubmitOrCancel(e)
         }}
-        className={cn(nakedInput, "text-right tabular-nums")}
+        className="text-right text-ellipsis tabular-nums"
       />
       {suffix && (
         <span className="select-none pl-0.5 text-muted-foreground">

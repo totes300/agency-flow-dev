@@ -8,6 +8,7 @@ import { ConvexError, v } from "convex/values";
 import { mutation } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import { requireAdmin } from "./lib/auth";
+import { autoCloseProject } from "./lib/billing/autoClose";
 import { loadCloseContext, toScopeProject } from "./lib/billing/closeData";
 import { applyReopen, commitClose as commit, planReopen } from "./lib/billing/closeLifecycle";
 import { appendBillingEvent } from "./lib/billing/events";
@@ -22,7 +23,10 @@ export const commitClose = mutation({
   args: { projectId: v.id("projects"), periodStart: v.string() },
   handler: async (ctx, args) => {
     const { orgId, userId } = await requireAdmin(ctx);
-    return commit(ctx, { orgId, userId }, args);
+    const result = await commit(ctx, { orgId, userId }, args);
+    // Overdue periods with nothing to invoice were only waiting for this one.
+    await autoCloseProject(ctx, orgId, args.projectId);
+    return result;
   },
 });
 

@@ -66,7 +66,6 @@ export function ProjectTimeGrouped({
           <div key={g.key} className="flex flex-col">
             <TimeEntryGroupHeader
               label={g.label}
-              icon={g.icon}
               totalMinutes={g.totalMinutes}
               entryCount={g.entries.length}
               groupRef={groupRef}

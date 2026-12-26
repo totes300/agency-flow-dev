@@ -1,6 +1,6 @@
 "use client"
 
-import { PaperclipIcon, Loader2Icon } from "lucide-react"
+import { PaperclipIcon, } from "lucide-react"
 import {
   Tooltip,
   TooltipTrigger,
@@ -8,6 +8,7 @@ import {
   TooltipProvider,
 } from "@/components/ui/tooltip"
 import { isImageType, formatFileSize } from "@/lib/attachment"
+import { Spinner } from "@/components/ui/spinner"
 
 interface CommentAttachmentChipProps {
   fileName: string
@@ -32,12 +33,12 @@ export function CommentAttachmentChip({
       onClick={(e) => {
         if (!url) e.preventDefault()
       }}
-      className="inline-flex items-center gap-1.5 rounded-md bg-muted/60 px-2 py-1 text-xs text-muted-foreground hover:bg-muted transition-colors"
+      className="inline-flex items-center gap-1.5 rounded-md bg-muted-subtle px-2 py-1 text-xs text-muted-foreground hover:bg-muted transition-colors"
     >
       {isPending ? (
-        <Loader2Icon className="h-3 w-3 animate-spin" />
+        <Spinner className="size-3" />
       ) : (
-        <PaperclipIcon className="h-3 w-3" />
+        <PaperclipIcon className="size-3" />
       )}
       <span>{fileName}</span>
       <span>&middot;</span>
@@ -54,7 +55,7 @@ export function CommentAttachmentChip({
             <img
               src={url}
               alt={fileName}
-              className="max-w-[200px] rounded"
+              className="max-w-50 rounded-xs"
             />
           </TooltipContent>
         </Tooltip>

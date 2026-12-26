@@ -168,7 +168,7 @@ comments, mutes, or opens the task. An admin who opens a task they do not partic
 gets a row with `subscribed: false` that only tracks `lastViewedAt`. Fan-out: a comment
 increments `unreadComments` for subscribers except the author; a comment delete recounts
 (comments by others newer than `lastViewedAt`); an activity event in
-`userState.UNSEEN_CHANGE_TYPES` (status, assignees, sub-task created/completed, due/start
+`userState.UNSEEN_CHANGE_TYPES` (status, assignees, sub-task created/completed/moved, parent, due/start
 date, priority, labels, work category, project) sets `hasUnseenChanges` for subscribers
 except the actor; opening the task (`tasks/userState.markViewed`, also called by the old
 `taskViewReceipts.markViewed`) resets both and stamps `lastViewedAt`.
@@ -240,7 +240,7 @@ They never touch tables directly.
 | T5 | `identifier` is unique per org. It changes only on project move or code rename, and the old value goes to aliases. | write.ts | create/move/rename test |
 | T6 | `assigneeIds` and `labelIds` caches equal the edge tables, and derived counters equal recomputation. | derived.ts | `recompute()` consistency test after randomized op sequences |
 | T7 | No query reads an unbounded task set. Every loader uses an index range and an explicit cap, and returns `truncated: true` when the cap is hit. | read.ts | test with cap+1 rows |
-| T8 | Sub-tasks are one level deep and inherit the parent's project/client. A parent's archive or restore cascades. | write.ts | tests |
+| T8 | Sub-tasks are one level deep and share the parent's project/client. A parent's archive or restore cascades; no live sub-task sits under an archived parent. The parent can be set, changed and cleared (`docs/prd-subtasks.md` §1). | write.ts | tests |
 
 ### 5.3 Access policy (D5)
 
@@ -288,9 +288,10 @@ They never touch tables directly.
   an org-wide count is ever needed beyond a loaded view.
 - **Slice 7a details (§11.11):** My Tasks tab counts come from one small query,
   `tasks.today.tabCounts({today})` → `{today, assigned, created}` each `{count, truncated}`:
-  Today = the caller's open plan for today (= the sidebar badge); Assigned = open, top-level,
+  Today = the caller's open plan for today (= the sidebar badge); Assigned = open,
   non-archived tasks with the caller's assignee edge (the Assigned view's scope); Created =
-  open, top-level, non-archived tasks the caller created **and can read** (T1). Closed tasks are
+  open, non-archived tasks the caller created **and can read** (T1). A sub-task counts only
+  when its parent is not counted itself (2026-12-24, `docs/prd-subtasks.md`). Closed tasks are
   not counted (the Created tab also lists closed rows; the count is open work). Bounded (T7):
   the caller's edges (`ASSIGNEE_EDGE_CAP`), the newest 2,000 created rows, today's plan
   segments; a capped read renders "N+". Shown as plain muted numbers after the tab name,
@@ -322,9 +323,10 @@ They never touch tables directly.
 - Unchanged: Planner board CRUD with explicit `userId` and `assertCanManagePlanFor`.
 
 **Slice 5 details** (`convex/tasks/today.ts`):
-- Sub-tasks (planned with their parent), archived and closed tasks cannot be planned; the
-  server rejects them and lists hide the sun. Today, carried and the badge list top-level
-  tasks the caller can read (T1) — a plan on a task the member lost access to is not shown.
+- Archived and closed tasks cannot be planned; the server rejects them and lists hide the
+  sun. A sub-task is planned on its own, independent of its parent (reversed 2026-12-24,
+  `docs/prd-subtasks.md` §1). Today, carried and the badge list tasks the caller can read
+  (T1) — a plan on a task the member lost access to is not shown.
 - `addToToday({taskId})` throws `{code: "NO_ASSIGNEE"}`; `bulkAddToToday({taskIds})` (the
   selection bar) skips such tasks and returns `added · alreadyPlanned · skippedNoAssignee ·
   skipped`. `removeFromToday({taskId, mine?})`: `mine` = the caller's own Today list (only

@@ -1,48 +1,33 @@
 /**
- * Close-model read views (docs/prd-billing-refactor.md §10): the Billing →
- * Close queue, the sidebar badge and the Close workspace, built on
- * `lib/billing/periodView`. Admin-only. The response types below are the
- * UI's contract (imported by `components/billing/*`).
- *
- *   - The queue has ONE row per project — its committable period — with the
- *     number of periods waiting behind it (`pendingPeriods`); there are no
- *     blocked rows.
- *   - Fixed-fee projects have no periods (D5) and never appear here.
- *   - A drafted period shows its frozen snapshot plus the draft link.
+ * Billing read queries: the hub (To do, Retainers and the sidebar badge), a
+ * project's periods and the Close workspace. Admin-only. The builders live in
+ * `lib/billing/hub`, `lib/billing/projectPeriods` and `lib/billing/periodView`.
  */
 
 import { v } from "convex/values";
-import { internalQuery, query, type QueryCtx } from "./_generated/server";
+import { query, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { assertAdmin, requireAdmin, type AuthContext } from "./lib/auth";
 import { getOrgSettings } from "./lib/orgHelpers";
 import { ORG_TIMEZONE_FALLBACK, getDateInTimezone } from "./lib/timer";
 import { computeCloseFlags, type CloseFlag, type RunningTimerInfo } from "./lib/closeFlags";
 import { compareCloseRows } from "./lib/closeGroups";
-import { groupQueueByMonth, summarizeQueueScope } from "./lib/closeQueue";
+import { buildHub, type HubData } from "./lib/billing/hub";
 import { isClosableProject, loadCloseContext, toScopeProject, type CloseContext } from "./lib/billing/closeData";
 import { monthLabel, periodSubjectLabel } from "./lib/billing/labels";
 import { fromMinor, priceMinutesMinor, toMinor } from "./lib/billing/money";
 import { nextPeriod, periodOfDate } from "./lib/billing/periods";
 import { buildPeriodView, type PeriodMember, type PeriodView } from "./lib/billing/periodView";
-import { committablePeriod, effectivePeriod, skippedOutOf } from "./lib/billing/scope";
+import { effectivePeriod, skippedOutOf } from "./lib/billing/scope";
 import { loadActiveTimers, type ActiveTimer } from "./lib/billing/timers";
-import type { MonthlyBalanceRow } from "./lib/billing/pricing";
+import type { MonthlyBalanceRow, TimeLine } from "./lib/billing/pricing";
 import type { CarriedReason } from "./lib/billing/scope";
 import type { EntryCloseSnapshot } from "./lib/types";
 import {
   buildProjectBillingPeriods,
-  type PeriodInvoice,
   type PeriodRow,
   type ProjectBillingPeriods,
 } from "./lib/billing/projectPeriods";
-import {
-  periodPrimaryAction,
-  periodUndoActions,
-  type PeriodState,
-  type PrimaryAction,
-  type UndoAction,
-} from "./lib/billing/periodState";
 
 // ─── Response types ──────────────────────────────────────────────────────────
 
@@ -151,56 +136,12 @@ export type CloseWorkspaceData = {
    * period the project's rows do not list (an empty ended T&M month).
    */
   periodRow: PeriodRow | null;
-};
-
-/** One project's committable period in the Billing → Close tab. */
-export type CloseQueueRow = {
-  /** Stable key (project + period). */
-  key: string;
-  projectId: Id<"projects">;
-  projectName: string;
-  clientId: Id<"clients">;
-  clientName: string;
-  billingType: Doc<"projects">["billingType"];
-  /** Workspace URL period token: "YYYY-MM". */
-  periodToken: string;
-  /** Display label: "June 2026" / "Apr–Jun 2026". */
-  periodLabel: string;
-  /** Calendar month this row groups under (YYYY-MM); a cycle uses its closing month. */
-  monthKey: string;
-  /** Display amount; `amountMinor` is what totals sum. */
-  amount: number;
-  amountMinor: number;
-  currency: string;
-  badgeKind: "within-budget" | "over-budget" | null;
-  /** Within-budget close ("Close & report") vs a Generate row. */
-  isCloseRow: boolean;
-  overageHours: number | null;
-  /** Billable minutes counted for money — the row's colored hours. */
-  loggedMinutes: number;
-  includedMinutes: number;
-  entryCount: number;
-  flagCount: number;
-  /** Over-budget retainer with no overage rate — routes to Set rate, not Review. */
-  configIssue: "missing-overage-rate" | null;
-  /** Elapsed periods of this project waiting behind this one. */
-  pendingPeriods: number;
-};
-
-export type CloseQueueMonth = {
-  monthKey: string;
-  label: string;
-  rows: CloseQueueRow[];
-  openCount: number;
-  closedCount: number;
-  totalCount: number;
-  totalsByCurrency: Record<string, number>;
-};
-
-export type CloseQueueData = {
-  months: CloseQueueMonth[];
-  /** Total open rows — equals the sidebar badge's generate+close count. */
-  actionableCount: number;
+  /** T&M: what the period bills per rate, highest amount first. [] for a retainer. */
+  rateLines: { rateMinor: number; billedMinutes: number; amountMinor: number }[];
+  /** Later periods of the project that also wait for a person, oldest first. */
+  later: Pick<PeriodRow, "key" | "label" | "amountMinor" | "missingRate">[];
+  /** Today in the org timezone. */
+  today: string;
 };
 
 // ─── Shared ──────────────────────────────────────────────────────────────────
@@ -254,98 +195,6 @@ export async function projectTaskIds(ctx: QueryCtx, orgId: string, projectId: Id
   return new Map(tasks.map((t) => [t._id.toString(), t.title]));
 }
 
-// ─── Queue ───────────────────────────────────────────────────────────────────
-
-async function buildQueue(ctx: QueryCtx, orgId: string): Promise<CloseQueueData> {
-  const settings = await viewSettings(ctx, orgId);
-  const timers = await loadActiveTimers(ctx, orgId, settings.timezone);
-  const projects = await ctx.db
-    .query("projects")
-    .withIndex("by_orgId", (q) => q.eq("orgId", orgId))
-    .collect();
-
-  const rows: CloseQueueRow[] = [];
-  const committedByMonth = new Map<string, number>();
-  for (const project of projects) {
-    if (project.archivedAt || !isClosableProject(project)) continue;
-    const client = await ctx.db.get(project.clientId);
-    if (!client || client.orgId !== orgId) continue;
-    const c = await loadCloseContext(ctx, orgId, project._id);
-    for (const close of c.liveCloses) {
-      const key = close.periodEnd.slice(0, 7);
-      committedByMonth.set(key, (committedByMonth.get(key) ?? 0) + 1);
-    }
-    const { period } = committablePeriod({
-      project: toScopeProject(c.project),
-      entries: c.entries,
-      liveCloses: c.livePeriods,
-      todayStr: settings.todayStr,
-    });
-    if (!period) continue;
-    const view = await buildPeriodView(ctx, c, period, settings);
-    const taskIds = new Set((await projectTaskIds(ctx, orgId, project._id)).keys());
-    const flags = flagsFor(view, timersIn(timers, taskIds, period));
-    const summary = summarizeQueueScope(
-      { entries: view.members, usageMinutes: view.price.usageMinutes },
-      flags,
-    );
-    const isRetainer = project.billingType === "retainer";
-    rows.push({
-      key: `close:${project._id}:${period.start}`,
-      projectId: project._id,
-      projectName: project.name,
-      clientId: client._id,
-      clientName: client.name,
-      billingType: project.billingType,
-      periodToken: period.start.slice(0, 7),
-      periodLabel: periodSubjectLabel(period.start, period.end),
-      monthKey: period.end.slice(0, 7),
-      amount: fromMinor(view.price.amountMinor, c.currency),
-      amountMinor: view.price.amountMinor,
-      currency: c.currency,
-      badgeKind: isRetainer ? (view.price.withinBudget ? "within-budget" : "over-budget") : null,
-      isCloseRow: isRetainer && view.price.withinBudget,
-      overageHours: view.price.overageMinutes > 0 ? view.price.overageMinutes / 60 : null,
-      loggedMinutes: summary.loggedMinutes,
-      includedMinutes: view.price.includedMinutes,
-      entryCount: summary.entryCount,
-      flagCount: summary.flagCount,
-      configIssue: view.price.issues.includes("missing-overage-rate") ? "missing-overage-rate" : null,
-      pendingPeriods: view.pendingAfter,
-    });
-  }
-
-  const months = groupQueueByMonth(rows, committedByMonth).map((g) => ({
-    monthKey: g.monthKey,
-    label: monthLabel(g.monthKey),
-    rows: g.rows,
-    openCount: g.openCount,
-    closedCount: g.closedCount,
-    totalCount: g.totalCount,
-    totalsByCurrency: g.totalsByCurrency,
-  }));
-  return { months, actionableCount: rows.length };
-}
-
-/**
- * One row per project's committable period — the pre-redesign queue. No UI
- * reads it any more (the hub is `getNeedsAction`, which also backs the MCP
- * `close_queue` report); it stays internal as the N11 consistency fixture of
- * the billing suites.
- */
-export const getCloseQueue = internalQuery({
-  args: {},
-  handler: async (ctx): Promise<CloseQueueData> => await getCloseQueueForAuth(ctx, await requireAdmin(ctx)),
-});
-
-/**
- * `getCloseQueue` for an already-built auth context (the internal fixture). Admin-only.
- */
-export async function getCloseQueueForAuth(ctx: QueryCtx, auth: AuthContext): Promise<CloseQueueData> {
-  assertAdmin(auth);
-  return buildQueue(ctx, auth.orgId);
-}
-
 // ─── Project periods ─────────────────────────────────────────────────────────
 
 /**
@@ -366,199 +215,24 @@ export const getProjectBillingPeriods = query({
   },
 });
 
-// ─── Needs action (hub + badge) ──────────────────────────────────────────────
+// ─── Hub ─────────────────────────────────────────────────────────────────────
 
-/** Hub groups in month-end order (§6.2). Past due is listed, never counted. */
-export const NEEDS_ACTION_GROUPS = ["needs_rate", "ready_to_invoice", "ready_to_close", "draft", "past_due"] as const;
-export type NeedsActionGroup = (typeof NEEDS_ACTION_GROUPS)[number];
-
-/** One Billing hub row: a needs-action period, or a fixed-fee invoice (draft / past due). */
-export type NeedsActionRow = {
-  key: string;
-  group: NeedsActionGroup;
-  projectId: Id<"projects">;
-  projectName: string;
-  clientId: Id<"clients">;
-  clientName: string;
-  billingType: Doc<"projects">["billingType"];
-  currency: string;
-  /** The period; null on a fixed-fee invoice row. */
-  period: PeriodRow | null;
-  invoice: PeriodInvoice | null;
-  /** The invoice total when there is an invoice, else the period's price. */
-  amountMinor: number;
-  action: PrimaryAction | null;
-  undo: UndoAction[];
-};
-
-type MoneyByCurrency = Record<string, number>;
-
-export type NeedsActionData = {
-  rows: NeedsActionRow[];
-  /** §5.5 — every needs-action period (blocked ones too) plus fixed drafts. */
-  needsActionCount: number;
-  pastDueCount: number;
-  /** "October 2026 · month-end in N days". */
-  today: string;
-  tiles: {
-    unbilled: { minorByCurrency: MoneyByCurrency; readyCount: number; draftCount: number };
-    outstanding: { minorByCurrency: MoneyByCurrency; pastDueCount: number; invoicedCount: number };
-    paidThisMonth: { minorByCurrency: MoneyByCurrency; count: number };
-    monthsToClose: { count: number; waitingCount: number };
-  };
-};
-
-const addMoney = (m: MoneyByCurrency, currency: string, minor: number) => {
-  m[currency] = (m[currency] ?? 0) + minor;
-};
-
-/**
- * One pass over the org's non-archived billable projects, through the same
- * builder as the project page — the hub list, its tiles and the sidebar badge
- * all come from here (A6, A16).
- */
-async function buildNeedsAction(ctx: QueryCtx, orgId: string): Promise<NeedsActionData> {
-  const settings = await viewSettings(ctx, orgId);
-  const thisMonth = settings.todayStr.slice(0, 7);
-  const projects = await ctx.db
-    .query("projects")
-    .withIndex("by_orgId", (q) => q.eq("orgId", orgId))
-    .collect();
-  const clients = new Map<Id<"clients">, Doc<"clients"> | null>();
-
-  const rows: NeedsActionRow[] = [];
-  let needsActionCount = 0;
-  let pastDueCount = 0;
-  const tiles: NeedsActionData["tiles"] = {
-    unbilled: { minorByCurrency: {}, readyCount: 0, draftCount: 0 },
-    outstanding: { minorByCurrency: {}, pastDueCount: 0, invoicedCount: 0 },
-    paidThisMonth: { minorByCurrency: {}, count: 0 },
-    monthsToClose: { count: 0, waitingCount: 0 },
-  };
-
-  for (const project of projects) {
-    if (project.archivedAt || project.billingType === "non_billable") continue;
-    if (!clients.has(project.clientId)) {
-      const c = await ctx.db.get(project.clientId);
-      clients.set(project.clientId, c && c.orgId === orgId ? c : null);
-    }
-    const client = clients.get(project.clientId);
-    if (!client) continue;
-    const model = await buildProjectBillingPeriods(ctx, orgId, project, client.currency, settings);
-    needsActionCount += model.needsActionCount;
-    pastDueCount += model.pastDueCount;
-    const base = {
-      projectId: project._id,
-      projectName: project.name,
-      clientId: client._id,
-      clientName: client.name,
-      billingType: project.billingType,
-      currency: model.currency,
-    };
-
-    for (const period of model.periods) {
-      const group = groupOf(period.state);
-      if (!group) continue;
-      rows.push({
-        ...base,
-        key: `${project._id}:${period.key}`,
-        group,
-        period,
-        invoice: period.invoice,
-        amountMinor: period.invoice?.totalMinor ?? period.amountMinor,
-        action: period.action,
-        undo: period.undo,
-      });
-      if (period.state === "ready_to_invoice") {
-        tiles.unbilled.readyCount += 1;
-        addMoney(tiles.unbilled.minorByCurrency, model.currency, period.amountMinor);
-      }
-      if (period.state === "ready_to_close") {
-        tiles.monthsToClose.count += 1;
-        if (period.blockedBy) tiles.monthsToClose.waitingCount += 1;
-      }
-    }
-
-    // Fixed fee has no periods: its drafts and past-due invoices are rows of their own.
-    if (project.billingType === "fixed") {
-      for (const inv of model.invoices) {
-        if (inv.status !== "draft" && inv.status !== "past_due") continue;
-        const state: PeriodState = inv.status;
-        rows.push({
-          ...base,
-          key: `${project._id}:${inv.id}`,
-          group: inv.status,
-          period: null,
-          invoice: inv,
-          amountMinor: inv.totalMinor,
-          action: periodPrimaryAction(state, { isCommittable: false }),
-          undo: periodUndoActions(state, { draftNumbered: inv.number !== null }),
-        });
-      }
-    }
-
-    for (const inv of model.invoices) {
-      if (inv.status === "draft") {
-        tiles.unbilled.draftCount += 1;
-        addMoney(tiles.unbilled.minorByCurrency, model.currency, inv.totalMinor);
-      } else if (inv.status === "invoiced" || inv.status === "past_due") {
-        if (inv.status === "past_due") tiles.outstanding.pastDueCount += 1;
-        else tiles.outstanding.invoicedCount += 1;
-        addMoney(tiles.outstanding.minorByCurrency, model.currency, inv.totalMinor);
-      } else if (
-        inv.status === "paid" &&
-        inv.paidAt !== null &&
-        getDateInTimezone(inv.paidAt, settings.timezone).slice(0, 7) === thisMonth
-      ) {
-        tiles.paidThisMonth.count += 1;
-        addMoney(tiles.paidThisMonth.minorByCurrency, model.currency, inv.totalMinor);
-      }
-    }
-  }
-
-  const order = (g: NeedsActionGroup) => NEEDS_ACTION_GROUPS.indexOf(g);
-  rows.sort(
-    (a, b) =>
-      order(a.group) - order(b.group) ||
-      (a.period?.start ?? a.invoice?.issueDate ?? "").localeCompare(b.period?.start ?? b.invoice?.issueDate ?? "") ||
-      a.projectName.localeCompare(b.projectName),
-  );
-  return { rows, needsActionCount, pastDueCount, today: settings.todayStr, tiles };
-}
-
-function groupOf(state: PeriodState): NeedsActionGroup | null {
-  switch (state) {
-    case "needs_rate":
-    case "ready_to_invoice":
-    case "ready_to_close":
-    case "draft":
-    case "past_due":
-      return state;
-    default:
-      return null;
-  }
-}
-
-/** Billing hub → Needs action: one row per period that needs action, plus the tiles. */
-export const getNeedsAction = query({
+/** The Billing hub: rows that need a person, totals and where every retainer stands. */
+export const getHub = query({
   args: {},
-  handler: async (ctx): Promise<NeedsActionData> => await getNeedsActionForAuth(ctx, await requireAdmin(ctx)),
+  handler: async (ctx): Promise<HubData> => await getHubForAuth(ctx, await requireAdmin(ctx)),
 });
 
-/** `getNeedsAction` for an already-built auth context (the MCP `close_queue` report, docs/prd-mcp.md). Admin-only. */
-export async function getNeedsActionForAuth(ctx: QueryCtx, auth: AuthContext): Promise<NeedsActionData> {
+/** `getHub` for an already-built auth context (the MCP `close_queue` report, docs/prd-mcp.md). Admin-only. */
+export async function getHubForAuth(ctx: QueryCtx, auth: AuthContext): Promise<HubData> {
   assertAdmin(auth);
-  return buildNeedsAction(ctx, auth.orgId);
+  return buildHub(ctx, auth.orgId, await viewSettings(ctx, auth.orgId));
 }
 
-/** Sidebar badge (§5.5): needs-action periods and past-due invoices, one pass. */
-export const getNavSignals = query({
+/** Sidebar badge: the number of rows in the hub's To do list. */
+export const getToDoCount = query({
   args: {},
-  handler: async (ctx): Promise<{ needsActionCount: number; pastDueCount: number }> => {
-    const { orgId } = await requireAdmin(ctx);
-    const { needsActionCount, pastDueCount } = await buildNeedsAction(ctx, orgId);
-    return { needsActionCount, pastDueCount };
-  },
+  handler: async (ctx): Promise<number> => (await getHubForAuth(ctx, await requireAdmin(ctx))).rows.length,
 });
 
 // ─── Workspace ───────────────────────────────────────────────────────────────
@@ -582,7 +256,7 @@ export const getCloseWorkspace = query({
     const flags = flagsFor(view, timersIn(timers, new Set(taskName.keys()), view.period));
 
     const rows = await workspaceRows(ctx, orgId, c, view, taskName);
-    const model = await buildProjectBillingPeriods(ctx, orgId, project, c.currency, settings);
+    const model = await buildProjectBillingPeriods(ctx, orgId, project, c.currency, settings, c);
     const periodRow = model.periods.find((p) => p.start === view.period.start) ?? null;
     const closed = view.liveClose !== null;
     const draftInvoice =
@@ -624,7 +298,8 @@ export const getCloseWorkspace = query({
       balanceToDateMinutes: price.balanceToDateMinutes,
       periodElapsed: view.period.end < settings.todayStr,
       overageMinutes: price.overageMinutes,
-      overageRate: project.overageRate ?? null,
+      // A closed period keeps the rate it was billed at.
+      overageRate: price.overage?.rateMinor ? fromMinor(price.overage.rateMinor, c.currency) : (project.overageRate ?? null),
       overageAmount: fromMinor(price.overage?.amountMinor ?? 0, c.currency),
       amount: fromMinor(price.amountMinor, c.currency),
       withinBudget: price.withinBudget,
@@ -642,9 +317,27 @@ export const getCloseWorkspace = query({
       entries: rows,
       flags,
       periodRow,
+      rateLines: project.billingType === "t_and_m" ? rateLines(price.lines) : [],
+      later: model.periods
+        .filter((p) => p.start > view.period.start && p.closeId === null && p.state !== "in_progress" && p.autoClosesOn === null)
+        .map((p) => ({ key: p.key, label: p.label, amountMinor: p.amountMinor, missingRate: p.missingRate }))
+        .reverse(),
+      today: settings.todayStr,
     };
   },
 });
+
+/** Time lines summed by rate, so "hours × rate" can be read off next to the total. */
+function rateLines(lines: TimeLine[]): CloseWorkspaceData["rateLines"] {
+  const byRate = new Map<number, CloseWorkspaceData["rateLines"][number]>();
+  for (const l of lines) {
+    const sum = byRate.get(l.rateMinor) ?? { rateMinor: l.rateMinor, billedMinutes: 0, amountMinor: 0 };
+    sum.billedMinutes += l.billedMinutes;
+    sum.amountMinor += l.amountMinor;
+    byRate.set(l.rateMinor, sum);
+  }
+  return [...byRate.values()].sort((a, b) => b.amountMinor - a.amountMinor);
+}
 
 /** Ledger rows: the period's members, plus (open periods) entries skipped out of it. */
 async function workspaceRows(
@@ -743,3 +436,16 @@ async function workspaceRows(
   }
   return rows.sort(compareCloseRows);
 }
+
+/**
+ * Nothing in the app reads this any more. Tabs that were open before the
+ * billing redesign went live still ask for it in their sidebar, and a missing
+ * query would take the whole page down. Remove it one release later.
+ */
+export const getNavSignals = query({
+  args: {},
+  handler: async (ctx): Promise<{ needsActionCount: number; pastDueCount: number }> => {
+    await requireAdmin(ctx);
+    return { needsActionCount: 0, pastDueCount: 0 };
+  },
+});

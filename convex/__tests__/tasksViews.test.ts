@@ -288,14 +288,14 @@ describe("viewDefaults", () => {
     const t = createT();
     const users = await setup(t);
     const parent = await as(t, "admin").mutation(api.tasks.create, { title: "Parent", assigneeIds: [users.admin] });
-    await as(t, "admin").mutation(api.tasks.createSubtask, { parentTaskId: parent, title: "Child", assigneeIds: [users.admin] });
+    await as(t, "admin").mutation(api.tasks.create, { parentTaskId: parent, title: "Child", assigneeIds: [users.admin] });
     const titles = async () =>
       (await as(t, "admin").query(api.tasks.queries.listView, { surface: "tasks", viewKey: "all" })).rows.map((r) => r.title).sort();
-    expect(await titles()).toEqual(["Parent"]);
-    await as(t, "admin").mutation(api.tasks.views.setDefault, {
-      surface: "tasks", systemViewKey: "all", spec: { ...SYSTEM_VIEWS.tasks.all.spec, showSubtasks: true },
-    });
     expect(await titles()).toEqual(["Child", "Parent"]);
+    await as(t, "admin").mutation(api.tasks.views.setDefault, {
+      surface: "tasks", systemViewKey: "all", spec: { ...SYSTEM_VIEWS.tasks.all.spec, showSubtasks: false },
+    });
+    expect(await titles()).toEqual(["Parent"]);
   });
 });
 

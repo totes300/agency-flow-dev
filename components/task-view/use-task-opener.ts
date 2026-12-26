@@ -19,6 +19,7 @@ export function useTaskOpener({
   orderedIds,
   fromLabel,
   onOpened,
+  docked = false,
 }: {
   identifierOf: (taskId: Id<"tasks">) => string | null
   /** The tasks in screen order (J/K on the full page). */
@@ -26,6 +27,8 @@ export function useTaskOpener({
   /** The full page's back link label ("Tasks", "My Tasks", "Dashboard"). */
   fromLabel: string
   onOpened?: (taskId: Id<"tasks">) => void
+  /** The task opens in the panel docked beside the list: only the URL param changes. */
+  docked?: boolean
 }) {
   const router = useRouter()
   const pathname = usePathname()
@@ -36,9 +39,11 @@ export function useTaskOpener({
     (taskId: Id<"tasks">) => {
       onOpened?.(taskId)
       const target = { id: taskId, identifier: identifierOf(taskId) }
-      router.push(`${pathname}${buildTaskUrl(new URLSearchParams(searchParams.toString()), target)}`, { scroll: false })
+      const href = `${pathname}${buildTaskUrl(new URLSearchParams(searchParams.toString()), target)}`
+      if (docked) window.history.pushState(null, "", href)
+      else router.push(href, { scroll: false })
     },
-    [identifierOf, onOpened, pathname, router, searchParams],
+    [docked, identifierOf, onOpened, pathname, router, searchParams],
   )
 
   const open = useCallback(

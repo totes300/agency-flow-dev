@@ -13,6 +13,7 @@ import { sunStateFor, whoseToday, type SunState } from "@/components/task-view/s
 import { useTaskActions } from "@/components/task-view/use-task-actions"
 import { useTodayActions } from "@/components/task-view/use-today-actions"
 import { useToggleTaskTimer } from "@/components/task-view/use-toggle-task-timer"
+import { overlayOpen } from "@/lib/overlay-open"
 
 /** `tasks.queries.getDetail` / `getByIdentifier` (§5.4): the row DTO + description, parent, permissions, per-user state. */
 export type TaskDetailDTO = NonNullable<FunctionReturnType<typeof api.tasks.queries.getDetail>>
@@ -179,7 +180,7 @@ export function useTaskDetailKeys(handlers: {
       ) {
         return
       }
-      if (document.querySelector("[role='dialog'][data-state='open'], [role='menu'][data-state='open']")) return
+      if (overlayOpen()) return
       const { onStep } = h
       const run = addSubtask ? h.onAddSubtask : {
         j: onStep && (() => onStep("next")),

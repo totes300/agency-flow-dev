@@ -55,6 +55,7 @@ Never give that URL to users.
 | `CONVEX_SITE_URL` | Convex (built in) | Set by Convex itself; `create_upload` builds the upload URL from it. Nothing to configure. |
 | `MCP_RESOURCE_URL` | Convex **default environment variables for Preview** (Convex dashboard → project settings) | Vercel Preview builds create Convex preview deployments, and `convex/auth.config.ts` throws there too without it. Any https URL works (e.g. the production MCP URL); MCP itself is not offered on previews, because Clerk issues tokens only for the registered resource. |
 | `MCP_DISABLED` | Convex production, normally unset | The global stop: `"true"` refuses every MCP call (see Rollback). |
+| `BILLING_AUTO_CLOSE_DISABLED` | Convex production, normally unset | `"true"` stops the automatic close of retainer periods (see Rollback). |
 
 Check before deploying (names only; never print values into logs or tickets):
 
@@ -298,10 +299,11 @@ One merge brings all three. Every production command needs the owner's yes.
 Before the merge:
 
 1. Tell the owner about the first automatic close (above): a retainer month that must stay open has to be reopened or finished first.
-2. Back up outside the repository: `npx convex export --prod --path <file>`.
+2. Back up outside the repository, uploaded files included: `npx convex export --prod --include-file-storage --path <file>`.
 3. `npx convex env list --prod | cut -d= -f1` lists `MCP_RESOURCE_URL`, `CLERK_JWT_ISSUER_DOMAIN` and `CLERK_WEBHOOK_SECRET` (without the last one every Clerk webhook is refused: new members do not appear, removed ones keep access).
 4. Record the billing state (read only): `npx convex run --prod billingReconcile:run '{}'`.
-5. Merge at a quiet hour, not between 3 and 4 AM. Convex switches before Vercel does. An open sidebar keeps working (`billingViews.getNavSignals` answers with zeros for one release); an open Billing page shows an error until it is reloaded.
+5. Vercel → Settings → Node.js Version is 22 or newer: Convex 1.52 needs it, and the build runs `convex deploy`. `package.json` asks for it (`engines`); a project setting below 22 must be raised.
+6. Merge at a quiet hour, not between 3 and 4 AM. Convex switches before Vercel does. An open sidebar keeps working (`billingViews.getNavSignals` answers with zeros for one release); an open Billing page shows an error until it is reloaded.
 
 The old app does not work against the new Convex: `billingViews.getNeedsAction`, `invoices.markInvoicesPaid`, `invoices.undoMarkInvoicesPaid` and `tasks.createSubtask` are gone. Billing would be an error for every admin, also after a reload, and nobody could add a sub-task. So do not use Vercel Instant Rollback for this release, and if Vercel fails after the Convex push, redeploy at once.
 
@@ -321,6 +323,12 @@ There is no way back to the old version once a period closed automatically or a 
   yes). `getMcpAuthContext` then refuses every MCP call at once, including tokens
   already issued; the app is unaffected. `npx convex env remove --prod MCP_DISABLED`
   turns MCP back on. No deploy is needed.
+- **Stop the automatic close:** `npx convex env set --prod BILLING_AUTO_CLOSE_DISABLED true`
+  (owner's yes). From then on no retainer period closes by itself, neither at night nor
+  after a person's close; closing by hand is unchanged. Periods already closed stay
+  closed: Reopen undoes one period. `npx convex env remove --prod
+  BILLING_AUTO_CLOSE_DISABLED` turns it back on, and the next night catches up. No
+  deploy is needed.
 - **Vercel Instant Rollback does not roll back Convex.** It only switches the
   Next.js deployment; Convex keeps the newer functions and schema. The old app may
   call functions that are gone: check the section of the release first.

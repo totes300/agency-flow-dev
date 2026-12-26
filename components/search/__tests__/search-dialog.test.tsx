@@ -6,13 +6,17 @@ import { SearchDialog } from "@/components/search/search-dialog"
 const page = (id: string, title = id) => ({ _id: id, kind: "page", title, source: null, at: 0, place: { kind: "company" }, path: [], passage: null, part: null, line: null, hasAll: true })
 let answers: Record<string, unknown> = {}
 const push = vi.fn()
+let signedIn = true
+const asked: string[] = []
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }))
 vi.mock("@/lib/hooks/use-is-admin", () => ({ useIsAdmin: () => true }))
 vi.mock("@/lib/docs/places", async (original) => ({ ...(await original<object>()), whereText: () => "Company" }))
 vi.mock("convex/react", () => ({
+  useConvexAuth: () => ({ isAuthenticated: signedIn }),
   useQuery: (fn: never, args: { query?: string } | "skip") => {
     if (args === "skip") return undefined
+    asked.push(getFunctionName(fn))
     return getFunctionName(fn).includes("recent") ? answers.recent : answers[args.query!]
   },
 }))
@@ -34,6 +38,18 @@ afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
   push.mockReset()
+  signedIn = true
+  asked.length = 0
+})
+
+describe("before the sign-in is known", () => {
+  it("asks the server nothing", async () => {
+    signedIn = false
+    render(dialog())
+    type("plan")
+    await wait()
+    expect(asked).toEqual([])
+  })
 })
 
 describe("Enter in the search", () => {

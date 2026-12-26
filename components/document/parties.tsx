@@ -21,7 +21,7 @@ type PartyInfo = {
 }
 
 function AddressLine({ value, placeholder }: { value?: string; placeholder: string }) {
-  return <p className={cn("text-ui", !value && "text-muted-foreground")}>{value ?? placeholder}</p>
+  return <p className={cn("text-ui", !value && "text-muted-foreground")}>{value || placeholder}</p>
 }
 
 function PartyBlock({ label, info }: { label: string; info: PartyInfo }) {

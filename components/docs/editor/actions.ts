@@ -95,7 +95,9 @@ export function addBelow(editor: Editor, pos: number): boolean {
   const unit = unitFrom(editor, pos)
   if (!unit) return false
   const done = change(editor, (tr) => {
-    tr.setSelection(TextSelection.create(tr.doc, blocks.insertBelow(tr, unit)))
+    // The caret is read from the page as it is after the insert.
+    const at = blocks.insertBelow(tr, unit)
+    tr.setSelection(TextSelection.create(tr.doc, at))
   })
   if (done && unit.kind === "block") editor.view.dispatch(editor.state.tr.insertText("/"))
   return done

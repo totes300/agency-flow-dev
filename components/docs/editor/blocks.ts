@@ -244,7 +244,10 @@ function cleanCopy(node: PMNode): PMNode | null {
     if (copy) children.push(copy)
   })
   if (isList(node) && children.length === 0) return null
-  return node.copy(Fragment.from(children))
+  const content = Fragment.from(children)
+  if (node.type.validContent(content)) return node.copy(content)
+  // Its task lines stayed behind and what is left is no such block (a callout or a cell needs a line): fill it up.
+  return node.type.createAndFill(node.attrs, content, node.marks)
 }
 
 /** Puts a copy below. Returns where the copy starts, or null when the unit cannot be copied. */

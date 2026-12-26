@@ -17,7 +17,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { ActivityVia } from "../../tasks/model";
 import { getOrgSettings } from "../orgHelpers";
-import { ORG_TIMEZONE_FALLBACK, getDateInTimezone } from "../timer";
+import { ORG_TIMEZONE_FALLBACK, getDateInTimezone, isTimezone } from "../timer";
 import {
   loadCloseContext,
   getLiveCloses,
@@ -101,7 +101,9 @@ export async function planClose(
 ): Promise<ClosePlan> {
   const c = preloaded ?? (await loadCloseContext(ctx, orgId, args.projectId, { openOnly: true }));
   const orgSettings = await getOrgSettings(ctx, orgId);
-  const todayStr = getDateInTimezone(Date.now(), orgSettings?.timezone ?? ORG_TIMEZONE_FALLBACK);
+  // An unknown timezone throws; the automatic close must still get through.
+  const timezone = orgSettings && isTimezone(orgSettings.timezone) ? orgSettings.timezone : ORG_TIMEZONE_FALLBACK;
+  const todayStr = getDateInTimezone(Date.now(), timezone);
 
   // Oldest-first (N5) and uniqueness (N3): the requested period must be the
   // committable one, which by definition has no live close.

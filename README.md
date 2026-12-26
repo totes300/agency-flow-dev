@@ -23,7 +23,7 @@ A production-ready starter template for building B2B SaaS applications with **Ne
 
 ### Prerequisites
 
-- Node.js 18+
+- Node.js 22+
 - A [Clerk](https://clerk.com) account
 - A [Convex](https://convex.dev) account
 

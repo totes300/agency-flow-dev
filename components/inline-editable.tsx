@@ -189,7 +189,8 @@ export function InlineEditableNumber({
         return true
       } catch (err) {
         toastError(err, errorMessage ?? "Failed to save")
-        throw err
+        // A refused number must not stay on screen as if it were saved: back to the stored one.
+        return false
       }
     },
   })

@@ -218,6 +218,43 @@ describe("automatic close", () => {
     await asAdmin(w).mutation(api.orgSettings.update, { timezone: "Europe/Budapest" });
   });
 
+  it("closes the projects of an organization with an unknown timezone too", async () => {
+    setToday("2026-04-06");
+    const w = await newWorld();
+    const p = await addProject(w, retainer);
+    await w.t.run(async (ctx) => {
+      const settings = (await ctx.db.query("orgSettings").first())!;
+      await ctx.db.patch(settings._id, { timezone: "Budapest" });
+    });
+    await closeNow(w, p);
+    await w.t.run(async (ctx) => {
+      expect((await ctx.db.query("billingCloses").collect()).map((c) => [c.periodStart, c.status])).toEqual([["2026-03-01", "final"]]);
+    });
+  });
+
+  it("closes nothing by itself while the off switch is set, at night or after a person's close", async () => {
+    vi.stubEnv("BILLING_AUTO_CLOSE_DISABLED", "true");
+    try {
+      setNow("2026-06-10T03:15:00Z");
+      const w = await newWorld();
+      const p = await addProject(w, retainer);
+      await w.t.mutation(internal.billingAutoClose.run, {});
+      await w.t.finishAllScheduledFunctions(vi.runAllTimers);
+      await closeNow(w, p);
+      expect(await states(w, p)).toMatchObject({ "03": "ready_to_close", "04": "ready_to_close", "05": "ready_to_close" });
+      // A person still closes by hand, and only what they closed.
+      await asAdmin(w).mutation(api.billingCloses.commitClose, { projectId: p.projectId, periodStart: "2026-03-01" });
+      expect(await states(w, p)).toMatchObject({ "03": "closed", "04": "ready_to_close", "05": "ready_to_close" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    const w = await newWorld();
+    const p = await addProject(w, retainer);
+    setToday("2026-06-10");
+    await closeNow(w, p);
+    expect(await states(w, p)).toMatchObject({ "03": "closed", "04": "closed", "05": "closed" });
+  });
+
   it("works off a long backlog", async () => {
     setNow("2026-04-10T03:10:00Z");
     const w = await newWorld();

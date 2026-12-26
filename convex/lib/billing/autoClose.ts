@@ -27,6 +27,13 @@ import { duePeriods, isPeriodClosed, scopeOf, type ScopeMember } from "./scope";
 
 export const AUTO_CLOSE_DAY = 5;
 
+/**
+ * The off switch (docs/runbooks/mcp-deployment.md): with the Convex variable
+ * `BILLING_AUTO_CLOSE_DISABLED` set to "true" nothing closes by itself, neither
+ * at night nor after a person's close. Closing by hand is unchanged.
+ */
+export const autoCloseDisabled = (): boolean => process.env.BILLING_AUTO_CLOSE_DISABLED === "true";
+
 /** Periods closed per transaction; a longer backlog continues in the next one. */
 const MAX_PER_RUN = 12;
 
@@ -89,6 +96,7 @@ export async function autoCloseProject(
   orgId: string,
   projectId: Id<"projects">,
 ): Promise<{ closedCount: number; more: boolean }> {
+  if (autoCloseDisabled()) return { closedCount: 0, more: false };
   const project = await ctx.db.get(projectId);
   if (!project || project.orgId !== orgId || project.archivedAt || project.billingType !== "retainer") {
     return { closedCount: 0, more: false };

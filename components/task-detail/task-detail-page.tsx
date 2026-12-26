@@ -28,6 +28,7 @@ import { TaskProperties } from "@/components/task-detail/task-properties"
 import { TaskActionsMenu, TaskStepper } from "@/components/task-detail/task-detail-actions"
 import { navPosition, readDetailNavList } from "@/components/task-detail/detail-nav"
 import { canAddSubtask, useTaskDetailController, useTaskDetailKeys } from "@/components/task-detail/use-task-detail"
+import { overlayOpen } from "@/lib/overlay-open"
 
 const noopSubscribe = () => () => {}
 
@@ -97,7 +98,7 @@ export function TaskDetailPage({ identifier }: { identifier: string }) {
       if (e.key !== "Escape" || e.defaultPrevented) return
       const target = e.target
       if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select"))) return
-      if (document.querySelector("[role='dialog'][data-state='open'], [role='menu'][data-state='open']")) return
+      if (overlayOpen()) return
       router.push(back.href)
     }
     document.addEventListener("keydown", onKeyDown)

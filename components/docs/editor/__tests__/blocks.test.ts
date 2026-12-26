@@ -129,6 +129,19 @@ describe("duplicate, remove, add", () => {
     expect(blocks.duplicate(tr, blocks.unitAt(tr.doc, 1)!)).toBeNull()
   })
 
+  it("duplicates a block that holds only task lines as an empty one, never as a broken page", () => {
+    const tr = start(callout(tl(task("t1"))))
+    expect(blocks.duplicate(tr, blocks.unitAt(tr.doc, 0)!)).not.toBeNull()
+    expect(done(tr)).toBe("callout(tl(task:t1(p()))) callout(p())")
+  })
+
+  it("duplicates a table row whose cell holds only task lines with an empty cell", () => {
+    const cells = (type: string, ...content: Json[]): Json => ({ type: "tableRow", content: content.map((c) => ({ type, content: [c] })) })
+    const tr = start({ type: "table", content: [cells("tableHeader", p("head"), p("x")), cells("tableCell", p("cell"), tl(task("t1")))] })
+    blocks.duplicate(tr, unit(tr, "cell"))
+    expect(done(tr)).toBe("table(tr(th(p(head)) th(p(x))) tr(td(p(cell)) td(tl(task:t1(p())))) tr(td(p(cell)) td(p())))")
+  })
+
   it("removes the list with its last line, and leaves an empty line on an empty page", () => {
     const tr = start(ul(li("a")))
     blocks.removeNode(tr, unit(tr, "a").pos)

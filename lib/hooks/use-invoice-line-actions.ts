@@ -19,14 +19,11 @@ export function useInvoiceLineActions(invoiceId: Id<"invoices">) {
 
   return {
     rename(lineId: Id<"invoiceLineItems">, description: string) {
-      void setDescription({ lineId, description }).catch((err) =>
-        toastError(err, "Failed to update line item"),
-      )
+      // The field shows the error and goes back to the stored text.
+      return setDescription({ lineId, description }).then(() => undefined)
     },
     updateManual(lineId: Id<"invoiceLineItems">, field: "quantity" | "unitPrice", value: number) {
-      void updateManualLine({ lineId, [field]: value }).catch((err) =>
-        toastError(err, "Failed to update line item"),
-      )
+      return updateManualLine({ lineId, [field]: value }).then(() => undefined)
     },
     addManual() {
       void addManualLine({ invoiceId }).catch((err) => toastError(err, "Failed to add line item"))

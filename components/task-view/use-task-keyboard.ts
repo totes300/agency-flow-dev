@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { PropertyMenuKind } from "@/components/task-view/property-menus"
+import { overlayOpen } from "@/lib/overlay-open"
 
 /**
  * List keyboard (U10) for the table. Covers the keys that work on the list
@@ -80,15 +81,6 @@ function isTypingTarget(target: EventTarget | null): boolean {
 /** Enter and Space press the control that has the browser's focus (a ring, a "+", a cell), not the focused row. */
 function isControl(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest("button, a[href], summary, [role='button']") !== null
-}
-
-/**
- * A Radix dialog, popover or menu is open. (The task detail drawer is always
- * mounted with role="dialog"; the caller disables the list keys while a task
- * is open instead.)
- */
-function overlayOpen(): boolean {
-  return document.querySelector("[role='dialog'][data-state='open'], [role='menu'][data-state='open']") !== null
 }
 
 /** Next focus for J/K: the first row when nothing is focused, clamped at the ends. */

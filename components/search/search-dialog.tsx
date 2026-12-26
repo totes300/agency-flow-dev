@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
-import { useQuery } from "convex/react"
+import { useConvexAuth, useQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 import { api } from "@/convex/_generated/api"
 import { DocIcon } from "@/components/docs/doc-icon"
@@ -41,8 +41,10 @@ function Results({ onDone, onTarget }: { onDone: () => void; onTarget: (target: 
     return () => clearTimeout(timer)
   }, [typed])
 
-  const recent = useQuery(api.docs.pages.recent, asked ? "skip" : {})
-  const answer = useQuery(api.searchEverything.results, asked ? { query: asked } : "skip")
+  // The dialog opens with a shortcut, also before the sign-in is known; a query sent then throws.
+  const { isAuthenticated } = useConvexAuth()
+  const recent = useQuery(api.docs.pages.recent, !isAuthenticated || asked ? "skip" : {})
+  const answer = useQuery(api.searchEverything.results, isAuthenticated && asked ? { query: asked } : "skip")
   // The last answer stays until the next one is here, so the list does not blink.
   const [kept, setKept] = useState<{ results: Results; asked: string } | null>(null)
   if (answer && answer !== kept?.results) setKept({ results: answer, asked })

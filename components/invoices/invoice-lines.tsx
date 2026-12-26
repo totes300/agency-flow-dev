@@ -13,8 +13,9 @@ import { cn } from "@/lib/utils"
 
 const TABLE = "text-ui [&_td]:px-1.5 sm:[&_td]:px-3 [&_td:first-child]:pl-0 [&_td:last-child]:pr-0 [&_th]:h-8 [&_th]:px-1.5 sm:[&_th]:px-3 [&_th]:text-xs [&_th]:font-normal [&_th]:text-muted-foreground [&_th:first-child]:pl-0 [&_th:last-child]:pr-0 [&_tr]:border-border-subtle [&_tr]:hover:bg-transparent"
 
-/** Hours of a time or overage line, from its minutes. */
-const lineTime = (li: InvoiceLineView) => formatHoursShort(Math.round(li.quantity * 60))
+/** The minutes a time or overage line stands for; `quantity` is the same in hours, rounded to two decimals. */
+const lineMinutes = (li: InvoiceLineView) => li.quantityMinutes ?? Math.round(li.quantity * 60)
+const lineTime = (li: InvoiceLineView) => formatHoursShort(lineMinutes(li))
 
 export type LineGroup = { name: string; lines: InvoiceLineView[] }
 
@@ -124,8 +125,9 @@ export function InvoiceLines({
           </TableRow>
         </TableHeader>
         <TableBody className="[&_tr:last-child]:border-b">
-          {groups.map((g) => (
-            <Fragment key={g.name}>
+          {groups.map((g, i) => (
+            // Two groups can share a name: time without a category and the manual lines are both "Other".
+            <Fragment key={`${i}:${g.name}`}>
               {groups.length > 1 ? (
                 <TableRow>
                   <TableCell colSpan={columns} className="pt-4 font-medium">
@@ -179,13 +181,14 @@ export function WorkReport({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {groups.map((g) => (
-            <Fragment key={g.name}>
+          {groups.map((g, i) => (
+            // Two groups can share a name: time without a category and the manual lines are both "Other".
+            <Fragment key={`${i}:${g.name}`}>
               {groups.length > 1 ? (
                 <TableRow>
                   <TableCell className="pt-4 font-medium">{g.name}</TableCell>
                   <TableCell className="pt-4 text-right font-medium tabular-nums">
-                    {formatHoursShort(Math.round(g.lines.reduce((sum, li) => sum + li.quantity, 0) * 60))}
+                    {formatHoursShort(g.lines.reduce((sum, li) => sum + lineMinutes(li), 0))}
                   </TableCell>
                 </TableRow>
               ) : null}

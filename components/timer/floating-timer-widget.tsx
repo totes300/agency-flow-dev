@@ -50,6 +50,8 @@ export function FloatingTimerWidget() {
     return (
       <WidgetShell>
         <TimerCommitForm
+          // A fresh form per stopped entry: the next one must not be saved with this one's time.
+          key={activeCommitData.entryId ?? "none"}
           stopResult={activeCommitData}
           onDone={() => {
             setCommitData(null)

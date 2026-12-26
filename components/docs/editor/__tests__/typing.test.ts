@@ -249,6 +249,15 @@ describe("keys", () => {
     expect(md()).toBe("b\n\na\n\na")
   })
 
+  it("+ adds an empty line below and opens the menu with a slash", () => {
+    start(doc(p("a"), p("b")))
+    expect(actions.addBelow(editor, 0)).toBe(true)
+    const lines: string[] = []
+    editor.state.doc.forEach((node) => lines.push(node.textContent))
+    expect(lines).toEqual(["a", "/", "b"])
+    expect(editor.state.selection.$head.parent.textContent).toBe("/")
+  })
+
   it("opens the line menu and the link field", () => {
     type("word")
     press("/", { ctrlKey: true })

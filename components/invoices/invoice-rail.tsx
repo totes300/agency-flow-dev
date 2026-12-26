@@ -186,9 +186,10 @@ function FeeShare({
 }) {
   const setFixedAmount = useMutation(api.billingInvoices.setFixedAmount)
   const open = cents(fee - invoiced)
-  const save = (value: number) =>
-    cents(value) !== cents(amount) &&
-    void setFixedAmount({ lineId, amount: cents(value) }).catch((err) => toastError(err, "Couldn't change the amount"))
+  /** Rejects when the amount is refused; the field then goes back to the stored one. */
+  const save = async (value: number) => {
+    if (cents(value) !== cents(amount)) await setFixedAmount({ lineId, amount: cents(value) })
+  }
   const shares = [
     { label: "25%", value: Math.min(cents(fee * 0.25), open) },
     { label: "50%", value: Math.min(cents(fee * 0.5), open) },
@@ -202,7 +203,7 @@ function FeeShare({
         <Line label="This invoice">
           <InlineEditableNumber
             value={amount}
-            onSave={(v) => void save(v)}
+            onSave={save}
             ariaLabel="Edit the invoiced amount"
             errorMessage="Couldn't change the amount"
             prefix={getCurrencySymbol(currency)}
@@ -220,7 +221,7 @@ function FeeShare({
             variant="outline"
             size="xs"
             disabled={value <= 0 || cents(value) === cents(amount)}
-            onClick={() => void save(value)}
+            onClick={() => void save(value).catch((err) => toastError(err, "Couldn't change the amount"))}
           >
             {label}
           </Button>

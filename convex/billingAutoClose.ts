@@ -9,7 +9,7 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation } from "./_generated/server";
-import { autoCloseProject } from "./lib/billing/autoClose";
+import { autoCloseDisabled, autoCloseProject } from "./lib/billing/autoClose";
 import { ORG_TIMEZONE_FALLBACK, getHourInTimezone, isTimezone } from "./lib/timer";
 
 const LOCAL_HOUR = 3;
@@ -19,6 +19,7 @@ export const run = internalMutation({
   args: { cursor: v.optional(v.string()) },
   returns: v.null(),
   handler: async (ctx, args) => {
+    if (autoCloseDisabled()) return null;
     const page = await ctx.db
       .query("orgSettings")
       .paginate({ cursor: args.cursor ?? null, numItems: ORGS_PER_PAGE });

@@ -13,6 +13,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/in
 import { Spinner } from "@/components/ui/spinner"
 import { extractErrorMessage, toastError } from "@/lib/toast-helpers"
 import { formatDateToYMD } from "@/lib/format"
+import { parseAmount } from "@/lib/parse-amount"
 
 /** Title, one field, Cancel and one primary button; a server refusal shows under the field. */
 function OneFieldDialog({
@@ -135,8 +136,8 @@ export function SetRateDialog({
       submitLabel="Set rate"
       onClose={onClose}
       onSubmit={async () => {
-        const rate = Number(value.replace(",", "."))
-        if (!value.trim() || !Number.isFinite(rate) || rate <= 0) throw new Error("Enter an hourly rate above 0.")
+        const rate = parseAmount(value)
+        if (!Number.isFinite(rate) || rate <= 0) throw new Error("Enter an hourly rate above 0.")
         await updateRetainer({ id: projectId, overageRate: rate, confirmed: true })
         toast.success("Overage rate set")
       }}

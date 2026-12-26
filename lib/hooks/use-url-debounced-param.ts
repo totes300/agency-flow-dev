@@ -1,7 +1,8 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
-import { useSearchParams, useRouter, usePathname } from "next/navigation"
+import { useState, useEffect } from "react"
+import { useSearchParams } from "next/navigation"
+import { replaceQuery } from "./url-query"
 
 /**
  * URL-synced search input with debounce. Use for filter-bar search fields so
@@ -15,6 +16,8 @@ import { useSearchParams, useRouter, usePathname } from "next/navigation"
  *   - If the URL changes externally (back/forward, router.replace from
  *     elsewhere), `value` resyncs via compare-in-render — no effect → setState
  *     loop.
+ *   - Only this param is written, on top of the address as it is at that moment:
+ *     another change made while typing stays.
  *   - Removing the param and passing an empty string are equivalent.
  *
  * Example:
@@ -26,8 +29,6 @@ export function useUrlDebouncedParam(
   debounceMs: number = 250,
 ): [string, (next: string) => void] {
   const searchParams = useSearchParams()
-  const router = useRouter()
-  const pathname = usePathname()
 
   const urlValue = searchParams.get(key) ?? ""
 
@@ -40,22 +41,11 @@ export function useUrlDebouncedParam(
     setValue(urlValue)
   }
 
-  const writeToUrl = useCallback(
-    (next: string) => {
-      const params = new URLSearchParams(searchParams.toString())
-      if (next) params.set(key, next)
-      else params.delete(key)
-      const query = params.toString()
-      router.replace(query ? `${pathname}?${query}` : pathname)
-    },
-    [key, pathname, router, searchParams],
-  )
-
   useEffect(() => {
     if (value === urlValue) return
-    const handle = setTimeout(() => writeToUrl(value), debounceMs)
+    const handle = setTimeout(() => replaceQuery({ [key]: value }), debounceMs)
     return () => clearTimeout(handle)
-  }, [value, urlValue, debounceMs, writeToUrl])
+  }, [key, value, urlValue, debounceMs])
 
   return [value, setValue]
 }

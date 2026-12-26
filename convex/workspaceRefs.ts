@@ -1,5 +1,5 @@
 import { query, type QueryCtx } from "./_generated/server";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { getAuthContext, type AuthContext } from "./lib/auth";
 import { categoryOfStatus, statusIconFor, TASK_CATEGORIES, type StatusIcon, type TaskCategory } from "./tasks/model";
 
@@ -38,6 +38,41 @@ export type WorkspaceStatusRef = {
   icon: StatusIcon;
   archived: boolean;
 };
+
+/**
+ * An org's statuses as rows are rendered with them: category order, then
+ * position; the icon is derived from the index among the category's active
+ * statuses (§4.1).
+ */
+export function statusRefs(statusDocs: readonly Doc<"statuses">[]): WorkspaceStatusRef[] {
+  const withCategory = statusDocs.map((s) => ({ doc: s, category: categoryOfStatus(s) }));
+  const position = (s: (typeof withCategory)[number]) => s.doc.position ?? "";
+  withCategory.sort(
+    (a, b) =>
+      TASK_CATEGORIES.indexOf(a.category) - TASK_CATEGORIES.indexOf(b.category) ||
+      (position(a) < position(b) ? -1 : position(a) > position(b) ? 1 : 0),
+  );
+  const statuses: WorkspaceStatusRef[] = [];
+  for (const category of TASK_CATEGORIES) {
+    const inCategory = withCategory.filter((s) => s.category === category);
+    const active = inCategory.filter((s) => !s.doc.archivedAt);
+    for (const s of inCategory) {
+      const index = active.indexOf(s);
+      statuses.push({
+        _id: s.doc._id,
+        name: s.doc.name,
+        description: s.doc.description ?? null,
+        color: s.doc.color,
+        category,
+        position: position(s),
+        isDefault: s.doc.isDefault === true,
+        icon: statusIconFor(category, index === -1 ? active.length - 1 : index, active.length),
+        archived: s.doc.archivedAt !== undefined,
+      });
+    }
+  }
+  return statuses;
+}
 
 export const get = query({
   args: {},
@@ -83,35 +118,6 @@ export async function getWorkspaceRefsForAuth(
       ctx.db.query("orgSettings").withIndex("by_orgId", (q) => q.eq("orgId", orgId)).first(),
     ]);
 
-  // Statuses: category order, then position; the icon is derived from the
-  // index among the category's active statuses (§4.1).
-  const withCategory = statusDocs.map((s) => ({ doc: s, category: categoryOfStatus(s) }));
-  const position = (s: (typeof withCategory)[number]) => s.doc.position ?? "";
-  withCategory.sort(
-    (a, b) =>
-      TASK_CATEGORIES.indexOf(a.category) - TASK_CATEGORIES.indexOf(b.category) ||
-      (position(a) < position(b) ? -1 : position(a) > position(b) ? 1 : 0),
-  );
-  const statuses: WorkspaceStatusRef[] = [];
-  for (const category of TASK_CATEGORIES) {
-    const inCategory = withCategory.filter((s) => s.category === category);
-    const active = inCategory.filter((s) => !s.doc.archivedAt);
-    for (const s of inCategory) {
-      const index = active.indexOf(s);
-      statuses.push({
-        _id: s.doc._id,
-        name: s.doc.name,
-        description: s.doc.description ?? null,
-        color: s.doc.color,
-        category,
-        position: position(s),
-        isDefault: s.doc.isDefault === true,
-        icon: statusIconFor(category, index === -1 ? active.length - 1 : index, active.length),
-        archived: s.doc.archivedAt !== undefined,
-      });
-    }
-  }
-
   const members = (
     await Promise.all(
       memberships.map(async (m) => {
@@ -133,7 +139,7 @@ export async function getWorkspaceRefsForAuth(
   const refs = {
     me: userId,
     orgTaskKey: settings?.taskKey ?? null,
-    statuses,
+    statuses: statusRefs(statusDocs),
     labels: labelDocs.map((l) => ({
       _id: l._id,
       name: l.name,
@@ -153,6 +159,7 @@ export async function getWorkspaceRefsForAuth(
       name: c.name,
       prefix: c.prefix ?? c.invoicePrefix ?? null,
       usePrefix: c.usePrefix === true,
+      color: c.color ?? null,
       archived: c.archivedAt !== undefined,
     })),
     members,

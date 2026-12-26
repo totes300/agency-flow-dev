@@ -1,5 +1,5 @@
-import { v } from "convex/values";
-import { CURRENCIES, ROUNDING_OPTIONS, LEGACY_ROUNDING_OPTIONS, CATEGORY_COLOR_NAMES, STATUS_COLOR_NAMES } from "./constants";
+import { v, type Infer } from "convex/values";
+import { CURRENCIES, ROUNDING_OPTIONS, LEGACY_ROUNDING_OPTIONS, CATEGORY_COLOR_NAMES, CLIENT_COLOR_NAMES, STATUS_COLOR_NAMES } from "./constants";
 
 // ─── Reusable Convex validators ────────────────────────────────────────────────
 
@@ -19,6 +19,20 @@ export const categoryColorValidator = v.union(
 export const statusColorValidator = v.union(
   ...STATUS_COLOR_NAMES.map((c) => v.literal(c))
 );
+
+export const clientColorValidator = v.union(
+  ...CLIENT_COLOR_NAMES.map((c) => v.literal(c))
+);
+
+/** `holiday` is a public holiday: it is for everyone, the others are one person's. */
+export const timeOffKindValidator = v.union(
+  v.literal("vacation"),
+  v.literal("sick"),
+  v.literal("other"),
+  v.literal("holiday"),
+);
+
+export type TimeOffKind = Infer<typeof timeOffKindValidator>;
 
 export const billingTypeValidator = v.union(
   v.literal("fixed"),

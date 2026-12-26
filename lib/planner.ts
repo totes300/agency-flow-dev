@@ -3,6 +3,8 @@
 // from "YYYY-MM-DD" strings (same approach as convex/workday.ts eachDate).
 
 import type { Id } from "@/convex/_generated/dataModel"
+import { eachDay, isWeekend } from "@/convex/lib/planHours"
+import { addDaysToDateString } from "@/convex/lib/todayPlan"
 import type { TaskCategory } from "@/convex/tasks/model"
 
 export type DateSpan = {
@@ -20,28 +22,8 @@ export function dayDiff(a: string, b: string): number {
   return Math.round((utcMs(b) - utcMs(a)) / 86_400_000)
 }
 
-/** Add `n` calendar days to a YYYY-MM-DD string. */
-export function addDaysYmd(ymd: string, n: number): string {
-  const d = new Date(utcMs(ymd) + n * 86_400_000)
-  const y = d.getUTCFullYear()
-  const m = String(d.getUTCMonth() + 1).padStart(2, "0")
-  const day = String(d.getUTCDate()).padStart(2, "0")
-  return `${y}-${m}-${day}`
-}
-
-/** Inclusive list of YYYY-MM-DD dates from start to end. */
-export function eachDateYmd(startDate: string, endDate: string): string[] {
-  const out: string[] = []
-  const n = dayDiff(startDate, endDate)
-  for (let i = 0; i <= n; i++) out.push(addDaysYmd(startDate, i))
-  return out
-}
-
-/** True for Saturday or Sunday. */
-export function isWeekendYmd(ymd: string): boolean {
-  const w = new Date(utcMs(ymd)).getUTCDay()
-  return w === 0 || w === 6
-}
+// Shared with the backend's plan maths (convex/lib/planHours.ts).
+export { addDaysToDateString as addDaysYmd, eachDay as eachDateYmd, isWeekend as isWeekendYmd }
 
 /** True for Monday (used to emphasize week boundaries in the month zoom). */
 export function isMondayYmd(ymd: string): boolean {
@@ -51,7 +33,7 @@ export function isMondayYmd(ymd: string): boolean {
 /** Monday of the ISO week containing the given day. */
 export function mondayOfYmd(ymd: string): string {
   const dow = new Date(utcMs(ymd)).getUTCDay() // 0 = Sunday
-  return addDaysYmd(ymd, dow === 0 ? -6 : 1 - dow)
+  return addDaysToDateString(ymd, dow === 0 ? -6 : 1 - dow)
 }
 
 /** Local-time Date for a YMD string (for date-fns formatting helpers). */
@@ -170,7 +152,7 @@ export function passesPanelFilters(
       return (
         t.dueDate !== null &&
         t.dueDate >= todayYmd &&
-        t.dueDate < addDaysYmd(todayYmd, 7)
+        t.dueDate < addDaysToDateString(todayYmd, 7)
       )
     case "none":
       return t.dueDate === null

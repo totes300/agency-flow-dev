@@ -7,12 +7,12 @@ import { runItem } from "./mcpWrites";
 import { requireMember, requireTask } from "./mcpSaveTasks";
 import type { SavePlanResult } from "./mcpWriteResults";
 import { agentTaskCheck } from "../tasks/access";
-import { createSegmentForAuth, updateSegmentForAuth, type UpdateSegmentInput } from "../planner";
+import { addPiece, changePiece, type PiecePatch } from "./planCore";
 
 /**
  * MCP `save_plan` (docs/prd-mcp.md §6): Planner bars (plan segments: one
  * member × one task × one date range) in ONE mutation, all-or-nothing (I5),
- * through the Planner's own paths (convex/planner.ts `*ForAuth`):
+ * through the Planner's own write path (convex/lib/planCore.ts):
  *
  * - Create (no `ref`) = scheduling a task on a member's row: `task`,
  *   `startDate`, optional `endDate` (default: the start, one day) and
@@ -74,16 +74,15 @@ async function editItem(
     throw new ConvexError("A bar's task cannot change: delete the bar and schedule the other task.");
   }
   // Partial merge onto the stored bar, like the Planner's drag / resize.
-  const update: UpdateSegmentInput = { id: segment._id };
+  const update: PiecePatch = {};
   if (item.member !== undefined) {
     const userId: Id<"users"> = await requireMember(resolver, item.member);
     if (userId !== segment.userId) update.userId = userId;
   }
   if (item.startDate !== undefined && item.startDate !== segment.startDate) update.startDate = item.startDate;
   if (item.endDate !== undefined && item.endDate !== segment.endDate) update.endDate = item.endDate;
-  if (Object.keys(update).length === 1) return await row(ctx, auth, segment, "unchanged");
-  await updateSegmentForAuth(ctx, auth, update);
-  return await row(ctx, auth, (await ctx.db.get(segment._id))!, "updated");
+  if (Object.keys(update).length === 0) return await row(ctx, auth, segment, "unchanged");
+  return await row(ctx, auth, await changePiece(ctx, auth, segment._id, update), "updated");
 }
 
 async function createItem(ctx: MutationCtx, auth: McpAuthContext, resolver: RefResolver, item: SavePlanItem): Promise<Row> {
@@ -92,13 +91,13 @@ async function createItem(ctx: MutationCtx, auth: McpAuthContext, resolver: RefR
   }
   const task = await requireTask(resolver, item.task);
   const userId = item.member !== undefined ? await requireMember(resolver, item.member) : personIdOf(auth);
-  const segmentId = await createSegmentForAuth(ctx, auth, {
+  const segment = await addPiece(ctx, auth, {
     taskId: task._id,
     userId,
     startDate: item.startDate,
     endDate: item.endDate ?? item.startDate,
   });
-  return await row(ctx, auth, (await ctx.db.get(segmentId))!, "created");
+  return await row(ctx, auth, segment, "created");
 }
 
 /** Runs every item in order; the first failing item aborts the whole call (I5). */

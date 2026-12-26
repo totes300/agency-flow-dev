@@ -543,7 +543,7 @@ describe("T1: access matrix over the new read queries", () => {
       expect(refs.members.map((m) => m.name).sort()).toEqual(["Admin", "Alice", "Bob", "Carol"]);
       // No billing data reaches members (or anyone) through this query.
       for (const p of refs.projects) expect(Object.keys(p).sort()).toEqual(["_id", "archived", "clientId", "code", "name"]);
-      for (const c of refs.clients) expect(Object.keys(c).sort()).toEqual(["_id", "archived", "name", "prefix", "usePrefix"]);
+      for (const c of refs.clients) expect(Object.keys(c).sort()).toEqual(["_id", "archived", "color", "name", "prefix", "usePrefix"]);
       expect(refs.statuses.map((s) => s.name)).toEqual(DEFAULT_STATUS_SEED.map((s) => s.name));
       expect(refs.statuses.find((s) => s.name === "Done")?.icon).toEqual({ kind: "check" });
     }
@@ -807,7 +807,7 @@ describe("planner surface", () => {
       taskId: f.A, userId: f.alice, startDate: "2026-10-19", endDate: "2026-10-21",
     });
     expect(await as(t, "admin").query(api.planner.planStats, {})).toEqual([
-      { taskId: f.A, plannedDays: 3, segmentCount: 1 },
+      { taskId: f.A, plannedDays: 3, segmentCount: 1, plannedMinutes: 360, piecesWithoutHours: 0 },
     ]);
     expect(await as(t, "otherOrg").query(api.planner.planStats, {})).toEqual([]);
   });

@@ -6,12 +6,15 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { getAuthContext, type AuthContext } from "../lib/auth";
 import { getOrgSettings } from "../lib/orgHelpers";
 import { getDateInTimezone, ORG_TIMEZONE_FALLBACK } from "../lib/timer";
+import { addPiece, removeDayFromPiece, removePiece, setTodaySortKey } from "../lib/planCore";
+import { FULL_DAY_MINUTES, MIN_PIECE_MINUTES, minutesLeft, plannedMinutes } from "../lib/planHours";
+import { onlyOrgMembers } from "../lib/task_helpers";
 import {
   addDaysToDateString,
-  planRemovalOps,
   segmentCoversDate,
   summarizeRemovalOps,
   SEGMENT_SCAN_WINDOW_DAYS,
+  type SegmentRemovalOp,
 } from "../lib/todayPlan";
 import { filterReadableTasks, loadTaskForRead, loadTaskForWrite } from "./access";
 import { isClosedCategory } from "./model";
@@ -46,7 +49,9 @@ import {
  *
  * A sub-task is planned on its own, independent of its parent
  * (docs/prd-subtasks.md §1). Archived and closed tasks cannot be planned.
- * Planner board CRUD (`planner.ts`) is unchanged.
+ * Every write goes through the plan's one write path (`lib/planCore.ts`),
+ * which the Planner board uses too: a day added here brings hours when the
+ * estimate has some left, and "Not today" takes that day's hours with it.
  */
 
 /** How far back "Carried over" looks (§5.6). */
@@ -230,62 +235,40 @@ async function assigneesOf(ctx: Ctx, taskId: Id<"tasks">, orgId: string): Promis
   return people;
 }
 
-/** Inserts a one-day segment for `userId` unless one of theirs already covers `day`. */
+/** Who the sun can plan for: the assignees who still are in the org (someone who left stays on old tasks). */
+async function plannableAssignees(ctx: Ctx, taskId: Id<"tasks">, orgId: string): Promise<Id<"users">[]> {
+  return await onlyOrgMembers(ctx, orgId, await assigneesOf(ctx, taskId, orgId));
+}
+
+/**
+ * Inserts a one-day segment for `userId` unless one of theirs already covers
+ * `day`; null then. It takes what is left of the estimate, a full day at most.
+ * Without an estimate, or with all of it planned, it has no hours.
+ */
 async function planDay(
   ctx: MutationCtx,
-  input: { orgId: string; taskId: Id<"tasks">; userId: Id<"users">; day: string; createdBy: Id<"users"> },
+  auth: AuthContext,
+  input: { task: Doc<"tasks">; userId: Id<"users">; day: string },
   existing: readonly Segment[],
-): Promise<boolean> {
-  if (existing.some((s) => s.userId === input.userId && segmentCoversDate(s, input.day))) return false;
-  const now = Date.now();
-  await ctx.db.insert("planSegments", {
-    orgId: input.orgId,
-    taskId: input.taskId,
-    userId: input.userId,
-    startDate: input.day,
-    endDate: input.day,
-    createdAt: now,
-    updatedAt: now,
-    createdBy: input.createdBy,
-  });
-  return true;
+): Promise<Segment | null> {
+  const { task, userId, day } = input;
+  if (existing.some((s) => s.userId === userId && segmentCoversDate(s, day))) return null;
+  const left = minutesLeft(task.estimateMinutes, plannedMinutes(existing));
+  const minutes = left ? Math.max(MIN_PIECE_MINUTES, Math.min(Math.round(left), FULL_DAY_MINUTES)) : null;
+  return await addPiece(ctx, auth, { taskId: task._id, userId, startDate: day, endDate: day, minutes });
 }
 
 /** Takes `day` out of `userId`'s plan of a task (single-day delete, trim or split). */
 async function unplanDay(
   ctx: MutationCtx,
+  auth: AuthContext,
   segments: readonly Segment[],
   userId: Id<"users">,
   day: string,
 ): Promise<ReturnType<typeof summarizeRemovalOps>> {
-  const covering = segments.filter((s) => s.userId === userId && segmentCoversDate(s, day));
-  const ops = planRemovalOps(covering, day);
-  const byId = new Map(covering.map((s) => [s._id as string, s]));
-  const now = Date.now();
-  for (const op of ops) {
-    if (op.op === "delete") {
-      await ctx.db.delete(op.segmentId as Id<"planSegments">);
-    } else if (op.op === "patch") {
-      await ctx.db.patch(op.segmentId as Id<"planSegments">, {
-        startDate: op.startDate,
-        endDate: op.endDate,
-        updatedAt: now,
-      });
-    } else {
-      const source = byId.get(op.fromSegmentId)!;
-      // The split remainder keeps the source's lane so the Planner row does not reshuffle.
-      await ctx.db.insert("planSegments", {
-        orgId: source.orgId,
-        taskId: source.taskId,
-        userId: source.userId,
-        startDate: op.startDate,
-        endDate: op.endDate,
-        laneOrder: source.laneOrder ?? source.createdAt,
-        createdAt: now,
-        updatedAt: now,
-        createdBy: source.createdBy,
-      });
-    }
+  const ops: SegmentRemovalOp[] = [];
+  for (const s of segments) {
+    if (s.userId === userId && segmentCoversDate(s, day)) ops.push(...(await removeDayFromPiece(ctx, auth, s._id, day)));
   }
   return summarizeRemovalOps(ops);
 }
@@ -482,14 +465,15 @@ async function addForTargets(
   ctx: MutationCtx,
   auth: AuthContext,
   task: Doc<"tasks">,
+  targets: readonly Id<"users">[],
   day: string,
 ): Promise<AddToTodayResult> {
-  const targets = planTargets(auth, await assigneesOf(ctx, task._id, auth.orgId));
-  if (targets.length === 0) throw new ConvexError({ code: NO_ASSIGNEE_CODE, message: NO_ASSIGNEE_MESSAGE });
   const existing = await taskSegments(ctx, auth.orgId, task._id);
   const result: AddToTodayResult = { added: [], alreadyPlanned: [] };
   for (const userId of targets) {
-    const created = await planDay(ctx, { orgId: auth.orgId, taskId: task._id, userId, day, createdBy: auth.userId }, existing);
+    const created = await planDay(ctx, auth, { task, userId, day }, existing);
+    // The next person gets what is left after this one.
+    if (created) existing.push(created);
     (created ? result.added : result.alreadyPlanned).push(userId);
   }
   return result;
@@ -507,7 +491,9 @@ export const addToToday = mutation({
     const { task } = await loadTaskForWrite(ctx, args.taskId, auth);
     const reason = unplannableReason(task);
     if (reason) throw new ConvexError(reason);
-    return await addForTargets(ctx, auth, task, await resolvePlanDay(ctx, auth.orgId, args.today));
+    const targets = planTargets(auth, await plannableAssignees(ctx, task._id, auth.orgId));
+    if (targets.length === 0) throw new ConvexError({ code: NO_ASSIGNEE_CODE, message: NO_ASSIGNEE_MESSAGE });
+    return await addForTargets(ctx, auth, task, targets, await resolvePlanDay(ctx, auth.orgId, args.today));
   },
 });
 
@@ -533,11 +519,12 @@ export const bulkAddToToday = mutation({
         skipped++;
         continue;
       }
-      if (planTargets(auth, await assigneesOf(ctx, taskId, auth.orgId)).length === 0) {
+      const targets = planTargets(auth, await plannableAssignees(ctx, taskId, auth.orgId));
+      if (targets.length === 0) {
         skippedNoAssignee++;
         continue;
       }
-      const result = await addForTargets(ctx, auth, task, day);
+      const result = await addForTargets(ctx, auth, task, targets, day);
       if (result.added.length > 0) added++;
       else alreadyPlanned++;
     }
@@ -561,7 +548,7 @@ export const removeFromToday = mutation({
     const segments = await taskSegments(ctx, auth.orgId, task._id);
     const kinds: NonNullable<ReturnType<typeof summarizeRemovalOps>>[] = [];
     for (const userId of targets) {
-      const kind = await unplanDay(ctx, segments, userId, day);
+      const kind = await unplanDay(ctx, auth, segments, userId, day);
       if (kind) kinds.push(kind);
     }
     const kind = kinds.includes("split") ? "split" : kinds.includes("trimmed") ? "trimmed" : kinds[0] ?? null;
@@ -595,9 +582,7 @@ export const keepCarried = mutation({
         skipped++;
         continue;
       }
-      if (await planDay(ctx, { orgId: auth.orgId, taskId, userId: auth.userId, day, createdBy: auth.userId }, segments)) {
-        added++;
-      }
+      if (await planDay(ctx, auth, { task, userId: auth.userId, day }, segments)) added++;
     }
     return { added, skipped };
   },
@@ -618,7 +603,7 @@ export const removeCarried = mutation({
     const stale = (await taskSegments(ctx, auth.orgId, args.taskId)).filter(
       (s) => s.userId === auth.userId && s.endDate < day && s.endDate >= floor,
     );
-    for (const s of stale) await ctx.db.delete(s._id);
+    for (const s of stale) await removePiece(ctx, auth, s._id);
     return { removed: stale.length };
   },
 });
@@ -643,9 +628,8 @@ export const reorderToday = mutation({
     const ordered = [...new Set(args.taskIds)].filter((id) => byTask.has(id));
     if (ordered.length === 0) throw new ConvexError("Task is not in your today plan");
     const keys = generateNKeysBetween(null, null, ordered.length);
-    const now = Date.now();
     for (const [i, taskId] of ordered.entries()) {
-      for (const seg of byTask.get(taskId)!) await ctx.db.patch(seg._id, { todaySortKey: keys[i], updatedAt: now });
+      for (const seg of byTask.get(taskId)!) await setTodaySortKey(ctx, auth, seg._id, keys[i]);
     }
     return { ordered: ordered.length };
   },

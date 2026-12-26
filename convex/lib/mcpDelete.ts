@@ -12,7 +12,7 @@ import { loadTaskForWrite } from "../tasks/access";
 import { removeTask } from "../tasks/write";
 import { removeProjectForAuth } from "../projects";
 import { removeClientForAuth } from "../clients";
-import { removeSegmentForAuth } from "../planner";
+import { removePiece } from "./planCore";
 import { referenceClientPrefix } from "./helpers";
 import { removeTaskAttachmentForAuth } from "../attachments";
 import { removeCommentAttachmentForAuth } from "../commentAttachments";
@@ -42,7 +42,7 @@ import { archiveDoc } from "../docs/write";
  * - Client → `removeClientForAuth`, the client page's "Delete": admins only;
  *   refused while any of its projects would be (the same guard, naming the
  *   project); its contacts, projects, estimates and overrides go with it.
- * - Planner bar → `removeSegmentForAuth`, the Planner's unschedule: admins
+ * - Planner bar → `removePiece`, the Planner's unschedule: admins
  *   any bar, members only their own (the task is untouched).
  * - File (a task or comment attachment, by the file id `fetch` lists with
  *   include ["files"]) → `removeTaskAttachmentForAuth` /
@@ -237,7 +237,7 @@ export async function deleteRecords(
       } else if (target.type === "comment_file") {
         await removeCommentAttachmentForAuth(ctx, auth, target.id);
       } else {
-        await removeSegmentForAuth(ctx, auth, { id: target.id });
+        await removePiece(ctx, auth, target.id);
       }
       return "deleted" as const;
     });

@@ -176,14 +176,16 @@ describe("save_clients", () => {
     const mcp = await saveClients(t, "admin", [{ name: "Konv Mcp", prefix: "kmcp", ...fields }]);
     expect(mcp.items[0]).toMatchObject({ name: "Konv Mcp", prefix: "KMCP", action: "created", archived: false });
     const mcpId = mcp.items[0].clientId;
-    expect(shape(await get(t, mcpId), "name", "prefix")).toEqual(shape(await get(t, appId), "name", "prefix"));
+    expect(shape(await get(t, mcpId), "name", "prefix", "color")).toEqual(shape(await get(t, appId), "name", "prefix", "color"));
     expect((await get(t, mcpId))!.prefix).toBe("KMCP");
+    // Each new client gets the next colour, whichever door it came through.
+    expect([(await get(t, appId))!.color, (await get(t, mcpId))!.color]).toEqual(["blue", "amber"]);
 
     // Edit: the form's diff; null clears a billing field; the same values again are "unchanged".
     await inApp(t, "admin").mutation(api.clients.update, { id: appId, billingEmail: "", taxId: "HU2", name: "Konv App 2" });
     const edited = await saveClients(t, "admin", [{ ref: "client:KMCP", billingEmail: null, taxId: "HU2", name: "Konv Mcp 2" }]);
     expect(edited.items[0]).toMatchObject({ action: "updated", name: "Konv Mcp 2" });
-    expect(shape(await get(t, mcpId), "name", "prefix")).toEqual(shape(await get(t, appId), "name", "prefix"));
+    expect(shape(await get(t, mcpId), "name", "prefix", "color")).toEqual(shape(await get(t, appId), "name", "prefix", "color"));
     const again = await saveClients(t, "admin", [{ ref: mcpId, taxId: "HU2", prefix: "kmcp", currency: "HUF" }]);
     expect(again.items[0].action).toBe("unchanged");
 

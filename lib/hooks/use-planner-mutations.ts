@@ -4,7 +4,7 @@ import { useCallback, useRef } from "react"
 import { useMutation } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import type { PlannerGridData, PlannerSegmentBar } from "@/convex/planner"
+import type { PlannerGridData, PlannerPiece, PlannerSegmentBar } from "@/convex/planner"
 import type { PlannerQueryArgs } from "@/lib/hooks/use-planner-query-args"
 import type {
   PlannerDragTarget,
@@ -34,7 +34,7 @@ export function usePlannerMutations(
   ).withOptimisticUpdate((localStore, args) => {
     const current = localStore.getQuery(api.planner.weekGrid, queryArgs)
     if (!current) return
-    let moved: PlannerSegmentBar | undefined
+    let moved: PlannerPiece | undefined
     let sourceUserId: Id<"users"> | undefined
     for (const row of current.rows) {
       const hit = row.segments.find((s) => s._id === args.id)
@@ -81,7 +81,7 @@ export function usePlannerMutations(
     if (!current) return
     // Clone display fields from any cached sitting of the task (⌥-split and
     // add-another-sitting drops); fall back to the stashed panel card.
-    let template: PlannerSegmentBar | undefined
+    let template: PlannerPiece | undefined
     for (const row of current.rows) {
       const hit = row.segments.find((s) => s.taskId === args.taskId)
       if (hit) {
@@ -96,7 +96,7 @@ export function usePlannerMutations(
     if (!template && !panelTask) return
 
     const newCount = (template?.partCount ?? 0) + 1
-    const optimistic: PlannerSegmentBar = {
+    const optimistic: PlannerPiece = {
       // Temporary id — replaced by the server row when the mutation lands.
       _id: crypto.randomUUID() as Id<"planSegments">,
       taskId: args.taskId,
@@ -112,6 +112,16 @@ export function usePlannerMutations(
       // Real creation time: the optimistic bar packs below existing bars
       // and keeps that lane when the server row replaces it.
       laneOrder: Date.now(),
+      // The server fills in the hours, client and status; this board shows none of them.
+      minutes: null,
+      clientId: template?.clientId ?? null,
+      clientName: template?.clientName ?? null,
+      clientColor: template?.clientColor ?? null,
+      categoryId: template?.categoryId ?? null,
+      dueDate: template?.dueDate ?? null,
+      estimateMinutes: template?.estimateMinutes ?? null,
+      taskPlannedMinutes: template?.taskPlannedMinutes ?? 0,
+      status: template?.status ?? null,
     }
     const rows = current.rows.map((row) => {
       const segments = row.segments.map((s) =>
@@ -150,7 +160,7 @@ export function usePlannerMutations(
       // the target row's bars. null = the current order already fits (or
       // nothing collides) — no restack write needed.
       const { grid, days } = contextRef.current
-      let current: PlannerSegmentBar | undefined
+      let current: PlannerPiece | undefined
       let sourceUserId: Id<"users"> | undefined
       for (const row of grid?.rows ?? []) {
         const hit = row.segments.find((s) => s._id === segmentId)

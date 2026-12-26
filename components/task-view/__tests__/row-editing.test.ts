@@ -186,7 +186,7 @@ describe("inlineAddPrefill", () => {
   })
 
   it("a client group has no single project, so it offers no add row", () => {
-    const client = { _id: id<"clients">("c1"), name: "Arlo", prefix: null, usePrefix: false, archived: false }
+    const client = { _id: id<"clients">("c1"), name: "Arlo", prefix: null, usePrefix: false, color: null, archived: false }
     expect(inlineAddPrefill(group({ kind: "client", client }), admin)).toBeNull()
   })
 })

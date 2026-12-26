@@ -45,3 +45,13 @@ export const STATUS_COLOR_NAMES = [
 ] as const;
 
 export type StatusColorName = (typeof STATUS_COLOR_NAMES)[number];
+
+// ─── Client colors ───────────────────────────────────────────────────────────────
+// Status names, so lib/hues.ts resolves them ("amber" shows as Orange, "coral" as
+// Brown). In the order new clients get them; gray is left for work without a client.
+
+export const CLIENT_COLOR_NAMES = [
+  "blue", "amber", "green", "pink", "purple", "teal", "red", "indigo", "coral",
+] as const satisfies readonly StatusColorName[];
+
+export type ClientColorName = (typeof CLIENT_COLOR_NAMES)[number];

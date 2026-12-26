@@ -10,7 +10,7 @@ import { formatCurrencyPrecise } from "@/lib/format";
 import { clientLink, dailyNoteLink, docLink, invoiceLink, memberLink, plannerLink, projectLink, taskLink } from "./links";
 import { DOC_SUMMARY_SHOWN, NEXT_STEP_SHOWN_CAP } from "./limits";
 import { oneLine } from "./markdown-text";
-import { barAmount, dateSpan, hoursAfter, planChangeText, timeOffKind } from "./plan-render";
+import { barAmount, dateSpan, hoursAfter, planChangeText, statedKind, timeOffKind } from "./plan-render";
 import { hueLabel } from "@/lib/hues";
 
 /**
@@ -941,7 +941,7 @@ function recordText(record: FetchedRecord, ctx: RenderContext): string {
         `## Time off ${dateSpan(record)}`,
         `- Ref: ${record.id}`,
         `- Who: ${record.member ? `${oneLine(record.member)}${record.mine ? " (you)" : ""}` : "everyone (public holiday)"}`,
-        `- Kind: ${timeOffKind(record)}`,
+        `- Kind: ${statedKind(record)}`,
         `- Working days: ${record.workingDays}`,
       ].join("\n");
     case "daily_note":
@@ -1318,7 +1318,10 @@ export function renderChanges(data: ChangesData, ctx: RenderContext): string {
   const timezone = data.timezone;
   const header =
     data.changes.length === 0
-      ? "## Changes · none new"
+      ? // A page can be all changes that were filtered out, with more behind it.
+        data.more
+        ? "## Changes · none on this page"
+        : "## Changes · none new"
       : `## Changes · ${data.changes.length} (oldest first, times in ${timezone})`;
   const introduced = new Set<string>();
   /** The plan is not a task's activity: what happened to the bar or the time off comes with its own ref. */

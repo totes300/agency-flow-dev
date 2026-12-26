@@ -141,7 +141,7 @@ export const PersonRow = memo(function PersonRow({
             aria-expanded={!isFolded}
             onClick={() => onToggleFold(user._id)}
             className={cn(
-              "group/name focus-ring pointer-events-auto grid w-full grid-cols-[1.5rem_minmax(0,1fr)_0.875rem] items-center gap-x-2.25 rounded-md py-2.25 pr-2 pl-4 text-left max-md:pl-2",
+              "group/name focus-ring pointer-events-auto grid w-full grid-cols-[1.5rem_minmax(0,1fr)_0.875rem] items-center gap-x-2.25 rounded-md py-2.25 pr-2 pl-4 text-left max-md:grid-cols-[1.5rem_minmax(0,1fr)] max-md:gap-x-2 max-md:pr-1 max-md:pl-2",
               isTarget && "bg-accent",
             )}
           >
@@ -149,11 +149,11 @@ export const PersonRow = memo(function PersonRow({
             <span className="truncate text-ui leading-4 font-semibold">{user.name}</span>
             <ChevronDownNavIcon
               className={cn(
-                "size-3.5 text-muted-foreground transition-transform duration-100",
+                "size-3.5 text-muted-foreground transition-transform duration-100 max-md:hidden",
                 isFolded ? "-rotate-90" : "opacity-0 group-hover/name:opacity-100 group-focus-visible/name:opacity-100",
               )}
             />
-            <span title={total} className="col-span-2 col-start-2 truncate text-xs text-muted-foreground tabular-nums">
+            <span title={total} className="col-start-2 md:col-span-2 truncate text-xs text-muted-foreground tabular-nums">
               {total}
             </span>
           </button>

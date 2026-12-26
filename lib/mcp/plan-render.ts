@@ -54,6 +54,11 @@ export function timeOffKind({ kind, name }: { kind: TimeOffKind; name: string | 
   return name ? `${kind} "${oneLine(name)}"` : kind;
 }
 
+/** On an entry's own line: "off" alone reads as "not sick", and nobody but an admin can know that. */
+export function statedKind(entry: { kind: TimeOffKind; name: string | null }): string {
+  return entry.kind === "off" ? "off (reason private, only admins see it)" : timeOffKind(entry);
+}
+
 // ─── Days ───────────────────────────────────────────────────────────────────
 
 /** One day in words; `why` is the reason of a day off. */
@@ -172,7 +177,7 @@ function planText(data: PlanData, ctx: RenderContext, shown: { people: number; b
     `### Time off (${data.timeOff.length})\n${
       data.timeOff
         .map((entry) =>
-          `- ${dot(`time off ${entry.id}`, entry.member ? oneLine(entry.member) : "everyone", timeOffKind(entry), dateSpan(entry), count(entry.workingDays, "working day"))}`,
+          `- ${dot(`time off ${entry.id}`, entry.member ? oneLine(entry.member) : "everyone", statedKind(entry), dateSpan(entry), count(entry.workingDays, "working day"))}`,
         )
         .join("\n") || "none"
     }`,
@@ -229,7 +234,7 @@ export function planChangeText(change: PlanChange): string {
   if (change.timeOff) {
     const { timeOff } = change;
     const state = (entry: typeof timeOff.after) =>
-      entry && [entry.member ? oneLine(entry.member) : "everyone", entry.kind, entry.name ? `"${oneLine(entry.name)}"` : "", dateSpan(entry)];
+      entry && [entry.member ? oneLine(entry.member) : "everyone", statedKind({ kind: entry.kind, name: null }), entry.name ? `"${oneLine(entry.name)}"` : "", dateSpan(entry)];
     return dot(PLAN_CHANGE[change.type], difference(state(timeOff.before), state(timeOff.after)), `ref ${timeOff.ref}`);
   }
   const state = (bar: typeof change.bar.after) => bar && [oneLine(bar.member), dateSpan(bar), barAmount(bar.minutes)];

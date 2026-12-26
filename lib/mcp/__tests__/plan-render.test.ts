@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Id, TableNames } from "@/convex/_generated/dataModel";
-import { hoursAfter, planChangeText, renderPlan, type PlanData } from "../plan-render";
+import { hoursAfter, planChangeText, renderPlan, statedKind, type PlanData } from "../plan-render";
 import { renderSavePlan, renderSaveTimeOff } from "../render";
 
 const ctx = { appOrigin: "https://app.test" };
@@ -36,6 +36,11 @@ const plan: PlanData = {
 };
 
 describe("renderPlan", () => {
+  it("never lets a hidden reason read as \"not sick\"", () => {
+    expect(statedKind({ kind: "off", name: null })).toBe("off (reason private, only admins see it)");
+    expect(statedKind({ kind: "vacation", name: null })).toBe("vacation");
+  });
+
   it("says a person's days in one line, with bars, time off and tasks by ref", () => {
     const lines = renderPlan(plan, ctx).split("\n");
     expect(lines).toContain("- Alice (you) · alice@x.test · 23h 33m planned, 11h 7m free · 3 vacation days in 2026");

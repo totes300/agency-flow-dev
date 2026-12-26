@@ -91,7 +91,7 @@ export function WritingLine({
 
   return (
     <Popover open={open}>
-      <label className="group/write relative flex h-11 cursor-text items-center rounded-lg text-sm">
+      <label className="group/write relative flex h-8 cursor-text items-center rounded-lg text-line max-md:h-9.5">
         <span
           aria-hidden="true"
           className="flex w-9.5 shrink-0 justify-center text-subtle-foreground transition-colors duration-150 group-focus-within/write:text-primary"

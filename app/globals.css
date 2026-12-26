@@ -54,6 +54,9 @@
   --text-2xs--line-height: 1rem;
   --text-ui: 0.8125rem;
   --text-ui--line-height: 1.25rem;
+  /* A line you write yourself: the Today list. */
+  --text-line: 0.9375rem;
+  --text-line--line-height: 1.375rem;
   /* Motion. `snap` answers a press, `glide` moves something to its new place. */
   --ease-snap: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-glide: cubic-bezier(0.32, 0.72, 0, 1);
@@ -209,23 +212,18 @@
 }
 
 /* The line through a finished title, drawn from the left while `data-struck` is
-   on the element. For one line of text, `truncate` included. */
+   on the element. Inline text only: a title of several lines is struck through
+   line after line, which a transform cannot do. */
 @utility strike {
-  position: relative;
-  &::after {
-    content: "";
-    position: absolute;
-    inset-inline: 0;
-    top: 54%;
-    height: 1px;
-    background-color: var(--subtle-foreground);
-    transform: scaleX(0);
-    transform-origin: left;
-    transition: transform 160ms var(--ease-snap);
-  }
-  &[data-struck]::after {
-    transform: none;
-    transition: transform 200ms var(--ease-snap) 60ms;
+  background: linear-gradient(var(--subtle-foreground), var(--subtle-foreground)) 0 54% / 0 1px no-repeat;
+  transition:
+    background-size 160ms var(--ease-snap),
+    color 200ms;
+  &[data-struck] {
+    background-size: 100% 1px;
+    transition:
+      background-size 200ms var(--ease-snap) 60ms,
+      color 200ms;
   }
 }
 

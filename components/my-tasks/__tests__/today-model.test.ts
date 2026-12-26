@@ -8,13 +8,16 @@ import {
   dueHint,
   emptyMessage,
   isDraft,
+  lineNote,
   moveInOrder,
+  newsLines,
   rememberPlaces,
   trackedSummary,
   withChecked,
   withOrder,
   withTask,
   withUnchecked,
+  withoutNews,
   withoutTask,
   type TodayListResult,
 } from "@/components/my-tasks/today-model"
@@ -78,10 +81,38 @@ describe("moveInOrder", () => {
 
 describe("dueHint", () => {
   it("says when it is due, and that it is late", () => {
-    expect(dueHint("2026-10-16", TODAY)).toEqual({ text: "due Oct 16", late: true })
-    expect(dueHint(TODAY, TODAY)).toEqual({ text: "due today", late: false })
-    expect(dueHint("2026-10-20", TODAY)).toEqual({ text: "due Oct 20", late: false })
+    expect(dueHint("2026-10-16", TODAY)).toEqual({ text: "due Oct 16", short: "Oct 16", late: true })
+    expect(dueHint(TODAY, TODAY)).toEqual({ text: "due today", short: "due today", late: false })
+    expect(dueHint("2026-10-20", TODAY)).toEqual({ text: "due Oct 20", short: "Oct 20", late: false })
     expect(dueHint(null, TODAY)).toBeNull()
+  })
+})
+
+describe("lineNote", () => {
+  it("is the client and one thing more: the date, else who gave it", () => {
+    const due = dueHint("2026-10-20", TODAY)
+    expect(lineNote({ client: "Arlow", by: "Adam", due })).toEqual(["Arlow", "Oct 20"])
+    expect(lineNote({ client: "Arlow", by: "Adam", due: null })).toEqual(["Arlow", "from Adam"])
+    expect(lineNote({ client: null, by: null, due: null })).toEqual([])
+  })
+})
+
+describe("news", () => {
+  const event = (id: string, who: string, did: string, detail: string | null = null) => ({ id, at: Number(id), who, did, detail })
+
+  it("puts what one person did the same way in a row under one name", () => {
+    const lines = newsLines([event("1", "Dana", "commented", "One"), event("2", "Dana", "commented", "Two"), event("3", "Mark", "commented", "Three")])
+    expect(lines).toEqual([
+      { id: "1", at: 2, who: "Dana", did: "commented", details: ["One", "Two"] },
+      { id: "3", at: 3, who: "Mark", did: "commented", details: ["Three"] },
+    ])
+    expect(newsLines([event("1", "Dana", "commented", "One"), event("2", "Dana", "moved it to Review")])).toHaveLength(2)
+  })
+
+  it("is gone from the list once read, and nothing else changes", () => {
+    const result = { rows: [], news: { a: { count: 1 }, b: { count: 2 } } } as unknown as TodayListResult
+    expect(withoutNews(result, t("a"))).toEqual({ rows: [], news: { b: { count: 2 } } })
+    expect(withoutNews(result, t("c"))).toBe(result)
   })
 })
 

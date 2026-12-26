@@ -55,6 +55,7 @@ Areas are separated by one step of grey, not by divider lines.
 | `text-xl` | 20 | Page and task titles |
 | `text-lg` | 18 | Titles of a dialog, a document or a review, the new task title |
 | `text-base` | 16 | Detail page name |
+| `text-line` | 15 | A line you write yourself: the Today list |
 | `text-sm` | 14 | Body, forms, section and card titles (`font-semibold`) |
 | `text-ui` | 13 | Lists, toolbars, small buttons |
 | `text-xs` | 12 | Meta, table heads, field help |
@@ -81,7 +82,7 @@ URLs. Sentence case everywhere ("New client",
 ### Motion
 
 Motion answers a press or shows where something went. Only `transform` and
-`opacity` move.
+`opacity` move (and the line of `strike`, which has to follow the text).
 
 | Need | Use |
 |---|---|
@@ -89,7 +90,7 @@ Motion answers a press or shows where something went. Only `transform` and
 | A list whose rows change places | `useGlide` (`lib/hooks/use-glide.ts`): mark the rows with `data-glide`, call the returned `arm` right before the change. A row travels for 280 ms, the one thing above 200 |
 | A motion started from code | `play` (`lib/motion.ts`), never `element.animate` |
 | A number that changes in place | `RollingDigits`: only the digits that changed roll |
-| A line through a finished title | `strike`, drawn while `data-struck` is set |
+| A line through a finished title | `strike` on inline text, drawn while `data-struck` is set; runs through every line |
 | Something is running | `Dot breathing` |
 
 A page with such motion calls `useLastInput` and puts `pointer-motion` on its
@@ -116,7 +117,7 @@ same rule. A shared overlay that must open at once from a key takes `key-input:`
 | Tick to select or agree | `Checkbox` |
 | Tick to finish a line of a list | `Checkbox variant="done"`: green, the tick is drawn |
 | A closer look at a line of text | `HoverCard`; the same must be reachable by a click |
-| Time on a task | `TimeToggle` in a journal line (`size="row"`) and an open task's head (`"header"`): the time is the button. `InlineTimeCell` in other lists: a timer button, and the total logs by hand. `HeaderTimer` is the running timer itself and the only place that shows seconds |
+| Time on a task | `TimeToggle` in a journal line, on hover (`size="row"`) and an open task's head (`"header"`): the time is the button. `InlineTimeCell` in other lists: a timer button, and the total logs by hand. `HeaderTimer` is the running timer itself and the only place that shows seconds |
 | Log time | `TimeLogForm`: one line, the time first, then the note |
 | Number on a nav item or tab | `CountBadge` |
 | Person | `UserAvatar` (`xs` 20, `sm` 24, default 32), `AvatarGroup` |

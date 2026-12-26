@@ -83,7 +83,16 @@ const START = {
   today: [{ taskId: "Report", by: null }, { taskId: "Quote", by: "adam" }, { taskId: "Invoice", by: "adam" }],
   doneToday: ["Logo"],
   perUser: {},
-  news: { Report: { headline: "Dana left 2 comments", count: 2, more: false, events: [] } },
+  news: {
+    Report: {
+      headline: "3 updates", count: 5, more: false,
+      events: [
+        { id: "1", at: 0, who: "Dana", did: "commented", detail: "Shorter, please" },
+        { id: "2", at: 0, who: "Dana", did: "commented", detail: "Looks good" },
+        { id: "3", at: 0, who: "Mark", did: "moved it to Review", detail: null },
+      ],
+    },
+  },
   summary: { done: 1, total: 4, trackedMinutes: 85 },
   hidden: 0,
   truncated: false,
@@ -116,7 +125,6 @@ function Harness() {
         today={TODAY}
         focusedId={null}
         openId={page.openId}
-        narrow={false}
         onOpen={onOpen}
         onClose={onClose}
         onFocusRow={onFocusRow}
@@ -126,6 +134,7 @@ function Harness() {
 }
 
 const lines = () => screen.getAllByRole("checkbox").map((c) => c.getAttribute("aria-label"))
+const line = (title: string) => document.querySelector(`[data-task-id="${title}"] button[aria-label^="${title}"]:not([role])`)
 const box = (title: string) => screen.getByRole("checkbox", { name: title })
 const settle = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms))
 const names = () => calls.map((c) => c.name)
@@ -162,8 +171,44 @@ describe("TodayJournal", () => {
     expect(lines()).toEqual(["Report", "Quote", "Invoice", "Logo"])
     expect(box("Logo")).toBeChecked()
     expect(screen.getByRole("button", { name: "Quote, from Adam, due Oct 16, late" })).toBeInTheDocument()
-    expect(screen.getAllByText("from Adam")).toHaveLength(2)
-    fireEvent.click(screen.getByRole("button", { name: "New: Dana left 2 comments" }))
+    // One grey thing at most: a date comes before who gave it.
+    expect(line("Quote")).toHaveTextContent(/^QuoteOct 16$/)
+    expect(line("Invoice")).toHaveTextContent(/^Invoicefrom Adam$/)
+  })
+
+  it("news is one dot after the title; the words are in a card, which can mark them read", async () => {
+    const dots = () => document.querySelectorAll("[data-slot=news-dot]")
+    expect(dots()).toHaveLength(1)
+    const title = screen.getByRole("button", { name: "Report, new: 3 updates" })
+    expect(title).toContainElement(dots()[0] as HTMLElement)
+    expect(screen.queryByText("Shorter, please")).toBeNull()
+
+    fireEvent.pointerEnter(dots()[0], { pointerType: "mouse" })
+    await settle()
+    expect(screen.getAllByText("Dana")).toHaveLength(1)
+    expect(screen.getByText("Shorter, please")).toBeInTheDocument()
+    expect(screen.getByText("Looks good")).toBeInTheDocument()
+    expect(screen.getByText("2 earlier")).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "Mark as read" }))
+    await settle()
+    expect(calls).toEqual([{ name: "markViewed", args: { taskId: "Report" } }])
+    expect(dots()).toHaveLength(0)
+    expect(screen.queryByText("Shorter, please")).toBeNull()
+    expect(onOpen).not.toHaveBeenCalled()
+  })
+
+  it("the dot comes back when marking as read is refused, and a press on it opens the task", async () => {
+    answer = () => {
+      throw new Error("No")
+    }
+    const dot = () => document.querySelector("[data-slot=news-dot]")!
+    fireEvent.pointerEnter(dot(), { pointerType: "mouse" })
+    await settle()
+    fireEvent.click(screen.getByRole("button", { name: "Mark as read" }))
+    await settle()
+    expect(toast.error).toHaveBeenCalled()
+    fireEvent.click(dot())
     expect(onOpen).toHaveBeenCalledWith("Report")
   })
 

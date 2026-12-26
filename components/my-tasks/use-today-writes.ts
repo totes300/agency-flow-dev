@@ -13,6 +13,7 @@ import {
   withOrder,
   withTask,
   withUnchecked,
+  withoutNews,
   withoutTask,
   type TodayEntry,
   type TodayListResult,
@@ -115,6 +116,15 @@ export function useTodayWrites({
           })
         } catch (err) {
           toastError(err, "Failed to take the task off Today")
+        }
+      },
+
+      /** What happened on it was read on the list, without opening it. */
+      async markRead(taskId: Id<"tasks">) {
+        try {
+          await convex.mutation(api.tasks.userState.markViewed, { taskId }, editToday((r) => withoutNews(r, taskId)))
+        } catch (err) {
+          toastError(err, "Failed to mark as read")
         }
       },
 

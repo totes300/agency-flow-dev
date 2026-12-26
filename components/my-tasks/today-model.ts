@@ -58,12 +58,49 @@ export function moveInOrder<T>(ids: readonly T[], from: number, to: number): T[]
 
 // ─── What it says ────────────────────────────────────────────────────────────
 
-export type DueHint = { text: string; late: boolean }
+export type DueHint = {
+  /** "due today", "due Jan 13" */
+  text: string
+  /** "due today", "Jan 13" */
+  short: string
+  /** That day is over. */
+  late: boolean
+}
 
-/** "due today" or "due Jan 13", late once that day is over. */
+/** When a task is due, in words; null without a date. */
 export function dueHint(dueDate: string | null, today: string): DueHint | null {
   if (!dueDate) return null
-  return { text: `due ${dueDate === today ? "today" : formatShortDate(dueDate)}`, late: dueDate < today }
+  const isToday = dueDate === today
+  const date = formatShortDate(dueDate)
+  return {
+    text: `due ${isToday ? "today" : date}`,
+    short: isToday ? "due today" : date,
+    late: dueDate < today,
+  }
+}
+
+/**
+ * The grey words after a title: the client, then at most one thing more, so
+ * the title stays what is read: when it is due, else who gave it today.
+ */
+export function lineNote({ client, by, due }: { client: string | null; by: string | null; due: DueHint | null }): string[] {
+  return [client, due?.short ?? (by ? `from ${by}` : null)].filter((word) => word !== null)
+}
+
+export type NewsLine = Pick<TodayNews["events"][number], "id" | "at" | "who" | "did"> & { details: string[] }
+
+/** The news to read: what one person did the same way in a row stands under one name, with the latest time. */
+export function newsLines(events: TodayNews["events"]): NewsLine[] {
+  const lines: NewsLine[] = []
+  for (const { id, at, who, did, detail } of events) {
+    const last = lines.at(-1)
+    const details = detail ? [detail] : []
+    if (last?.who === who && last.did === did) {
+      last.at = at
+      last.details.push(...details)
+    } else lines.push({ id, at, who, did, details })
+  }
+  return lines
 }
 
 /** The line in place of the open tasks when there are none. */
@@ -161,6 +198,14 @@ export function withoutTask(result: TodayListResult, taskId: Id<"tasks">): Today
     today: result.today.filter((e) => e.taskId !== taskId),
     summary: { ...result.summary, total: result.summary.total - 1 },
   }
+}
+
+/** Its news was read. */
+export function withoutNews(result: TodayListResult, taskId: Id<"tasks">): TodayListResult {
+  if (!result.news[taskId]) return result
+  const news = { ...result.news }
+  delete news[taskId]
+  return { ...result, news }
 }
 
 /** A task put on the list, at `place` or at the end. */

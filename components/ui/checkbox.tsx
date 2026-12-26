@@ -15,8 +15,8 @@ const checkboxVariants = cva(
         /** Select, agree, turn on. */
         default:
           "size-4 rounded-xs border border-subtle-foreground transition-colors after:-inset-x-3 after:-inset-y-2 aria-invalid:aria-checked:border-primary data-checked:border-primary data-checked:bg-primary data-checked:text-primary-foreground dark:data-checked:bg-primary data-indeterminate:border-primary data-indeterminate:bg-primary data-indeterminate:text-primary-foreground",
-        /** Finish a line of a list. The tick shows faintly where you point and is drawn when you press. */
-        done: "group/checkbox size-4.5 rounded-sm border-[1.5px] border-subtle-foreground text-subtle-foreground transition-[scale,color,background-color,border-color] duration-150 ease-snap after:-inset-x-2.5 after:-inset-y-3 hover:border-success active:scale-90 data-checked:border-success data-checked:bg-success data-checked:text-primary-foreground dark:data-checked:bg-success",
+        /** Finish a line of a list (32px: the press area ends where the next line begins). The tick shows faintly where you point and is drawn when you press. */
+        done: "group/checkbox size-4.5 rounded-sm border-[1.5px] border-subtle-foreground text-subtle-foreground transition-[scale,color,background-color,border-color] duration-150 ease-snap after:-inset-x-2.5 after:-inset-y-1.75 hover:border-success active:scale-90 data-checked:border-success data-checked:bg-success data-checked:text-primary-foreground dark:data-checked:bg-success",
       },
     },
     defaultVariants: { variant: "default" },

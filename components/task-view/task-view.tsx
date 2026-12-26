@@ -858,7 +858,6 @@ export function TaskView({
               today={today}
               focusedId={panelOpen ? null : focusedId}
               openId={detailId}
-              narrow={notesCovered}
               onOpen={openTask}
               onClose={closeOpenTask}
               onFocusRow={setFocusedId}

@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>My Tasks checklist v3</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Values copied from app/globals.css */
+:root{color-scheme:light;
+ --background:oklch(0.982 0 0);--foreground:oklch(0.248 0.002 90);--card:#fff;--primary:oklch(0.565 0.161 252.33);
+ --muted:oklch(0.953 0 0);--muted-fg:oklch(0.52 0.0084 80.71);--subtle-fg:oklch(0.65 0.008 80);--accent:oklch(0.93 0 0);
+ --destructive:oklch(0.577 0.245 27.325);--success:oklch(0.517 0.174 142.495);--border:oklch(0.922 0 0);--sidebar:oklch(0.953 0 0);
+ --out:cubic-bezier(.23,1,.32,1);--io:cubic-bezier(.32,.72,0,1)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;background:var(--sidebar);color:var(--foreground);font:14px/20px Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input{font:inherit;color:inherit}button{background:none;border:0;padding:0;cursor:pointer;text-align:left}
+ul,p,h1{margin:0;padding:0;font:inherit;list-style:none}svg{flex:none;display:block}:focus{outline:none}
+:focus-visible{box-shadow:0 0 0 2px color-mix(in oklab,var(--primary) 45%,transparent)}
+.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* prototype strip, not part of the design */
+#ctl{flex:none;display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;padding:7px 14px;background:#23221f;color:#c9c7c3;font-size:12px}
+#ctl div{display:flex;align-items:center;gap:7px}
+#ctl span{display:flex;gap:2px;padding:2px;border-radius:7px;background:#3a3835}
+#ctl button{padding:0 9px;height:22px;border-radius:5px;color:#d8d6d2;white-space:nowrap}
+#ctl button[aria-pressed=true]{background:#fff;color:#23221f}
+
+#app{flex:1;display:flex;min-height:0;padding:8px}
+#main{flex:1;border-radius:14px;background:var(--background);box-shadow:0 0 0 1px var(--border);display:flex;flex-direction:column;overflow:hidden}
+#head{height:41px;flex:none;display:flex;align-items:center;padding:0 20px;border-bottom:1px solid var(--border);font-size:13px;font-weight:500}
+#tabs{height:48px;flex:none;display:flex;align-items:center;gap:6px;padding:0 12px;font-size:13px}
+.pill{height:28px;padding:4px 12px;border-radius:14px;background:var(--card);box-shadow:inset 0 0 0 1px var(--border);color:var(--muted-fg);white-space:nowrap}
+.pill.on{background:var(--accent);box-shadow:none;color:var(--foreground);font-weight:500}.pill i{font-style:normal;font-weight:400;color:var(--muted-fg);margin-left:3px}
+#desk{flex:1;min-height:0;display:flex}
+#left{flex:1;overflow:auto;padding:14px 20px 80px}
+#notes{flex:none;width:36%;max-width:400px;margin:0 8px 8px 4px;padding:18px 24px;background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--border),0 1px 3px oklch(0 0 0/4%)}
+#notes small{color:var(--muted-fg);font-size:12px}#notes h1{font-size:18px;line-height:28px;font-weight:600}#notes p{margin-top:22px;color:var(--muted-fg)}
+#sum{color:var(--muted-fg);font-size:13px;min-height:20px}
+
+/* ── The checklist ── the title is the line; everything else is a quiet note to it */
+#list{position:relative;margin:8px 0 0 -10px;max-width:600px}
+.row{position:relative;display:flex;align-items:flex-start;border-radius:8px;padding:5px 6px 5px 0;transition:background .12s}
+.ck{flex:none;width:38px;height:22px;display:grid;place-items:center;border-radius:8px;position:relative}
+.ck::after{content:"";position:absolute;inset:-5px 0}
+/* The app's own checkbox (components/ui/checkbox.tsx, variant done) */
+.ck i{position:relative;display:block;width:18px;height:18px;border-radius:6px;border:1.5px solid var(--subtle-fg);background:var(--card);transition:.15s var(--out)}.ck:active i{transform:scale(.9)}
+.ck svg{position:absolute;inset:-1.5px;width:18px;height:18px}
+.ck path{fill:none;stroke:var(--subtle-fg);stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:1;opacity:0;transition:stroke-dashoffset .12s var(--out),opacity .1s}
+.done .ck i{background:var(--success);border-color:var(--success)}
+.done .ck path{stroke:#fff;opacity:1;stroke-dashoffset:0;transition:stroke-dashoffset .2s var(--out)}
+.body{flex:1;text-align:left;border-radius:6px;cursor:default}
+.body:focus-visible{box-shadow:none}
+.tt{position:relative;display:inline-block;max-width:100%;vertical-align:top;font-size:15px;line-height:22px;transition:color .2s}
+.tt>span{display:block}
+.tt::after{content:"";position:absolute;inset-inline:0;top:54%;height:1px;background:var(--subtle-fg);transform:scaleX(0);transform-origin:left;transition:transform .16s var(--out)}
+.done .tt::after{transform:none}
+.done .tt{color:var(--muted-fg)}
+.sub{display:block;font-size:11px;line-height:14px;color:var(--muted-fg)}
+.sub:empty,.done .sub{display:none}
+.sub>*+*::before{content:"·";margin:0 4px;color:var(--subtle-fg)}
+/* What you can do shows only where you point. */
+.act{flex:none;display:flex;align-items:center;height:22px;margin-left:10px;opacity:0;transition:opacity .12s}
+.tm{display:flex;align-items:center;gap:6px;height:28px;padding:0 6px;border-radius:7px;font-size:13px;color:var(--muted-fg);font-variant-numeric:tabular-nums}
+.tm svg{width:11px;height:11px;fill:currentColor}
+.x{width:28px;height:28px;display:grid;place-items:center;border-radius:7px;color:var(--subtle-fg)}
+.x svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round}
+.run .act{opacity:1}.run .tm{color:var(--primary)}.run .x{opacity:0}
+.done .act{visibility:hidden}
+@media (hover:hover){.row:hover{background:var(--muted)}.row:hover .act,.row:hover .x{opacity:1}.tm:hover,.x:hover{color:var(--foreground)}
+ .row:not(.done) .ck:hover i{border-color:var(--success)}.row:not(.done) .ck:hover path{opacity:.75;stroke-dashoffset:0}}
+.row:has(:focus-visible){background:var(--muted)}.row:has(:focus-visible) .act{opacity:1}
+#new{display:flex;align-items:center;height:34px;cursor:text}
+#new b{width:38px;display:grid;place-items:center;color:var(--subtle-fg);font-weight:400;font-size:18px}
+#new input{flex:1;border:0;padding:0;background:none;font-size:15px}#new input:focus-visible{box-shadow:none}#new input::placeholder{color:var(--muted-fg)}
+#gap{height:16px}
+#chip{margin-left:auto;display:flex;align-items:center;gap:8px;height:28px;padding:0 10px;border-radius:14px;background:var(--card);box-shadow:inset 0 0 0 1px var(--border);font-weight:400;font-variant-numeric:tabular-nums}#chip[hidden]{display:none}#chip svg{width:11px;fill:var(--muted-fg)}
+
+/* Beside the title: every task is one line. On a phone the notes go under it, so titles stay whole. */
+@media (min-width:761px){.v-beside .body{display:flex;align-items:baseline;height:22px}.v-beside .tt{flex:0 1 auto}
+ .v-beside .sub{flex:none;margin-left:9px;line-height:22px}.v-beside .done .sub{display:none}}
+/* ── Refined ── written like a line on paper: the title is never cut, its note follows the last word,
+   nothing stands on the right, and what is done steps back. */
+.note{display:none}
+.v-fine #list{max-width:700px}
+.v-fine .body{display:block;padding-right:88px;line-height:22px}
+.v-fine .tt{display:inline;margin-right:8px;padding:2px 0;background:linear-gradient(var(--subtle-fg),var(--subtle-fg)) 0 54%/0 1px no-repeat;transition:background-size .2s var(--out),color .2s}
+.v-fine .tt>span{display:inline;white-space:normal;overflow:visible}.v-fine .tt::after{content:none}
+.v-fine .done .tt{background-size:100% 1px}
+.v-fine .sub{display:none}
+.v-fine .note{display:inline-block;font-size:12px;line-height:16px;color:var(--muted-fg);white-space:nowrap;font-variant-numeric:tabular-nums}
+.v-fine .note:empty,.v-fine .set .note{display:none}
+.note>*+*::before{content:"·";margin:0 5px;color:var(--subtle-fg)}
+.note .new{color:var(--foreground)}.note .on{color:var(--primary)}
+.v-fine .act{position:absolute;right:6px;top:5px;margin:0;opacity:0}
+.v-fine .run .x{opacity:1}
+.v-fine .set .ck i{opacity:.45}
+@media (hover:hover){.v-fine .row:hover .act{opacity:1}.v-fine .set:hover .ck i{opacity:1}}
+.v-fine .row:has(:focus-visible) .act{opacity:1}
+
+/* ── News ── one dot beside the words, whatever happened and however much; the title does not move or change.
+   What it was waits on the dot and on the title. */
+.dot,.end{display:none}
+@keyframes pop{from{transform:scale(0)}60%{transform:scale(1.25)}}
+/* Before the title: every line keeps room for it, so titles stay in one column. */
+.n-before .body{margin-left:6px}.n-before #new input{margin-left:6px}
+.n-before .has>.dot{display:block;position:absolute;z-index:1;left:29px;top:0;width:15px;height:32px;cursor:default}
+.dot::before{content:"";position:absolute;left:5px;top:13px;width:6px;height:6px;border-radius:50%;background:var(--primary);transition:transform .18s var(--out),opacity .18s}
+.read>.dot::before{transform:scale(0);opacity:0}.fresh>.dot::before{animation:pop .32s var(--out)}
+/* After the title: it follows the last word and never starts a line of its own. */
+.n-after .has .end{display:inline;padding:2px 14px 2px 7px;margin-left:-8px;background:radial-gradient(circle at 10.5px 54%,var(--primary) 3px,transparent 3.6px);transition:opacity .18s}
+.n-after .read .end{opacity:0}
+#card{position:fixed;z-index:9;width:320px;padding:12px 14px 10px;border-radius:12px;background:var(--card);box-shadow:0 0 0 1px var(--border),0 8px 24px oklch(0 0 0/10%);font-size:13px;line-height:19px;opacity:0;transform:translateY(-3px) scale(.985);transform-origin:24px 0;pointer-events:none;transition:opacity .13s,transform .16s var(--out)}
+#card.on{opacity:1;transform:none;pointer-events:auto}
+#card::before{content:"";position:absolute;left:0;right:0;top:-8px;height:8px}
+#card .ev+.ev{margin-top:10px}
+#card .who{display:flex;align-items:baseline;gap:8px;color:var(--muted-fg)}#card .who b{font-weight:500;color:var(--foreground)}
+#card time{margin-left:auto;flex:none;font-size:12px;color:var(--muted-fg)}
+#card .say{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#card .say+.say{margin-top:4px}
+#card footer{display:flex;align-items:center;margin-top:10px;font-size:12px;color:var(--muted-fg)}
+#card footer button{margin-left:auto;padding:2px 6px;margin-right:-6px;border-radius:6px}
+@media (hover:hover){#card footer button:hover{background:var(--muted);color:var(--foreground)}}
+
+/* As it is now, to compare */
+.v-now .row{height:44px;align-items:center;padding:0}.v-now #list{max-width:660px}.v-now .sub{display:none}
+.v-now .tt{font-size:14px}.v-now .now{display:flex}.now{display:none;align-items:center;flex:none}
+.v-now .late{color:var(--destructive)}.v-now .ck{height:44px}.v-now .body{display:flex;align-items:center;gap:10px}.v-now .due2{display:block}.due2{display:none;flex:none;font-size:12px}
+.now .c{width:96px;margin-left:16px;font-size:13px;color:var(--muted-fg)}.now .h{width:52px;text-align:right;font-size:13px;color:var(--muted-fg);font-variant-numeric:tabular-nums}
+.now .d{width:8px}.run .now .d::before{content:"";display:block;width:6px;height:6px;border-radius:50%;background:var(--primary);animation:br 2.4s infinite}@keyframes br{50%{opacity:.35}}
+.v-now .act{display:none}.v-now .done .due2{display:none}
+
+#toast{position:fixed;right:20px;bottom:20px;display:flex;align-items:center;gap:16px;padding:10px 10px 10px 16px;border-radius:10px;background:var(--card);box-shadow:0 0 0 1px var(--border),0 8px 24px oklch(0 0 0/10%);font-size:13px;font-weight:500;opacity:0;transform:translateY(8px);pointer-events:none;transition:.16s var(--out)}
+#toast.on{opacity:1;transform:none;pointer-events:auto}#toast button{padding:3px 9px;border-radius:6px;background:var(--foreground);color:#fff;font-size:12px}
+@media (max-width:760px){#app{padding:0}#main{border-radius:0}#notes{display:none}#left{padding:12px 16px 80px}.row{padding:8px 0}.v-fine .body{padding-right:0}.n-before .has>.dot{height:38px}.dot::before{top:16px}#card{display:none}
+ .v-now .c{display:none}}
+@media (hover:none){.act,.v-fine .run .act{display:none!important}.run .act{display:flex}.run .x{display:none}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div id="ctl">
+ <div>Something happened <span data-set="n"><button data-v="after" aria-pressed="true">Dot after the title</button><button data-v="before">Dot before the title</button></span></div>
+ <div><span><button id="demo">A comment arrives now</button></span></div>
+</div>
+<div id="app"><div id="main">
+ <div id="head">My Tasks<button id="chip" aria-label="Stop timer"><span></span><svg viewBox="0 0 12 12"><rect x="2" y="1.5" width="3" height="9" rx="1"/><rect x="7" y="1.5" width="3" height="9" rx="1"/></svg></button></div>
+ <div id="tabs"><span class="pill on">Today <i id="n"></i></span><span class="pill">Assigned <i>65</i></span><span class="pill">Created <i>81</i></span></div>
+ <div id="desk">
+  <div id="left"><p id="sum"></p><ul id="list"></ul></div>
+  <div id="notes"><small>Daily Notes</small><h1>Saturday, December 26</h1><p>Write your daily notes…</p></div>
+ </div>
+</div></div>
+<div id="card" role="tooltip"></div>
+<div id="toast" role="status"><span></span><button>Undo</button></div>
+<script>
+const T=(id,title,client,o={})=>({id,title,client,min:0,...o})
+let tasks=[
+ T(1,"Ez egy teszt feladat","Pragmatico",{min:555}),
+ T(2,"RNG Girls podcast hozzáadása a Redtail weboldalhoz","Arlow",{due:"due Dec 24",late:1,min:14,news:{head:"Réka moved the due date",n:1,ev:[["Réka","moved the due date to Dec 24","1h"]]}}),
+ T(3,"June monthly report + July planning call prep","Arlow",{due:"due Jun 30",late:1,min:60}),
+ T(4,"Old retainer task from January","Arlow",{due:"due Apr 22",late:1,min:1245,news:{head:"Dana left 2 comments",n:2,ev:[["Dana","","2h","The January hours look too low to me. Did we count the two workshop days as well?"],["Dana","","2h","Sorry, found them. Only the invoice number is missing now."]]}}),
+ T(5,"Copywriting task","Pragmatico",{min:540}),
+ T(6,"Mallrad","Pragmatico"),
+ T(7,"Call the printer about the paper samples",""),
+ T(8,"Homepage draft for review: check the hero copy and the pricing table before it goes to the client","Brightside",{by:"from Réka",due:"due today",min:90,news:{head:"7 updates",n:7,ev:[["Mark","added a sub-task","3h","Shorter headline for mobile"],["Réka","moved it to In progress","1h"],["Dana","","12m","The client would like to see the pricing table first. Can we send that part on its own today?"]]}}),
+ T(9,"Order new business cards",""),
+ T(10,"Send response to Bence's application","Pragmatico",{by:"from Réka"}),
+ T(11,"Build the thing f","Brightside",{min:720}),
+ T(12,"Journal test C","",{done:1,news:{head:"Mark commented",n:1,ev:[["Mark","","25m","Looks great, thank you!"]]}}),
+ T(13,"Journal test A","Break test: Kairos",{done:1,min:1})]
+let running=2, nextId=20, undo=null
+const $=s=>document.querySelector(s), list=$("#list"), esc=s=>s.replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`)
+const hm=m=>m?`${m/60|0}:${String(m%60).padStart(2,"0")}`:""
+const PLAY='<svg viewBox="0 0 12 12"><path d="M3 1.9v8.2a.6.6 0 0 0 .9.5l6.6-4.1a.6.6 0 0 0 0-1L3.9 1.4a.6.6 0 0 0-.9.5z"/></svg>',PAUSE='<svg viewBox="0 0 12 12"><rect x="2" y="1.5" width="3" height="9" rx="1"/><rect x="7" y="1.5" width="3" height="9" rx="1"/></svg>'
+const facts=t=>["",t.client&&`<span class="client">${esc(t.client)}</span>`,t.by&&`<span>${t.by}</span>`,t.due&&`<span class="${t.late?"late":""}">${t.due}</span>`].filter(Boolean).join("")
+/* The client, then at most one more thing: what is new, a date that presses, or who asked. The running time joins while it runs. */
+const note=t=>[t.client&&`<span>${esc(t.client)}</span>`,t.due?`<span>${t.due==="due today"?t.due:t.due.slice(4)}</span>`:t.by&&`<span>${t.by}</span>`,running===t.id&&`<span class="on">${hm(t.min)||"0:00"}</span>`].filter(Boolean).join("")
+function row(t){
+ const run=running===t.id
+ return `<li class="row ${t.done?"done":""} ${t.done&&!t.wait?"set":""} ${t.news?"has":""} ${t.fresh?"fresh":""} ${run?"run":""}" data-id="${t.id}">
+ <button class="dot" tabindex="-1" aria-hidden="true"></button>
+ <button class="ck" role="checkbox" aria-checked="${!!t.done}" aria-label="${esc(t.title)}"><i><svg viewBox="0 0 18 18"><path pathLength="1" d="m5.2 9.3 2.6 2.6 5-5.5"/></svg></i></button>
+ <button class="body" ${t.news?`aria-label="${esc(t.title)}. New: ${t.news.head}"`:""}><span class="tt"><span class="cut">${esc(t.title)}</span></span><span class="end">&#x2060;</span>${t.due?`<span class="due2 ${t.late?"late":""}">${t.due}</span>`:""}<span class="sub">${facts(t)}</span><wbr><span class="note">${note(t)}</span></button>
+ <span class="act"><button class="tm" aria-label="${run?"Stop":"Start"} timer">${run?PAUSE:PLAY}${hm(t.min)}</button><button class="x" title="Take off Today" aria-label="Take off Today"><svg viewBox="0 0 16 16"><path d="m4.25 4.25 7.5 7.5M11.75 4.25l-7.5 7.5"/></svg></button></span>
+ <span class="now"><span class="c cut">${esc(t.client)}</span><span class="d"></span><span class="h">${hm(t.min)}</span></span></li>`}
+function render(){
+ const old=new Map([...list.querySelectorAll("[data-id]")].map(e=>[e.dataset.id,e.getBoundingClientRect().top]))
+ const text=$("#new input")?.value??"",had=document.activeElement===$("#new input")
+ const open=tasks.filter(t=>!t.done||t.wait),done=tasks.filter(t=>t.done&&!t.wait)
+ list.innerHTML=open.map(row).join("")+`<li><label id="new"><b><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M8 3.25v9.5M3.25 8h9.5"/></svg></b><input placeholder="Add a task" aria-label="Add a task" autocomplete="off"></label></li><li id="gap"></li>`+done.map(row).join("")
+ $("#new input").value=text;if(had)$("#new input").focus()
+ const rt=tasks.find(t=>t.id===running);$("#chip").hidden=!rt;if(rt)$("#chip span").textContent=hm(rt.min)||"0:00"
+ $("#n").textContent=tasks.filter(t=>!t.done).length
+ $("#sum").textContent=`${tasks.filter(t=>t.done).length} of ${tasks.length} done · 15m tracked`
+ if(!matchMedia("(prefers-reduced-motion:reduce)").matches)for(const e of list.querySelectorAll("[data-id]")){const y=old.get(e.dataset.id);if(y===undefined)continue;const d=y-e.getBoundingClientRect().top;if(d)e.animate([{transform:`translateY(${d}px)`},{transform:"none"}],{duration:260,easing:"cubic-bezier(.32,.72,0,1)"})}}
+function toast(text,fn){undo=fn;$("#toast span").textContent=text;$("#toast").classList.add("on");clearTimeout(toast.t);toast.t=setTimeout(()=>$("#toast").classList.remove("on"),6000)}
+$("#toast button").onclick=()=>{undo?.();$("#toast").classList.remove("on");render()}
+list.onclick=e=>{const el=e.target.closest(".row");if(!el)return;const t=tasks.find(t=>t.id==el.dataset.id)
+ if(e.target.closest(".ck")){const waiting=!!t.wait;t.done=!t.done;clearTimeout(t.wait);t.wait=null
+  if(t.done){if(running===t.id)running=null;el.classList.add("done");el.classList.remove("run");el.querySelector(".ck").setAttribute("aria-checked",true)
+   t.wait=setTimeout(()=>{t.wait=null;tasks=[...tasks.filter(x=>!x.done||x.wait),t,...tasks.filter(x=>x.done&&!x.wait&&x!==t)];render()},700)}
+  else if(waiting){el.classList.remove("done");el.querySelector(".ck").setAttribute("aria-checked",false)}else render()}
+ else if(e.target.closest(".body,.dot"))read(t)
+ else if(e.target.closest(".tm")){running=running===t.id?null:t.id;render()}
+ else if(e.target.closest(".x")){const i=tasks.indexOf(t);tasks.splice(i,1);render();toast("Off your Today",()=>tasks.splice(i,0,t))}}
+list.addEventListener("keydown",e=>{if(e.target.matches("#new input")&&e.key==="Enter"&&e.target.value.trim()){const i=tasks.findIndex(t=>t.done&&!t.wait);const t=T(nextId++,e.target.value.trim(),"");e.target.value="";tasks.splice(i<0?tasks.length:i,0,t);render()}})
+$("#chip").onclick=()=>{running=null;render()}
+/* The card: at once on the dot, after a moment on the title. One person's words in a row stand under one name. */
+const card=$("#card");let shown=null,timer=0
+const fine=matchMedia("(hover:hover)")
+function cardHtml(n){let html="",last="";n.ev.forEach(([who,did,at,say],i)=>{const same=who+did===last&&!did;last=who+did
+  if(!same)html+=`${i?"</div>":""}<div class="ev"><p class="who"><span class="cut"><b>${who}</b> ${did}</span><time>${at}</time></p>`
+  if(say)html+=`<p class="say">${esc(say)}</p>`})
+ return html+`</div><footer>${n.n>n.ev.length?`<span>${n.n-n.ev.length} earlier</span>`:""}<button>Mark as read</button></footer>`}
+function show(t,el){shown=t;card.innerHTML=cardHtml(t.news);const r=el.querySelector(".body").getBoundingClientRect(),h=card.offsetHeight
+ const lines=el.querySelector(".tt").getClientRects(),b=lines[lines.length-1].bottom+6
+ card.style.left=Math.max(8,Math.min(r.left-14,innerWidth-328))+"px";card.style.top=(b+h>innerHeight-8?r.top-h-8:b)+"px";card.style.transformOrigin=b+h>innerHeight-8?"24px 100%":"24px 0";card.classList.add("on")}
+function hide(){shown=null;card.classList.remove("on")}
+function read(t){if(!t.news)return;hide();const el=list.querySelector(`[data-id="${t.id}"]`);el.classList.add("read");t.fresh=0;setTimeout(()=>{t.news=null;render()},200)}
+document.addEventListener("pointerover",e=>{if(!fine.matches)return;clearTimeout(timer)
+ if(e.target.closest("#card"))return
+ const hit=e.target.closest(".has .dot,.has .end,.has .tt"),el=hit?.closest(".row"),t=el&&tasks.find(t=>t.id==el.dataset.id)
+ if(!t?.news){timer=setTimeout(hide,shown?140:0);return}
+ if(shown===t)return
+ timer=setTimeout(()=>el.isConnected&&show(t,el),shown?60:hit.matches(".dot,.end")?80:350)})
+list.addEventListener("focusin",e=>{const el=e.target.closest(".has");if(el&&e.target.matches(".body:focus-visible"))show(tasks.find(t=>t.id==el.dataset.id),el)})
+list.addEventListener("focusout",()=>hide());$("#left").addEventListener("scroll",hide)
+document.addEventListener("keydown",e=>{if(e.key==="Escape")hide()})
+card.onclick=e=>{if(shown&&e.target.closest("button"))read(shown)}
+$("#demo").onclick=e=>{e.stopPropagation();const t=tasks.find(t=>!t.done&&!t.news);if(!t)return;t.news={head:"Dana commented",n:1,ev:[["Dana","","now","Quick one: can this go out before noon?"]]};t.fresh=1;render();setTimeout(()=>{t.fresh=0},400)}
+const state={v:"fine",n:"after"}
+function apply(){hide();document.body.className=`v-${state.v} n-${state.n}`;render()}
+$("#ctl").onclick=e=>{const b=e.target.closest("button");if(!b)return;const s=b.parentElement;if(!s.dataset.set)return;state[s.dataset.set]=b.dataset.v;for(const o of s.children)o.setAttribute("aria-pressed",o===b);apply()}
+apply()
+</script>
+</body>
+</html>

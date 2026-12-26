@@ -17,8 +17,8 @@ const timeToggleVariants = cva(
   {
     variants: {
       size: {
-        /** A line of the Today list: the hours stand in a column. */
-        row: "h-8 px-1.5 text-ui",
+        /** A line of the Today list, on hover. */
+        row: "h-8 gap-1 px-1.5 text-xs",
         /** The head of an open task. */
         header: "h-6 px-1 text-xs",
       },
@@ -29,14 +29,14 @@ const timeToggleVariants = cva(
 
 type Size = NonNullable<VariantProps<typeof timeToggleVariants>["size"]>
 
-const HOURS_CLASS: Record<Size, string> = { row: "flex w-11 justify-end", header: "flex min-w-7 justify-end" }
+const HOURS_CLASS: Record<Size, string> = { row: "flex", header: "flex min-w-7 justify-end" }
 
 /**
  * The time on a task, which is also its timer's button: one press starts it,
- * one press stops it (docs/prd-my-tasks-journal.md §4). At rest a plain
- * `1:35`; pointing at the row shows play. While it runs a dot breathes, the
- * total grows by the minute (seconds are the header timer's alone), and
- * pointing at it shows pause. Same rules as Y (`useToggleTaskTimer`). Logging by hand is the Time tab's.
+ * one press stops it (docs/prd-my-tasks-journal.md §4): play, or pause while it
+ * runs. In the head of an open task a dot breathes until you point at it. The
+ * total grows by the minute (seconds are the header timer's alone). Same rules
+ * as Y (`useToggleTaskTimer`). Logging by hand is the Time tab's.
  */
 export function TimeToggle({
   taskId,
@@ -66,7 +66,6 @@ export function TimeToggle({
   if (isDone && !running) {
     return (
       <span className={timeToggleVariants({ size })}>
-        {row ? <span className="size-3.5" /> : null}
         <span className={HOURS_CLASS[size]}>{totalMinutes > 0 ? time : null}</span>
       </span>
     )
@@ -87,9 +86,9 @@ export function TimeToggle({
             void toggle(taskId, { isClosed: isDone, hasProject })
           }}
         >
-          <TimerGlyph running={running} quiet={row} />
+          <TimerGlyph running={running} breathing={!row} />
           {running ? (
-            <RunningTime totalMinutes={totalMinutes} size={size} />
+            <RunningTime totalMinutes={totalMinutes} className={HOURS_CLASS[size]} />
           ) : (
             <RollingDigits value={time} className={HOURS_CLASS[size]} />
           )}
@@ -103,17 +102,17 @@ export function TimeToggle({
 }
 
 /** The saved time and what the timer has measured since. The only part that follows the clock. */
-function RunningTime({ totalMinutes, size }: { totalMinutes: number; size: Size }) {
+export function RunningTime({ totalMinutes, className }: { totalMinutes: number; className?: string }) {
   const { elapsedMs } = useTimerTick()
-  return <RollingDigits value={formatMinutesPlain(totalMinutes + Math.floor(elapsedMs / 60_000))} className={HOURS_CLASS[size]} />
+  return <RollingDigits value={formatMinutesPlain(totalMinutes + Math.floor(elapsedMs / 60_000))} className={className} />
 }
 
 const GLYPH_CLASS =
   "absolute inset-0 m-auto transition-[opacity,scale,color] duration-150 ease-snap"
 const GLYPH_OUT = "scale-75 opacity-0"
 
-/** Play, the running dot and pause share one place; one of them shows. */
-function TimerGlyph({ running, quiet }: { running: boolean; quiet: boolean }) {
+/** Play, the running dot and pause share one place; one of them shows. Without `breathing` there is no dot. */
+function TimerGlyph({ running, breathing }: { running: boolean; breathing: boolean }) {
   return (
     <span
       aria-hidden="true"
@@ -125,23 +124,22 @@ function TimerGlyph({ running, quiet }: { running: boolean; quiet: boolean }) {
         className={cn(
           GLYPH_CLASS,
           "size-2.5 text-subtle-foreground group-hover/time:text-primary",
-          running
-            ? GLYPH_OUT
-            : quiet &&
-                "scale-75 opacity-0 group-hover/row:scale-100 group-hover/row:opacity-100 group-has-focus-visible/row:scale-100 group-has-focus-visible/row:opacity-100 max-md:scale-100 max-md:opacity-100 pointer-coarse:scale-100 pointer-coarse:opacity-100",
+          running && GLYPH_OUT,
         )}
       >
         <path d="M3 1.9v8.2a.6.6 0 0 0 .9.5l6.6-4.1a.6.6 0 0 0 0-1L3.9 1.4a.6.6 0 0 0-.9.5z" />
       </svg>
-      <span
-        className={cn(GLYPH_CLASS, "grid place-items-center", running ? "group-hover/time:scale-75 group-hover/time:opacity-0" : GLYPH_OUT)}
-      >
-        <Dot tone="primary" size="sm" breathing={running} />
-      </span>
+      {breathing ? (
+        <span
+          className={cn(GLYPH_CLASS, "grid place-items-center", running ? "group-hover/time:scale-75 group-hover/time:opacity-0" : GLYPH_OUT)}
+        >
+          <Dot tone="primary" size="sm" breathing={running} />
+        </span>
+      ) : null}
       <svg
         viewBox="0 0 12 12"
         fill="currentColor"
-        className={cn(GLYPH_CLASS, "size-2.5 scale-75 opacity-0", running && "group-hover/time:scale-100 group-hover/time:opacity-100")}
+        className={cn(GLYPH_CLASS, "size-2.5", !running ? GLYPH_OUT : breathing && "scale-75 opacity-0 group-hover/time:scale-100 group-hover/time:opacity-100")}
       >
         <rect x="2" y="1.5" width="3" height="9" rx="1" />
         <rect x="7" y="1.5" width="3" height="9" rx="1" />

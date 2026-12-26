@@ -54,8 +54,8 @@ The app splits a bigger selection into calls of 50 and shows one message with on
 - **Tasks → Today** (admins): everybody's list, one under the other, people with nothing on it too.
   The star there takes the task off that one person's list.
 - **The open task**: right beside the assignees.
-- **My Tasks → Today**: "from Adam" shows only on the day somebody gave it. A due date shows beside it;
-  on a phone only the date.
+- **My Tasks → Today**: "from Adam" shows only on the day somebody gave it, and only when the task
+  has no due date (docs/prd-my-tasks-journal.md §4).
 - **Dashboard**: the Today column has everything on Today, started tasks too. "In progress" has the
   other started ones. A card dragged from Today to In progress is started and comes off Today.
 

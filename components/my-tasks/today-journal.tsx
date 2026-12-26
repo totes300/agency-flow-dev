@@ -70,7 +70,6 @@ export function TodayJournal({
   today,
   focusedId,
   openId,
-  narrow,
   onOpen,
   onClose,
   onFocusRow,
@@ -82,8 +81,6 @@ export function TodayJournal({
   today: string
   focusedId: Id<"tasks"> | null
   openId: string | null
-  /** An open task takes the space beside it. */
-  narrow: boolean
   onOpen: (taskId: Id<"tasks">) => void
   /** Closes the open task. */
   onClose: () => void
@@ -109,7 +106,6 @@ export function TodayJournal({
       today={today}
       focusedId={focusedId}
       openId={openId}
-      narrow={narrow}
       onOpen={onOpen}
       onClose={onClose}
       onFocusRow={onFocusRow}
@@ -125,7 +121,6 @@ function LoadedJournal({
   today,
   focusedId,
   openId,
-  narrow,
   onOpen,
   onClose,
   onFocusRow,
@@ -242,10 +237,10 @@ function LoadedJournal({
       done: row.isClosed || checked.has(taskId),
       focused: focusedId === taskId,
       open: openId === taskId,
-      narrow,
       draft: isDraft(taskId),
       onToggleDone: () => toggleDone(row),
       onOpen: () => onOpen(taskId),
+      onMarkRead: () => void writes.markRead(taskId),
       onTakeOff: (line) => void takeOff(row, line),
       onFocus: () => onFocusRow(taskId),
     }
@@ -310,7 +305,7 @@ function LoadedJournal({
                 }}
               />
             </li>,
-            <li key="gap" aria-hidden="true" className="h-4.5" />,
+            <li key="gap" aria-hidden="true" className="h-4" />,
             ...sections.done.map((row, i) => (
               <SortableRow key={row.task._id} position={sections.today.length + i} {...rowProps(row)} />
             )),

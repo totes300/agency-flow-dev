@@ -1,14 +1,17 @@
 "use client"
 
-import type { Ref } from "react"
+import { useState, type Ref } from "react"
 import { CloseNavIcon } from "@/components/icons/nav-icons"
-import { TaskNews } from "@/components/my-tasks/task-news"
-import { dueHint, type TodayNews } from "@/components/my-tasks/today-model"
+import { TaskNewsCard } from "@/components/my-tasks/task-news"
+import { dueHint, lineNote, type TodayNews } from "@/components/my-tasks/today-model"
 import type { TaskRowModel } from "@/components/task-view/row-model"
-import { TimeToggle } from "@/components/tasks/time-toggle"
+import { RunningTime, TimeToggle } from "@/components/tasks/time-toggle"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Dot } from "@/components/ui/dot"
+import { HoverCard, HoverCardTrigger } from "@/components/ui/hover-card"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { useTimerActions } from "@/lib/hooks/use-timer"
 import { cn } from "@/lib/utils"
 
 /** What a press on must not start a drag of the row. */
@@ -20,25 +23,27 @@ export type TodayRowProps = {
   by: string | null
   news: TodayNews | undefined
   today: string
+  /** Ticked: finished, or about to move down to the finished ones. */
   done: boolean
   /** The keyboard is on it. */
   focused: boolean
   open: boolean
-  /** Beside an open task: news is only its dot. */
-  narrow: boolean
   /** Just written, not answered for yet: nothing to press. */
   draft: boolean
   onToggleDone: () => void
   onOpen: () => void
+  onMarkRead: () => void
   onTakeOff: (element: HTMLElement) => void
   /** The keyboard came onto it with Tab. */
   onFocus: () => void
 }
 
 /**
- * One line of the day (docs/prd-my-tasks-journal.md §4): at rest a checkbox, a
- * title and what is worth knowing (who gave it today, when it is due); what you can do to it shows where you point. The
- * title's button covers the line, the other controls sit above it.
+ * One line of the day, as it would stand on paper (docs/prd-my-tasks-journal.md
+ * §4): a checkbox and a title that is never cut, a dot right after it when
+ * something happened, and one small grey note. What you can do to it shows
+ * where you point. The title's button covers the line, the other controls sit
+ * above it.
  */
 export function TodayRow({
   row,
@@ -48,20 +53,31 @@ export function TodayRow({
   done,
   focused,
   open,
-  narrow,
   draft,
   onToggleDone,
   onOpen,
+  onMarkRead,
   onTakeOff,
   onFocus,
   ref,
   isDragging = false,
 }: TodayRowProps & { ref?: Ref<HTMLLIElement>; isDragging?: boolean }) {
-  const { task, client } = row
-  const due = done ? null : dueHint(task.dueDate, today)
-  // News says more than who it came from.
-  const given = by && !done && !news ? `from ${by}` : null
-  const label = [task.title, given, due?.text, due?.late ? "late" : null].filter(Boolean).join(", ")
+  const { task, client, isClosed } = row
+  const running = useTimerActions().isRunningOn(task._id)
+  const [isNewsOpen, setIsNewsOpen] = useState(false)
+  // Among the finished ones only the title is left. A tick that has not moved yet changes nothing but the title.
+  const due = isClosed ? null : dueHint(task.dueDate, today)
+  const note = isClosed ? [] : lineNote({ client: client?.name ?? null, by, due })
+  const label = [
+    task.title,
+    client?.name,
+    by && !isClosed ? `from ${by}` : null,
+    due?.text,
+    due?.late ? "late" : null,
+    news ? `new: ${news.headline}` : null,
+  ]
+    .filter(Boolean)
+    .join(", ")
 
   return (
     <li
@@ -70,40 +86,96 @@ export function TodayRow({
       data-glide={task._id}
       inert={draft}
       className={cn(
-        "group/row relative flex h-11 touch-pan-y scroll-my-12 items-center rounded-lg transition-colors duration-150 has-focus-visible:bg-muted max-md:pr-1",
+        "group/row relative flex touch-pan-y scroll-my-12 items-start rounded-lg py-1.25 transition-colors duration-150 has-focus-visible:bg-muted max-md:py-2",
         isDragging ? "z-2 surface-float shadow-md" : open || focused ? "bg-muted" : "hover:bg-muted",
       )}
       onFocus={(e) => {
         if (e.target.matches(":focus-visible")) onFocus()
       }}
     >
-      <span className="relative z-1 flex w-9.5 shrink-0 justify-center" {...NO_DRAG}>
+      <span
+        className={cn(
+          "relative z-1 flex h-5.5 w-9.5 shrink-0 items-center justify-center transition-opacity duration-150",
+          // Finished ones step back; the tick itself is drawn in full colour.
+          isClosed && done && "opacity-45 group-hover/row:opacity-100 focus-within:opacity-100",
+        )}
+        {...NO_DRAG}
+      >
         <Checkbox variant="done" checked={done} aria-label={task.title} onCheckedChange={onToggleDone} />
       </span>
 
-      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+      <HoverCard
+        open={isNewsOpen && news !== undefined && !isDragging}
+        onOpenChange={setIsNewsOpen}
+        openDelay={350}
+        closeDelay={120}
+      >
         <button
           type="button"
           aria-label={label}
           aria-current={open || undefined}
-          onClick={onOpen}
+          onClick={() => {
+            setIsNewsOpen(false)
+            onOpen()
+          }}
+          onFocus={(e) => {
+            if (e.target.matches(":focus-visible")) setIsNewsOpen(true)
+          }}
+          onBlur={() => setIsNewsOpen(false)}
           className={cn(
-            "min-w-0 cursor-default truncate text-left text-sm outline-none transition-colors duration-200 after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring/50",
-            done && "text-muted-foreground",
+            "min-w-0 flex-1 cursor-default text-left text-line break-words outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring/50 max-md:pr-1",
+            // Room for what shows on hover, so nothing jumps.
+            !done && "md:pointer-fine:pr-22",
           )}
         >
-          <span className="strike" data-struck={done || undefined}>
-            {task.title}
-          </span>
+          <HoverCardTrigger asChild>
+            <span className="relative z-1 mr-2">
+              <span className={cn("strike", done && "text-muted-foreground")} data-struck={done || undefined}>
+                {task.title}
+              </span>
+              {news ? (
+                // The word joiner keeps the dot on the line of the last word.
+                <span
+                  data-slot="news-dot"
+                  className="py-1 pr-1 pl-2"
+                  onPointerEnter={(e) => {
+                    if (e.pointerType === "mouse") setIsNewsOpen(true)
+                  }}
+                >
+                  {"\u2060"}
+                  <Dot tone="primary" size="sm" className="animate-in align-middle duration-200 zoom-in-50 fade-in-0 motion-reduce:animate-none" />
+                </span>
+              ) : null}
+            </span>
+          </HoverCardTrigger>
+          {note.length > 0 || running ? (
+            <span className="inline-block max-w-full truncate align-bottom text-xs/5.5 text-muted-foreground tabular-nums">
+              {note.join(" · ")}
+              {running ? (
+                <>
+                  {note.length > 0 ? " · " : null}
+                  <RunningTime totalMinutes={task.trackedMinutes} className="inline-flex text-primary" />
+                </>
+              ) : null}
+            </span>
+          ) : null}
         </button>
-        {/* On a phone there is room for one: the date. */}
-        {given ? <span className={cn("shrink-0 text-xs text-muted-foreground", due && "max-md:hidden")}>{given}</span> : null}
-        {due ? <span className={cn("shrink-0 text-xs", due.late ? "text-destructive" : "text-muted-foreground")}>{due.text}</span> : null}
-        {news ? <TaskNews news={news} narrow={narrow} onOpen={onOpen} /> : null}
-      </div>
+        {news ? (
+          <TaskNewsCard
+            news={news}
+            onMarkRead={() => {
+              setIsNewsOpen(false)
+              onMarkRead()
+            }}
+          />
+        ) : null}
+      </HoverCard>
 
-      <span className="ml-4 w-24 shrink-0 truncate text-ui text-muted-foreground max-md:hidden">{client?.name}</span>
-      <div className="relative z-1" {...NO_DRAG}>
+      {/* On touch there is nothing to point with: the open task has the timer and the star. */}
+      <div
+        className="absolute top-0 right-1 z-1 flex h-8 items-center reveal group-hover/row:opacity-100 max-md:hidden pointer-coarse:hidden"
+        {...NO_DRAG}
+      >
         <TimeToggle
           taskId={task._id}
           totalMinutes={task.trackedMinutes}
@@ -111,9 +183,6 @@ export function TodayRow({
           hasProject={task.projectId !== null}
           taskTitle={task.title}
         />
-      </div>
-      {/* Its place stays on a done line, so the hours stand in one column. */}
-      <div className="relative z-1 mr-0.5 w-7 shrink-0" {...NO_DRAG}>
         {done ? null : (
           <Tooltip delayDuration={500}>
             <TooltipTrigger asChild>
@@ -121,7 +190,6 @@ export function TodayRow({
                 variant="quiet"
                 size="icon-sm"
                 aria-label={`Take ${task.title} off Today`}
-                className="reveal group-hover/row:opacity-100"
                 onClick={(e) => {
                   const line = e.currentTarget.closest("li")
                   if (line) onTakeOff(line)

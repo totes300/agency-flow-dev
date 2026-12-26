@@ -158,18 +158,21 @@ raw values. Extend a shared component when something is missing, never the call 
 No new dependency.
 
 - **Summary**: "1 of 7 done · 1h 25m tracked", muted. Nothing else above the list.
-- **Row**: checkbox · title · one hint · news · client · time · "Not today" on hover.
-  One hint at most: due today or late (red), then "from Adam" (who planned it for me), due
-  later, "from yesterday". News replaces both "from …".
+- **Row**: checkbox · title · a small grey note right after it. The title is the focus: 15 px,
+  never cut, it goes on in a second line. A row is 32 px (38 on a phone); no columns, no red.
+  The note is the client, then at most one thing: when it is due ("Dec 24", "due today"), else
+  "from Adam" (who gave it to me today). While the timer runs on it, its time follows in blue.
+  Play with the time, and "Take off Today", show on hover and with the keyboard only.
 - **Checking off**: the tick draws, the line runs through the title, then the row slides
-  down to the done ones, which stay visible, struck through, below the open ones. A second
+  down to the done ones, which stay visible, struck through and faded, without a note, below the open ones. A second
   click before it moves takes it back.
-- **Time**: plain `1:35` at rest, nothing at 0; play on row hover; running = breathing blue dot, the
-  total grows by the minute (seconds tick only in the header timer), pause on hover. One click starts or stops. The task panel's header
-  uses the same control. Logging by hand is in the open task, not in the list.
-- **News**: one red dot and the words; title stays normal weight. Hovering shows a card
-  with the last three events. Opening the task clears it; Activity shows its "New" line and a new
-  sub-task gets a dot. Beside an open panel and on a phone only the dot shows. Done rows show it too.
+- **Time**: on hover, play and the total; one click starts or stops. The total grows by the minute
+  (seconds tick only in the header timer). The task panel's header uses the same control.
+  Logging by hand is in the open task, not in the list.
+- **News**: one blue dot after the last word of the title, the same for one comment or seven
+  changes; the title does not move or change. Pointing at the dot or the title opens a card with
+  the last three events, how many came earlier, and "Mark as read". Opening the task clears it
+  too; Activity shows its "New" line and a new sub-task gets a dot. Done rows show it as well.
 - **Writing line**: "Add a task"; the plus becomes a checkbox while typing; ↑ ↓ and Enter
   pick an existing task, Enter alone creates.
 - **Undo**: "Not today" shows a toast with Undo. Z takes back the last check-off, without a toast.
@@ -177,7 +180,8 @@ No new dependency.
   reorder; drag reorders. Keyboard actions do not animate. Update the shortcuts dialog.
 - **States**: empty "What do you want to get done today?", all done "All done for today.",
   loading, error.
-- **Phone**: late hint only, no client, play always visible, no sideways scroll.
+- **Phone**: the same row without the hover controls and the card: a tap opens the task, which
+  has the timer and the star. No sideways scroll.
 - Reduced motion, focus rings and screen-reader names on every control.
 
 Settled while building:

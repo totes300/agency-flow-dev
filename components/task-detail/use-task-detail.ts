@@ -26,12 +26,16 @@ export function canAddSubtask(task: TaskDetailDTO): boolean {
 
 const NO_MEMBERS: ReadonlyMap<Id<"users">, MemberRef> = new Map()
 
+/** The Today row of the open task: the suns of the list behind it carry the same menu anchor. */
+const TODAY_CELL = "[data-today-cell]"
+
 /** The Today property row (D9): the sun's state on the open task and whose day it means. */
 export type DetailSun = {
   state: SunState
-  /** "your", "Bob's", … for the targets (empty when hidden/disabled). */
+  /** "your", "Bob's", …: who has it today, else who can (empty when hidden/disabled). */
   whose: string
-  toggle: () => void
+  /** Changes the one person's day, or opens the menu of several, at the Today row unless told where. */
+  press: (anchor?: HTMLElement) => void
 }
 
 /**
@@ -99,15 +103,22 @@ export function useTaskDetailController(task: TaskDetailDTO | null | undefined, 
   const todayActions = useTodayActions({ today, me: refs?.me ?? null, memberById })
   const sun: DetailSun = useMemo(() => {
     const state: SunState = row && refs ? sunStateFor(row, { me: refs.me, isAdmin }, planned, memberById) : { kind: "hidden" }
-    const whose = (state.kind === "on" || state.kind === "off") && refs ? whoseToday(state.targets, refs.me, memberById) : ""
+    const whose =
+      (state.kind === "on" || state.kind === "off") && refs
+        ? whoseToday(state.kind === "on" ? state.planned : state.targets, refs.me, memberById)
+        : ""
     return {
       state,
       whose,
-      toggle: () => {
-        if (row) void todayActions.toggleSun(row.task._id, state)
+      press: (anchor) => {
+        if (!row) return
+        todayActions.pressSun(row.task._id, state, () => {
+          const at = anchor ?? document.querySelector<HTMLElement>(TODAY_CELL)
+          if (at) openMenu("today", row.task._id, at)
+        })
       },
     }
-  }, [isAdmin, memberById, planned, refs, row, todayActions])
+  }, [isAdmin, memberById, openMenu, planned, refs, row, todayActions])
 
   const toggleTaskTimer = useToggleTaskTimer()
   const toggleTimer = useCallback(() => {

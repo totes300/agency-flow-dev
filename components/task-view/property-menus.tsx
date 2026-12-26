@@ -16,6 +16,7 @@ import { MenuNote } from "@/components/tasks/assignee-options"
 import { agentCheck, clearReason, splitAgents, spokenReason, staysReason } from "@/components/tasks/assignees"
 import { cn } from "@/lib/utils"
 import type { RefIndex, TaskRowDTO } from "@/components/task-view/row-model"
+import { TodayMenu } from "@/components/task-view/today-menu"
 import type { TaskActions } from "@/components/task-view/use-task-actions"
 import { Dot } from "@/components/ui/dot"
 
@@ -26,11 +27,12 @@ import { Dot } from "@/components/ui/dot"
  * number — with an empty search, pressing it picks the option. Status,
  * priority, work category and project close on pick; assignees and labels are
  * multi-value and stay open. The due and start dates open the existing date
- * panel (presets + calendar) in the same popover (start date: task detail). Category, project and due date
+ * panel (presets + calendar) in the same popover (start date: task detail),
+ * "today" the people whose day the task can be on (`TodayMenu`). Category, project and due date
  * have no list shortcut (U10); they open from their row cells (slice 4b).
  */
 
-export type PropertyMenuKind = "status" | "priority" | "assignee" | "labels" | "category" | "project" | "due" | "start"
+export type PropertyMenuKind = "status" | "priority" | "assignee" | "labels" | "category" | "project" | "due" | "start" | "today"
 
 export type PropertyMenuRequest = {
   kind: PropertyMenuKind
@@ -47,7 +49,7 @@ export const PROPERTY_MENU_KEYS: Partial<Record<PropertyMenuKind, string>> = {
 
 /** The date kinds open the date panel instead of an option list. */
 type DateMenuKind = "due" | "start"
-type OptionMenuKind = Exclude<PropertyMenuKind, DateMenuKind>
+type OptionMenuKind = Exclude<PropertyMenuKind, DateMenuKind | "today">
 
 function isDateKind(kind: PropertyMenuKind): kind is DateMenuKind {
   return kind === "due" || kind === "start"
@@ -266,6 +268,8 @@ export function PropertyMenu({
                 onClose()
               }}
             />
+          ) : request.kind === "today" ? (
+            tasks[0] ? <TodayMenu key={tasks[0]._id} task={tasks[0]} index={index} /> : null
           ) : (
             <PropertyMenuBody
               key={`${request.kind}:${request.taskIds.join(",")}`}

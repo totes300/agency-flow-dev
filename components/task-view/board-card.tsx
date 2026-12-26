@@ -93,7 +93,7 @@ export const BoardCard = memo(function BoardCard({
 
   const chips: ReactNode[] = []
   // The sun shows on a card only while the task is in today (a quiet chip that
-  // takes it out again); adding happens with T on the focused card or in the detail.
+  // takes it out again, or asks for whom); adding happens with T on the focused card or in the detail.
   const sun = ctx.sun?.stateFor(row)
   if (sun?.kind === "on") {
     chips.push(
@@ -102,10 +102,11 @@ export const BoardCard = memo(function BoardCard({
           type="button"
           data-menu-anchor="today"
           aria-label={sun.label}
+          aria-haspopup={sun.menu ? "dialog" : undefined}
           title={sun.label}
           onClick={(e) => {
             e.stopPropagation()
-            ctx.sun?.toggle(row, sun)
+            ctx.sun?.press(row, sun, e.currentTarget)
           }}
         >
           <SunNavIcon size={12} strokeWidth={1.8} className="text-today" />

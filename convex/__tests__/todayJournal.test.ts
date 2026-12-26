@@ -109,10 +109,10 @@ describe("one list", () => {
     await alice.mutation(api.tasks.today.reorderToday, { taskIds: [f.c, f.a, f.b], today: TODAY });
     later(24 * 60);
     const thursday = nov(5);
-    expect((await list(t, "alice", thursday)).today).toEqual([f.c, f.a, f.b].map((taskId) => ({ taskId, from: TODAY })));
+    expect((await list(t, "alice", thursday)).today).toEqual([f.c, f.a, f.b].map((taskId) => ({ taskId, from: TODAY, by: null })));
     await alice.mutation(api.tasks.today.addToMyToday, { taskIds: [f.a], today: thursday });
     expect((await list(t, "alice", thursday)).today).toEqual([
-      { taskId: f.c, from: TODAY }, { taskId: f.a, from: null }, { taskId: f.b, from: TODAY },
+      { taskId: f.c, from: TODAY, by: null }, { taskId: f.a, from: null, by: null }, { taskId: f.b, from: TODAY, by: null },
     ]);
   });
 
@@ -255,7 +255,7 @@ describe("not today", () => {
     const f = await setup(t);
     const shared = await f.make("Shared", [f.alice, f.bob]);
     const bobs = await plan(t, shared, f.bob, 4, 4, { minutes: 60 });
-    const taken = [{ id: bobs, startDate: nov(4), endDate: nov(6), minutes: 600, left: null, todaySortKey: null, laneOrder: null, createdAt: NOW }];
+    const taken = [{ id: bobs, startDate: nov(4), endDate: nov(6), minutes: 600, left: null, todaySortKey: null, laneOrder: null, createdAt: NOW, createdBy: f.alice }];
     await as(t, "alice").mutation(api.tasks.today.undoNotToday, { taskId: shared, taken });
     expect((await pieces(t, shared)).find((p) => p.userId === f.bob)).toMatchObject({ endDate: nov(4), minutes: 60 });
     // Another org, and a task the caller cannot open: not found.
@@ -273,7 +273,7 @@ describe("the writing line", () => {
     const task = await t.run((ctx) => ctx.db.get(taskId));
     expect(task).toMatchObject({ orgId: ORG, title: "Call the printer", assigneeIds: [f.alice], statusCategory: "unstarted" });
     expect(task!.projectId).toBeUndefined();
-    expect((await list(t)).today).toEqual([{ taskId, from: null }]);
+    expect((await list(t)).today).toEqual([{ taskId, from: null, by: null }]);
     await expect(as(t, "alice").mutation(api.tasks.today.createOnToday, { title: "  ", today: TODAY })).rejects.toThrow();
   });
 });
@@ -296,7 +296,7 @@ describe("the checkbox", () => {
 
     expect(await uncheck(t, f.a)).toEqual({ statusId: started, changed: true });
     today = await list(t);
-    expect([today.today, today.doneToday]).toEqual([[{ taskId: f.a, from: nov(3) }], []]);
+    expect([today.today, today.doneToday]).toEqual([[{ taskId: f.a, from: nov(3), by: null }], []]);
   });
 
   it("without an earlier status that still exists it is planned work again, on today's list", async () => {
@@ -308,7 +308,7 @@ describe("the checkbox", () => {
     await uncheck(t, f.a);
     const category = await t.run(async (ctx) => (await ctx.db.get(f.a))!.statusCategory);
     expect(["unstarted", "started"]).toContain(category);
-    expect((await list(t)).today).toEqual([{ taskId: f.a, from: null }]);
+    expect((await list(t)).today).toEqual([{ taskId: f.a, from: null, by: null }]);
   });
 
   it("says how many steps stay open, and is refused on tasks the caller cannot open", async () => {

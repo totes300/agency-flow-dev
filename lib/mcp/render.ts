@@ -1762,6 +1762,7 @@ function todayRow(row: TodayRow, bullet: string, timezone: string, ctx: RenderCo
       `[${row.identifier}](${taskLink(ctx.appOrigin, row.identifier)})`,
       oneLine(row.title),
       row.from ? `from ${withWeekday(row.from)}` : null,
+      row.by ? `put on today by ${oneLine(row.by)}` : null,
       row.status ? oneLine(row.status) : null,
       due(row.dueDate, row.overdue),
       row.client ? clientLabel(row.client) : null,

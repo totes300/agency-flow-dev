@@ -49,7 +49,7 @@ export function useTodayWrites({
     const undoNotToday = async (
       row: TaskRowDTO,
       taken: FunctionReturnType<typeof api.tasks.today.notToday>["taken"],
-      at: { place: number; from: string | null },
+      at: { place: number } & Pick<TodayEntry, "from" | "by">,
     ) => {
       try {
         const { restored } = await convex.mutation(
@@ -93,7 +93,7 @@ export function useTodayWrites({
         }
       },
 
-      async notToday(row: TaskRowDTO, at: { place: number; from: string | null }, onUndo: () => void) {
+      async notToday(row: TaskRowDTO, at: { place: number } & Pick<TodayEntry, "from" | "by">, onUndo: () => void) {
         try {
           const { taken, laterDaysStay } = await convex.mutation(
             api.tasks.today.notToday,

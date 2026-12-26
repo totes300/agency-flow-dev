@@ -65,7 +65,7 @@ vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { info: vi.fn(), error:
 
 const TODAY = "2026-10-18"
 const refs = {
-  me: "me", orgTaskKey: "KON", labels: [], projects: [], clients: [], members: [], workCategories: [],
+  me: "me", orgTaskKey: "KON", labels: [], projects: [], clients: [], members: [{ _id: "adam", name: "Adam Smith" }], workCategories: [],
   statuses: [{ _id: "todo", name: "To do", category: "unstarted", isDefault: true, color: "gray", icon: { kind: "pie", fill: 0 } }],
 } as unknown as WorkspaceRefs
 const index = indexRefs(refs)
@@ -80,7 +80,7 @@ const START = {
   date: TODAY,
   rows: [row("Report"), row("Quote", { dueDate: "2026-10-16" }), row("Invoice"), row("Logo", { statusCategory: "completed" })],
   parents: [],
-  today: [{ taskId: "Report", from: "2026-10-17" }, { taskId: "Quote", from: null }, { taskId: "Invoice", from: null }],
+  today: [{ taskId: "Report", from: "2026-10-17", by: null }, { taskId: "Quote", from: null, by: "adam" }, { taskId: "Invoice", from: null, by: "adam" }],
   doneToday: ["Logo"],
   perUser: {},
   news: { Report: { headline: "Dana left 2 comments", count: 2, more: false, events: [] } },
@@ -164,6 +164,8 @@ describe("TodayJournal", () => {
     expect(screen.getByRole("button", { name: "Quote, due Oct 16, late" })).toBeInTheDocument()
     // News takes the place of "from yesterday".
     expect(screen.queryByText("from yesterday")).toBeNull()
+    // Who planned it for me, once: Quote is late, and that comes first.
+    expect(screen.getAllByText("from Adam")).toHaveLength(1)
     fireEvent.click(screen.getByRole("button", { name: "New: Dana left 2 comments" }))
     expect(onOpen).toHaveBeenCalledWith("Report")
   })

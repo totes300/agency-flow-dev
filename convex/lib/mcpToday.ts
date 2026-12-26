@@ -64,12 +64,14 @@ export async function todayData(ctx: QueryCtx | MutationCtx, auth: McpAuthContex
     return client ? { name: client.name, prefix: referenceClientPrefix(client) } : null;
   };
 
-  const rowOf = async (row: Row, from: string | null) => {
+  const rowOf = async (row: Row, from: string | null, by: Id<"users"> | null) => {
     const identifier = row.identifier ?? row._id;
     return {
       identifier,
       title: row.title,
       from,
+      /** Who put it on today for the person; null when they did. */
+      by: by ? ((await ctx.db.get(by))?.name ?? null) : null,
       status: await statusName(row.statusId),
       dueDate: row.dueDate,
       overdue: row.completedAt === null && row.dueDate !== null && row.dueDate < clock.today,
@@ -79,15 +81,15 @@ export async function todayData(ctx: QueryCtx | MutationCtx, auth: McpAuthContex
       news: list.news[row._id] ?? null,
     };
   };
-  const open = list.today.flatMap(({ taskId, from }) => {
+  const open = list.today.flatMap(({ taskId, from, by }) => {
     const row = byId.get(taskId);
-    return row ? [{ row, from }] : [];
+    return row ? [{ row, from, by }] : [];
   });
   const done = list.doneToday.flatMap((id) => byId.get(id) ?? []);
   const rows = [];
-  for (const { row, from } of open.slice(0, TODAY_ROWS_MAX)) rows.push(await rowOf(row, from));
+  for (const { row, from, by } of open.slice(0, TODAY_ROWS_MAX)) rows.push(await rowOf(row, from, by));
   const doneRows = [];
-  for (const row of done.slice(0, TODAY_ROWS_MAX)) doneRows.push(await rowOf(row, null));
+  for (const row of done.slice(0, TODAY_ROWS_MAX)) doneRows.push(await rowOf(row, null, null));
 
   const note = (
     await ctx.db

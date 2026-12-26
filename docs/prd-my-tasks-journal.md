@@ -39,7 +39,8 @@ plan writes go through `convex/lib/planCore.ts`; no second write path.
 
 **2.1 One list.** Today = pieces covering today + the carried ones (`todayEntries`,
 ended in the last 14 days, task open, no piece today), as one ordered list. Each entry
-has `from: string | null` (the day it was last planned for). Carried entries keep their
+has `from: string | null` (the day it was last planned for) and `by` (who put it on today
+for the person; null when they did it themselves or it moved along). Carried entries keep their
 `todaySortKey`, so yesterday's order survives; entries without a key follow in the order
 they were planned. Nothing is written overnight: the merge happens on read. The 14-day window
 stays; after that the task is only in Assigned.
@@ -59,7 +60,10 @@ that back on my own row. What was planned since wins: each piece also carries wh
 gone, or when the task is planned on those days again. So undoing twice changes nothing.
 `laterDaysStay` looks at all my pieces of the task, not only at the one that was cut.
 
-The sun on lists and in the task panel follows the same rule when it is switched off.
+The sun on lists and in the task panel is the same call when it is switched off, for the
+one person it names (`userId`; only an admin can name somebody else), with the same Undo.
+What the sun or the selection bar added is taken back by `undoAddToToday`: only the pieces
+it made, and only while nobody has changed them.
 
 **2.4 Order.** `reorderToday` takes the whole list, carried rows included (the key goes on
 the pieces that put the task on the list). Tasks it does not name keep their order after the
@@ -152,7 +156,8 @@ No new dependency.
 
 - **Summary**: "1 of 7 done · 1h 25m tracked", muted. Nothing else above the list.
 - **Row**: checkbox · title · one hint · news · client · time · "Not today" on hover.
-  One hint at most: due (red when late), otherwise "from …". News replaces "from …".
+  One hint at most: due today or late (red), then "from Adam" (who planned it for me), due
+  later, "from yesterday". News replaces both "from …".
 - **Checking off**: the tick draws, the line runs through the title, then the row slides
   down to the done ones, which stay visible, struck through, below the open ones. A second
   click before it moves takes it back.

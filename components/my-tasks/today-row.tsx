@@ -18,6 +18,8 @@ export type TodayRowProps = {
   row: TaskRowModel
   /** The day it was last planned for, when it moved along to today. */
   from: string | null
+  /** Who put it on today for the user; null when they did. */
+  by: string | null
   news: TodayNews | undefined
   today: string
   done: boolean
@@ -43,6 +45,7 @@ export type TodayRowProps = {
 export function TodayRow({
   row,
   from,
+  by,
   news,
   today,
   done,
@@ -58,7 +61,7 @@ export function TodayRow({
   isDragging = false,
 }: TodayRowProps & { ref?: Ref<HTMLLIElement>; isDragging?: boolean }) {
   const { task, client } = row
-  const hint = done ? null : rowHint({ dueDate: task.dueDate, from, hasNews: news !== undefined }, today)
+  const hint = done ? null : rowHint({ dueDate: task.dueDate, from, by, hasNews: news !== undefined }, today)
   const label = [task.title, hint?.text, hint?.late ? "late" : null].filter(Boolean).join(", ")
 
   return (

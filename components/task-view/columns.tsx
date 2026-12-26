@@ -73,7 +73,8 @@ export type CellContext = {
   /** The sun in the title cell (§5.6, D9); absent = no sun on this surface. */
   sun?: {
     stateFor: (row: TaskRowModel) => SunState
-    toggle: (row: TaskRowModel, state: SunState) => void
+    /** Changes the one person's day, or opens the menu of several at `anchor`. */
+    press: (row: TaskRowModel, state: SunState, anchor: HTMLElement) => void
   }
   /**
    * What follows the title: the client's name in a compact list (it has no
@@ -111,7 +112,7 @@ function repeatsParent(row: TaskRowModel, nest: RowNest | undefined, property: "
 
 /**
  * The sun button (always visible, quiet): muted when off, the today colour
- * when the task is in today, disabled with "Assign first" without assignees.
+ * when somebody it can plan has the task today, disabled with "Assign first" without assignees.
  */
 function SunButton({ row, ctx }: { row: TaskRowModel; ctx: CellContext }) {
   if (!ctx.sun) return null
@@ -129,13 +130,13 @@ function SunButton({ row, ctx }: { row: TaskRowModel; ctx: CellContext }) {
         state.kind === "disabled" && "disabled:pointer-events-auto disabled:cursor-not-allowed pointer-fine:not-group-hover/row:disabled:opacity-0",
       )}
       aria-label={state.label}
-      aria-pressed={on}
+      {...("menu" in state && state.menu ? { "aria-haspopup": "dialog" } : { "aria-pressed": on })}
       title={state.label}
       disabled={state.kind === "disabled"}
       data-menu-anchor="today"
       onClick={(e) => {
         e.stopPropagation()
-        ctx.sun?.toggle(row, state)
+        ctx.sun?.press(row, state, e.currentTarget)
       }}
     >
       <SunNavIcon size={14} strokeWidth={on ? 1.8 : 1.5} />

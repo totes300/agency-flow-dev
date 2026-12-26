@@ -16,7 +16,7 @@ import {
 import { logPlanChange, type PieceSnapshot, type TimeOffSnapshot } from "./planLog";
 import { loadTaskPieces, loadTimeOffOf } from "./planReads";
 import { segmentSpanDays } from "./plannerMath";
-import { assertPerson } from "./task_helpers";
+import { assertPerson, onlyOrgMembers } from "./task_helpers";
 import { addDaysToDateString } from "./todayPlan";
 import type { TimeOffKind } from "./validators";
 
@@ -79,6 +79,8 @@ export type PieceInput = {
   todaySortKey?: string;
   /** When it was first planned (undo): the Today list and the Planner's lanes go by a piece's age. */
   createdAt?: number;
+  /** Who planned it first (undo); the caller unless it is a member of the org. The log always names the caller. */
+  createdBy?: Id<"users">;
 };
 
 export type PiecePatch = {
@@ -90,7 +92,7 @@ export type PiecePatch = {
   laneOrder?: number;
 };
 
-type NewPieceFields = PieceSnapshot & Pick<PieceInput, "laneOrder" | "todaySortKey" | "createdAt">;
+type NewPieceFields = PieceSnapshot & Pick<PieceInput, "laneOrder" | "todaySortKey" | "createdAt" | "createdBy">;
 
 function pieceFields(piece: Doc<"planSegments">): PieceSnapshot {
   return {
@@ -128,7 +130,7 @@ async function insertPiece(
   ctx: MutationCtx,
   auth: AuthContext,
   taskId: Id<"tasks">,
-  { laneOrder, todaySortKey, createdAt, ...after }: NewPieceFields,
+  { laneOrder, todaySortKey, createdAt, createdBy, ...after }: NewPieceFields,
 ): Promise<Doc<"planSegments">> {
   const now = Date.now();
   const segmentId = await ctx.db.insert("planSegments", {
@@ -140,7 +142,7 @@ async function insertPiece(
     todaySortKey,
     createdAt: createdAt ?? now,
     updatedAt: now,
-    createdBy: auth.userId,
+    createdBy: createdBy ?? auth.userId,
   });
   await logPlanChange(ctx, auth, { type: "plan_added", segmentId, taskId, userId: after.userId, before: null, after });
   return (await ctx.db.get(segmentId))!;
@@ -196,7 +198,10 @@ export async function addPiece(ctx: MutationCtx, auth: AuthContext, input: Piece
     minutes = defaultMinutes(input, timeOff, minutesLeft(task.estimateMinutes, planned));
   }
   assertPieceMinutes(minutes, input);
-  return await insertPiece(ctx, auth, taskId, { userId, startDate, endDate, minutes, laneOrder, todaySortKey, createdAt });
+  const [createdBy] = input.createdBy ? await onlyOrgMembers(ctx, auth.orgId, [input.createdBy]) : [];
+  return await insertPiece(ctx, auth, taskId, {
+    userId, startDate, endDate, minutes, laneOrder, todaySortKey, createdAt, createdBy,
+  });
 }
 
 /** Moves, pulls, hands over, restacks a piece or changes its hours. What is left out stays, the total too. */

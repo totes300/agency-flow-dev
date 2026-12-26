@@ -513,7 +513,7 @@ function EmptyValue({
   )
 }
 
-/** "Add to {whose} today" / "In {whose} today" / "Assign first" (D9, `sun.ts`). */
+/** "Add to {whose} today" / "In {whose} today" / "Assign first" (D9, `sun.ts`); with several people it opens their menu. */
 function TodayCell({ sun }: { sun: DetailSun }) {
   const { state } = sun
   if (state.kind === "hidden") return null
@@ -529,13 +529,15 @@ function TodayCell({ sun }: { sun: DetailSun }) {
   return (
     <button
       type="button"
-      onClick={sun.toggle}
+      data-menu-anchor="today"
+      data-today-cell
+      onClick={(e) => sun.press(e.currentTarget)}
       title={state.label}
-      aria-pressed={on}
+      {...(state.menu ? { "aria-haspopup": "dialog" } : { "aria-pressed": on })}
       className={cn("flex w-full min-w-0 items-center gap-1.5 py-0.5 text-left text-ui focus-ring", on ? "text-foreground" : "text-muted-foreground")}
     >
       <SunIcon className={cn("size-4 shrink-0", on && "text-today")} strokeWidth={on ? 2 : 1.75} />
-      <span className="truncate">{on ? `In ${sun.whose} today` : `Add to ${sun.whose} today`}</span>
+      <span className="truncate">{on ? `In ${sun.whose} today` : state.menu ? "Add to today" : `Add to ${sun.whose} today`}</span>
     </button>
   )
 }

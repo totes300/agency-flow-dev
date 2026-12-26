@@ -2,10 +2,18 @@ import { v, ConvexError, type Infer } from "convex/values";
 import { generateNKeysBetween } from "fractional-indexing";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { personIdOf, type AuthContext } from "../lib/auth";
+import { assertCanManagePlanFor, personIdOf, type AuthContext } from "../lib/auth";
 import { getOrgSettings } from "../lib/orgHelpers";
 import { getDateInTimezone, ORG_TIMEZONE_FALLBACK } from "../lib/timer";
-import { addPiece, changePiece, daysOf, dropDaysThrough, setTodaySortKey, type PieceDays } from "../lib/planCore";
+import {
+  addPiece,
+  changePiece,
+  daysOf,
+  dropDaysThrough,
+  removePiece,
+  setTodaySortKey,
+  type PieceDays,
+} from "../lib/planCore";
 import { FULL_DAY_MINUTES, MIN_PIECE_MINUTES, minutesLeft, plannedMinutes } from "../lib/planHours";
 import { onlyOrgMembers } from "../lib/task_helpers";
 import { addDaysToDateString, putsOnToday, todayEntries } from "../lib/todayPlan";
@@ -19,13 +27,13 @@ import { defaultStatusFor, postTask, updateTask } from "./write";
  * The writes of My Tasks "Today" (docs/prd-my-tasks-journal.md §2), behind
  * the app's mutations (`today.ts`) and MCP `save_today`.
  *
- * Who a plan is for (docs/prd-tasks-refactor.md D9): the sun plans a member's
- * own day, and an admin's sun every assignee's. A task without assignees
- * cannot be planned. The list itself (add, write, check off, "Not today",
- * reorder) always acts on the caller's own day; for a coworker agent that is
- * its person's (`personIdOf`). Planning somebody else's day sends no
- * notification (§11.4) and writes no activity: the plan is not part of the
- * task's workflow record.
+ * Who a plan is for (docs/prd-tasks-refactor.md D9): the sun changes the day
+ * of one named person, never of others along with them. A member can name only
+ * themselves, an admin any assignee. A task without assignees cannot be
+ * planned. The list itself (add, write, check off, reorder) always acts on the
+ * caller's own day; for a coworker agent that is its person's (`personIdOf`).
+ * Planning somebody else's day sends no notification (§11.4) and writes no
+ * activity: their list says who it is from (`by`).
  *
  * A sub-task is planned on its own, independent of its parent
  * (docs/prd-subtasks.md §1). Archived and closed tasks cannot be planned.
@@ -47,8 +55,8 @@ type Piece = Doc<"planSegments">;
 // ─── Whose day, which day ───────────────────────────────────────────────────
 
 /**
- * Whose day the sun plans (D9): a member → their own; an admin → every
- * assignee. Empty when the task has no assignee (the caller rejects it).
+ * Whose day the caller can put a task on (D9): a member → their own; an admin
+ * → any assignee's. Empty when the task has no assignee (the caller rejects it).
  */
 export function planTargets(
   auth: Pick<AuthContext, "userId" | "isAdmin">,
@@ -134,32 +142,43 @@ async function planDay(
   });
 }
 
-export type AddToTodayResult = {
-  /** Users whose day gained the task. */
-  added: Id<"users">[];
-  /** Users who already had it today (idempotent). */
-  alreadyPlanned: Id<"users">[];
-};
+const pieceDays = { startDate: v.string(), endDate: v.string(), minutes: v.union(v.number(), v.null()) };
 
+/** A piece the sun added, as it was then: all that an undo needs. */
+export const addedPieceValidator = v.object({ id: v.id("planSegments"), userId: v.id("users"), ...pieceDays });
+export type AddedPiece = Infer<typeof addedPieceValidator>;
+
+/** Plans the task for `day` for each of `targets` who does not have it yet. */
 export async function addForTargets(
   ctx: MutationCtx,
   auth: AuthContext,
   task: Doc<"tasks">,
   targets: readonly Id<"users">[],
   day: string,
-): Promise<AddToTodayResult> {
+): Promise<AddedPiece[]> {
   const existing = await taskPieces(ctx, auth.orgId, task._id);
-  const result: AddToTodayResult = { added: [], alreadyPlanned: [] };
+  const added: AddedPiece[] = [];
   for (const userId of targets) {
     const created = await planDay(ctx, auth, { task, userId, day }, existing);
+    if (!created) continue;
     // The next person gets what is left after this one.
-    if (created) existing.push(created);
-    (created ? result.added : result.alreadyPlanned).push(userId);
+    existing.push(created);
+    added.push({ id: created._id, userId, ...daysOf(created) });
   }
-  return result;
+  return added;
 }
 
-const pieceDays = { startDate: v.string(), endDate: v.string(), minutes: v.union(v.number(), v.null()) };
+/** Takes back what the sun added. A piece somebody has changed or removed since stays as it is. */
+export async function undoAdded(ctx: MutationCtx, auth: AuthContext, added: readonly AddedPiece[]): Promise<number> {
+  let removed = 0;
+  for (const { id, userId, ...days } of added) {
+    const piece = await ctx.db.get(id);
+    if (!piece || piece.orgId !== auth.orgId || piece.userId !== userId || !sameDays(daysOf(piece), days)) continue;
+    await removePiece(ctx, auth, id);
+    removed++;
+  }
+  return removed;
+}
 
 /** A piece as it was before "Not today", and what stayed of it: all that an undo needs. */
 export const takenPieceValidator = v.object({
@@ -170,6 +189,7 @@ export const takenPieceValidator = v.object({
   todaySortKey: v.union(v.string(), v.null()),
   laneOrder: v.union(v.number(), v.null()),
   createdAt: v.number(),
+  createdBy: v.id("users"),
 });
 export type TakenPiece = Infer<typeof takenPieceValidator>;
 
@@ -195,6 +215,7 @@ export async function takeOffToday(
       todaySortKey: was.todaySortKey ?? null,
       laneOrder: was.laneOrder ?? null,
       createdAt: was.createdAt,
+      createdBy: was.createdBy,
     });
   }
   return { taken, laterDaysStay: taken.length > 0 && pieces.some((piece) => piece.endDate > day) };
@@ -250,15 +271,16 @@ export async function createOnTodayForAuth(
   return { task };
 }
 
-/** "Not today" on the person's own list. */
+/** "Not today", and the sun switched off: off one person's list, the caller's own unless an admin names another. */
 export async function notTodayForAuth(
   ctx: MutationCtx,
   auth: AuthContext,
   taskId: Id<"tasks">,
   day: string,
+  person: Id<"users"> = personIdOf(auth),
 ): Promise<{ taken: TakenPiece[]; laterDaysStay: boolean }> {
+  assertCanManagePlanFor(auth, person);
   await loadTaskForRead(ctx, taskId, auth);
-  const person = personIdOf(auth);
   const pieces = (await taskPieces(ctx, auth.orgId, taskId)).filter((p) => p.userId === person);
   return await takeOffToday(ctx, auth, pieces, day);
 }
@@ -267,7 +289,7 @@ const sameDays = (a: PieceDays, b: PieceDays) =>
   a.startDate === b.startDate && a.endDate === b.endDate && a.minutes === b.minutes;
 
 /**
- * Puts back what "Not today" took, on the person's own row only. A piece that
+ * Puts back what "Not today" took, on that one person's row only. A piece that
  * kept its later days gets its earlier ones back; one that was removed is
  * planned again with its hours, place and age. What was planned since wins:
  * a piece whose rest is no longer as it was left stays as it is, and days
@@ -279,9 +301,10 @@ export async function undoNotTodayForAuth(
   auth: AuthContext,
   taskId: Id<"tasks">,
   taken: readonly TakenPiece[],
+  person: Id<"users"> = personIdOf(auth),
 ): Promise<number> {
+  assertCanManagePlanFor(auth, person);
   await loadTaskForRead(ctx, taskId, auth);
-  const person = personIdOf(auth);
   const mine = (await taskPieces(ctx, auth.orgId, taskId)).filter((p) => p.userId === person);
   let restored = 0;
   for (const { id, left, startDate, endDate, minutes, ...was } of taken) {
@@ -302,6 +325,7 @@ export async function undoNotTodayForAuth(
         laneOrder: was.laneOrder ?? undefined,
         todaySortKey: was.todaySortKey ?? undefined,
         createdAt: was.createdAt,
+        createdBy: was.createdBy,
       });
     }
     restored++;

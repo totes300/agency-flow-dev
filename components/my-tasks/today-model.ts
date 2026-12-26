@@ -9,7 +9,7 @@ import {
   type TaskRowDTO,
   type TaskRowModel,
 } from "@/components/task-view/row-model"
-import { formatHoursShort, formatShortDate, formatWeekday } from "@/lib/format"
+import { firstName, formatHoursShort, formatShortDate, formatWeekday } from "@/lib/format"
 
 /**
  * My Tasks Today (docs/prd-my-tasks-journal.md): the client model of
@@ -27,11 +27,13 @@ export type TodaySections = {
   today: TaskRowModel[]
   /** The day such a task was last planned for. */
   from: ReadonlyMap<Id<"tasks">, string>
+  /** Who put such a task on today for the user: their first name. */
+  by: ReadonlyMap<Id<"tasks">, string>
   /** Completed today, most recent first. */
   done: TaskRowModel[]
 }
 
-export const EMPTY_SECTIONS: TodaySections = { today: [], from: new Map(), done: [] }
+export const EMPTY_SECTIONS: TodaySections = { today: [], from: new Map(), by: new Map(), done: [] }
 
 export function buildTodaySections(result: TodayListResult, index: RefIndex): TodaySections {
   const rows = buildRowModels(result.rows, result.perUser, index, result.parents)
@@ -39,6 +41,12 @@ export function buildTodaySections(result: TodayListResult, index: RefIndex): To
   return {
     today: result.today.flatMap((e) => byId.get(e.taskId) ?? []),
     from: new Map(result.today.flatMap((e) => (e.from ? [[e.taskId, e.from] as const] : []))),
+    by: new Map(
+      result.today.flatMap((e) => {
+        const name = e.by ? index.memberById.get(e.by)?.name : undefined
+        return name ? [[e.taskId, firstName(name)] as const] : []
+      }),
+    ),
     done: result.doneToday.flatMap((id) => byId.get(id) ?? []),
   }
 }
@@ -62,11 +70,16 @@ function plannedOnLabel(plannedOn: string, today: string): string {
 
 export type RowHint = { text: string; late: boolean }
 
-/** The one hint of an open row: when it is due, otherwise where it came from. News takes the second one's place. */
+/**
+ * The one hint of an open row: that it is due (today or before), who put it on
+ * today, when it is due later, or the day it came from. News takes the place
+ * of who and of the day.
+ */
 export function rowHint(
-  { dueDate, from, hasNews }: { dueDate: string | null; from: string | null; hasNews: boolean },
+  { dueDate, from, by = null, hasNews }: { dueDate: string | null; from: string | null; by?: string | null; hasNews: boolean },
   today: string,
 ): RowHint | null {
+  if (by && !hasNews && !(dueDate && dueDate <= today)) return { text: `from ${by}`, late: false }
   if (dueDate) return { text: `due ${dueDate === today ? "today" : formatShortDate(dueDate)}`, late: dueDate < today }
   if (from && !hasNews) return { text: `from ${plannedOnLabel(from, today)}`, late: false }
   return null
@@ -173,13 +186,13 @@ export function withoutTask(result: TodayListResult, taskId: Id<"tasks">): Today
 export function withTask(
   result: TodayListResult,
   row: TaskRowDTO,
-  { place, from = null }: { place?: number; from?: string | null } = {},
+  { place, from = null, by = null }: { place?: number } & Partial<Pick<TodayEntry, "from" | "by">> = {},
 ): TodayListResult {
   if (result.rows.some((r) => r._id === row._id)) return result
   return {
     ...result,
     rows: [...result.rows, row],
-    today: result.today.toSpliced(place ?? result.today.length, 0, { taskId: row._id, from }),
+    today: result.today.toSpliced(place ?? result.today.length, 0, { taskId: row._id, from, by }),
     summary: { ...result.summary, total: result.summary.total + 1 },
   }
 }

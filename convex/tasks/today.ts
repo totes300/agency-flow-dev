@@ -2,13 +2,15 @@ import { v, ConvexError } from "convex/values";
 import { mutation, query } from "../_generated/server";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { getAuthContext, personIdOf, type AuthContext } from "../lib/auth";
+import { assertCanManagePlanFor, getAuthContext, personIdOf, type AuthContext } from "../lib/auth";
 import { getOrgSettings } from "../lib/orgHelpers";
 import { getDateInTimezone, ORG_TIMEZONE_FALLBACK } from "../lib/timer";
 import { addDaysToDateString, putsOnToday, SEGMENT_SCAN_WINDOW_DAYS, todayEntries } from "../lib/todayPlan";
+import { dayLoads, hasTimeOff } from "../lib/planHours";
+import { loadPiecesOf, loadTimeOffOf } from "../lib/planReads";
 import { sumOwnMinutes } from "../timeEntries";
 import type { TaskNews } from "../../lib/task-news";
-import { filterReadableTasks, loadTaskForWrite } from "./access";
+import { filterReadableTasks, loadTaskForReadOrNull, loadTaskForWrite } from "./access";
 import { isClosedCategory } from "./model";
 import { loadNews } from "./news";
 import {
@@ -24,9 +26,9 @@ import {
   type TaskRowDTO,
 } from "./read";
 import {
+  addedPieceValidator,
   addForTargets,
   addToMyTodayForAuth,
-  assigneesOf,
   checkOffForAuth,
   createOnTodayForAuth,
   notTodayForAuth,
@@ -34,13 +36,12 @@ import {
   planTargets,
   reorderTodayForAuth,
   resolvePlanDay,
-  takeOffToday,
   takenPieceValidator,
-  taskPieces,
   uncheckForAuth,
+  undoAdded,
   undoNotTodayForAuth,
   unplannableReason,
-  type AddToTodayResult,
+  type AddedPiece,
 } from "./todayWrites";
 
 /**
@@ -68,6 +69,8 @@ export const ORG_PLAN_SEGMENT_CAP = 2000;
 export const DONE_TODAY_CAP = 300;
 /** Tasks per bulk request. */
 export const BULK_TODAY_MAX = 200;
+/** Pieces one undo takes back: a full bulk add with many people on each task. */
+const UNDO_ADDED_MAX = 2000;
 
 /** Created-by rows read for the My Tasks "Created" tab count (any category, newest first). */
 export const CREATED_COUNT_SCAN_CAP = 2000;
@@ -116,8 +119,12 @@ export type TodayListResult = {
   rows: TaskRowDTO[];
   /** Parents of the listed sub-tasks that are not in `rows`. */
   parents: ParentRef[];
-  /** The open tasks in the person's order. `from`: the day it was last planned for, when it moved along to today. */
-  today: { taskId: Id<"tasks">; from: string | null }[];
+  /**
+   * The open tasks in the person's order. `from`: the day it was last planned
+   * for, when it moved along to today. `by`: who put it on today for them;
+   * null when they did it themselves.
+   */
+  today: { taskId: Id<"tasks">; from: string | null; by: Id<"users"> | null }[];
   /** Completed today, most recent first. */
   doneToday: Id<"tasks">[];
   perUser: Record<Id<"tasks">, PerUserRowState>;
@@ -135,9 +142,9 @@ export type TodayListResult = {
   carried: never[];
 };
 
-/** The person's open tasks on the list of `today`, those the caller may read, in order. */
-async function loadMyPlan(ctx: Ctx, auth: AuthContext, today: string) {
-  const { pieces, truncated } = await loadTodayPieces(ctx, auth.orgId, personIdOf(auth), today);
+/** The open tasks on a person's list of `today` (the caller's own unless named), those the caller may read, in order. */
+async function loadPlanOf(ctx: Ctx, auth: AuthContext, today: string, person = personIdOf(auth)) {
+  const { pieces, truncated } = await loadTodayPieces(ctx, auth.orgId, person, today);
   const entries = todayEntries(pieces, today);
   const docs = (await Promise.all(entries.map((e) => ctx.db.get(e.taskId)))).filter(
     (t): t is Doc<"tasks"> => t !== null && t.orgId === auth.orgId && unplannableReason(t) === null,
@@ -197,7 +204,9 @@ export async function listTodayForAuth(
 ): Promise<TodayListResult> {
   const { today } = input;
   const person = personIdOf(auth);
-  const plan = await loadMyPlan(ctx, auth, today);
+  const plannedBy = (entry: { from: string | null; pieces: Doc<"planSegments">[] }) =>
+    entry.from !== null || entry.pieces.some((p) => p.createdBy === person) ? null : entry.pieces[0].createdBy;
+  const plan = await loadPlanOf(ctx, auth, today);
   const timezone = validTimezone(input.timezone) ?? (await orgTimezone(ctx, auth.orgId));
   const done = await loadDoneToday(ctx, auth, { today, timezone, planned: plan.planned });
   const rows = [...plan.tasksById.values(), ...done.tasks];
@@ -206,7 +215,7 @@ export async function listTodayForAuth(
     date: today,
     rows: rows.map(toRowDTO),
     parents: await loadParentRefs(ctx, auth, rows),
-    today: plan.open.map(({ taskId, from }) => ({ taskId, from })),
+    today: plan.open.map((entry) => ({ taskId: entry.taskId, from: entry.from, by: plannedBy(entry) })),
     doneToday: done.tasks.map((t) => t._id),
     perUser,
     news: await loadNews(ctx, auth, perUser),
@@ -244,7 +253,7 @@ export const badgeCount = query({
   args: { today: todayArg },
   handler: async (ctx, args): Promise<number> => {
     const auth = await getAuthContext(ctx);
-    return (await loadMyPlan(ctx, auth, await listDay(ctx, auth, args.today))).open.length;
+    return (await loadPlanOf(ctx, auth, await listDay(ctx, auth, args.today))).open.length;
   },
 });
 
@@ -276,7 +285,7 @@ export const tabCounts = query({
   args: { today: todayArg },
   handler: async (ctx, args): Promise<{ today: TabCount; assigned: TabCount; created: TabCount }> => {
     const auth = await getAuthContext(ctx);
-    const plan = await loadMyPlan(ctx, auth, await listDay(ctx, auth, args.today));
+    const plan = await loadPlanOf(ctx, auth, await listDay(ctx, auth, args.today));
     const assigned = await loadAssignedTo(ctx, auth.orgId, auth.userId);
     const created = await loadCreatedBy(ctx, auth.orgId, auth.userId, CREATED_COUNT_SCAN_CAP);
     const createdOpen = await filterReadableTasks(
@@ -295,7 +304,7 @@ export const tabCounts = query({
 
 /**
  * Who has each task on their list of today: the sun state on lists. An
- * admin's sun plans for every assignee (D9), so admins get everybody's; a
+ * admin's sun can plan any assignee (D9), so admins get everybody's; a
  * member gets their own. Callers ask about open rows, so task state is not
  * read here. Bounded: newest pieces first, capped.
  */
@@ -329,29 +338,69 @@ export const plannedToday = query({
 
 // ─── The sun ────────────────────────────────────────────────────────────────
 
+/** One person in the sun's menu: their planned hours of today in the Planner, and the open tasks on their list. */
+export type AssigneeToday = { userId: Id<"users">; minutes: number; tasks: number; off: boolean };
+
 /**
- * The sun (D9): plans the task today for its assignees — the caller only when
- * they are a member. Idempotent per (user, task, day). No assignee →
+ * The people an admin can put the task on today for, with how full their day
+ * is and whether they are off (never why). Members plan only
+ * themselves and have no menu: they get nothing.
+ */
+export const assigneesToday = query({
+  args: { taskId: v.id("tasks"), today: todayArg },
+  handler: async (ctx, args): Promise<AssigneeToday[]> => {
+    const auth = await getAuthContext(ctx);
+    const access = await loadTaskForReadOrNull(ctx, args.taskId, auth);
+    if (!auth.isAdmin || !access) return [];
+    const date = await listDay(ctx, auth, args.today);
+    const day = { startDate: date, endDate: date };
+    return await Promise.all(
+      (await plannableAssignees(ctx, args.taskId, auth.orgId)).map(async (userId) => {
+        const pieces = await loadPiecesOf(ctx, auth.orgId, userId, day);
+        // A long piece's share of today depends on the days off in all of it.
+        const span = {
+          startDate: pieces.reduce((first, p) => (p.startDate < first ? p.startDate : first), date),
+          endDate: pieces.reduce((last, p) => (p.endDate > last ? p.endDate : last), date),
+        };
+        const timeOff = await loadTimeOffOf(ctx, auth.orgId, userId, span);
+        const [{ minutes }] = dayLoads(userId, pieces, timeOff, day);
+        const { open } = await loadPlanOf(ctx, auth, date, userId);
+        return { userId, minutes, tasks: open.length, off: hasTimeOff(userId, date, timeOff) };
+      }),
+    );
+  },
+});
+
+/**
+ * The sun (D9): puts the task on one person's list of today, and nobody
+ * else's. Null when they have it already. No assignee →
  * `{ code: "NO_ASSIGNEE" }`.
  */
 export const addToToday = mutation({
-  args: { taskId: v.id("tasks"), today: todayArg },
-  handler: async (ctx, args): Promise<AddToTodayResult> => {
+  args: { taskId: v.id("tasks"), userId: v.id("users"), today: todayArg },
+  handler: async (ctx, args): Promise<{ added: AddedPiece | null }> => {
     const auth = await getAuthContext(ctx);
+    assertCanManagePlanFor(auth, args.userId);
     const { task } = await loadTaskForWrite(ctx, args.taskId, auth);
     const reason = unplannableReason(task);
     if (reason) throw new ConvexError(reason);
     const targets = planTargets(auth, await plannableAssignees(ctx, task._id, auth.orgId));
     if (targets.length === 0) throw new ConvexError({ code: NO_ASSIGNEE_CODE, message: NO_ASSIGNEE_MESSAGE });
-    return await addForTargets(ctx, auth, task, targets, await resolvePlanDay(ctx, auth.orgId, args.today));
+    if (!targets.includes(args.userId)) throw new ConvexError("Assign the task to them first");
+    const day = await resolvePlanDay(ctx, auth.orgId, args.today);
+    const [added = null] = await addForTargets(ctx, auth, task, [args.userId], day);
+    return { added };
   },
 });
 
 /**
- * The selection bar's "Add to today": the sun on every selected task. Tasks
- * without an assignee are skipped (`skippedNoAssignee`), as are ones that
- * cannot be planned or read (`skipped`). `added` counts tasks that are now in
- * at least one more day, `alreadyPlanned` tasks every target already had.
+ * The selection bar's "Add to today": every selected task for everybody the
+ * caller can plan (a member: themselves; an admin: the assignees). Others who
+ * are off today are left out and named in `off`; the caller knows about their
+ * own day. `tasks` counts the tasks somebody gained, `alreadyPlanned` those
+ * nobody had to. Tasks without an assignee are skipped
+ * (`skippedNoAssignee`), as are ones that cannot be planned or read
+ * (`skipped`). `added` goes back into `undoAddToToday` as it is.
  */
 export const bulkAddToToday = mutation({
   args: { taskIds: v.array(v.id("tasks")), today: todayArg },
@@ -359,7 +408,17 @@ export const bulkAddToToday = mutation({
     const auth = await getAuthContext(ctx);
     assertBulk(args.taskIds);
     const day = await resolvePlanDay(ctx, auth.orgId, args.today);
-    let added = 0;
+    const offToday = new Map<Id<"users">, boolean>();
+    const isOff = async (userId: Id<"users">) => {
+      if (userId === auth.userId) return false;
+      const known = offToday.get(userId);
+      if (known !== undefined) return known;
+      const off = hasTimeOff(userId, day, await loadTimeOffOf(ctx, auth.orgId, userId, { startDate: day, endDate: day }));
+      offToday.set(userId, off);
+      return off;
+    };
+    const added: AddedPiece[] = [];
+    let tasks = 0;
     let alreadyPlanned = 0;
     let skippedNoAssignee = 0;
     let skipped = 0;
@@ -374,32 +433,26 @@ export const bulkAddToToday = mutation({
         skippedNoAssignee++;
         continue;
       }
-      const result = await addForTargets(ctx, auth, task, targets, day);
-      if (result.added.length > 0) added++;
+      const working = [];
+      for (const userId of targets) if (!(await isOff(userId))) working.push(userId);
+      if (working.length === 0) continue;
+      const gained = await addForTargets(ctx, auth, task, working, day);
+      added.push(...gained);
+      if (gained.length > 0) tasks++;
       else alreadyPlanned++;
     }
-    return { added, alreadyPlanned, skippedNoAssignee, skipped };
+    const off = [...offToday].flatMap(([userId, isAway]) => (isAway ? [userId] : []));
+    return { added, tasks, alreadyPlanned, skippedNoAssignee, skipped, off };
   },
 });
 
-/**
- * The sun pressed again: off the list of today for the people it plans for
- * (D9), and for the caller. Days planned after today stay (`laterDaysStay`).
- */
-export const removeFromToday = mutation({
-  args: { taskId: v.id("tasks"), today: todayArg },
-  handler: async (ctx, args): Promise<{ removed: number; laterDaysStay: boolean }> => {
+/** Takes back what the sun or the selection bar added. What was changed since stays. Twice changes nothing. */
+export const undoAddToToday = mutation({
+  args: { added: v.array(addedPieceValidator) },
+  handler: async (ctx, args): Promise<{ removed: number }> => {
     const auth = await getAuthContext(ctx);
-    const { task } = await loadTaskForWrite(ctx, args.taskId, auth);
-    const day = await resolvePlanDay(ctx, auth.orgId, args.today);
-    const targets = new Set([auth.userId, ...planTargets(auth, await assigneesOf(ctx, task._id, auth.orgId))]);
-    const pieces = await taskPieces(ctx, auth.orgId, task._id);
-    const taken = [];
-    for (const userId of targets) {
-      const off = await takeOffToday(ctx, auth, pieces.filter((p) => p.userId === userId), day);
-      if (off.taken.length > 0) taken.push(off);
-    }
-    return { removed: taken.length, laterDaysStay: taken.some((off) => off.laterDaysStay) };
+    if (args.added.length > UNDO_ADDED_MAX) throw new ConvexError("Too many tasks to undo at once");
+    return { removed: await undoAdded(ctx, auth, args.added) };
   },
 });
 
@@ -433,22 +486,26 @@ export const createOnToday = mutation({
   },
 });
 
-/** "Not today" on the caller's own list. `taken` goes back into `undoNotToday` as it is. */
+/**
+ * "Not today" on the caller's own list, and the sun switched off for the one
+ * person an admin names. `taken` goes back into `undoNotToday` as it is.
+ */
 export const notToday = mutation({
-  args: { taskId: v.id("tasks"), today: todayArg },
+  args: { taskId: v.id("tasks"), userId: v.optional(v.id("users")), today: todayArg },
   handler: async (ctx, args) => {
     const auth = await getAuthContext(ctx);
-    return await notTodayForAuth(ctx, auth, args.taskId, await resolvePlanDay(ctx, auth.orgId, args.today));
+    const day = await resolvePlanDay(ctx, auth.orgId, args.today);
+    return await notTodayForAuth(ctx, auth, args.taskId, day, args.userId);
   },
 });
 
-/** Puts back exactly what `notToday` took, on the caller's own row. Twice changes nothing. */
+/** Puts back exactly what `notToday` took, on the same person's row. Twice changes nothing. */
 export const undoNotToday = mutation({
-  args: { taskId: v.id("tasks"), taken: v.array(takenPieceValidator) },
+  args: { taskId: v.id("tasks"), userId: v.optional(v.id("users")), taken: v.array(takenPieceValidator) },
   handler: async (ctx, args): Promise<{ restored: number }> => {
     const auth = await getAuthContext(ctx);
     assertBulk(args.taken);
-    return { restored: await undoNotTodayForAuth(ctx, auth, args.taskId, args.taken) };
+    return { restored: await undoNotTodayForAuth(ctx, auth, args.taskId, args.taken, args.userId) };
   },
 });
 

@@ -89,7 +89,7 @@ export function TaskDetailPage({ identifier }: { identifier: string }) {
   useTaskDetailKeys({
     enabled: !!task,
     onStep: step,
-    onToday: controller.sun.toggle,
+    onToday: () => controller.sun.press(),
     onTimer: controller.toggleTimer,
     onAddSubtask: addSubtask,
   })

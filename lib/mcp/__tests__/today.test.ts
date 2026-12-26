@@ -15,7 +15,7 @@ const id = <T extends TableNames>(value: string) => value as Id<T>;
 
 type Row = TodayData["open"]["rows"][number];
 const row = (identifier: string, title: string, extra: Partial<Row> = {}): Row => ({
-  identifier, title, from: null, status: "To do", dueDate: null, overdue: false, client: null, minutes: 0, timer: null, news: null, ...extra,
+  identifier, title, from: null, by: null, status: "To do", dueDate: null, overdue: false, client: null, minutes: 0, timer: null, news: null, ...extra,
 });
 const data = (extra: Partial<TodayData> = {}): TodayData => ({
   date: "2026-11-04", timezone: "UTC", open: { rows: [], total: 0 }, done: { rows: [], total: 0 },
@@ -39,7 +39,7 @@ describe("renderToday", () => {
                 ],
               },
             }),
-            row("ARLO-22", "Invoice layout"),
+            row("ARLO-22", "Invoice layout", { by: "Dana Fox" }),
           ],
         },
         done: { total: 1, rows: [row("ARLO-20", "Call the printer", { status: "Done" })] },
@@ -61,6 +61,7 @@ describe("renderToday", () => {
     // Text of others stays on its line, inside a fence.
     expect(text).toContain('Dana added a sub-task: "Footer ## Not a heading"');
     expect(text).toMatch(/user-content\n- [^`]*Footer[^`]*Dana moved it to Review\n`+\n2\. \[ARLO-22\]/);
+    expect(text).toContain("Invoice layout · put on today by Dana Fox");
     expect(text).toContain("### Done today (1)\n- [ARLO-20]");
     expect(text).toContain("mark_read");
   });

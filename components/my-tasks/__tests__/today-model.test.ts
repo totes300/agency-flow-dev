@@ -29,7 +29,7 @@ const refs = {
   labels: [],
   projects: [],
   clients: [],
-  members: [],
+  members: [{ _id: "u2", name: "Adam Smith" }],
   workCategories: [],
 } as unknown as WorkspaceRefs
 
@@ -43,7 +43,11 @@ function dto(_id: string, extra: Partial<TaskRowDTO> = {}): TaskRowDTO {
 const day = {
   date: TODAY,
   rows: [dto("a"), dto("b"), dto("c"), dto("d", { statusCategory: "completed" })],
-  today: [{ taskId: t("c"), from: "2026-10-16" }, { taskId: t("b"), from: null }, { taskId: t("a"), from: null }],
+  today: [
+    { taskId: t("c"), from: "2026-10-16", by: null },
+    { taskId: t("b"), from: null, by: "u2" },
+    { taskId: t("a"), from: null, by: null },
+  ],
   doneToday: [t("d")],
   perUser: { b: { unreadComments: 2, hasUnseenChanges: false, inMyToday: true } },
   news: {},
@@ -59,6 +63,7 @@ describe("today sections", () => {
     expect(sections.today.map((r) => r.task._id)).toEqual(["c", "b", "a"])
     expect(sections.today[1].perUser.unreadComments).toBe(2)
     expect([...sections.from]).toEqual([["c", "2026-10-16"]])
+    expect([...sections.by]).toEqual([["b", "Adam"]])
     expect(sections.done.map((r) => r.task._id)).toEqual(["d"])
   })
 })
@@ -88,6 +93,14 @@ describe("rowHint", () => {
     expect(hint({ from: "2026-10-12" })?.text).toBe("from Mon")
     expect(hint({ from: "2026-10-09" })?.text).toBe("from Oct 9")
     expect(hint({})).toBeNull()
+  })
+
+  it("says who planned it for you, unless it is due by now", () => {
+    expect(hint({ by: "Adam" })).toEqual({ text: "from Adam", late: false })
+    expect(hint({ by: "Adam", dueDate: "2026-10-20" })?.text).toBe("from Adam")
+    expect(hint({ by: "Adam", dueDate: TODAY })?.text).toBe("due today")
+    expect(hint({ by: "Adam", dueDate: "2026-10-16" })).toEqual({ text: "due Oct 16", late: true })
+    expect(hint({ by: "Adam", hasNews: true })).toBeNull()
   })
 
   it("is one thing at most: the date before the day, and news in the day's place", () => {
@@ -159,7 +172,7 @@ describe("what a change looks like at once", () => {
 
   it("finds its place by its neighbours when the list changed meanwhile", () => {
     const { list, places } = checkOff("b")
-    const changed = { ...list, today: [{ taskId: t("new"), from: null }, ...list.today, { taskId: t("last"), from: null }] }
+    const changed = { ...list, today: [{ taskId: t("new"), from: null, by: null }, ...list.today, { taskId: t("last"), from: null, by: null }] }
     expect(open(withUnchecked(changed, t("b"), places))).toEqual(["new", "c", "b", "a", "last"])
   })
 
@@ -184,6 +197,7 @@ describe("what a change looks like at once", () => {
     const back = withTask(without, day.rows[2], { place: 0, from: "2026-10-16" })
     expect(back.today).toEqual(day.today)
     expect(back.summary).toEqual(day.summary)
+    expect(withTask(withoutTask(day, t("b")), day.rows[1], { place: 1, by: "u2" as never }).today).toEqual(day.today)
   })
 
   it("reorders the named ones and leaves the rest behind them", () => {

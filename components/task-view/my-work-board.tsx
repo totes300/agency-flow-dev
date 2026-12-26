@@ -93,24 +93,27 @@ export function MyWorkBoard() {
   const todayActions = useTodayActions({ today, me: refs?.me ?? null, memberById })
   const viewer: SunViewer | null = useMemo(() => (refs ? { me: refs.me, isAdmin } : null), [isAdmin, refs])
   const todayIds = board?.todayIds
+  const openMenu = useCallback((kind: PropertyMenuKind, taskId: Id<"tasks">, anchor: HTMLElement) => {
+    setMenu((current) =>
+      current && current.anchor === anchor && current.kind === kind ? null : { kind, taskIds: [taskId], anchor },
+    )
+  }, [])
   const cellContext: CellContext = useMemo(
     () => ({
       today,
       memberById,
       canEditBilling: isAdmin,
-      openMenu: (kind: PropertyMenuKind, taskId: Id<"tasks">, anchor: HTMLElement) =>
-        setMenu((current) =>
-          current && current.anchor === anchor && current.kind === kind ? null : { kind, taskIds: [taskId], anchor },
-        ),
+      openMenu,
       sun: viewer
         ? {
             // The Today column already says "today": its cards don't repeat the chip.
             stateFor: (row) => (todayIds?.has(row.task._id) ? { kind: "hidden" } : sunStateFor(row, viewer, planned, memberById)),
-            toggle: (row, state) => void todayActions.toggleSun(row.task._id, state),
+            press: (row, state, anchor) =>
+              todayActions.pressSun(row.task._id, state, () => openMenu("today", row.task._id, anchor)),
           }
         : undefined,
     }),
-    [isAdmin, memberById, planned, today, todayActions, todayIds, viewer],
+    [isAdmin, memberById, openMenu, planned, today, todayActions, todayIds, viewer],
   )
 
   const statuses = index?.refs.statuses

@@ -158,7 +158,7 @@ export function TaskDetailDrawer({
     enabled: isOpen && !!task && !finished,
     // Docked, the list's own keyboard covers these keys.
     onStep: docked && listHasKeys ? undefined : route.step,
-    onToday: docked && listHasKeys ? undefined : controller.sun.toggle,
+    onToday: docked && listHasKeys ? undefined : () => controller.sun.press(),
     onTimer: docked && listHasKeys ? undefined : controller.toggleTimer,
     onDone: markDone,
     onComment: () => bodyRef.current?.focusComment(),

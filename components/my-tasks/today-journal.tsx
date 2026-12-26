@@ -189,6 +189,7 @@ function LoadedJournal({
     const at = {
       place: result.today.findIndex((e) => e.taskId === row.task._id),
       from: sections.from.get(row.task._id) ?? null,
+      by: result.today.find((e) => e.taskId === row.task._id)?.by ?? null,
     }
     if (lastInputWasKey()) passFocus(row.task._id)
     if (openId === row.task._id) onClose()
@@ -237,6 +238,7 @@ function LoadedJournal({
     return {
       row,
       from: sections.from.get(taskId) ?? null,
+      by: sections.by.get(taskId) ?? null,
       news: result.news[taskId],
       today: result.date,
       done: row.isClosed || checked.has(taskId),

@@ -417,9 +417,10 @@ export function TaskView({
     if (!viewer) return undefined
     return {
       stateFor: (row) => sunStateFor(row, viewer, planned, memberById),
-      toggle: (row, state) => void todayActions.toggleSun(row.task._id, state),
+      press: (row, state, anchor) =>
+        todayActions.pressSun(row.task._id, state, () => toggleMenu("today", [row.task._id], anchor)),
     }
-  }, [memberById, planned, todayActions, viewer])
+  }, [memberById, planned, todayActions, toggleMenu, viewer])
   const journalRef = useRef<TodayJournalHandle>(null)
   const [notesOpen, setNotesOpen] = useSidePanelPreference()
   // Daily Notes sit beside every My Tasks tab, as on the old My Tasks page
@@ -453,6 +454,17 @@ export function TaskView({
   const listColumns = fitted.keys
   const listLayout: ListLayout | undefined = compact ? "compact" : workList ? "fluid" : undefined
 
+  /** Where a key opens a menu: at the control in the task's row, else at the open task's own. */
+  const menuAnchorFor = (kind: PropertyMenuKind, id: Id<"tasks">): HTMLElement | null => {
+    const control = `[data-menu-anchor="${kind}"]`
+    // The open task's row may be folded away, and a line of Today has no such control:
+    // then the menu opens at the panel's own.
+    const row = isToday && panelOpen ? null : document.querySelector<HTMLElement>(`[data-task-id="${id}"]`)
+    if (row) return row.querySelector<HTMLElement>(control) ?? row.querySelector<HTMLElement>("[data-col='title']") ?? row
+    const panel = document.querySelector<HTMLElement>("[data-task-panel]")
+    return panel?.querySelector<HTMLElement>(control) ?? panel?.querySelector<HTMLElement>("[data-menu-anchor='status']") ?? null
+  }
+
   /** T: the sun on the focused row (or the selection); on Today, the line to write the next task on. */
   const onTodayKey = (focused: Id<"tasks"> | null) => {
     if (isToday) return journalRef.current?.write()
@@ -460,7 +472,8 @@ export function TaskView({
       return void todayActions.addManyToToday([...selection.selectedIds])
     }
     const row = focused ? rowById.get(focused) : undefined
-    if (row && sun) sun.toggle(row, sun.stateFor(row))
+    const anchor = focused ? menuAnchorFor("today", focused) : null
+    if (row && sun && anchor) sun.press(row, sun.stateFor(row), anchor)
   }
 
   const cellContext: CellContext = useMemo(
@@ -658,14 +671,7 @@ export function TaskView({
     onToggleSelect: (id) => { if (!isToday) selection.toggle(id) },
     onClearSelection: selection.clear,
     onOpenMenu: (kind, id) => {
-      const control = `[data-menu-anchor="${kind}"]`
-      // The open task's row may be folded away, and a line of Today has no such control:
-      // then the menu opens at the panel's own.
-      const row = isToday && panelOpen ? null : document.querySelector<HTMLElement>(`[data-task-id="${id}"]`)
-      const panel = row ? null : document.querySelector<HTMLElement>("[data-task-panel]")
-      const anchor = row
-        ? row.querySelector<HTMLElement>(control) ?? row.querySelector<HTMLElement>("[data-col='title']") ?? row
-        : panel?.querySelector<HTMLElement>(control) ?? panel?.querySelector<HTMLElement>("[data-menu-anchor='status']")
+      const anchor = menuAnchorFor(kind, id)
       if (!anchor) return
       const ids = selection.size > 0 && selection.isSelected(id) ? [...selection.selectedIds] : [id]
       setMenu({ kind, taskIds: ids, anchor })

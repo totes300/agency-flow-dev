@@ -165,10 +165,6 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
-@keyframes timer-spin {
-  to { transform: rotate(360deg); }
-}
-
 @keyframes breathe {
   50% { opacity: 0.35; }
 }

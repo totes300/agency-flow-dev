@@ -49,11 +49,11 @@ describe("TimeToggle", () => {
     expect(screen.getByText("0:00")).toBeInTheDocument()
   })
 
-  it("counts on from the tracked time while it runs, and stops with one press", async () => {
+  it("counts on by the minute while it runs, and stops with one press", async () => {
     runningOn = "t"
     show()
     expect(screen.getByText("1:36")).toBeInTheDocument()
-    expect(screen.getByText(":10")).toBeInTheDocument()
+    expect(screen.queryByText(":10")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Stop timer, 1h 35m tracked" }))
     await waitFor(() => expect(stopTimer).toHaveBeenCalled())
     expect(startTimer).not.toHaveBeenCalled()

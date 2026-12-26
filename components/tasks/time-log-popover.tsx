@@ -74,20 +74,24 @@ export function TimeLogPopover({
         </PopoverTrigger>
       )}
       <PopoverContent
-        className="w-85 p-0"
+        className="w-108 max-w-(--radix-popover-content-available-width) gap-0 p-0"
         align={align}
         sideOffset={4}
+        collisionPadding={8}
+        // React sends clicks in here on to the row behind, which would open its task.
+        onClick={(e) => e.stopPropagation()}
       >
         <TimeLogForm
           taskId={taskId}
           isBillable={isBillable}
           autoFocus
+          onSaved={() => setOpen(false)}
           onStartTimer={() => setOpen(false)}
         />
 
         {/* Time entries section — same surface, hairline divider, refined density */}
         {entries && entries.length > 0 && (
-          <div className="flex flex-col border-t border-border-subtle px-4 py-2.5">
+          <div className="flex flex-col border-t border-border-subtle px-3.5 py-2.5">
             <button
               type="button"
               onClick={() => setEntriesExpanded((prev) => !prev)}
@@ -103,7 +107,7 @@ export function TimeLogPopover({
                   strokeWidth={2}
                 />
                 <span className="text-xs font-medium text-muted-foreground">
-                  Time entries ({entries.length})
+                  {entries.length === 1 ? "1 entry" : `${entries.length} entries`} on this task
                 </span>
               </div>
               <span className="tabular-nums text-xs text-muted-foreground">
@@ -111,7 +115,7 @@ export function TimeLogPopover({
               </span>
             </button>
             {entriesExpanded && (
-              <div className="mt-2.5">
+              <div className="mt-2.5 max-h-60 overflow-y-auto">
                 <TimeEntriesList
                   entries={entries}
                   isAdmin={isAdmin}

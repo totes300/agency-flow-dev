@@ -56,6 +56,52 @@ export function parseDuration(input: string): number | null {
   return Math.round(num);
 }
 
+/** The longest single time entry a person can type: one day. */
+export const MAX_ENTRY_MINUTES = 24 * 60;
+
+/**
+ * The time a line starts with: `1h 30m`, `1h30`, `2 h`, `45m`, `45 min`,
+ * `1:30`, `1,5` or `1.5h` (hours), `90` (minutes). A bare number after the
+ * hours counts as minutes only when nothing follows it: "1h 30" is an hour and
+ * a half, "1h 30 banners" is an hour spent on 30 banners.
+ */
+const LEADING_DURATION =
+  /^\s*(?:(\d+)\s*h(?:\s*(\d+)\s*m(?:in)?|(\d+)|\s+(\d+)(?=\s*$))?|(\d+)\s*m(?:in)?|(\d+):([0-5]\d)|(\d+[.,]\d+)\s*h?|(\d+))(?=\s|$)/i;
+
+/**
+ * Splits a line such as "1h 30m header fixes" into the time and the note.
+ * `minutes` is null when the line does not start with a time; `durationText`
+ * is the part that was read as time, exactly as typed.
+ */
+export function splitDurationAndNote(line: string): {
+  minutes: number | null;
+  durationText: string;
+  note: string;
+} {
+  const match = LEADING_DURATION.exec(line);
+  if (!match) return { minutes: null, durationText: "", note: line.trim() };
+  const [durationText, h, hm, hTight, hLast, m, clockH, clockM, decimal, plain] = match;
+  const minutes =
+    h !== undefined
+      ? Number(h) * 60 + Number(hm ?? hTight ?? hLast ?? 0)
+      : clockH !== undefined
+        ? Number(clockH) * 60 + Number(clockM)
+        : decimal !== undefined
+          ? Math.round(Number(decimal.replace(",", ".")) * 60)
+          : Number(m ?? plain);
+  return {
+    minutes: minutes > 0 ? minutes : null,
+    durationText,
+    note: line.slice(durationText.length).trim(),
+  };
+}
+
+/** The minutes of a field that holds only the time of one entry; null when it is not one, or longer than a day. */
+export function parseEntryDuration(text: string): number | null {
+  const { minutes, note } = splitDurationAndNote(text);
+  return minutes !== null && minutes <= MAX_ENTRY_MINUTES && note === "" ? minutes : null;
+}
+
 /**
  * Format minutes into a human-readable duration string.
  * Examples: 0→"0m", 30→"30m", 60→"1h", 90→"1h 30m", 480→"8h"

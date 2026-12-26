@@ -156,8 +156,8 @@ No new dependency.
 - **Checking off**: the tick draws, the line runs through the title, then the row slides
   down to the done ones, which stay visible, struck through, below the open ones. A second
   click before it moves takes it back.
-- **Time**: plain `1:35` at rest, nothing at 0; play on row hover; running = breathing blue dot, seconds
-  slide out, pause on hover. One click starts or stops. The task panel's header
+- **Time**: plain `1:35` at rest, nothing at 0; play on row hover; running = breathing blue dot, the
+  total grows by the minute (seconds tick only in the header timer), pause on hover. One click starts or stops. The task panel's header
   uses the same control. Logging by hand is in the open task, not in the list.
 - **News**: one red dot and the words; title stays normal weight. Hovering shows a card
   with the last three events. Opening the task clears it; Activity shows its "New" line and a new

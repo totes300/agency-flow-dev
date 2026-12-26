@@ -14,6 +14,7 @@ globalThis.ResizeObserver ??= class {
 let runningOn: string | null = null
 const startTimer = vi.fn()
 const stopTimer = vi.fn()
+const setPendingStopResult = vi.fn()
 
 vi.mock("@/lib/hooks/use-timer", () => ({
   useTimerActions: () => ({
@@ -21,12 +22,13 @@ vi.mock("@/lib/hooks/use-timer", () => ({
     isRunningOn: (id: string) => id === runningOn,
     startTimer,
     stopTimer,
-    setPendingStopResult: vi.fn(),
+    commitEntry: vi.fn(),
+    setPendingStopResult,
   }),
-  useTimerTick: () => ({ formattedTime: "00:04:10" }),
+  useTimerTick: () => ({ elapsedMs: 250_000 }),
 }))
 vi.mock("@/components/tasks/time-log-popover", () => ({ TimeLogPopover: ({ children }: { children: React.ReactNode }) => children }))
-vi.mock("sonner", () => ({ toast: { info: vi.fn(), error: vi.fn() } }))
+vi.mock("sonner", () => ({ toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() } }))
 
 const cell = (props?: { isDone?: boolean; hasProject?: boolean; taskTitle?: string }) => (
   <TooltipProvider>
@@ -51,15 +53,45 @@ describe("InlineTimeCell", () => {
     runningOn = "t"
     render(cell({ isDone: true }))
     expect(screen.getByRole("button", { name: "Stop timer" })).toBeVisible()
-    expect(screen.getByText("00:04:10")).toBeVisible()
+    // 1h 30m saved and 4 minutes on the timer; the seconds are the header timer's.
+    expect(screen.getByText("01:34")).toBeVisible()
+  })
+
+  it("stopping hands the saved entry to the header timer", async () => {
+    runningOn = "t"
+    const stopped = { discarded: false, entryId: "e", roundedMinutes: 5, taskName: "Draft copy" }
+    stopTimer.mockResolvedValue(stopped)
+    render(cell())
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Stop timer" })))
+    expect(setPendingStopResult).toHaveBeenCalledWith(stopped)
+    expect(startTimer).not.toHaveBeenCalled()
+  })
+
+  it("starting here saves the timer that runs elsewhere, with a toast and no panel", async () => {
+    runningOn = "other"
+    stopTimer.mockResolvedValue({ discarded: false, entryId: "e", roundedMinutes: 24, taskName: "Draft copy" })
+    render(cell())
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Start timer" })))
+    expect(toast.success).toHaveBeenCalledWith('24m saved on "Draft copy"', expect.anything())
+    expect(setPendingStopResult).not.toHaveBeenCalled()
+    expect(startTimer).toHaveBeenCalledWith("t")
+  })
+
+  it("leaves the running timer alone when it cannot be saved", async () => {
+    runningOn = "other"
+    stopTimer.mockRejectedValue(new Error("No rate"))
+    render(cell())
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Start timer" })))
+    expect(toast.error).toHaveBeenCalledWith("No rate")
+    expect(startTimer).not.toHaveBeenCalled()
   })
 
   it("says so when starting here throws away a timer under 30 seconds elsewhere", async () => {
     runningOn = "other"
-    stopTimer.mockResolvedValue({ discarded: true })
+    stopTimer.mockResolvedValue({ discarded: true, elapsedMs: 9_000 })
     render(cell())
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Start timer" })))
-    expect(toast.info).toHaveBeenCalledWith("Timer was under 30 seconds — nothing saved")
+    expect(toast.info).toHaveBeenCalledWith("Under 30 seconds, nothing saved", expect.anything())
     expect(startTimer).toHaveBeenCalledWith("t")
   })
 

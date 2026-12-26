@@ -115,8 +115,9 @@ same rule. A shared overlay that must open at once from a key takes `key-input:`
 | Coloured dot | `Dot`; `breathing` while something runs |
 | Tick to select or agree | `Checkbox` |
 | Tick to finish a line of a list | `Checkbox variant="done"`: green, the tick is drawn |
-| A task's time with its timer | `TimeToggle`: the time is the button. `size="row"` in a journal line, `"header"` in the open task. Other task lists keep `InlineTimeCell`, which also logs by hand |
 | A closer look at a line of text | `HoverCard`; the same must be reachable by a click |
+| Time on a task | `TimeToggle` in a journal line (`size="row"`) and an open task's head (`"header"`): the time is the button. `InlineTimeCell` in other lists: a timer button, and the total logs by hand. `HeaderTimer` is the running timer itself and the only place that shows seconds |
+| Log time | `TimeLogForm`: one line, the time first, then the note |
 | Number on a nav item or tab | `CountBadge` |
 | Person | `UserAvatar` (`xs` 20, `sm` 24, default 32), `AvatarGroup` |
 | Callout | `Alert` |
@@ -135,6 +136,11 @@ properties for `FacetFilterButton` / `FacetFilterChips` (`lib/facet-filter.ts`).
 **Icons.** `components/icons/nav-icons` for navigation and toolbars, lucide
 elsewhere. Components size their icons, so don't add `size-*` inside a `Button`,
 menu item or `Tag`. An icon-only button needs an `aria-label`.
+
+**The running timer.** A breathing blue dot, never red: red means something is
+wrong. Seconds tick in one place, the header timer; a task shows its total by
+the minute. A stopped timer is already saved, so what follows is optional and
+closes by itself.
 
 **Dates, money, time.** Through `lib/format.ts`, never `toLocaleString` at the
 call site: `Jun 5, 2026`, `Sunday, October 18`, `4:05 pm`,

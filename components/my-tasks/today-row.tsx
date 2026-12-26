@@ -112,9 +112,9 @@ export function TodayRow({
           taskTitle={task.title}
         />
       </div>
-      {done ? null : (
-        // In the seconds' place, which a running timer needs.
-        <div className="absolute top-2 right-0.5 z-1 group-has-data-running/row:hidden max-md:hidden" {...NO_DRAG}>
+      {/* Its place stays on a done line, so the hours stand in one column. */}
+      <div className="relative z-1 mr-0.5 w-7 shrink-0 max-md:hidden" {...NO_DRAG}>
+        {done ? null : (
           <Tooltip delayDuration={500}>
             <TooltipTrigger asChild>
               <Button
@@ -132,8 +132,8 @@ export function TodayRow({
             </TooltipTrigger>
             <TooltipContent sideOffset={4}>Not today</TooltipContent>
           </Tooltip>
-        </div>
-      )}
+        )}
+      </div>
     </li>
   )
 }

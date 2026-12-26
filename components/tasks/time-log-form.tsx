@@ -1,52 +1,36 @@
 "use client"
-import { useState } from "react"
-import { useQuery, useMutation } from "convex/react"
-import { useConvexAuth } from "convex/react"
+
+import { useRef, useState } from "react"
+import { useConvexAuth, useMutation, useQuery } from "convex/react"
 import { useOrganization } from "@clerk/nextjs"
+import { addDays, previousFriday } from "date-fns"
+import { ArrowLeftIcon, ClockIcon, CornerDownLeftIcon, PlayIcon } from "lucide-react"
+import { toast } from "sonner"
 import { api } from "@/convex/_generated/api"
-import { useTimerActions } from "@/lib/hooks/use-timer"
-import { parseDuration, QUICK_DURATIONS } from "@/lib/duration"
-import { formatDateToYMD, formatHoursShort, formatShortDate } from "@/lib/format"
-import { Switch } from "@/components/ui/switch"
+import type { Id } from "@/convex/_generated/dataModel"
+import { DatePanel, type DatePreset } from "@/components/date-panel"
+import { useStartTimer } from "@/components/task-view/use-toggle-task-timer"
+import { EntryBillableToggle, EntryCategoryMenu } from "@/components/time/entry-fields"
 import { Button } from "@/components/ui/button"
 import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
-import { CategoryBadge } from "@/components/category-badge"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { DatePanel, type DatePreset } from "@/components/date-panel"
-import { addDays, previousFriday } from "date-fns"
-import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip"
-import { UserAvatar } from "@/components/user-avatar"
-import { Kbd, KbdGroup } from "@/components/ui/kbd"
-import { Option } from "@/components/ui/option"
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
-import {
-  ClockIcon,
-  AlignLeftIcon,
-  ChevronDownIcon,
-  PlayIcon,
-  CalendarIcon,
-  ArrowLeftIcon,
-  DollarSignIcon,
-  HashIcon,
-} from "lucide-react"
-import { toast } from "sonner"
-import { toastError } from "@/lib/toast-helpers"
-import {
-  anchorStartedAt,
-  tzWallToEpoch,
-  getHMSInTimezone,
-  getYMDInTimezone,
-} from "@/lib/workday"
+import { Option } from "@/components/ui/option"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { UserAvatar } from "@/components/user-avatar"
+import { MAX_ENTRY_MINUTES, QUICK_DURATIONS, splitDurationAndNote } from "@/lib/duration"
+import { formatDateToYMD, formatHoursShort, formatShortDate, parseYMDToLocalDate } from "@/lib/format"
 import { useOrgTimezone } from "@/lib/hooks/use-org-timezone"
+import { useTimerActions } from "@/lib/hooks/use-timer"
+import { toastError } from "@/lib/toast-helpers"
 import { cn } from "@/lib/utils"
-import type { Id } from "@/convex/_generated/dataModel"
+import { anchorStartedAt, formatClock, getYMDInTimezone, tzWallToEpoch } from "@/lib/workday"
 
 const DATE_PRESETS: DatePreset[] = [
   { label: "Today", icon: ClockIcon, getDate: (d) => d },
@@ -55,81 +39,41 @@ const DATE_PRESETS: DatePreset[] = [
   { label: "Last Friday", icon: ArrowLeftIcon, getDate: (d) => previousFriday(d) },
 ]
 
-function formatDatePill(dateStr: string, timezone: string): string {
-  // "Today" / "Yesterday" must compare against org-tz today, not browser
-  // local — otherwise cross-tz users see the wrong relative label.
-  const today = getYMDInTimezone(new Date(), timezone)
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(today)
-  const yesterday = m
-    ? formatDateToYMD(addDays(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])), -1))
-    : ""
-  if (dateStr === today) return `Today, ${formatShortDate(dateStr)}`
-  if (dateStr === yesterday) return `Yesterday, ${formatShortDate(dateStr)}`
-  return formatShortDate(dateStr)
+/** `today` is the workspace's day, not the browser's. */
+function dayLabel(date: string, today: string): string {
+  if (date === today) return "Today"
+  const todayDate = parseYMDToLocalDate(today)
+  if (todayDate && date === formatDateToYMD(addDays(todayDate, -1))) return "Yesterday"
+  return formatShortDate(date)
 }
 
-type StartedAtMode = "default" | "15m" | "30m" | "1h" | "custom"
+/** When the work ended, in minutes before now. */
+const ENDED_PRESETS = [
+  { minutesAgo: 0, label: "Ended just now" },
+  { minutesAgo: 15, label: "Ended 15 minutes ago" },
+  { minutesAgo: 30, label: "Ended 30 minutes ago" },
+  { minutesAgo: 60, label: "Ended 1 hour ago" },
+] as const
 
-const STARTED_AT_PRESETS: { value: StartedAtMode; label: string }[] = [
-  { value: "default", label: "Just now" },
-  { value: "15m", label: "15 minutes ago" },
-  { value: "30m", label: "30 minutes ago" },
-  { value: "1h", label: "1 hour ago" },
-  { value: "custom", label: "Pick a time…" },
-]
+/** The time of day of an entry: counted back from now, or started at a clock time ("HH:MM"). */
+type When = { minutesAgo: number } | { startedAt: string }
 
-function offsetMsForMode(mode: StartedAtMode): number {
-  switch (mode) {
-    case "default": return 0
-    case "15m":     return 15 * 60_000
-    case "30m":     return 30 * 60_000
-    case "1h":      return 60 * 60_000
-    case "custom":  return 0
+/** The start as an epoch. A clock time is the workspace's, so the start stays on `date` there (server invariant). */
+function computeStartedAt(when: When, durationMinutes: number, date: string, timezone: string): number {
+  if ("startedAt" in when) {
+    const [year, month, day] = date.split("-").map(Number)
+    const [hour, minute] = when.startedAt.split(":").map(Number)
+    return tzWallToEpoch(year, month, day, hour, minute, 0, timezone)
   }
-}
-
-/** Combine a YYYY-MM-DD date string with HH:MM in the org timezone,
- *  returning an epoch ms. The HH:MM the user types is interpreted as
- *  wall-clock in org tz so the resulting startedAt's date matches
- *  `dateStr` in org tz (server invariant). */
-function combineDateAndTime(
-  dateStr: string,
-  timeStr: string,
-  timezone: string,
-): number | null {
-  const m = /^(\d{2}):(\d{2})$/.exec(timeStr)
-  if (!m) return null
-  const [yy, mm, dd] = dateStr.split("-").map(Number)
-  return tzWallToEpoch(yy, mm, dd, Number(m[1]), Number(m[2]), 0, timezone)
-}
-
-function computeStartedAt(
-  mode: StartedAtMode,
-  durationMinutes: number,
-  selectedDate: string,
-  customTime: string,
-  timezone: string,
-): number {
-  if (mode === "custom") {
-    const fromCustom = combineDateAndTime(selectedDate, customTime, timezone)
-    if (fromCustom !== null) return fromCustom
-  }
-  return anchorStartedAt(selectedDate, durationMinutes, timezone) - offsetMsForMode(mode)
-}
-
-function formatTimeHHMM(ms: number, timezone: string): string {
-  const { hour, minute } = getHMSInTimezone(ms, timezone)
-  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`
+  // Counted as one stretch, so it is cut at midnight and never lands on the day before.
+  return anchorStartedAt(date, durationMinutes + when.minutesAgo, timezone)
 }
 
 /**
- * Shared time-logging form used by both the upper-right "Measure time"
- * popover and the task drawer's Time tab. Single source of truth — change
- * here and both surfaces stay in sync.
- *
- * The form does NOT render the time-entries list; consumers compose that
- * themselves (popover does collapsible inline, Time tab does its own
- * filter bar + table).
+ * Logging time in one line: the time first, then what was done ("1h 30m header
+ * fixes"), Enter. The part read as time is marked while typing. Everything
+ * under the line has a good default. Shared by the time popover and the task's
+ * Time tab; the entries themselves are the caller's.
  */
 export function TimeLogForm({
   taskId,
@@ -142,140 +86,104 @@ export function TimeLogForm({
   taskId: Id<"tasks">
   isBillable: boolean
   autoFocus?: boolean
-  /**
-   * "popover" (default) — section divider lines between user / form / footer,
-   *   meant to sit inside an elevated popover surface.
-   * "embedded" — no section dividers, meant to sit directly on a page.
-   */
+  /** "popover" fills the surface it is in; "embedded" sits on a page as a field of its own. */
   variant?: "popover" | "embedded"
   /** Called after a successful save. Form already resets internally. */
   onSaved?: () => void
   /** Called after the play button successfully starts the timer. */
   onStartTimer?: () => void
 }) {
-  const framed = variant === "popover"
   const { isAuthenticated } = useConvexAuth()
   const { membership } = useOrganization()
-  const { startTimer } = useTimerActions()
+  const { isRunningOn } = useTimerActions()
+  const startTimer = useStartTimer()
   const createEntry = useMutation(api.timeEntries.create)
   const currentUser = useQuery(api.users.current, isAuthenticated ? {} : "skip")
   const { timezone, isReady: timezoneReady } = useOrgTimezone()
-
   const isAdmin = membership?.role === "org:admin"
 
-  const [durationStr, setDurationStr] = useState("")
-  const [note, setNote] = useState("")
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [line, setLine] = useState("")
   const [billable, setBillable] = useState(isBillable)
   // Explicit billing-category override. Undefined = let the server resolve via
-  // the member-default chain; the select still shows the resolved pre-fill.
+  // the member-default chain; the menu still shows the resolved pre-fill.
   const [categoryId, setCategoryId] = useState<Id<"workCategories"> | undefined>()
-  const [saving, setSaving] = useState(false)
-  // selectedDate is derived: explicit user pick wins, otherwise org-tz today.
-  // Computing during render keeps it correct across midnight rollover and
-  // org-tz changes without a sync effect.
-  const [userPickedDate, setUserPickedDate] = useState<string | null>(null)
-  const orgToday = getYMDInTimezone(new Date(), timezone)
-  const selectedDate = userPickedDate ?? orgToday
-  const [datePickerOpen, setDatePickerOpen] = useState(false)
+  // Derived: an explicit pick wins, otherwise the workspace's today. Computed
+  // while rendering, so it is right across midnight and timezone changes.
+  const [pickedDate, setPickedDate] = useState<string | null>(null)
+  const [when, setWhen] = useState<When>({ minutesAgo: 0 })
   const [selectedUserId, setSelectedUserId] = useState<Id<"users"> | null>(null)
-  const [userPickerOpen, setUserPickerOpen] = useState(false)
-  const [startedAtMode, setStartedAtMode] = useState<StartedAtMode>("default")
-  const [customTime, setCustomTime] = useState("") // "HH:MM"
-  const [startedAtPickerOpen, setStartedAtPickerOpen] = useState(false)
+  const [dateOpen, setDateOpen] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const today = getYMDInTimezone(new Date(), timezone)
+  const date = pickedDate ?? today
 
-  // Members load for any authenticated user — admins use the full list for the
-  // on-behalf picker; everyone uses it to read the entry owner's default
-  // billing category for the pre-fill below.
-  const orgMembers = useQuery(
-    api.orgMembers.listOrgMembers,
-    isAuthenticated ? {} : "skip",
-  )
-  // includeArchived: the resolved chain may point at a since-archived
-  // category (stale member default / old task category) — its badge must
-  // still render. Options re-filter to active below.
-  const categories = useQuery(
-    api.workCategories.list,
-    isAuthenticated ? { includeArchived: true } : "skip",
-  )
+  // Members load for everyone: admins pick from them, and the entry owner's
+  // default billing category comes from here.
+  const members = useQuery(api.orgMembers.listOrgMembers, isAuthenticated ? {} : "skip")
+  const categories = useQuery(api.workCategories.list, isAuthenticated ? { includeArchived: true } : "skip")
+  const taskCategoryId = useQuery(api.tasks.getWorkCategoryId, isAuthenticated ? { taskId } : "skip")
 
-  // Resolve selected user display info
-  const effectiveUserId = selectedUserId ?? currentUser?._id
-  const selectedMember = isAdmin && selectedUserId && orgMembers
-    ? orgMembers.find((m) => m._id === selectedUserId)
-    : null
-  const displayName = selectedMember?.name ?? currentUser?.name ?? "You"
+  const ownerId = selectedUserId ?? currentUser?._id
+  const owner = members?.find((m) => m._id === ownerId)
+  const onBehalfOf = isAdmin && selectedUserId ? owner : undefined
 
-  // Billing-category pre-fill mirrors the full server chain: explicit pick ??
-  // entry OWNER's default ?? task category. Only an explicit pick is sent;
-  // the untouched form lets the server run the same chain.
-  const taskCategoryId = useQuery(
-    api.tasks.getWorkCategoryId,
-    isAuthenticated ? { taskId } : "skip",
-  )
-  const ownerDefaultCategoryId = orgMembers?.find(
-    (m) => m._id === effectiveUserId,
-  )?.defaultWorkCategoryId
-  const effectiveCategoryId =
-    categoryId ?? ownerDefaultCategoryId ?? taskCategoryId ?? undefined
-  const effectiveCategory = categories?.find(
-    (c) => c._id === effectiveCategoryId,
-  )
-  // Muted hint (spec §6.2): visible when the shown pre-fill is the owner's
-  // default and it diverges from the task's own category.
+  // Mirrors the server chain: explicit pick ?? the OWNER's default ?? the
+  // task's category. Only an explicit pick is sent.
+  const ownerDefaultCategoryId = owner?.defaultWorkCategoryId
+  const shownCategoryId = categoryId ?? ownerDefaultCategoryId ?? taskCategoryId ?? undefined
+  // Until these load, "No category" would be a guess.
+  const categoryReady =
+    categories !== undefined && members !== undefined && currentUser !== undefined && taskCategoryId !== undefined
   const taskCategory = categories?.find((c) => c._id === taskCategoryId)
-  const showDefaultDivergenceHint =
-    !!ownerDefaultCategoryId &&
-    effectiveCategoryId === ownerDefaultCategoryId &&
-    !!taskCategory &&
-    ownerDefaultCategoryId !== taskCategoryId
-  const activeCategories = (categories ?? []).filter((c) => !c.archivedAt)
+  const categoryHint =
+    taskCategory && ownerDefaultCategoryId && shownCategoryId === ownerDefaultCategoryId && ownerDefaultCategoryId !== taskCategoryId
+      ? `${onBehalfOf ? "Their" : "Your"} default · task is ${taskCategory.name}`
+      : undefined
 
-  // Derived: parsed duration drives validity, preview, and Save label
-  const parsedMinutes = parseDuration(durationStr)
-  const trimmed = durationStr.trim()
-  const durationValid = parsedMinutes !== null && parsedMinutes > 0
-  const canonicalForm = durationValid ? formatHoursShort(parsedMinutes) : ""
-  const showPreview = trimmed.length > 0 && durationValid && canonicalForm.toLowerCase() !== trimmed.toLowerCase()
-  const showError = trimmed.length > 0 && !durationValid
+  const { minutes: typedMinutes, durationText, note } = splitDurationAndNote(line)
+  const tooLong = typedMinutes !== null && typedMinutes > MAX_ENTRY_MINUTES
+  const minutes = tooLong ? null : typedMinutes
+  const error =
+    line.trim() === "" || minutes !== null
+      ? null
+      : tooLong
+        ? "One entry can be 24 hours at most"
+        : "Start with the time: 1h 30m, 45m, 1:30 or 1,5"
+  const spokenDuration = minutes === null ? "" : formatHoursShort(minutes)
+  const readAs = spokenDuration && spokenDuration !== durationText.trim().toLowerCase() ? spokenDuration : null
 
-  const startedAtLabel = formatTimeHHMM(
-    computeStartedAt(startedAtMode, parsedMinutes ?? 0, selectedDate, customTime, timezone),
-    timezone,
-  )
+  // Back to the line after every pick, so Enter always saves.
+  function focusLine(event?: Event) {
+    event?.preventDefault()
+    inputRef.current?.focus()
+  }
 
   function resetForm() {
-    setDurationStr("")
-    setNote("")
+    setLine("")
     setBillable(isBillable)
     setCategoryId(undefined)
     setSelectedUserId(null)
-    setUserPickerOpen(false)
-    setUserPickedDate(null)
-    setDatePickerOpen(false)
-    setStartedAtMode("default")
-    setCustomTime("")
-    setStartedAtPickerOpen(false)
+    setPickedDate(null)
+    setWhen({ minutesAgo: 0 })
   }
 
   async function handleSave() {
-    if (saving || !durationValid || !timezoneReady) return
+    if (saving || minutes === null || !timezoneReady) return
     setSaving(true)
     try {
       await createEntry({
         taskId,
-        durationMinutes: parsedMinutes,
-        // Recompute at submit so we send the value as of click, not last render.
-        startedAt: computeStartedAt(startedAtMode, parsedMinutes, selectedDate, customTime, timezone),
-        note: note.trim() || undefined,
+        durationMinutes: minutes,
+        // Computed now, not at the last render.
+        startedAt: computeStartedAt(when, minutes, date, timezone),
+        note: note || undefined,
         isBillable: billable,
-        date: selectedDate,
+        date,
         ...(isAdmin && selectedUserId ? { userId: selectedUserId } : {}),
-        // Send only an EXPLICIT pick; otherwise the server resolves via the
-        // owner's default → task category chain.
         ...(categoryId ? { workCategoryId: categoryId } : {}),
       })
-      const forUser = selectedMember ? ` for ${selectedMember.name}` : ""
-      toast.success(`${formatHoursShort(parsedMinutes)} logged${forUser}`)
+      toast.success(`${formatHoursShort(minutes)} logged${onBehalfOf ? ` for ${onBehalfOf.name}` : ""}`)
       resetForm()
       onSaved?.()
     } catch (err) {
@@ -285,317 +193,266 @@ export function TimeLogForm({
     }
   }
 
-  async function handlePlayClick() {
-    try {
-      await startTimer(taskId)
-      onStartTimer?.()
-    } catch (err) {
-      toastError(err, "Failed to start timer")
-    }
-  }
-
-  // Cmd/Ctrl+Enter from any field saves
-  function handleKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
-    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-      e.preventDefault()
-      void handleSave()
-    }
+  async function handleStartTimer() {
+    if (await startTimer(taskId)) onStartTimer?.()
   }
 
   return (
-    <div onKeyDown={handleKeyDown} className="flex flex-col">
-      {/* User selector (admin only, compact) */}
-      {isAdmin && orgMembers ? (
-        <div className={cn(framed && "border-b border-border-subtle")}>
-          <Option
-            onClick={() => setUserPickerOpen((prev) => !prev)}
-            className={cn("rounded-none px-4 text-xs", framed ? "py-2" : "py-1.5")}
-            aria-expanded={userPickerOpen}
-          >
-            <UserAvatar size="xs" name={displayName} />
-            <span className="font-medium">{displayName}</span>
-            <ChevronDownIcon className={cn("size-3 transition-transform", userPickerOpen && "rotate-180")} />
-          </Option>
-          {userPickerOpen && (
-            <div className={cn("py-1", framed && "border-t border-border-subtle")}>
-              {orgMembers.map((member) => {
-                const isSelected = member._id === effectiveUserId
-                return (
-                  <Option
-                    key={member._id}
-                    onClick={() => {
-                      setSelectedUserId(member._id === currentUser?._id ? null : member._id)
-                      setUserPickerOpen(false)
-                    }}
-                    selected={isSelected}
-                    check
-                    className="px-4"
-                  >
-                    <UserAvatar size="xs" name={member.name} imageUrl={member.imageUrl} />
-                    <span className="min-w-0 truncate">{member.name}</span>
-                  </Option>
-                )
-              })}
-            </div>
-          )}
-        </div>
-      ) : null}
-
-      {/* Duration input + play button */}
-      <div className={cn(
-        "flex flex-col gap-1 px-4",
-        framed ? "pt-3.5 pb-2.5 text-base" : "pt-1.5 pb-2 text-sm",
-      )}>
-        <div className="flex items-center gap-2">
-          <Input
-            type="text"
-            value={durationStr}
-            onChange={(e) => setDurationStr(e.target.value)}
-            variant="ghost"
-            inputSize="inherit"
-            className="flex-1 tabular-nums tracking-tight"
-            placeholder="0h 00m"
-            aria-label="Duration"
-            aria-invalid={showError ? true : undefined}
-            autoFocus={autoFocus}
-            autoComplete="off"
-          />
+    <div
+      className={cn(
+        "flex flex-col",
+        variant === "embedded" && "rounded-lg border border-border bg-card transition-colors focus-within:border-ring",
+      )}
+    >
+      <div className="flex items-center gap-2 pt-2.5 pr-2.5 pl-3.5 text-base">
+        <DurationLine
+          ref={inputRef}
+          value={line}
+          onChange={setLine}
+          markedText={minutes === null ? "" : durationText}
+          invalid={error !== null}
+          autoFocus={autoFocus}
+          onSubmit={() => void handleSave()}
+        />
+        {isRunningOn(taskId) ? null : (
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button
-                shape="pill"
-                variant="quiet"
-                size="icon-sm"
-                onClick={handlePlayClick}
-                aria-label="Start timer"
-              >
+              <Button variant="quiet" size="icon-sm" onClick={() => void handleStartTimer()} aria-label="Start timer instead">
                 <PlayIcon fill="currentColor" strokeWidth={0} />
               </Button>
             </TooltipTrigger>
             <TooltipContent side="top">Start timer instead</TooltipContent>
           </Tooltip>
-        </div>
-        {showPreview ? (
-          <span className="tabular-nums text-xs text-muted-foreground">
-            → {canonicalForm}
-          </span>
-        ) : showError ? (
-          <span className="text-xs text-destructive">
-            Try formats like 1h 30m, 90m, 1.5, or 1:30
-          </span>
-        ) : null}
-      </div>
-
-      {/* Quick presets — bigger hit targets, default-emphasized when selected */}
-      <div className={cn("flex flex-wrap gap-1.5 px-4", framed ? "pb-2.5" : "pb-2")}>
-        {QUICK_DURATIONS.map((btn) => {
-          const isActive = trimmed === btn.label
-          return (
-            <Button
-              key={btn.label}
-              variant={isActive ? "default" : "outline"}
-              size="sm"
-              onClick={() => setDurationStr(btn.label)}
-            >
-              {btn.label}
-            </Button>
-          )
-        })}
-      </div>
-
-      {/* Metadata rows: date, started at, note, billable */}
-      <div className="flex flex-col px-2 pb-2">
-        {/* Date — clickable popover with presets + calendar */}
-        <Popover open={datePickerOpen} onOpenChange={setDatePickerOpen}>
-          <PopoverTrigger asChild>
-            {/* Disabled until org tz is loaded — picking a date with the
-                fallback tz could let a save proceed for a YMD that's
-                future in the real org tz once settings finally resolve. */}
-            <Option
-              disabled={!timezoneReady}
-              className="gap-2.5 text-sm"
-            >
-              <CalendarIcon className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.5} />
-              <span className="flex-1 text-left">{formatDatePill(selectedDate, timezone)}</span>
-              <ChevronDownIcon
-                className="size-3 text-muted-foreground"
-                strokeWidth={2}
-              />
-            </Option>
-          </PopoverTrigger>
-          <PopoverContent className="w-auto p-0" align="start">
-            <DatePanel
-              value={selectedDate}
-              onSelect={(date) => {
-                setUserPickedDate(date)
-                setDatePickerOpen(false)
-              }}
-              presets={DATE_PRESETS}
-              today={orgToday}
-              disableFuture
-            />
-          </PopoverContent>
-        </Popover>
-
-        {/* Started at — chip with quick presets + free-form picker */}
-        <Popover open={startedAtPickerOpen} onOpenChange={setStartedAtPickerOpen}>
-          <PopoverTrigger asChild>
-            <Option
-              className="gap-2.5 text-sm"
-            >
-              <ClockIcon
-                className="size-3.5 shrink-0 text-muted-foreground"
-                strokeWidth={1.5}
-              />
-              <span className="flex-1 text-left">
-                Started at <span className="tabular-nums">{startedAtLabel}</span>
-              </span>
-              <ChevronDownIcon
-                className="size-3 text-muted-foreground"
-                strokeWidth={2}
-              />
-            </Option>
-          </PopoverTrigger>
-          <PopoverContent className="w-55 p-1" align="start">
-            {STARTED_AT_PRESETS.map((preset) => {
-              const isActive = startedAtMode === preset.value
-              return (
-                <Option
-                  key={preset.value}
-                  onClick={() => {
-                    setStartedAtMode(preset.value)
-                    if (preset.value !== "custom") {
-                      setStartedAtPickerOpen(false)
-                    }
-                  }}
-                  selected={isActive}
-                  check
-                >
-                  {preset.label}
-                </Option>
-              )
-            })}
-            {startedAtMode === "custom" ? (
-              <div className="mt-1 border-t border-border-subtle pt-2">
-                <label className="block px-2 pb-1 text-xs font-medium text-muted-foreground">
-                  Time on {formatDatePill(selectedDate, timezone)}
-                </label>
-                <Input
-                  type="time"
-                  value={customTime}
-                  onChange={(e) => setCustomTime(e.target.value)}
-                  inputSize="sm"
-                  className="mx-2 mb-1 w-auto tabular-nums"
-                  aria-label="Custom start time"
-                  autoFocus
-                />
-              </div>
-            ) : null}
-          </PopoverContent>
-        </Popover>
-
-        {/* Note */}
-        <div className="flex items-center gap-2.5 rounded-md px-2 py-1.5">
-          <AlignLeftIcon className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.5} />
-          <Input
-            type="text"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            variant="ghost"
-            className="flex-1"
-            placeholder="Add a note"
-            aria-label="Note"
-          />
-        </div>
-
-        {/* Category — the entry's billing category (decides the rate).
-            Shows the resolved chain: owner default ?? task category. An empty
-            value means uncategorized task + no member default (the server
-            rejects billable logging in that case with a clear error). */}
-        <div className="flex items-center gap-2.5 rounded-md px-2 py-1.5">
-          <HashIcon className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.5} />
-          <Select
-            value={effectiveCategoryId ?? ""}
-            onValueChange={(v) =>
-              setCategoryId(v ? (v as Id<"workCategories">) : undefined)
-            }
-          >
-            <SelectTrigger
-              size="sm"
-              variant="ghost"
-              className="flex-1"
-              aria-label="Category"
-            >
-              <SelectValue placeholder="No category">
-                {effectiveCategory ? (
-                  <CategoryBadge
-                    name={effectiveCategory.name}
-                    color={effectiveCategory.color}
-                  />
-                ) : (
-                  <span className="text-muted-foreground">No category</span>
-                )}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {activeCategories.map((c) => (
-                  <SelectItem key={c._id} value={c._id}>
-                    <CategoryBadge name={c.name} color={c.color} />
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-        </div>
-        {showDefaultDivergenceHint && taskCategory && (
-          <p className="pl-8 pr-2 text-2xs leading-4 text-muted-foreground">
-            Your default · task is {taskCategory.name}
-          </p>
         )}
+      </div>
+      {error ? (
+        <p role="alert" className="px-3.5 text-xs text-destructive">
+          {error}
+        </p>
+      ) : null}
 
-        {/* Billable — full row clickable, mirrors Date row structure: icon + label + control */}
-        {isBillable ? (
-          <label className="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-muted-subtle">
-            <DollarSignIcon
-              className={cn(
-                "size-3.5 shrink-0 transition-colors",
-                billable ? "text-foreground" : "text-muted-foreground",
-              )}
-              strokeWidth={1.5}
-            />
-            <span className={cn(
-              "flex-1 text-sm transition-colors",
-              billable ? "text-foreground" : "text-muted-foreground",
-            )}>
-              {billable ? "Billable" : "Non-billable"}
-            </span>
-            <Switch checked={billable} onCheckedChange={setBillable} />
-          </label>
-        ) : null}
+      <div className="flex items-center gap-0.5 px-2 pt-1 pb-2">
+        {QUICK_DURATIONS.map((quick) => (
+          <Button
+            key={quick.label}
+            variant="quiet"
+            size="xs"
+            aria-pressed={minutes === quick.minutes}
+            onClick={() => {
+              setLine(note ? `${quick.label} ${note}` : `${quick.label} `)
+              focusLine()
+            }}
+          >
+            {quick.label}
+          </Button>
+        ))}
+        {readAs ? <span className="ml-auto pr-2 text-xs text-muted-foreground tabular-nums">= {readAs}</span> : null}
       </div>
 
-      {/* Footer: helper text + dynamic Save */}
-      <div className={cn(
-        "flex items-center justify-between gap-3 px-4",
-        framed ? "border-t border-border-subtle py-2.5" : "py-1.5",
-      )}>
-        <span className="text-xs text-muted-foreground">
-          {durationValid ? (
-            <>
-              Press <KbdGroup><Kbd>⌘</Kbd><Kbd>↵</Kbd></KbdGroup> to save
-            </>
-          ) : (
-            "Enter a duration to save"
-          )}
-        </span>
-        <Button
-          onClick={handleSave}
-          disabled={saving || !durationValid || !timezoneReady}
-        >
-          {durationValid ? `Save ${canonicalForm}` : "Save"}
+      <div className="flex items-center gap-2 border-t border-border-subtle py-2 pr-2 pl-1.5">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5 max-md:gap-0 max-md:[&>button]:px-1">
+          {isAdmin && members ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="quiet" size="xs" className="px-1" aria-label={`Time of ${owner?.name ?? "you"}`} title={owner?.name}>
+                  <UserAvatar size="xs" name={owner?.name ?? "You"} imageUrl={owner?.imageUrl} />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-56" onCloseAutoFocus={focusLine}>
+                <DropdownMenuRadioGroup
+                  value={ownerId ?? ""}
+                  onValueChange={(id) => setSelectedUserId(id === currentUser?._id ? null : (id as Id<"users">))}
+                >
+                  {members.map((member) => (
+                    <DropdownMenuRadioItem key={member._id} value={member._id}>
+                      <UserAvatar size="xs" name={member.name} imageUrl={member.imageUrl} />
+                      <span className="min-w-0 truncate">{member.name}</span>
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+
+          <Popover open={dateOpen} onOpenChange={setDateOpen}>
+            <PopoverTrigger asChild>
+              {/* Until the timezone is known, a day could be picked that is still ahead in the workspace. */}
+              <Button variant="quiet" size="xs" disabled={!timezoneReady} aria-label={`Date: ${dayLabel(date, today)}`}>
+                {dayLabel(date, today)}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-auto p-0" align="start" onCloseAutoFocus={focusLine}>
+              <DatePanel
+                value={date}
+                onSelect={(next) => {
+                  setPickedDate(next === today ? null : next)
+                  // "15 minutes ago" says nothing about another day.
+                  setWhen((current) => ("startedAt" in current ? current : { minutesAgo: 0 }))
+                  setDateOpen(false)
+                }}
+                presets={DATE_PRESETS}
+                today={today}
+                disableFuture
+              />
+            </PopoverContent>
+          </Popover>
+
+          <WhenMenu
+            when={when}
+            onChange={setWhen}
+            minutes={minutes}
+            date={date}
+            isToday={date === today}
+            timezone={timezone}
+            disabled={!timezoneReady}
+            onCloseAutoFocus={focusLine}
+          />
+          {categoryReady ? (
+            <EntryCategoryMenu value={shownCategoryId} onChange={setCategoryId} hint={categoryHint} onCloseAutoFocus={focusLine} />
+          ) : null}
+          {isBillable ? (
+            <EntryBillableToggle
+              value={billable}
+              onChange={(next) => {
+                setBillable(next)
+                focusLine()
+              }}
+            />
+          ) : null}
+        </div>
+        <Button size="sm" onClick={() => void handleSave()} disabled={saving || minutes === null || !timezoneReady}>
+          Save
+          <CornerDownLeftIcon aria-hidden className="max-md:hidden" />
         </Button>
       </div>
     </div>
+  )
+}
+
+/**
+ * The one text field. A copy of the text lies under it, invisible but for a
+ * soft mark behind the part that is read as time, and scrolls along with it.
+ */
+function DurationLine({
+  ref,
+  value,
+  onChange,
+  markedText,
+  invalid,
+  autoFocus,
+  onSubmit,
+}: {
+  ref: React.RefObject<HTMLInputElement | null>
+  value: string
+  onChange: (value: string) => void
+  markedText: string
+  invalid: boolean
+  autoFocus: boolean
+  onSubmit: () => void
+}) {
+  const markRef = useRef<HTMLDivElement>(null)
+  const lead = markedText.length - markedText.trimStart().length
+  return (
+    <div className="relative min-w-0 flex-1">
+      <div ref={markRef} aria-hidden className="pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-pre text-transparent">
+        <span>{markedText.slice(0, lead)}</span>
+        <span className="rounded-xs bg-primary/10">{markedText.slice(lead)}</span>
+        <span>{value.slice(markedText.length)}</span>
+      </div>
+      <Input
+        ref={ref}
+        type="text"
+        variant="ghost"
+        inputSize="inherit"
+        className="relative"
+        placeholder="1h 30m and what you did"
+        aria-label="Time and note"
+        aria-invalid={invalid || undefined}
+        autoComplete="off"
+        autoFocus={autoFocus}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onScroll={(e) => {
+          if (markRef.current) markRef.current.scrollLeft = e.currentTarget.scrollLeft
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || e.nativeEvent.isComposing) return
+          e.preventDefault()
+          onSubmit()
+        }}
+      />
+    </div>
+  )
+}
+
+/** When it was: the span the entry will have, and a menu to move it. */
+function WhenMenu({
+  when,
+  onChange,
+  minutes,
+  date,
+  isToday,
+  timezone,
+  disabled,
+  onCloseAutoFocus,
+}: {
+  when: When
+  onChange: (when: When) => void
+  minutes: number | null
+  date: string
+  isToday: boolean
+  timezone: string
+  disabled: boolean
+  onCloseAutoFocus: (event: Event) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const clockStart = "startedAt" in when ? when.startedAt : null
+  const start = computeStartedAt(when, minutes ?? 0, date, timezone)
+  const label =
+    // Another day has no "now" to count back from: say nothing rather than a time nobody gave.
+    !isToday && clockStart === null
+      ? "Set start"
+      : minutes !== null
+        ? `${formatClock(start, timezone)}–${formatClock(start + minutes * 60_000, timezone)}`
+        : `${clockStart ? "from" : "until"} ${formatClock(start, timezone)}`
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button variant="quiet" size="xs" className="tabular-nums" disabled={disabled} aria-label={`Time of day: ${label}`}>
+          {label}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-52 gap-0.5 p-1" align="start" onCloseAutoFocus={onCloseAutoFocus}>
+        {isToday
+          ? ENDED_PRESETS.map((preset) => (
+              <Option
+                key={preset.minutesAgo}
+                selected={"minutesAgo" in when && when.minutesAgo === preset.minutesAgo}
+                check
+                onClick={() => {
+                  onChange({ minutesAgo: preset.minutesAgo })
+                  setOpen(false)
+                }}
+              >
+                {preset.label}
+              </Option>
+            ))
+          : null}
+        <label className="flex items-center justify-between gap-2 px-2 py-1 text-ui">
+          Started at
+          <Input
+            type="time"
+            inputSize="sm"
+            className="w-auto tabular-nums"
+            value={clockStart ?? ""}
+            onChange={(e) => onChange(e.target.value ? { startedAt: e.target.value } : { minutesAgo: 0 })}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") setOpen(false)
+            }}
+          />
+        </label>
+      </PopoverContent>
+    </Popover>
   )
 }

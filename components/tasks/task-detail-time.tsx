@@ -86,8 +86,8 @@ export function TaskDetailTime({
 
   return (
     <div className="flex flex-col gap-6">
-      {/* ── Shared time-log form (same component as the header popover) ────── */}
-      <div className="-mx-4 max-w-105">
+      {/* ── Shared time-log form (same component as the time popover) ─────── */}
+      <div className="max-w-108">
         {/* A fresh form per task: the panel stays mounted from one task to the next, and what was typed
             (and a hidden Billable switch) must not be saved on another task. */}
         <TimeLogForm key={taskId} taskId={taskId} isBillable={isBillable} variant="embedded" />

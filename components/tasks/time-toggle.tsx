@@ -17,8 +17,8 @@ const timeToggleVariants = cva(
   {
     variants: {
       size: {
-        /** A line of the Today list: the hours stand in a column, the seconds have their place kept behind them. */
-        row: "h-8 pl-1.5 text-ui",
+        /** A line of the Today list: the hours stand in a column. */
+        row: "h-8 px-1.5 text-ui",
         /** The head of an open task. */
         header: "h-6 px-1 text-xs",
       },
@@ -30,14 +30,13 @@ const timeToggleVariants = cva(
 type Size = NonNullable<VariantProps<typeof timeToggleVariants>["size"]>
 
 const HOURS_CLASS: Record<Size, string> = { row: "flex w-11 justify-end", header: "flex min-w-7 justify-end" }
-const SECONDS_CLASS: Record<Size, string> = { row: "w-7 max-md:w-6", header: "w-5" }
 
 /**
  * The time on a task, which is also its timer's button: one press starts it,
  * one press stops it (docs/prd-my-tasks-journal.md §4). At rest a plain
  * `1:35`; pointing at the row shows play. While it runs a dot breathes, the
- * seconds come out behind the hours, and pointing at it shows pause. Same
- * rules as Y (`useToggleTaskTimer`). Logging by hand is the Time tab's.
+ * total grows by the minute (seconds are the header timer's alone), and
+ * pointing at it shows pause. Same rules as Y (`useToggleTaskTimer`). Logging by hand is the Time tab's.
  */
 export function TimeToggle({
   taskId,
@@ -62,8 +61,6 @@ export function TimeToggle({
   const running = isRunningOn(taskId)
   const row = size === "row"
   const time = totalMinutes > 0 || !row ? formatMinutesPlain(totalMinutes) : ""
-  // In a row the seconds' place stays, so the hours never move. A phone has no room to keep it.
-  const secondsPlace = row ? <span className={cn(SECONDS_CLASS.row, "max-md:hidden")} /> : null
 
   // A closed task starts no timer, but one that still runs can be stopped.
   if (isDone && !running) {
@@ -71,7 +68,6 @@ export function TimeToggle({
       <span className={timeToggleVariants({ size })}>
         {row ? <span className="size-3.5" /> : null}
         <span className={HOURS_CLASS[size]}>{totalMinutes > 0 ? time : null}</span>
-        {secondsPlace}
       </span>
     )
   }
@@ -95,10 +91,7 @@ export function TimeToggle({
           {running ? (
             <RunningTime totalMinutes={totalMinutes} size={size} />
           ) : (
-            <>
-              <RollingDigits value={time} className={HOURS_CLASS[size]} />
-              {secondsPlace}
-            </>
+            <RollingDigits value={time} className={HOURS_CLASS[size]} />
           )}
         </button>
       </TooltipTrigger>
@@ -109,24 +102,10 @@ export function TimeToggle({
   )
 }
 
-/** The one part that follows the clock: it alone re-renders every second. */
+/** The saved time and what the timer has measured since. The only part that follows the clock. */
 function RunningTime({ totalMinutes, size }: { totalMinutes: number; size: Size }) {
   const { elapsedMs } = useTimerTick()
-  const seconds = totalMinutes * 60 + Math.floor(elapsedMs / 1000)
-  return (
-    <>
-      <RollingDigits value={formatMinutesPlain(Math.floor(seconds / 60))} className={HOURS_CLASS[size]} />
-      <span
-        aria-hidden="true"
-        className={cn(
-          SECONDS_CLASS[size],
-          "text-left text-muted-foreground transition-[opacity,translate] duration-200 ease-snap starting:-translate-x-1 starting:opacity-0",
-        )}
-      >
-        :{String(seconds % 60).padStart(2, "0")}
-      </span>
-    </>
-  )
+  return <RollingDigits value={formatMinutesPlain(totalMinutes + Math.floor(elapsedMs / 60_000))} className={HOURS_CLASS[size]} />
 }
 
 const GLYPH_CLASS =

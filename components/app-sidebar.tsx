@@ -10,7 +10,6 @@ import { NavSavedViews } from "@/components/nav-saved-views"
 import { NavUser } from "@/components/nav-user"
 import { SearchButton } from "@/components/search/search-button"
 import { TeamSwitcher } from "@/components/team-switcher"
-import { SidebarTimer } from "@/components/timer/sidebar-timer"
 import { navigation } from "@/lib/navigation"
 import {
   Sidebar,
@@ -31,7 +30,6 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         <TeamSwitcher />
         <InboxButton />
         <SearchButton />
-        <SidebarTimer />
         <SidebarSeparator className="mt-1" />
       </SidebarHeader>
       <SidebarContent>

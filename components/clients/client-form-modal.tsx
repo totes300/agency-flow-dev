@@ -11,7 +11,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { DialogClose } from "@/components/ui/dialog"
 import { Spinner } from "@/components/ui/spinner"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Field, FieldLabel } from "@/components/ui/field"
+import { ColorSwatchPicker } from "@/components/color-swatch-picker"
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import {
   FormModal,
   FormModalDescription,
@@ -27,12 +28,12 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { ImageIcon, Trash2Icon } from "lucide-react"
-import { CURRENCIES } from "@/convex/lib/constants"
+import { CLIENT_COLOR_NAMES, CURRENCIES } from "@/convex/lib/constants"
 import { toast } from "sonner"
 import { extractErrorMessage } from "@/lib/toast-helpers"
 import Image from "next/image"
 import { validateLogoFile } from "@/lib/file-upload"
-import type { Currency } from "@/convex/lib/constants"
+import type { ClientColorName, Currency } from "@/convex/lib/constants"
 import type { Doc, Id } from "@/convex/_generated/dataModel"
 
 type ClientFormModalProps = {
@@ -55,6 +56,8 @@ export function ClientFormModal({ open, onOpenChange, client, defaultCurrency = 
   const [currency, setCurrency] = useState(defaultCurrency)
   const [prefix, setPrefix] = useState("")
   const [usePrefix, setUsePrefix] = useState(false)
+  // Undefined for a new client: the server picks one
+  const [color, setColor] = useState<ClientColorName>()
   // Logo
   const [logoPreview, setLogoPreview] = useState<string | null>(null)
   const [pendingLogoFile, setPendingLogoFile] = useState<File | null>(null)
@@ -92,6 +95,7 @@ export function ClientFormModal({ open, onOpenChange, client, defaultCurrency = 
       setCurrency(client.currency)
       setPrefix(client.prefix ?? client.invoicePrefix ?? "")
       setUsePrefix(client.usePrefix ?? false)
+      setColor(client.color)
       setBillingName(client.billingName ?? "")
       setTaxId(client.taxId ?? "")
       setBillingEmail(client.billingEmail ?? "")
@@ -106,6 +110,7 @@ export function ClientFormModal({ open, onOpenChange, client, defaultCurrency = 
       setCurrency(defaultCurrency)
       setPrefix("")
       setUsePrefix(false)
+      setColor(undefined)
       setBillingName("")
       setTaxId("")
       setBillingEmail("")
@@ -202,6 +207,7 @@ export function ClientFormModal({ open, onOpenChange, client, defaultCurrency = 
       currency: currency as Currency,
       prefix: prefix.trim() || undefined,
       usePrefix,
+      color,
       billingName: billingName || undefined,
       billingEmail: billingEmail || undefined,
       billingCountry: billingCountry || undefined,
@@ -369,6 +375,21 @@ export function ClientFormModal({ open, onOpenChange, client, defaultCurrency = 
                   Use prefix instead of full name in task lists
                 </FieldLabel>
               </Field>
+
+              {/* Planner colour */}
+              {color ? (
+                <Field>
+                  <FieldLabel htmlFor="client-color">Color</FieldLabel>
+                  <ColorSwatchPicker
+                    id="client-color"
+                    labelled
+                    value={color}
+                    onChange={setColor}
+                    colors={CLIENT_COLOR_NAMES}
+                  />
+                  <FieldDescription>Shown on the Planner. New clients get one automatically.</FieldDescription>
+                </Field>
+              ) : null}
 
               {/* Notes */}
               <Field>

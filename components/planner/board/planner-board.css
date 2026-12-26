@@ -1,0 +1,175 @@
+/* The Planner board: what utilities cannot say. Colours come from the tokens in
+   app/globals.css; sizes and places are set by the components. */
+
+/* ─── Cards ──────────────────────────────────────────────────────────────────── */
+
+/* One calm hue per client (`--tint`), greyed down a step so the board stays quiet. */
+.plan-card {
+  --hue: color-mix(in oklab, var(--tint) 78%, var(--subtle-foreground));
+  --fill: 17%;
+  --ink: color-mix(in oklab, var(--tint) 45%, var(--foreground));
+  background-color: color-mix(in oklab, var(--hue) var(--fill), var(--card));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--hue) 20%, transparent);
+  transition:
+    left 0.12s ease-out,
+    top 0.12s ease-out,
+    width 0.12s ease-out,
+    box-shadow 0.12s;
+}
+.plan-card:hover {
+  background-color: color-mix(in oklab, var(--hue) calc(var(--fill) + 7%), var(--card));
+}
+.plan-card[data-closed] {
+  --fill: 7%;
+  --ink: var(--muted-foreground);
+}
+.plan-card[data-sibling] {
+  box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--tint) 60%, transparent);
+}
+.plan-card[data-open] {
+  box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--tint) 70%, transparent);
+}
+.plan-card[data-selected],
+.plan-card:focus-visible {
+  box-shadow: 0 0 0 2px var(--primary);
+}
+.plan-card[data-held] {
+  box-shadow:
+    0 0 0 1.5px color-mix(in oklab, var(--tint) 75%, transparent),
+    0 8px 20px oklch(0 0 0 / 14%);
+}
+/* Another client is being looked at. */
+.plan-card[data-dim]:not(:hover, [data-held], [data-selected]) {
+  opacity: 0.28;
+}
+.plan-card-ink {
+  color: var(--ink);
+  /* The status icon in the card's own ink: StatusIcon takes a colour name. */
+  --hue-gray: var(--ink);
+}
+.plan-card-hours:hover {
+  background-color: color-mix(in oklab, var(--tint) 22%, transparent);
+}
+
+/* The start is scrolled away under the names (pin-titles.ts). */
+.plan-pinned {
+  padding-left: var(--cut, 0px);
+}
+[data-past] > .plan-pinned {
+  visibility: hidden;
+}
+
+/* The scissors of a one-day card come late, so they are not in the way of a click. */
+.plan-card-halve {
+  visibility: hidden;
+  opacity: 0;
+}
+.plan-card:hover .plan-card-halve {
+  visibility: visible;
+  opacity: 1;
+  transition:
+    opacity 0.1s 0.25s,
+    visibility 0s 0.25s;
+}
+
+/* ─── Edges ──────────────────────────────────────────────────────────────────── */
+
+.plan-edge {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: ew-resize;
+}
+.plan-edge[data-part="start"] {
+  left: 0;
+}
+.plan-edge[data-part="end"] {
+  right: 0;
+}
+.plan-edge::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 7px);
+  height: 14px;
+  width: 2px;
+  border-radius: 2px;
+  background-color: var(--subtle-foreground);
+  opacity: 0;
+}
+.plan-edge[data-part="start"]::after {
+  left: 2px;
+}
+.plan-edge[data-part="end"]::after {
+  right: 2px;
+}
+.plan-card:hover > .plan-edge::after,
+.plan-off:hover > .plan-edge::after {
+  opacity: 1;
+}
+
+/* ─── Time off: a quiet hatched day behind the cards ─────────────────────────── */
+
+.plan-off {
+  background:
+    repeating-linear-gradient(-45deg, var(--border) 0 1px, transparent 1px 7px),
+    color-mix(in oklab, var(--muted) 75%, var(--background));
+}
+.plan-off[role="button"]:hover {
+  background:
+    repeating-linear-gradient(-45deg, var(--sidebar-accent) 0 1px, transparent 1px 7px),
+    var(--muted);
+}
+.plan-off:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+
+/* ─── Motion and the cursor ──────────────────────────────────────────────────── */
+
+.plan-canvas {
+  transition: height 0.12s ease-out;
+}
+[data-still] .plan-card,
+[data-still] .plan-canvas {
+  transition: none;
+}
+
+html[data-planner-drag] * {
+  cursor: grabbing !important;
+}
+html[data-planner-drag="pull"] * {
+  cursor: ew-resize !important;
+}
+html[data-planner-drag="draw"] * {
+  cursor: default !important;
+}
+html[data-planner-drag="take-off"] * {
+  cursor: copy !important;
+}
+/* While something is held, nothing else offers itself. */
+html[data-planner-drag] :is(.plan-hover, .plan-card:not([data-held]) > .plan-edge) {
+  display: none;
+}
+
+@keyframes plan-flash {
+  from {
+    outline-color: var(--primary);
+  }
+  to {
+    outline-color: transparent;
+  }
+}
+/* Brought back by an undo. */
+.plan-card[data-restored] {
+  outline: 2px solid transparent;
+  animation: plan-flash 0.9s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plan-card,
+  .plan-canvas {
+    transition: none;
+  }
+}

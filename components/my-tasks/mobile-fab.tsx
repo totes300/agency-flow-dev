@@ -13,16 +13,16 @@ import { PlusNavIcon } from "@/components/icons/nav-icons"
 /**
  * My Tasks quick add on phones (§11.11, the old My Tasks FAB): a round "+"
  * at the bottom right opens a one-line title field; Enter creates the task
- * assigned to the caller, Escape closes. `onCreated` lets the Today tab plan
- * the new task for the caller's day. Hidden from `md` up, where C and the
- * toolbar's compose button do the same.
+ * assigned to the caller, Escape closes. Today has a line of its own to write
+ * on, so there the "+" only goes to it (`onAdd`). Hidden from `md` up, where C
+ * and the toolbar's compose button do the same.
  */
 export function MobileFab({
   me,
-  onCreated,
+  onAdd,
 }: {
   me: Id<"users"> | null
-  onCreated?: (taskId: Id<"tasks">) => void
+  onAdd?: () => void
 }) {
   const [open, setOpen] = useState(false)
   const [title, setTitle] = useState("")
@@ -43,8 +43,7 @@ export function MobileFab({
     if (!trimmed || !me) return
     close()
     try {
-      const taskId = await createTask({ title: trimmed, assigneeIds: [me] })
-      onCreated?.(taskId)
+      await createTask({ title: trimmed, assigneeIds: [me] })
     } catch (err) {
       toastError(err, "Failed to create task")
     }
@@ -87,7 +86,7 @@ export function MobileFab({
       className="fixed right-6 bottom-6 z-40 size-12 shadow-lg md:hidden"
       aria-label="New task"
       disabled={!me}
-      onClick={() => setOpen(true)}
+      onClick={onAdd ?? (() => setOpen(true))}
     >
       <PlusNavIcon size={20} />
     </Button>

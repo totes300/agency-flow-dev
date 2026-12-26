@@ -5,6 +5,8 @@
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
+/* The last thing pressed was a key (`useLastInput`): what opens then, opens at once. */
+@custom-variant key-input (:root[data-input="key"] &);
 
 @theme inline {
   --color-background: var(--background);
@@ -52,6 +54,14 @@
   --text-2xs--line-height: 1rem;
   --text-ui: 0.8125rem;
   --text-ui--line-height: 1.25rem;
+  /* A line you write yourself: the Today list. */
+  --text-line: 0.9375rem;
+  --text-line--line-height: 1.375rem;
+  /* Motion. `snap` answers a press, `glide` moves something to its new place. */
+  --ease-snap: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-glide: cubic-bezier(0.32, 0.72, 0, 1);
+  /* Something is running: the timer's dot. */
+  --animate-breathe: breathe 2.4s ease-in-out infinite;
   --radius-xs: calc(var(--radius) * 0.4);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
@@ -90,8 +100,8 @@
   --success: oklch(0.517 0.174 142.495);
   --warning: oklch(0.555 0.13 62);
   --info: oklch(0.565 0.161 252.33);
-  /* The sun: a task planned for today. */
-  --today: oklch(0.681 0.162 75.834);
+  /* The star: a task on somebody's Today. */
+  --today: oklch(0.828 0.189 84.429);
   /* The scrim under dialogs and sheets. */
   --overlay: oklch(0 0 0 / 50%);
   /* Behind a full-screen photo. */
@@ -144,7 +154,7 @@
   --success: oklch(0.648 0.2 142.495);
   --warning: oklch(0.75 0.183 75.834);
   --info: oklch(0.707 0.143 254.6);
-  --today: oklch(0.795 0.162 75.834);
+  --today: oklch(0.828 0.189 84.429);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.707 0.143 254.6);
@@ -158,8 +168,8 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
-@keyframes timer-spin {
-  to { transform: rotate(360deg); }
+@keyframes breathe {
+  50% { opacity: 0.35; }
 }
 
 /* A soft fill with readable text of the same hue, both derived from --tint.
@@ -197,6 +207,44 @@
   @media (pointer: fine) {
     &:where(:not(:focus-within, [aria-expanded="true"])) {
       opacity: 0;
+    }
+  }
+}
+
+/* The line through a finished title, drawn from the left while `data-struck` is
+   on the element. Inline text only: a title of several lines is struck through
+   line after line, which a transform cannot do. */
+@utility strike {
+  background: linear-gradient(var(--subtle-foreground), var(--subtle-foreground)) 0 54% / 0 1px no-repeat;
+  transition:
+    background-size 160ms var(--ease-snap),
+    color 200ms;
+  &[data-struck] {
+    background-size: 100% 1px;
+    transition:
+      background-size 200ms var(--ease-snap) 60ms,
+      color 200ms;
+  }
+}
+
+/* Motion answers the pointer: in this element nothing glides or fades while the
+   last input was a key, and with reduced motion only fades and colours are left.
+   `useLastInput` (lib/motion.ts) keeps `data-input` on the root. */
+@utility pointer-motion {
+  :root[data-input="key"] &,
+  :root[data-input="key"] & :where(*),
+  :root[data-input="key"] & :where(*)::before,
+  :root[data-input="key"] & :where(*)::after {
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &,
+    & :where(*),
+    & :where(*)::before,
+    & :where(*)::after {
+      animation: none !important;
+      transition-property: opacity, color, background-color, border-color !important;
     }
   }
 }

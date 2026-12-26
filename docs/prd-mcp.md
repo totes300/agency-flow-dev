@@ -79,7 +79,7 @@ billing, month close). Agents take over the input work.
 | D19 | **Removal comes first, in its own PR (slice 0).** The in-app agent and email triage are deleted completely. PRs #14 and #15 (email-triage) are closed without merging. Worksheet AI and BYOK stay. |
 | D20 | **Delivery:** one feature branch, built in slices (§14), with one PR to `main` at the end. Slice 0 is the exception and goes in its own PR. |
 | D21 | **External source refs on tasks.** Examples: `gmail:<threadId>`, `granola:<noteId>`, `slack:<ts>`. A task can carry many. A ref belongs to at most one task in the org. A `save_tasks` item with no `ref` but a known `externalRefs` entry updates that task instead of creating a new one, so duplicates are impossible by construction. Adding a ref that another task already owns is an error that names the owner, for example `gmail:abc is already on ARLO-21`. It is never moved silently. `search` filters by `external_ref`. **An external ref is a first-class task reference everywhere a task ref is accepted** (`ref`, `parent`, `after`/`before`, comment target, `delete`, `fetch`, the `task` search filter). `save_tasks` items run in order in one transaction, so a later item can reference a card an earlier item created, e.g. a card plus its sub-tasks in one call. Sub-tasks carry their own refs (`gmail:<thread>#1`) to stay rerun-safe. The sources `client` and `project` are reserved ref qualifiers. A task holds at most 100 refs. A ref on an archived task is refused; the error says to leave the item out or restore the task (owner, 2026-10-25). |
-| D22 | **Changes feed:** `fetch("changes", { cursor, types[], exclude_self })`, read from `activityLog` (`by_org` index). Each change is one line, for example `ARLO-21 · Csaba · sub-task ARLO-24 "szűrők" ✓ · now 2/6 done`; a row on the sub-task names its parent (`ARLO-24 (sub-task of ARLO-21) · …`). Either name appears only when the caller can open that task and it still belongs there (2026-12-25, `docs/prd-subtasks.md` §2). The opaque cursor means nothing is processed twice. `exclude_self` drops rows written by the calling user through the calling OAuth client (same user AND same client: a CIMD `client_id` is shared by every user of that client, owner 2026-10-25). `search` also accepts `updated_since`. Webhooks were V2; pulled forward as D-WEBHOOK (2026-10-25), a signal next to this feed. |
+| D22 | **Changes feed:** `fetch("changes", { cursor, types[], exclude_self })`, read from `activityLog` (`by_org` index). Each change is one line, for example `ARLO-21 · Csaba · sub-task ARLO-24 "szűrők" ✓ · now 2/6 done`; a row on the sub-task names its parent (`ARLO-24 (sub-task of ARLO-21) · …`). Either name appears only when the caller can open that task and it still belongs there (2026-12-25, `docs/prd-subtasks.md` §2). The opaque cursor means nothing is processed twice. `exclude_self` drops rows written by the calling user through the calling OAuth client (same user AND same client: a CIMD `client_id` is shared by every user of that client, owner 2026-10-25). `search` also accepts `updated_since`. Webhooks were V2; pulled forward as D-WEBHOOK (2026-10-25), a signal next to this feed. Since 2026-12-26 the feed also carries the plan and time off (`planLog`, merged with `activityLog` under the same cursor): `plan_added`, `plan_changed`, `plan_removed`, `time_off_added`, `time_off_changed`, `time_off_removed`, each with what it was before and after. |
 | D23 | **Idempotency:** every write tool accepts an optional `idempotencyKey`. A repeated call with the same key (same user and org, kept 24 h) returns the first result. The check runs in the same transaction as the write. The key is bound to the request: the same key with a different request is an error, never a silent replay (owner, 2026-10-25). |
 | D24 | **Steps are sub-tasks** (extended 2026-12-25, `docs/prd-subtasks.md` §2). `save_tasks` creates and ticks them in one call (`done: true` means the default completed status) and orders them with `after` / `before` refs (fractional `sortKey`). `parent: "#1"` is item 1 of the same call. With an explicit `ref`, `parent` moves a task and `null` makes it its own task; an item matched by `externalRefs` keeps its parent, the project that came with it, and its order, and the result says so. A new step whose `after` / `before` sibling is no longer there goes last. The result shows the status and assignees of created items and ends with one line per parent touched: `Parent ARLO-21 · Launch site · In progress · 1/2 done · next ARLO-23 Book call (Csaba)`. Nothing closes by itself; the line says "all sub-tasks closed, the parent is still open" or "2 sub-tasks still open". `fetch` lists them under the parent with due dates; `search` shows progress and next step for the first 25 parents of a page. The "next step" is the first open sub-task and its assignee. `search` filters on it with `next_assignee`. |
 | D25 | **Client summaries are written by the agent from raw material.** For each task, `report(kind="client_monthly")` returns the title, status, deep link, minutes, time-entry notes and the closing comment. The server makes no LLM call and stores no new field. A `missing_time` report kind lists tasks that have no time entries, in the statuses given by its `statuses` param (default: the org's completed-category statuses; no name matching of "Review" or "Done" — owner, 2026-10-25, §17 slice 5). |
@@ -107,6 +107,7 @@ Taken during the build and tagged in code; §17 records the slice each came from
 | D-FTS | (2026-10-25, `docs/prd-agent-first-backlog.md` §6, S1–S5) `search.query` is full text: Convex search indexes over task title + description (`tasks.searchText`), comment text (`comments.searchText`) and extracted attachment text (`attachmentContents.text`), each filtered by org. A comment hit is a comment row; an attachment hit is its task's row marked `matched in file "<name>"`; the other filters AND with the query; task rows come in relevance order; members see only hits on tasks they can read. `searchText` is written with the task / comment (capped at 8,000 chars, blocks kept as separate words) and backfilled once (`search:backfillSearchText`). The app's task pickers use the same index (`search_title` removed). | `convex/lib/searchText.ts`, `convex/search.ts`, `convex/lib/mcpSearch.ts`, `convex/tasks/lookup.ts`, `convex/tasks/queries.ts`, `convex/schema.ts` |
 | D-DELETEAUDIT | (2026-10-25, `docs/prd-agent-first-backlog.md` §7) Deleting a task writes one `task_deleted` activity row — identifier, title (≤ 200), project code, sub-task and deleted time-entry counts, the actor and `via` — after the delete cascade (which removes the task's other activity rows), so it is the row that stays; nothing cleans `activityLog`. The changes feed renders it from its metadata (bare key, no link) for admins and for the member who deleted it; `fetch` of the key stays "not found". It is also a webhook event. Project/client deletions are guarded (D-DELETEGUARD) and not audited in V1. | `convex/tasks/write.ts` (`removeTask`), `convex/tasks/model.ts`, `convex/lib/mcpChanges.ts`, `lib/mcp/render.ts`, `lib/mcp/limits.ts` |
 | D-BILLINGTYPE | (2026-10-25) A project's billing type and its terms may change while the project has **no billing history** — no billing close of any status and no invoice (`projectHasBillingHistory`); the change applies the New Project form's validation to the new terms and clears the previous type's. One predicate, enforced in `projects.update` for the app and for MCP `save_projects` alike; once billing started the type is frozen as before. `save_projects` create may omit `billingType`: the project starts `non_billable` and the result row says so (`note`), so an agent can create before the terms are known and set the type later. | `convex/lib/billing/closeData.ts`, `convex/projects.ts`, `convex/lib/mcpSaveProjects.ts` |
+| D-TODAY | (2026-12-26, `docs/prd-my-tasks-journal.md` §3) Everything on My Tasks → Today works over MCP, for a person and for a coworker agent, which reads and changes its person's day. `fetch("today")` is the page: the open tasks in the person's order, the day a task moved along from, due date, client, tracked time, running timer, news, the done ones, the day's numbers and the note's ref. Tasks a restricted agent cannot open are counted, open and done apart, never named. `save_today` runs the page's own functions, all or nothing, at most 25 changes a call (`order`, up to 100 refs, apart). `done` and `reopen` take the person's own tasks; any other task is closed with `save_tasks`. Under D23 only the changes are stored: a replay reads the list again. There is no undo: `add` and `order` put a removed task back. `note:<YYYY-MM-DD>` is the caller's own daily note of that day; `note` is therefore a ref qualifier when a date follows, and an external source otherwise. | `convex/lib/mcpToday.ts`, `convex/tasks/today.ts`, `convex/tasks/todayWrites.ts`, `lib/mcp/refs.ts` |
 
 **App-path rule changes shipped with the MCP branch.** MCP reuses the app's write
 paths (goal 3), so these owner decisions changed the app as well:
@@ -115,6 +116,9 @@ paths (goal 3), so these owner decisions changed the app as well:
   ("Archive it instead", `convex/tasks/write.ts`); a time entry settled by a close is
   refused; projects and clients follow D-DELETEGUARD above.
 - **Comment attachments are author-only** (D-COMMENTATTACH).
+- **Closing a task stops the caller's own timer on it** and saves the time (2026-12-26,
+  `docs/prd-my-tasks-journal.md` §2.7); `save_tasks` and `save_today` name the entry, or
+  say why the timer still runs. Other people's timers keep running.
 - **Timer stop writes a `time_entry_logged` activity row** on the task, like a manual
   entry (`convex/lib/timerEntry.ts`; §17 slice 4).
 - **A timer running in another workspace is refused untouched:** "Your timer is running
@@ -252,24 +256,27 @@ Use this only if S1 proves the direct path impossible.
 ## 6. Tool catalog (V1)
 
 Notion's lesson (blog, July 2025) is that curated, agent-oriented tools and dense
-markdown beat a 1:1 API mapping. Today Notion exposes about 60 tools. We stay at 17
-(the 16 rows below; `create_upload` and `attach_file` share one) because Codex loads
+markdown beat a 1:1 API mapping. Today Notion exposes about 60 tools. We started at 17
+(22 since pages, agent runs, `save_time_off` and `save_today`; `tools-list.test.ts` holds the number and
+the size) because Codex loads
 every tool definition on every turn, and a batch-first design needs fewer calls.
 
 | Tool | Annotations | Purpose |
 |---|---|---|
 | `search` | read-only | Text query plus structured filters: `types[]` (task, project, client, member, time_entry, invoice, daily_note, comment), assignee, status, label, client, project, date range (due / tracked / updated), `updated_since`, `external_ref` (D21), `next_assignee` (D24), `mine`, `cursor`, `limit`. Returns compact rows with references. |
-| `fetch` | read-only | `refs[]` (up to 25) → markdown detail. `include[]` controls depth (subtasks, comments, activity, time, plan, files, attachment_text). Special refs: `workspace`, `inbox`, `me`, and `changes` with `{ cursor, types[], exclude_self, include_text }` (D22, D29). |
+| `fetch` | read-only | `refs[]` (up to 25) → markdown detail. `include[]` controls depth (subtasks, comments, activity, time, plan, files, attachment_text). Special refs: `workspace`, `today` (D-TODAY), `inbox`, `me`, `plan` with `{ from, to, members[], clients[], categories[], search, order, tasks }` (below), and `changes` with `{ cursor, types[], exclude_self, include_text }` (D22, D29). |
 | `save_tasks` | write | Batch. An item without `ref` creates a task, unless one of its `externalRefs` already belongs to a task, in which case it updates that task (D21). An item with `ref` patches it. Fields: title, description (markdown), project (optional, D28), parent (create, move or `null`, D24), status, `done`, `after` / `before` (order), assignees, labels, priority, start/due date, estimate, category, `externalRefs` (add-only). Runs `tasks/write.ts`. |
 | `save_comments` | write | Batch create, or edit your own comment. Mentions are written as `@email`. |
 | `save_time_entries` | write | Batch create/patch of time entries (task, date, minutes, note, category). |
 | `timer` | write | `start(task)`, `stop`, `status`. |
-| `save_clients` | write | Batch create/patch. Admins only, as in the app. |
+| `save_clients` | write | Batch create/patch. Admins only, as in the app. `color` takes the names the app shows (blue, orange, green, pink, purple, teal, red, indigo, brown). |
 | `save_projects` | write | Batch create/patch. Admins only, as in the app. A create may omit `billingType` (starts non-billable); a patch changes the type with its terms while the project has no close or invoice (D-BILLINGTYPE). |
-| `save_plan` | write | Planner segments: create, move or resize (member, task, date range). |
-| `save_daily_notes` | write | Create/patch a daily note for a date. |
-| `mark_read` | write, idempotent | Mark inbox items, or a task's / comment's notifications, as read. The ref `"inbox"` is the app's "Mark all as read", 200 items per call. |
-| `delete` | destructive | `refs[]`. The type is inferred from each ref. Uses the app's delete mutations and rules. Slice 3 covers tasks (with `deleteTimeEntries` for the app's "Delete task + logged time") and comments. Slice 4 adds time entries and slice 7 adds projects and clients, planner bars (the Planner's unschedule) and files (task or comment attachments, by the file id `fetch` lists with `include: ["files"]`), each with the app's rules. Archiving goes through `save_tasks` `archived: true/false`. |
+| `save_plan` | write | Planner bars (member, task, date range, hours): create, move, resize, hand over, change hours, split (below). |
+| `save_time_off` | write | A person's time off (`member`, `kind`: vacation, sick, other) or a public holiday (`everyone: true`, `name`), added or, with `ref`, changed. Members only their own. |
+| `save_today` | write | The caller's own Today list (D-TODAY): `create[]` titles, `add[]`, `done[]`, `reopen[]`, `remove[]`, `order[]` task refs, applied in that order. Answers with what changed and the list as it is now. |
+| `save_daily_notes` | write | Create/patch a daily note for a date. Read one back with the ref `note:<YYYY-MM-DD>`. |
+| `mark_read` | write, idempotent | Mark inbox items, or a task's / comment's notifications, as read. A task's ref also clears its news on Today. The ref `"inbox"` is the app's "Mark all as read", 200 items per call. |
+| `delete` | destructive | `refs[]`. The type is inferred from each ref. Uses the app's delete mutations and rules. Slice 3 covers tasks (with `deleteTimeEntries` for the app's "Delete task + logged time") and comments. Slice 4 adds time entries and slice 7 adds projects and clients, planner bars (the Planner's unschedule), time off and files (task or comment attachments, by the file id `fetch` lists with `include: ["files"]`), each with the app's rules. Archiving goes through `save_tasks` `archived: true/false`. |
 | `report` | read-only | `kind` plus params (§8). Returns a markdown table and an app link. |
 | `billing_preview` | read-only | `action` plus params → effect summary and `commitToken`. The actions are the app's own buttons (§17 slice 6, owner 2026-10-25): on a project period (`project` + `period`): `close_period`, `reopen_period`; on a project (`project`, optional `amount`): `create_fixed_invoice`; on an invoice (`invoice`): `mark_invoiced`, `mark_paid`, `mark_unpaid`, `revert_to_draft`, `void_invoice`, `delete_draft`. Admins only. |
 | `billing_commit` | destructive | `commitToken` → runs the previewed action (§9). |
@@ -286,6 +293,22 @@ Rules for every tool:
 - **Every write tool** accepts an optional `idempotencyKey` (D23). It is stored in an
   `mcpIdempotency` table (orgId, userId, key, result, createdAt; 24 h TTL by cron) and
   checked in the same mutation as the write.
+- **Planner** (`docs/prd-planner-v3.md` §6). `fetch("plan")` is one read of everything a planner
+  needs: for Monday to Sunday of this week (or up to 62 days) each person's hours, free time
+  and days off per day, the bars and time off with their refs, vacation days in the year, and
+  the tasks still to plan (`tasks: "open"` lists all open ones) with what is left of the
+  estimate. Overdue tasks and those due within 7 days are on top, then `order`: `newest`,
+  `oldest` or `client`. Filters never narrow a person's hours: what matches stands next to them.
+  - Amounts are whole minutes: `minutes` (the bar's total) or `minutesPerDay`, never both. A new
+    bar without one gets what is left of the estimate, else 120 a working day, and the result
+    says which. A bar that is only moved or resized keeps its total.
+  - `split` on a bar's ref cuts it in two and keeps the total: before `date`, or `minutes` of
+    it, else in the middle; `member`, `startDate` and `endDate` are the new part's.
+  - Every write that touches the plan or time off (also archiving, restoring and deleting a
+    task) ends with the hours of each touched person and day: over 8h, work on a day off, free.
+    Information, never a refusal. At most 20 people and 20 days each; the rest is counted.
+  - Why somebody is away: admins and the person get the kind, everybody else reads `off`
+    instead of `sick` and `other`, in reads, results, replays, changes and errors.
 - **Keeping the source on the card:** attach the original email or note with
   `attach_file(ref, { inlineText, filename: "source.md" })`. No special field is needed.
 
@@ -302,7 +325,7 @@ Rules for every tool:
   URL. A bare short key means the **project** code, because task identifiers are built on
   it (owner, 2026-10-24).
 - A member email.
-- The special refs `workspace`, `inbox`, `me` and `changes`.
+- The special refs `workspace`, `inbox`, `me`, `plan` and `changes`.
 
 All keys appear in `fetch("workspace")`. One parser (`lib/mcp/refs.ts`, pure, unit-tested) turns any
 input into a typed reference. Convex resolves and ownership-checks it (I3).

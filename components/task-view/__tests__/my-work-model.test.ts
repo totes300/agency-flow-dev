@@ -107,7 +107,7 @@ describe("my work board — preset", () => {
 })
 
 describe("my work board — columns", () => {
-  it("In progress wins over Today; Today keeps the plan order; Done is this week's completions, newest first", () => {
+  it("Today has all of the plan in its order, started tasks too; In progress has the other started ones; Done is this week's completions, newest first", () => {
     const listRows = rows(
       dto({ _id: "prog", statusId: id("sProg"), statusCategory: "started", priority: 3 }),
       dto({ _id: "review", statusId: id("sReview"), statusCategory: "started", priority: 1 }),
@@ -125,10 +125,10 @@ describe("my work board — columns", () => {
     const [inProgress, today, done] = board.columns
     expect(board.columns.map((c) => c.key)).toEqual(["inProgress", "today", "done"])
     expect(board.columns.map((c) => c.label)).toEqual(["In progress", "Today", "Done this week"])
-    // Priority order (urgent first); the planned started task joins In progress, not Today.
-    expect(ids(inProgress)).toEqual(["review", "prog", "planStarted"])
-    expect(ids(today)).toEqual(["planB", "planA"])
-    expect([...board.todayIds]).toEqual(["planB", "planA"])
+    // Priority order (urgent first).
+    expect(ids(inProgress)).toEqual(["review", "prog"])
+    expect(ids(today)).toEqual(["planB", "planStarted", "planA"])
+    expect([...board.todayIds]).toEqual(["planB", "planStarted", "planA"])
     expect(ids(done)).toEqual(["doneToday", "doneMon", "doneMon2"])
     expect([...board.dividers.entries()]).toEqual([
       ["doneToday", "Today"],
@@ -183,17 +183,20 @@ describe("my work board — drops", () => {
   const [done] = rows(dto({ _id: "done", statusId: id("sDone"), statusCategory: "completed" }))
 
   it("→ In progress starts, → Done completes (org defaults), same column or same category is a no-op", () => {
-    expect(myWorkMoveFor(open, "today", "inProgress", statuses)).toEqual({ kind: "status", statusId: "sProg" })
     expect(myWorkMoveFor(started, "inProgress", "done", statuses)).toEqual({ kind: "status", statusId: "sDone" })
     expect(myWorkMoveFor(done, "done", "inProgress", statuses)).toEqual({ kind: "status", statusId: "sProg" })
     expect(myWorkMoveFor(open, "today", "today", statuses)).toBeNull()
-    expect(myWorkMoveFor(started, "today", "inProgress", statuses)).toBeNull()
     expect(myWorkMoveFor(done, "inProgress", "done", statuses)).toBeNull()
   })
 
-  it("→ Today plans it; started or finished work goes back to the default not-started status first", () => {
-    expect(myWorkMoveFor(open, "inProgress", "today", statuses)).toEqual({ kind: "plan", resetStatusId: null })
-    expect(myWorkMoveFor(started, "inProgress", "today", statuses)).toEqual({ kind: "plan", resetStatusId: "sNext" })
-    expect(myWorkMoveFor(done, "done", "today", statuses)).toEqual({ kind: "plan", resetStatusId: "sNext" })
+  it("Today → In progress starts it and takes it off Today, or it would stay there", () => {
+    expect(myWorkMoveFor(open, "today", "inProgress", statuses)).toEqual({ kind: "takeOff", startStatusId: "sProg" })
+    expect(myWorkMoveFor(started, "today", "inProgress", statuses)).toEqual({ kind: "takeOff", startStatusId: null })
+  })
+
+  it("→ Today puts it on Today as it is; only a finished one is opened again first", () => {
+    expect(myWorkMoveFor(open, "inProgress", "today", statuses)).toEqual({ kind: "putOn", reopenStatusId: null })
+    expect(myWorkMoveFor(started, "inProgress", "today", statuses)).toEqual({ kind: "putOn", reopenStatusId: null })
+    expect(myWorkMoveFor(done, "done", "today", statuses)).toEqual({ kind: "putOn", reopenStatusId: "sNext" })
   })
 })

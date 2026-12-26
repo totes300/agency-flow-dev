@@ -5,7 +5,7 @@ import { useConvexAuth, useQuery } from "convex/react"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import { formatDateToYMD } from "@/lib/format"
+import { useToday } from "@/lib/hooks/use-today"
 import {
   buildTaskUrl,
   getAdjacentTaskId,
@@ -22,6 +22,17 @@ import { navLabelFor, setDetailNavList } from "@/components/task-detail/detail-n
 export function taskMatchesRef(task: Pick<TaskDetailDTO, "_id" | "identifier">, ref: TaskRef): boolean {
   if (ref.kind === "id") return task._id === ref.id
   return task.identifier !== null && task.identifier.toUpperCase() === ref.identifier.toUpperCase()
+}
+
+/**
+ * The open task while its query loads again (the URL was rewritten to the
+ * canonical one, or a new day began): the one already shown, when it is still
+ * the one asked for, instead of flashing the skeleton.
+ */
+export function useKeptTask(live: TaskDetailDTO | null | undefined, ref: TaskRef | null): TaskDetailDTO | null | undefined {
+  const [kept, setKept] = useState<TaskDetailDTO | null>(null)
+  if (live && live !== kept) setKept(live)
+  return live !== undefined ? live : ref && kept && taskMatchesRef(kept, ref) ? kept : undefined
 }
 
 /**
@@ -53,7 +64,7 @@ export function useDrawerTask({
   const router = useRouter()
   const pathname = usePathname()
   const { isAuthenticated } = useConvexAuth()
-  const [today] = useState(() => formatDateToYMD(new Date()))
+  const today = useToday()
 
   const ref = parseTaskRef(searchParams)
   const refKey = ref ? `${ref.kind}:${ref.kind === "id" ? ref.id : ref.identifier}` : null
@@ -69,12 +80,7 @@ export function useDrawerTask({
   const live: TaskDetailDTO | null | undefined =
     ref?.kind === "identifier" ? byIdentifier : ref?.kind === "id" ? byId : undefined
 
-  // While the canonical query loads after a URL rewrite, keep the task that
-  // was just resolved (same task) instead of flashing the skeleton.
-  const [sticky, setSticky] = useState<TaskDetailDTO | null>(null)
-  if (live && live !== sticky) setSticky(live)
-  const task: TaskDetailDTO | null | undefined =
-    live !== undefined ? live : ref && sticky && taskMatchesRef(sticky, ref) ? sticky : undefined
+  const task = useKeptTask(live, ref)
 
   // A drawer opened (closed → open) by an old `?detail=` link follows the page mode.
   const isOpen = ref !== null

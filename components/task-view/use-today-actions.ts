@@ -1,26 +1,72 @@
 "use client"
 
-import { useCallback, useMemo, useRef } from "react"
-import { useMutation } from "convex/react"
+import { useMemo } from "react"
+import { useConvex } from "convex/react"
+import type { OptimisticLocalStore } from "convex/browser"
+import type { FunctionReturnType } from "convex/server"
 import { toast } from "sonner"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { toastError } from "@/lib/toast-helpers"
 import type { MemberRef } from "@/components/task-view/row-model"
-import { addedToTodayMessage, bulkAddedMessage, type SunState } from "@/components/task-view/sun"
+import { putOnMessage, takenOffMessage, whoseToday, type TodayState } from "@/components/task-view/today-state"
+import { BULK_LIMIT, UNDO_MS, chunk } from "@/components/task-view/use-set-status"
 
-const REMOVAL_MESSAGES: Record<"deleted" | "trimmed" | "split", string> = {
-  deleted: "Removed from today",
-  trimmed: "Removed from today · the other planned days stay",
-  split: "Removed from today · the other planned days stay",
+type TaskIds = readonly Id<"tasks">[]
+type PutOn = FunctionReturnType<typeof api.tasks.today.putOnToday>
+type TakenOff = FunctionReturnType<typeof api.tasks.today.takeOffToday>
+
+/** The star flips at once, wherever it is shown, and the task leaves or joins the person's group. */
+const withPerson = (taskIds: TaskIds, userId: Id<"users">, on: boolean) => ({
+  optimisticUpdate: (store: OptimisticLocalStore) => {
+    for (const { args, value } of store.getAllQueries(api.tasks.today.plannedToday)) {
+      if (!value) continue
+      const next = { ...value }
+      for (const id of taskIds) {
+        const others = (value[id] ?? []).filter((other) => other !== userId)
+        next[id] = on ? [...others, userId] : others
+      }
+      store.setQuery(api.tasks.today.plannedToday, args, next)
+    }
+    for (const { args, value } of store.getAllQueries(api.tasks.today.teamToday)) {
+      if (!value) continue
+      const loaded = new Set(value.rows.map((row) => row._id))
+      const people = value.people.map((person) => {
+        if (person.userId !== userId) return person
+        const others = person.taskIds.filter((id) => !taskIds.includes(id))
+        return { ...person, taskIds: on ? [...person.taskIds, ...taskIds.filter((id) => loaded.has(id) && !person.taskIds.includes(id))] : others }
+      })
+      store.setQuery(api.tasks.today.teamToday, args, { ...value, people })
+    }
+  },
+})
+
+const undoToast = (undo: () => Promise<void>) => ({
+  duration: UNDO_MS,
+  action: { label: "Undo", onClick: () => void undo().catch((err) => toastError(err, "Failed to undo")) },
+})
+
+/** Runs the parts one after the other. What was done before a part failed still counts, and can be undone. */
+async function inParts<T>(taskIds: TaskIds, run: (ids: Id<"tasks">[]) => Promise<T>, failed: string) {
+  const parts: { ids: Id<"tasks">[]; result: T }[] = []
+  for (const ids of chunk(taskIds, BULK_LIMIT)) {
+    try {
+      parts.push({ ids, result: await run(ids) })
+    } catch (err) {
+      toastError(err, failed)
+      break
+    }
+  }
+  return parts
 }
 
+const sum = <T>(items: readonly T[], of: (item: T) => number) => items.reduce((total, item) => total + of(item), 0)
+
 /**
- * Today writes (`api.tasks.today.*`, §5.6): the sun on rows/cards/T, the
- * selection bar's bulk add, and the Today tab's keep / remove / reorder.
- * `today` is the client's calendar day (the server accepts it within a day
- * of the org's). The sun state flips optimistically on `plannedToday`, and
- * a Today reorder lands optimistically on `listToday`.
+ * Putting tasks on somebody's Today and taking them off (docs/prd-today.md),
+ * from the star, its menu, the selection and T. Each says whose Today changed
+ * and can be undone exactly. (What My Tasks does to its own list is
+ * `useTodayWrites`.) `today` is the client's calendar day.
  */
 export function useTodayActions({
   today,
@@ -31,134 +77,87 @@ export function useTodayActions({
   me: Id<"users"> | null
   memberById: ReadonlyMap<Id<"users">, MemberRef>
 }) {
-  // The sun's targets per task while its add is in flight (the optimistic update only sees the args).
-  const pendingTargets = useRef(new Map<Id<"tasks">, readonly Id<"users">[]>())
-  const addToToday = useMutation(api.tasks.today.addToToday).withOptimisticUpdate((store, { taskId }) => {
-    const targets = pendingTargets.current.get(taskId) ?? []
-    for (const { args, value } of store.getAllQueries(api.tasks.today.plannedToday)) {
-      if (!value) continue
-      const current = value[taskId] ?? []
-      store.setQuery(api.tasks.today.plannedToday, args, { ...value, [taskId]: [...new Set([...current, ...targets])] })
-    }
-  })
-  const removeFromToday = useMutation(api.tasks.today.removeFromToday).withOptimisticUpdate((store, { taskId }) => {
-    for (const { args, value } of store.getAllQueries(api.tasks.today.plannedToday)) {
-      if (!value?.[taskId]) continue
-      const next = { ...value }
-      delete next[taskId]
-      store.setQuery(api.tasks.today.plannedToday, args, next)
-    }
-  })
-  const bulkAdd = useMutation(api.tasks.today.bulkAddToToday)
-  const keepCarried = useMutation(api.tasks.today.keepCarried)
-  const removeCarried = useMutation(api.tasks.today.removeCarried)
-  const reorderToday = useMutation(api.tasks.today.reorderToday).withOptimisticUpdate((store, { taskIds }) => {
-    for (const { args, value } of store.getAllQueries(api.tasks.today.listToday)) {
-      if (!value) continue
-      const rank = new Map(taskIds.map((id, i) => [id, i]))
-      const reordered = [...value.today].sort(
-        (a, b) => (rank.get(a.taskId) ?? Infinity) - (rank.get(b.taskId) ?? Infinity),
+  const convex = useConvex()
+
+  return useMemo(() => {
+    const putOn = (taskIds: TaskIds, userId: Id<"users">) =>
+      inParts<PutOn>(
+        taskIds,
+        (ids) => convex.mutation(api.tasks.today.putOnToday, { taskIds: ids, userId, today }, withPerson(ids, userId, true)),
+        "Failed to put on Today",
       )
-      store.setQuery(api.tasks.today.listToday, args, { ...value, today: reordered })
+
+    const add = async (taskIds: TaskIds, userId: Id<"users">) => {
+      const parts = await putOn(taskIds, userId)
+      if (parts.length === 0) return
+      const assigned = sum(parts, (p) => p.result.assigned.length)
+      const skipped = sum(parts, (p) => p.result.skipped)
+      const marked = sum(parts, (p) => p.result.marks.length)
+      if (marked + assigned === 0) {
+        const said = skipped > 0 ? "Closed tasks can’t be on Today" : `Already on ${whoseToday(userId, me, memberById)}`
+        return void toast.info(said)
+      }
+      const tasks = marked + sum(parts, (p) => p.result.already)
+      toast.success(
+        putOnMessage({ tasks, assigned, skipped }, taskIds.length > 1, userId, me, memberById),
+        undoToast(async () => {
+          for (const { ids, result } of parts) {
+            await convex.mutation(
+              api.tasks.today.undoPutOnToday,
+              { userId, marks: result.marks, assigned: result.assigned },
+              // Those that were on it before stay.
+              result.already === 0 ? withPerson(ids, userId, false) : undefined,
+            )
+          }
+        }),
+      )
     }
-  })
 
-  /** The sun: off → plan for the targets (D9); on → take it out of their today. */
-  const toggleSun = useCallback(
-    async (taskId: Id<"tasks">, state: SunState) => {
-      if (state.kind === "hidden") return
-      if (state.kind === "disabled") {
-        toast.info(state.label)
-        return
-      }
-      try {
-        if (state.kind === "on") {
-          const result = await removeFromToday({ taskId, today })
-          if (result.kind) toast.success(REMOVAL_MESSAGES[result.kind])
-        } else {
-          pendingTargets.current.set(taskId, state.targets)
-          const result = await addToToday({ taskId, today })
-          if (me) toast.success(addedToTodayMessage(result, me, memberById))
-        }
-      } catch (err) {
-        toastError(err, state.kind === "on" ? "Failed to remove from today" : "Failed to add to today")
-      } finally {
-        pendingTargets.current.delete(taskId)
-      }
-    },
-    [addToToday, me, memberById, removeFromToday, today],
-  )
+    const takeOff = async (taskIds: TaskIds, userId: Id<"users">) => {
+      const parts = await inParts<TakenOff>(
+        taskIds,
+        (ids) => convex.mutation(api.tasks.today.takeOffToday, { taskIds: ids, userId, today }, withPerson(ids, userId, false)),
+        "Failed to take off Today",
+      )
+      if (parts.every((p) => p.result.taken.length === 0)) return
+      const tasks = sum(parts, (p) => p.ids.length)
+      const comesBack = parts.some((p) => p.result.laterDaysStay)
+      toast.success(takenOffMessage(tasks, userId, me, memberById), {
+        description: comesBack ? "It comes back on the next day it is planned for." : undefined,
+        ...undoToast(async () => {
+          let restored = 0
+          for (const { ids, result } of parts) {
+            const back = await convex.mutation(
+              api.tasks.today.undoTakeOffToday,
+              { userId, taken: result.taken },
+              withPerson(ids, userId, true),
+            )
+            restored += back.restored
+          }
+          if (restored === 0) toast.info("Nothing to put back", { description: "The plan has changed since." })
+        }),
+      })
+    }
 
-  /** Selection bar "Add to today" (D9 bulk): reports added · skipped (no assignee). */
-  const addManyToToday = useCallback(
-    async (taskIds: readonly Id<"tasks">[]) => {
-      if (taskIds.length === 0) return
-      try {
-        const result = await bulkAdd({ taskIds: [...taskIds], today })
-        if (result.added === 0 && result.alreadyPlanned === 0) toast.info(bulkAddedMessage(result))
-        else toast.success(bulkAddedMessage(result))
-      } catch (err) {
-        toastError(err, "Failed to add to today")
-      }
-    },
-    [bulkAdd, today],
-  )
+    /** Puts the tasks on one person's Today, or takes them off. Nobody else's changes. */
+    const setOn = async (taskIds: TaskIds, userId: Id<"users">, on: boolean) => {
+      if (taskIds.length > 0) await (on ? add : takeOff)(taskIds, userId)
+    }
 
-  /** Plans tasks for the caller's own day (Keep for today, Keep all, the picker). */
-  const planMyDay = useCallback(
-    async (taskIds: readonly Id<"tasks">[], message?: (added: number) => string) => {
-      if (taskIds.length === 0) return
-      try {
-        const result = await keepCarried({ taskIds: [...taskIds], today })
-        const text = message?.(result.added) ?? `Added ${result.added} to today`
-        toast.success(result.skipped > 0 ? `${text} · ${result.skipped} skipped` : text)
-      } catch (err) {
-        toastError(err, "Failed to add to today")
-      }
-    },
-    [keepCarried, today],
-  )
+    return {
+      setOn,
 
-  /** Out of the caller's own day only (rows of the Today list). */
-  const removeFromMyToday = useCallback(
-    async (taskId: Id<"tasks">) => {
-      try {
-        const result = await removeFromToday({ taskId, mine: true, today })
-        if (result.kind) toast.success(REMOVAL_MESSAGES[result.kind])
-      } catch (err) {
-        toastError(err, "Failed to remove from today")
-      }
-    },
-    [removeFromToday, today],
-  )
+      /** The star pressed: it changes the one person's Today, or asks whose. */
+      press(taskId: Id<"tasks">, state: TodayState, openMenu: () => void) {
+        if (state.kind === "hidden") return
+        if (state.person) void setOn([taskId], state.person, state.kind === "off")
+        else openMenu()
+      },
 
-  /** "Remove" on a carried-over row: drops the stale plan. */
-  const dropCarried = useCallback(
-    async (taskId: Id<"tasks">) => {
-      try {
-        await removeCarried({ taskId, today })
-      } catch (err) {
-        toastError(err, "Failed to remove the plan")
-      }
-    },
-    [removeCarried, today],
-  )
-
-  const reorder = useCallback(
-    async (taskIds: readonly Id<"tasks">[]) => {
-      try {
-        await reorderToday({ taskIds: [...taskIds], today })
-      } catch (err) {
-        toastError(err, "Failed to reorder")
-      }
-    },
-    [reorderToday, today],
-  )
-
-  return useMemo(
-    () => ({ toggleSun, addManyToToday, planMyDay, removeFromMyToday, dropCarried, reorder }),
-    [addManyToToday, dropCarried, planMyDay, removeFromMyToday, reorder, toggleSun],
-  )
+      /** Without a message, where the list itself shows it (a task just made on My Tasks). */
+      async putOnMine(taskId: Id<"tasks">) {
+        if (me) await putOn([taskId], me)
+      },
+    }
+  }, [convex, me, memberById, today])
 }
-
-export type TodayActions = ReturnType<typeof useTodayActions>

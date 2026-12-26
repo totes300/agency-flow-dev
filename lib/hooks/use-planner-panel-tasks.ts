@@ -14,23 +14,26 @@ type WorkspaceRefs = FunctionReturnType<typeof api.workspaceRefs.get>
 const NO_STATS: readonly TaskPlanStats[] = []
 
 /**
- * Resolves the Planner panel's cards: `listView` rows (the `planner` preset,
- * §10) + names from `workspaceRefs` + plan totals, newest first. Pure.
+ * Resolves the Planner's task list: `listView` rows (the `planner` preset,
+ * §10) + names, colours and statuses from `workspaceRefs` + plan totals,
+ * newest first. Pure.
  */
 export function buildPanelItems(
   rows: readonly TaskRowDTO[],
-  refs: Pick<WorkspaceRefs, "projects" | "clients" | "workCategories">,
+  refs: Pick<WorkspaceRefs, "projects" | "clients" | "workCategories" | "statuses">,
   stats: readonly TaskPlanStats[],
 ): TaskPanelItem[] {
   const projectById = new Map(refs.projects.map((p) => [p._id, p]))
   const clientById = new Map(refs.clients.map((c) => [c._id, c]))
   const categoryById = new Map(refs.workCategories.map((c) => [c._id, c]))
+  const statusById = new Map(refs.statuses.map((s) => [s._id, s]))
   const statsById = new Map(stats.map((s) => [s.taskId, s]))
   return rows
     .map((row): TaskPanelItem => {
       const project = row.projectId ? projectById.get(row.projectId) : undefined
       const client = row.clientId ? clientById.get(row.clientId) : undefined
       const category = row.workCategoryId ? categoryById.get(row.workCategoryId) : undefined
+      const status = statusById.get(row.statusId)
       const plan = statsById.get(row._id)
       return {
         _id: row._id,
@@ -39,13 +42,16 @@ export function buildPanelItems(
         projectName: project?.name ?? null,
         clientId: client?._id ?? null,
         clientName: client?.name ?? null,
+        clientColor: client?.color ?? null,
         categoryId: category?._id ?? null,
         categoryName: category?.name ?? null,
         categoryColor: category?.color ?? null,
         statusCategory: row.statusCategory ?? "backlog",
+        status: status ? { _id: status._id, name: status.name, color: status.color, icon: status.icon } : null,
         dueDate: row.dueDate,
         estimateMinutes: row.estimateMinutes,
         plannedDays: plan?.plannedDays ?? 0,
+        plannedMinutes: plan?.plannedMinutes ?? 0,
         segmentCount: plan?.segmentCount ?? 0,
         createdAt: row.createdAt,
       }
@@ -54,7 +60,7 @@ export function buildPanelItems(
 }
 
 /**
- * The Planner's Tasks panel: the caller's readable, non-archived, top-level
+ * The Planner's task list: the caller's readable, non-archived, top-level
  * tasks (open + the most recently closed) from `tasks.queries.listView`
  * surface `planner`, with their plan totals. Undefined while loading.
  */

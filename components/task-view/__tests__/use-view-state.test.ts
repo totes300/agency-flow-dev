@@ -61,6 +61,14 @@ describe("views", () => {
     expect(options.map((o) => o.key)).toEqual(["active", "backlog", "all", "v_ws", "v_me"])
   })
 
+  it("gives admins everybody's Today right after Active; for others the link falls back to the default", () => {
+    const seesTeam = buildViewOptions("tasks", [], undefined, true)
+    expect(seesTeam.map((o) => o.key)).toEqual(["active", "today", "backlog", "all"])
+    expect(resolveView(seesTeam, "tasks", "today").plan).toBe(true)
+    expect(resolveView(options, "tasks", "today").key).toBe("active")
+    expect(systemViewOptions("project", undefined, true).map((o) => o.key)).not.toContain("today")
+  })
+
   it("applies the org's default to a system view", () => {
     expect(active.spec.orderBy).toBe("dueDate")
     expect(view("backlog").spec).toBe(SYSTEM_VIEWS.tasks.backlog.spec)

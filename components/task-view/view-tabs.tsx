@@ -135,7 +135,7 @@ function ViewTab({
   })
 
   return (
-    // A plan view (My Tasks Today) has nothing to rename, duplicate or delete: no menu.
+    // A plan view (Today) has nothing to rename, duplicate or delete: no menu.
     <DropdownMenu open={menuOpen} onOpenChange={(open) => setMenuOpen(open && active && !view.plan)}>
       <DropdownMenuTrigger asChild>
         <button

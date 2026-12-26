@@ -177,7 +177,7 @@ export function getActivityIcon(type: ActivityEventType): "status" | "user" | "c
 // ─── Helpers ────────────────────────────────────────────────────────────────────
 
 /** Format a YYYY-MM-DD string to a readable date like "Mar 23" */
-function formatDueDate(dateStr: string): string {
+export function formatDueDate(dateStr: string): string {
   try {
     const date = new Date(dateStr + "T00:00:00")
     return date.toLocaleDateString("en-US", { month: "short", day: "numeric" })

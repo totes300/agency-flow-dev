@@ -355,6 +355,7 @@ function touchedBy(result: McpWriteResult): { tasks: string[]; docs: Id<"docs">[
   const none = { tasks: [], docs: [], comments: [] };
   switch (result.tool) {
     case "save_tasks":
+    case "save_today":
       return { ...none, tasks: result.items.map((item) => item.identifier) };
     case "save_time_entries":
       return { ...none, tasks: result.items.flatMap((item) => item.task ?? []) };

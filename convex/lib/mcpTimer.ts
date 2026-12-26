@@ -1,6 +1,6 @@
 import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { asPerson, personIdOf, type McpAuthContext } from "./mcpAuth";
+import { personIdOf, type McpAuthContext } from "./mcpAuth";
 import { createRefResolver } from "./mcpRefs";
 import { orgClock } from "./mcpRecords";
 import { requireTask } from "./mcpSaveTasks";
@@ -34,7 +34,7 @@ import { TIME_ENTRY_NOTE_MAX } from "../../lib/mcp/limits";
  *
  * Read budget: start ~16 ranges (task ref, access, category chain, rates,
  * settings); stop ~15 (task, project, client, settings, category chain,
- * rates, the activity row); status 2.
+ * rates, the activity row); status 3.
  */
 
 /** The minutes `stop` saves for `elapsedMs` (0 under 30 seconds, the app's rule). */
@@ -44,8 +44,9 @@ export function minutesToSave(elapsedMs: number): number {
 
 /** The caller's timer as seen from this org. */
 export async function timerState(ctx: QueryCtx, auth: McpAuthContext, now: number) {
-  const { user } = asPerson(auth);
-  if (!user.timerTaskId || !user.timerStatus) return { state: "idle" as const };
+  // Read now: a write in the same call may have stopped it (save_today).
+  const user = await ctx.db.get(personIdOf(auth));
+  if (!user?.timerTaskId || !user.timerStatus) return { state: "idle" as const };
   const task = await ctx.db.get(user.timerTaskId);
   // Deleted: stop clears it (the app's dangling-timer branch).
   if (!task) return { state: "orphaned" as const };

@@ -133,8 +133,11 @@ const notificationsOf = (t: T, recipientId: Id<"users">) =>
 
 /** The caller's clock for the changes feed: past the settle window of everything written so far. */
 const later = () => Date.now() + 60_000;
-const changes = (t: T, caller: Caller, args: Record<string, unknown> = {}, clientId?: string) =>
-  as(t, caller, clientId).query(api.mcp.fetch.changes, { excludeSelf: false, includeText: true, limit: 50, now: later(), ...args });
+/** Changes of tasks only: these tests plan nothing (mcpPlan.test.ts does). */
+const changes = async (t: T, caller: Caller, args: Record<string, unknown> = {}, clientId?: string) => {
+  const feed = await as(t, caller, clientId).query(api.mcp.fetch.changes, { excludeSelf: false, includeText: true, limit: 50, now: later(), ...args });
+  return { ...feed, changes: feed.changes.filter((c) => "metadata" in c) };
+};
 
 const TASK_SEARCH = { offset: 0, limit: 25, due: {}, updated: {} };
 
@@ -902,10 +905,10 @@ describe("delete (D6)", () => {
 // ─── Changes feed ────────────────────────────────────────────────────────────
 
 describe("fetch changes (D22, D29)", () => {
-  it("lists every app activity type except the legacy description edit", () => {
-    const types = schema.tables.activityLog.validator;
-    const all = types.kind === "union" ? types.members.map((m) => (m.kind === "object" ? m.fields.type : null)) : [];
-    const literals = all.map((v) => (v && v.kind === "literal" ? v.value : null)).filter((v) => v !== "description_changed");
+  it("lists every activity type except the legacy description edit, and every type of the plan's log", () => {
+    const activity = schema.tables.activityLog.validator.members.map((m) => m.fields.type.value);
+    const plan = schema.tables.planLog.validator.members.flatMap((m) => m.fields.type.members.map((type) => type.value));
+    const literals = [...activity, ...plan].filter((type) => type !== "description_changed");
     expect([...CHANGE_TYPES].sort()).toEqual([...literals].sort());
   });
 

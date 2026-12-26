@@ -4,11 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { toast } from "sonner"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { TaskRowDTO } from "@/components/task-view/row-model"
-import { undoLastStatusChange, useSetStatus } from "@/components/task-view/use-set-status"
+import { dropOutdatedUndo, offerUndo, undoLastStatusChange, useSetStatus } from "@/components/task-view/use-set-status"
 
 const { update, bulkUpdate, query } = vi.hoisted(() => ({ update: vi.fn(), bulkUpdate: vi.fn(), query: vi.fn() }))
 
-vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { dismiss: vi.fn(), info: vi.fn(), error: vi.fn() }) }))
+vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { dismiss: vi.fn(), info: vi.fn(), error: vi.fn(), warning: vi.fn() }) }))
 vi.mock("convex/react", () => ({
   useConvex: () => ({ query }),
   useMutation: (ref: Parameters<typeof getFunctionName>[0]) => (getFunctionName(ref).includes("bulk") ? bulkUpdate : update),
@@ -34,6 +34,7 @@ const bulkResult = (taskIds: readonly string[], more = {}) => ({
   skipped: [],
   openSubtasks: 0,
   activatedSubtasks: [],
+  timerSaveFailures: [],
   ...more,
 })
 const bulkCalls = () => bulkUpdate.mock.calls.map(([a]) => [a.action.statusId, a.taskIds])
@@ -75,6 +76,47 @@ describe("useSetStatus", () => {
     await run([task("a")], "doing", { always: true, description: "a" })
     expect(lastToast()).toEqual(["Moved to In progress", expect.objectContaining({ description: "a" })])
     expect(await run([task("a")], "todo")).toBe(false)
+  })
+
+  it("tells what became of the timer on the closed task", async () => {
+    const closeWith = async (timer: object) => {
+      update.mockResolvedValue({ openSubtasks: 0, activatedSubtasks: [], timer })
+      await run([task("a")], "done")
+      return lastToast()[0]
+    }
+    expect(await closeWith({ state: "saved", minutes: 25, stale: false })).toBe('Moved to Done · 25m saved on "a"')
+    expect(toast.warning).not.toHaveBeenCalled()
+    // What needs a look has a warning of its own.
+    expect(await closeWith({ state: "saved", minutes: 600, stale: true })).toBe("Moved to Done")
+    expect(toast.warning).toHaveBeenLastCalledWith('10h saved on "a"', expect.anything())
+    await closeWith({ state: "left_running", reason: "No rate" })
+    expect(toast.warning).toHaveBeenLastCalledWith('The timer on "a" is still running', { description: "No rate" })
+  })
+
+  it("a bulk close says when the timer could not be saved", async () => {
+    bulkUpdate.mockImplementationOnce(async ({ taskIds }) =>
+      bulkResult(taskIds, { timerSaveFailures: [{ userName: "Me", reason: "No rate" }] }),
+    )
+    await run([task("a"), task("b")], "done")
+    expect(toast.warning).toHaveBeenCalledExactlyOnceWith("Your timer is still running", { description: "No rate" })
+  })
+
+  it("Z also takes back a change without a toast, until it is withdrawn or the task changes again", async () => {
+    const undo = vi.fn()
+    await run([task("b", "doing")], "done")
+    offerUndo("a" as Id<"tasks">, undo)
+    undoLastStatusChange()
+    undoLastStatusChange()
+    expect(undo).toHaveBeenCalledOnce()
+    // The older change is not what Z goes back to.
+    expect(bulkUpdate).not.toHaveBeenCalled()
+
+    offerUndo("a" as Id<"tasks">, undo)()
+    undoLastStatusChange()
+    offerUndo("a" as Id<"tasks">, undo)
+    dropOutdatedUndo("a" as Id<"tasks">)
+    undoLastStatusChange()
+    expect(undo).toHaveBeenCalledOnce()
   })
 
   it("closing says so and undo restores", async () => {

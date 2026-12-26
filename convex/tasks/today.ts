@@ -1,161 +1,80 @@
 import { v, ConvexError } from "convex/values";
-import { generateNKeysBetween } from "fractional-indexing";
 import { mutation, query } from "../_generated/server";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { getAuthContext, type AuthContext } from "../lib/auth";
+import { getAuthContext, personIdOf, type AuthContext } from "../lib/auth";
 import { getOrgSettings } from "../lib/orgHelpers";
 import { getDateInTimezone, ORG_TIMEZONE_FALLBACK } from "../lib/timer";
-import {
-  addDaysToDateString,
-  planRemovalOps,
-  segmentCoversDate,
-  summarizeRemovalOps,
-  SEGMENT_SCAN_WINDOW_DAYS,
-} from "../lib/todayPlan";
-import { filterReadableTasks, loadTaskForRead, loadTaskForWrite } from "./access";
+import { putsOnToday, todayEntries, type TodayEntry } from "../lib/todayPlan";
+import { hasTimeOff } from "../lib/planHours";
+import { loadPlanPeople, loadTimeOff } from "../lib/planReads";
+import { sumOwnMinutes } from "../timeEntries";
+import type { TaskNews } from "../../lib/task-news";
+import { filterReadableTasks, loadTaskForReadOrNull, loadTaskForWrite } from "./access";
 import { isClosedCategory } from "./model";
+import { loadNews } from "./news";
 import {
   loadAssignedTo,
   loadCreatedBy,
   loadParentRefs,
   loadPerUser,
+  loadTeamToday,
+  loadTodayPieces,
   toRowDTO,
   todayFor,
   type ParentRef,
   type PerUserRowState,
   type TaskRowDTO,
 } from "./read";
+import {
+  checkOffForAuth,
+  createOnTodayForAuth,
+  offTodayReason,
+  putOnTodayForAuth,
+  reorderTodayForAuth,
+  resolvePlanDay,
+  takenOffValidator,
+  takeOffTodayForAuth,
+  taskPieces,
+  uncheckForAuth,
+  undoPutOnForAuth,
+  undoTakeOffForAuth,
+  type TakenOffToday,
+} from "./todayWrites";
 
 /**
- * My Tasks "Today" — the sun (docs/prd-tasks-refactor.md §5.6, D9, U8).
+ * Today (docs/prd-today.md): a person's list. A task stays on it until it is
+ * done or taken off.
  *
- * A plan is a `planSegments` row (user × task × date range). The caller's
- * Today = their segments covering today; "Carried over" = their segments that
- * ended in the last 14 days on tasks that are still open and have no segment
- * today; "Done today" = their tasks whose `completedAt` falls on today in the
- * `completed` category (§11.3 — canceled does not count, `updatedAt` is never
- * read).
+ * It is put together on read, by the one rule in `lib/todayPlan.ts`, from the
+ * person's `planSegments`: marks (put on by hand) and the days they are
+ * planned for in the Planner. So the list, the counts, the star and the
+ * Planner always agree, and nothing is written overnight. "Done today" = the
+ * person's tasks whose `completedAt` falls on today in the `completed`
+ * category (§11.3: canceled does not count, `updatedAt` is never read).
  *
- * Who a plan is for (D9): a member plans only their own day; an admin pressing
- * the sun plans for every assignee of the task. A task without assignees
- * cannot be planned (`NO_ASSIGNEE`). Planning someone else's day sends no
- * notification (§11.4) and writes no activity — the plan is not part of the
- * task's workflow record. The caller's own Today list (Keep, Remove, the
- * picker, reorder) always acts on the caller's own segments.
- *
- * A sub-task is planned on its own, independent of its parent
- * (docs/prd-subtasks.md §1). Archived and closed tasks cannot be planned.
- * Planner board CRUD (`planner.ts`) is unchanged.
+ * This module holds the reads and the public functions. The writes are in
+ * `todayWrites.ts`; MCP `fetch("today")` and `save_today` call the same
+ * `…ForAuth` functions, where "me" is the person a coworker agent works for.
  */
 
-/** How far back "Carried over" looks (§5.6). */
-export const CARRIED_WINDOW_DAYS = 14;
-/** Segment rows read for one user's plan around today (bounded, T7). */
-export const PLAN_SEGMENT_CAP = 500;
-/** Org segments read for the admin sun state (newest first). */
-export const ORG_PLAN_SEGMENT_CAP = 2000;
 /** Tasks completed in the org around today, read before the "mine" filter. */
 export const DONE_TODAY_CAP = 300;
-/** Tasks per bulk request. */
-export const BULK_TODAY_MAX = 200;
+/** Tasks put on or taken off per request: each may assign somebody too, about 25 reads. A bigger selection goes in parts. */
+export const BULK_TODAY_MAX = 50;
+/** Tasks one reorder names. */
+const REORDER_MAX = 200;
+/** Pieces one undo puts back: a task can be on somebody's Today by more than one. */
+const UNDO_TAKEN_MAX = 1000;
 
 /** Created-by rows read for the My Tasks "Created" tab count (any category, newest first). */
 export const CREATED_COUNT_SCAN_CAP = 2000;
-
-/** The typed error code for "the task has no assignee to plan for" (D9). */
-export const NO_ASSIGNEE_CODE = "NO_ASSIGNEE";
-export const NO_ASSIGNEE_MESSAGE = "Assign the task first: Today plans for the assignees";
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 const todayArg = v.optional(v.string()); // YYYY-MM-DD, client calendar
 const timezoneArg = v.optional(v.string()); // IANA zone of the client
 
 type Ctx = QueryCtx | MutationCtx;
-type Segment = Doc<"planSegments">;
-
-// ─── Pure plan math ─────────────────────────────────────────────────────────
-
-export type TodayEntry = { taskId: Id<"tasks">; todaySortKey: string | null; createdAt: number };
-export type CarriedEntry = { taskId: Id<"tasks">; plannedOn: string };
-
-/**
- * Splits one user's segments into today's plan and the carried-over set.
- *
- * - Today: a segment covers `today`. Per task the smallest `todaySortKey`
- *   wins (fractional-indexing code-point order), otherwise arrival order
- *   (earliest covering segment) — new entries append at the bottom.
- * - Carried: no segment covers today, and the task's latest segment ended
- *   within `[today − 14, today − 1]`. `plannedOn` is that end date. Newest first.
- *
- * Task state (open/closed, archived) is applied by the caller.
- */
-export function partitionPlan(
-  segments: readonly (Pick<Segment, "taskId" | "startDate" | "endDate" | "createdAt" | "todaySortKey"> & {
-    _creationTime?: number;
-  })[],
-  today: string,
-  windowDays: number = CARRIED_WINDOW_DAYS,
-): { today: TodayEntry[]; carried: CarriedEntry[] } {
-  const floor = addDaysToDateString(today, -windowDays);
-  const todayByTask = new Map<Id<"tasks">, TodayEntry>();
-  const lastEndByTask = new Map<Id<"tasks">, string>();
-  for (const seg of segments) {
-    if (segmentCoversDate(seg, today)) {
-      const prev = todayByTask.get(seg.taskId);
-      const key = seg.todaySortKey ?? null;
-      todayByTask.set(seg.taskId, {
-        taskId: seg.taskId,
-        todaySortKey:
-          prev?.todaySortKey != null && key != null
-            ? (key < prev.todaySortKey ? key : prev.todaySortKey)
-            : (prev?.todaySortKey ?? key),
-        // `_creationTime` breaks same-millisecond ties (bulk adds).
-        createdAt: Math.min(prev?.createdAt ?? Infinity, seg._creationTime ?? seg.createdAt),
-      });
-    } else if (seg.endDate < today) {
-      const prev = lastEndByTask.get(seg.taskId);
-      if (!prev || seg.endDate > prev) lastEndByTask.set(seg.taskId, seg.endDate);
-    }
-  }
-  const todayEntries = [...todayByTask.values()].sort(compareTodayEntries);
-  const carried: CarriedEntry[] = [];
-  for (const [taskId, plannedOn] of lastEndByTask) {
-    if (todayByTask.has(taskId) || plannedOn < floor) continue;
-    carried.push({ taskId, plannedOn });
-  }
-  carried.sort((a, b) => (a.plannedOn === b.plannedOn ? 0 : a.plannedOn < b.plannedOn ? 1 : -1));
-  return { today: todayEntries, carried };
-}
-
-function compareTodayEntries(a: TodayEntry, b: TodayEntry): number {
-  if (a.todaySortKey !== null && b.todaySortKey !== null && a.todaySortKey !== b.todaySortKey) {
-    return a.todaySortKey < b.todaySortKey ? -1 : 1;
-  }
-  // A keyed entry sits above an unkeyed one; otherwise arrival order.
-  if (a.todaySortKey !== null && b.todaySortKey === null) return -1;
-  if (a.todaySortKey === null && b.todaySortKey !== null) return 1;
-  return a.createdAt - b.createdAt;
-}
-
-/**
- * Whose day the sun plans (D9): a member → their own; an admin → every
- * assignee. Empty when the task has no assignee (the caller rejects it).
- */
-export function planTargets(
-  auth: Pick<AuthContext, "userId" | "isAdmin">,
-  assigneeIds: readonly Id<"users">[],
-): Id<"users">[] {
-  if (assigneeIds.length === 0) return [];
-  return auth.isAdmin ? [...new Set(assigneeIds)] : [auth.userId];
-}
-
-/** Why a task cannot be planned, or null when it can. */
-export function unplannableReason(task: Pick<Doc<"tasks">, "archivedAt" | "statusCategory">): string | null {
-  if (task.archivedAt) return "Archived tasks cannot be planned";
-  if (task.statusCategory && isClosedCategory(task.statusCategory)) return "Closed tasks cannot be planned";
-  return null;
-}
 
 /** The ms window that can hold `today` in any timezone (UTC−12 … UTC+14). */
 export function dayWindowMs(today: string): { from: number; to: number } {
@@ -163,8 +82,6 @@ export function dayWindowMs(today: string): { from: number; to: number } {
   const utcMidnight = Date.UTC(y, m - 1, d);
   return { from: utcMidnight - 14 * 3_600_000, to: utcMidnight + 36 * 3_600_000 };
 }
-
-// ─── Context helpers ────────────────────────────────────────────────────────
 
 function validTimezone(timezone: string | undefined): string | undefined {
   if (!timezone) return undefined;
@@ -181,215 +98,153 @@ async function orgTimezone(ctx: Ctx, orgId: string): Promise<string> {
   return settings?.timezone ?? ORG_TIMEZONE_FALLBACK;
 }
 
-/**
- * The date a mutation plans on: the client's calendar day when it is within a
- * day of the org's (time zones), else the org's. Keeps "today" honest without
- * letting a caller plan arbitrary dates through the sun.
- */
-async function resolvePlanDay(ctx: MutationCtx, orgId: string, today: string | undefined): Promise<string> {
-  const orgToday = getDateInTimezone(Date.now(), await orgTimezone(ctx, orgId));
-  if (!today) return orgToday;
-  if (!YMD.test(today)) throw new ConvexError("Invalid date");
-  const near = [addDaysToDateString(orgToday, -1), orgToday, addDaysToDateString(orgToday, 1)];
-  if (!near.includes(today)) throw new ConvexError("Invalid date");
-  return today;
+function assertBulk(taskIds: readonly unknown[]): void {
+  if (taskIds.length > BULK_TODAY_MAX) throw new ConvexError(`At most ${BULK_TODAY_MAX} tasks at once`);
 }
 
-/** The user's segments that can cover or precede `today` (one index range, capped). */
-async function loadUserSegments(ctx: Ctx, orgId: string, userId: Id<"users">, today: string): Promise<Segment[]> {
-  return await ctx.db
-    .query("planSegments")
-    .withIndex("by_orgId_userId_startDate", (q) =>
-      q
-        .eq("orgId", orgId)
-        .eq("userId", userId)
-        .gte("startDate", addDaysToDateString(today, -SEGMENT_SCAN_WINDOW_DAYS))
-        .lte("startDate", today),
-    )
-    .order("desc")
-    .take(PLAN_SEGMENT_CAP);
-}
-
-async function taskSegments(ctx: Ctx, orgId: string, taskId: Id<"tasks">): Promise<Segment[]> {
-  return await ctx.db
-    .query("planSegments")
-    .withIndex("by_orgId_taskId", (q) => q.eq("orgId", orgId).eq("taskId", taskId))
-    .take(PLAN_SEGMENT_CAP);
-}
-
-/** The people on the task, from the edge table (source of truth, D1): an agent has no day to plan. */
-async function assigneesOf(ctx: Ctx, taskId: Id<"tasks">, orgId: string): Promise<Id<"users">[]> {
-  const edges = await ctx.db
-    .query("taskAssignees")
-    .withIndex("by_taskId_userId", (q) => q.eq("taskId", taskId))
-    .take(100);
-  const people = [];
-  for (const edge of edges) {
-    if (edge.orgId === orgId && !(await ctx.db.get(edge.userId))?.isAgent) people.push(edge.userId);
-  }
-  return people;
-}
-
-/** Inserts a one-day segment for `userId` unless one of theirs already covers `day`. */
-async function planDay(
-  ctx: MutationCtx,
-  input: { orgId: string; taskId: Id<"tasks">; userId: Id<"users">; day: string; createdBy: Id<"users"> },
-  existing: readonly Segment[],
-): Promise<boolean> {
-  if (existing.some((s) => s.userId === input.userId && segmentCoversDate(s, input.day))) return false;
-  const now = Date.now();
-  await ctx.db.insert("planSegments", {
-    orgId: input.orgId,
-    taskId: input.taskId,
-    userId: input.userId,
-    startDate: input.day,
-    endDate: input.day,
-    createdAt: now,
-    updatedAt: now,
-    createdBy: input.createdBy,
-  });
-  return true;
-}
-
-/** Takes `day` out of `userId`'s plan of a task (single-day delete, trim or split). */
-async function unplanDay(
-  ctx: MutationCtx,
-  segments: readonly Segment[],
-  userId: Id<"users">,
-  day: string,
-): Promise<ReturnType<typeof summarizeRemovalOps>> {
-  const covering = segments.filter((s) => s.userId === userId && segmentCoversDate(s, day));
-  const ops = planRemovalOps(covering, day);
-  const byId = new Map(covering.map((s) => [s._id as string, s]));
-  const now = Date.now();
-  for (const op of ops) {
-    if (op.op === "delete") {
-      await ctx.db.delete(op.segmentId as Id<"planSegments">);
-    } else if (op.op === "patch") {
-      await ctx.db.patch(op.segmentId as Id<"planSegments">, {
-        startDate: op.startDate,
-        endDate: op.endDate,
-        updatedAt: now,
-      });
-    } else {
-      const source = byId.get(op.fromSegmentId)!;
-      // The split remainder keeps the source's lane so the Planner row does not reshuffle.
-      await ctx.db.insert("planSegments", {
-        orgId: source.orgId,
-        taskId: source.taskId,
-        userId: source.userId,
-        startDate: op.startDate,
-        endDate: op.endDate,
-        laneOrder: source.laneOrder ?? source.createdAt,
-        createdAt: now,
-        updatedAt: now,
-        createdBy: source.createdBy,
-      });
-    }
-  }
-  return summarizeRemovalOps(ops);
-}
-
-// ─── Queries ────────────────────────────────────────────────────────────────
+// ─── The list ───────────────────────────────────────────────────────────────
 
 export type TodayListResult = {
   date: string;
+  /** The tasks of `today` and `doneToday`. */
   rows: TaskRowDTO[];
   /** Parents of the listed sub-tasks that are not in `rows`. */
   parents: ParentRef[];
-  /** Today's plan in the user's order; `todaySortKey` is the effective key (reorder neighbours). */
-  today: { taskId: Id<"tasks">; todaySortKey: string | null }[];
-  carried: CarriedEntry[];
+  /**
+   * The open tasks in the person's order. `by`: who gave it to them, on the
+   * day it came on the list; null after that, and when they did it themselves.
+   */
+  today: { taskId: Id<"tasks">; by: Id<"users"> | null }[];
   /** Completed today, most recent first. */
   doneToday: Id<"tasks">[];
   perUser: Record<Id<"tasks">, PerUserRowState>;
+  /** What happened on a listed task since the person last opened it; absent = nothing. */
+  news: Partial<Record<Id<"tasks">, TaskNews>>;
+  /** "1 of 7 done · 1h 25m tracked": `total` = open + done, `trackedMinutes` = the person's own today. */
+  summary: { done: number; total: number; trackedMinutes: number };
+  /** Open tasks on the list the caller may not open, so they are only counted. */
+  hidden: number;
+  /** Tasks done today the caller may not open. */
+  hiddenDone: number;
   /** A plan or done-today read hit its cap. */
   truncated: boolean;
+  /** Always empty: pages opened before the journal went live still read it. Can go in the release after. */
+  carried: never[];
 };
 
-/** Open, readable tasks of the caller's plan, split into today and carried. */
-async function loadMyPlan(ctx: Ctx, auth: AuthContext, today: string) {
-  const segments = await loadUserSegments(ctx, auth.orgId, auth.userId, today);
-  const plan = partitionPlan(segments, today);
-  const ids = [...new Set([...plan.today.map((e) => e.taskId), ...plan.carried.map((e) => e.taskId)])];
-  const docs = (await Promise.all(ids.map((id) => ctx.db.get(id)))).filter(
-    (t): t is Doc<"tasks"> => t !== null && unplannableReason(t) === null,
+/** The open tasks on a person's list of `today` (the caller's own unless named), those the caller may read, in order. */
+async function loadPlanOf(ctx: Ctx, auth: AuthContext, today: string, person = personIdOf(auth)) {
+  const { pieces, truncated } = await loadTodayPieces(ctx, auth.orgId, person, today);
+  const entries = todayEntries(pieces, today);
+  const docs = (await Promise.all(entries.map((e) => ctx.db.get(e.taskId)))).filter(
+    (t): t is Doc<"tasks"> => t !== null && t.orgId === auth.orgId && offTodayReason(t) === null,
   );
   const readable = await filterReadableTasks(ctx, auth, docs);
   const byId = new Map(readable.map((t) => [t._id, t]));
   return {
-    segments,
     tasksById: byId,
-    today: plan.today.filter((e) => byId.has(e.taskId)),
-    carried: plan.carried.filter((e) => byId.has(e.taskId)),
-    truncated: segments.length >= PLAN_SEGMENT_CAP,
+    open: entries.filter((e) => byId.has(e.taskId)),
+    hidden: docs.length - readable.length,
+    truncated,
   };
 }
 
 /**
- * The caller's Today tab: today's plan (manual order), carried over, and done
- * today. Rows are the same flat DTOs as `listView`, so the client renders
- * them with the shared row.
+ * The person's completed tasks of today: the org's tasks completed around
+ * today (one index range), kept when completed (not canceled) on that
+ * calendar day and theirs, so assigned to them or on their list.
+ */
+async function loadDoneToday(
+  ctx: Ctx,
+  auth: AuthContext,
+  input: { today: string; timezone: string; person: Id<"users"> },
+): Promise<{ tasks: Doc<"tasks">[]; hidden: number; truncated: boolean }> {
+  const { today, timezone, person } = input;
+  const window = dayWindowMs(today);
+  const recentlyClosed = await ctx.db
+    .query("tasks")
+    .withIndex("by_orgId_completedAt", (q) =>
+      q.eq("orgId", auth.orgId).gte("completedAt", window.from).lt("completedAt", window.to),
+    )
+    .order("desc")
+    .take(DONE_TODAY_CAP + 1);
+  const mine: Doc<"tasks">[] = [];
+  for (const task of recentlyClosed.slice(0, DONE_TODAY_CAP)) {
+    if (task.statusCategory !== "completed" || task.archivedAt || !task.completedAt) continue;
+    if (getDateInTimezone(task.completedAt, timezone) !== today) continue;
+    const isMine =
+      (await ctx.db
+        .query("taskAssignees")
+        .withIndex("by_taskId_userId", (q) => q.eq("taskId", task._id).eq("userId", person))
+        .first()) !== null ||
+      (await taskPieces(ctx, auth.orgId, task._id)).some((p) => p.userId === person && putsOnToday(p, today));
+    if (isMine) mine.push(task);
+  }
+  const tasks = await filterReadableTasks(ctx, auth, mine);
+  return { tasks, hidden: mine.length - tasks.length, truncated: recentlyClosed.length > DONE_TODAY_CAP };
+}
+
+/**
+ * A person's Today: open tasks in order, done ones, news and the day's
+ * numbers. The caller's own unless named; whoever names another checks that
+ * the caller may see it.
+ */
+export async function listTodayForAuth(
+  ctx: Ctx,
+  auth: AuthContext,
+  input: { today: string; timezone?: string; person?: Id<"users"> },
+): Promise<TodayListResult> {
+  const { today, person = personIdOf(auth) } = input;
+  const givenBy = ({ since, pieces }: TodayEntry<Doc<"planSegments">>) =>
+    since < today || pieces.some((p) => p.createdBy === person) ? null : pieces[0].createdBy;
+  const plan = await loadPlanOf(ctx, auth, today, person);
+  const timezone = validTimezone(input.timezone) ?? (await orgTimezone(ctx, auth.orgId));
+  const done = await loadDoneToday(ctx, auth, { today, timezone, person });
+  const rows = [...plan.tasksById.values(), ...done.tasks];
+  const perUser = await loadPerUser(ctx, auth.orgId, person, rows.map((t) => t._id), today);
+  return {
+    date: today,
+    rows: rows.map(toRowDTO),
+    parents: await loadParentRefs(ctx, auth, rows),
+    today: plan.open.map((entry) => ({ taskId: entry.taskId, by: givenBy(entry) })),
+    doneToday: done.tasks.map((t) => t._id),
+    perUser,
+    news: await loadNews(ctx, auth, perUser),
+    summary: {
+      done: done.tasks.length,
+      total: plan.open.length + done.tasks.length,
+      trackedMinutes: await sumOwnMinutes(ctx, { orgId: auth.orgId, userId: person }, today, today),
+    },
+    hidden: plan.hidden,
+    hiddenDone: done.hidden,
+    truncated: plan.truncated || done.truncated,
+    carried: [],
+  };
+}
+
+/** The client's calendar day, or the org's when it sends none (or no date). */
+async function listDay(ctx: QueryCtx, auth: AuthContext, today: string | undefined): Promise<string> {
+  return await todayFor(ctx, auth.orgId, today && YMD.test(today) ? today : undefined);
+}
+
+/**
+ * The caller's Today tab. Rows are the same flat DTOs as `listView`, so the
+ * client renders them with the shared row.
  */
 export const listToday = query({
   args: { today: todayArg, timezone: timezoneArg },
   handler: async (ctx, args): Promise<TodayListResult> => {
     const auth = await getAuthContext(ctx);
-    const today = await todayFor(ctx, auth.orgId, args.today && YMD.test(args.today) ? args.today : undefined);
-    const plan = await loadMyPlan(ctx, auth, today);
-
-    // Done today: the org's tasks completed around today (one index range),
-    // kept when completed (not canceled) on the caller's calendar day and
-    // the caller's — assigned to them, or planned by them today.
-    const timezone = validTimezone(args.timezone) ?? (await orgTimezone(ctx, auth.orgId));
-    const window = dayWindowMs(today);
-    const recentlyClosed = await ctx.db
-      .query("tasks")
-      .withIndex("by_orgId_completedAt", (q) =>
-        q.eq("orgId", auth.orgId).gte("completedAt", window.from).lt("completedAt", window.to),
-      )
-      .order("desc")
-      .take(DONE_TODAY_CAP + 1);
-    const plannedToday = new Set(
-      plan.segments.filter((s) => segmentCoversDate(s, today)).map((s) => s.taskId),
-    );
-    const doneCandidates: Doc<"tasks">[] = [];
-    for (const task of recentlyClosed.slice(0, DONE_TODAY_CAP)) {
-      if (task.statusCategory !== "completed" || task.archivedAt || !task.completedAt) continue;
-      if (getDateInTimezone(task.completedAt, timezone) !== today) continue;
-      const mine =
-        plannedToday.has(task._id) ||
-        (await ctx.db
-          .query("taskAssignees")
-          .withIndex("by_taskId_userId", (q) => q.eq("taskId", task._id).eq("userId", auth.userId))
-          .first()) !== null;
-      if (mine) doneCandidates.push(task);
-    }
-    const done = await filterReadableTasks(ctx, auth, doneCandidates);
-
-    const rowsById = new Map<Id<"tasks">, Doc<"tasks">>(plan.tasksById);
-    for (const t of done) rowsById.set(t._id, t);
-    const rows = [...rowsById.values()];
-    return {
-      date: today,
-      rows: rows.map(toRowDTO),
-      parents: await loadParentRefs(ctx, auth, rows),
-      today: plan.today.map((e) => ({ taskId: e.taskId, todaySortKey: e.todaySortKey })),
-      carried: plan.carried,
-      doneToday: done.map((t) => t._id),
-      perUser: await loadPerUser(ctx, auth.orgId, auth.userId, rows.map((t) => t._id), today),
-      truncated: plan.truncated || recentlyClosed.length > DONE_TODAY_CAP,
-    };
+    return await listTodayForAuth(ctx, auth, { today: await listDay(ctx, auth, args.today), timezone: args.timezone });
   },
 });
 
-/** Sidebar My Tasks badge (§5.4): the caller's open tasks planned for today. */
+/** Sidebar My Tasks badge (§5.4): the open tasks on the caller's list of today. */
 export const badgeCount = query({
   args: { today: todayArg },
   handler: async (ctx, args): Promise<number> => {
     const auth = await getAuthContext(ctx);
-    const today = await todayFor(ctx, auth.orgId, args.today && YMD.test(args.today) ? args.today : undefined);
-    return (await loadMyPlan(ctx, auth, today)).today.length;
+    return (await loadPlanOf(ctx, auth, await listDay(ctx, auth, args.today))).open.length;
   },
 });
 
@@ -409,7 +264,7 @@ function countWithParents(open: readonly Doc<"tasks">[]): number {
 }
 
 /**
- * My Tasks tab counts (§11.11): Today = the caller's open plan for today (the
+ * My Tasks tab counts (§11.11): Today = the open tasks on the caller's list (the
  * sidebar badge); Assigned = open tasks assigned to the caller (the Assigned
  * view's scope); Created = open tasks the caller created and can read. A
  * sub-task whose parent is counted too is not counted again. Closed tasks are
@@ -421,8 +276,7 @@ export const tabCounts = query({
   args: { today: todayArg },
   handler: async (ctx, args): Promise<{ today: TabCount; assigned: TabCount; created: TabCount }> => {
     const auth = await getAuthContext(ctx);
-    const today = await todayFor(ctx, auth.orgId, args.today && YMD.test(args.today) ? args.today : undefined);
-    const plan = await loadMyPlan(ctx, auth, today);
+    const plan = await loadPlanOf(ctx, auth, await listDay(ctx, auth, args.today));
     const assigned = await loadAssignedTo(ctx, auth.orgId, auth.userId);
     const created = await loadCreatedBy(ctx, auth.orgId, auth.userId, CREATED_COUNT_SCAN_CAP);
     const createdOpen = await filterReadableTasks(
@@ -432,221 +286,306 @@ export const tabCounts = query({
       assigned.truncated ? undefined : assigned.edges,
     );
     return {
-      today: { count: plan.today.length, truncated: plan.truncated },
+      today: { count: plan.open.length, truncated: plan.truncated },
       assigned: { count: countWithParents(assigned.tasks.filter(isOpen)), truncated: assigned.truncated },
       created: { count: countWithParents(createdOpen), truncated: created.truncated },
     };
   },
 });
 
+/** Tasks in `plannedToday`, newest first: Convex sends at most 1024 fields in an object. */
+const PLANNED_TODAY_TASK_CAP = 1000;
+
 /**
- * Who has each task planned today — the sun state on lists. An admin's sun
- * plans for every assignee (D9), so admins get the org's plans for today; a
- * member gets their own. Bounded: newest segments first, capped.
+ * Who has each open task on their Today: the star on lists. Admins get
+ * everybody's, a member their own.
  */
 export const plannedToday = query({
   args: { today: todayArg },
   handler: async (ctx, args): Promise<Record<Id<"tasks">, Id<"users">[]>> => {
     const auth = await getAuthContext(ctx);
-    const today = await todayFor(ctx, auth.orgId, args.today && YMD.test(args.today) ? args.today : undefined);
-    const from = addDaysToDateString(today, -SEGMENT_SCAN_WINDOW_DAYS);
-    const segments = auth.isAdmin
-      ? await ctx.db
-          .query("planSegments")
-          .withIndex("by_orgId_startDate", (q) =>
-            q.eq("orgId", auth.orgId).gte("startDate", from).lte("startDate", today),
-          )
-          .order("desc")
-          .take(ORG_PLAN_SEGMENT_CAP)
-      : await loadUserSegments(ctx, auth.orgId, auth.userId, today);
+    const today = await listDay(ctx, auth, args.today);
+    const pieces = auth.isAdmin
+      ? await loadTeamToday(ctx, auth.orgId, today)
+      : (await loadTodayPieces(ctx, auth.orgId, auth.userId, today)).pieces;
     const out: Record<Id<"tasks">, Id<"users">[]> = {};
-    for (const s of segments) {
-      if (!segmentCoversDate(s, today)) continue;
-      const users = (out[s.taskId] ??= []);
-      if (!users.includes(s.userId)) users.push(s.userId);
+    let tasks = 0;
+    for (const piece of pieces) {
+      if (!out[piece.taskId] && ++tasks > PLANNED_TODAY_TASK_CAP) continue;
+      const users = (out[piece.taskId] ??= []);
+      if (!users.includes(piece.userId)) users.push(piece.userId);
     }
     return out;
   },
 });
 
-// ─── Mutations ──────────────────────────────────────────────────────────────
+/** One person in "Put on Today for…": how many open tasks are on their Today, and whether they are off (never why). */
+export type PersonToday = { userId: Id<"users">; tasks: number; off: boolean };
 
-export type AddToTodayResult = {
-  /** Users whose day gained the task. */
-  added: Id<"users">[];
-  /** Users who already had it today (idempotent). */
-  alreadyPlanned: Id<"users">[];
+/** Everybody an admin can hand work to, by name. Members only have their own Today, so they get nothing. */
+export const peopleToday = query({
+  args: { today: todayArg },
+  handler: async (ctx, args): Promise<PersonToday[]> => {
+    const auth = await getAuthContext(ctx);
+    if (!auth.isAdmin) return [];
+    const today = await listDay(ctx, auth, args.today);
+    const tasksOf = new Map<Id<"users">, Set<Id<"tasks">>>();
+    for (const { userId, taskId } of await loadTeamToday(ctx, auth.orgId, today)) {
+      tasksOf.set(userId, (tasksOf.get(userId) ?? new Set()).add(taskId));
+    }
+    const timeOff = await loadTimeOff(ctx, auth.orgId, today, today);
+    return (await loadPlanPeople(ctx, auth.orgId)).map(({ _id: userId }) => ({
+      userId,
+      tasks: tasksOf.get(userId)?.size ?? 0,
+      off: hasTimeOff(userId, today, timeOff),
+    }));
+  },
+});
+
+/** Tasks the team's Today shows, over all people. */
+export const TEAM_TODAY_TASK_CAP = 1000;
+
+export type TeamTodayResult = {
+  /** Everybody with a Today, by name, those with nothing on it too; their tasks in their own order. */
+  people: { userId: Id<"users">; off: boolean; taskIds: Id<"tasks">[] }[];
+  /** The tasks of `people`, each once. */
+  rows: TaskRowDTO[];
+  /** Parents of the listed sub-tasks that are not in `rows`. */
+  parents: ParentRef[];
+  /** The caller's own state of them. */
+  perUser: Record<Id<"tasks">, PerUserRowState>;
+  /** More is planned than was read. */
+  truncated: boolean;
 };
 
-async function addForTargets(
-  ctx: MutationCtx,
-  auth: AuthContext,
-  task: Doc<"tasks">,
-  day: string,
-): Promise<AddToTodayResult> {
-  const targets = planTargets(auth, await assigneesOf(ctx, task._id, auth.orgId));
-  if (targets.length === 0) throw new ConvexError({ code: NO_ASSIGNEE_CODE, message: NO_ASSIGNEE_MESSAGE });
-  const existing = await taskSegments(ctx, auth.orgId, task._id);
-  const result: AddToTodayResult = { added: [], alreadyPlanned: [] };
-  for (const userId of targets) {
-    const created = await planDay(ctx, { orgId: auth.orgId, taskId: task._id, userId, day, createdBy: auth.userId }, existing);
-    (created ? result.added : result.alreadyPlanned).push(userId);
+/** The admins' "Today" tab on Tasks: what everybody has on their Today. Members get nothing. */
+export const teamToday = query({
+  args: { today: todayArg },
+  handler: async (ctx, args): Promise<TeamTodayResult> => {
+    const auth = await getAuthContext(ctx);
+    if (!auth.isAdmin) return { people: [], rows: [], parents: [], perUser: {}, truncated: false };
+    const today = await listDay(ctx, auth, args.today);
+    const pieces = await loadTeamToday(ctx, auth.orgId, today);
+    const people = await loadPlanPeople(ctx, auth.orgId);
+    const timeOff = await loadTimeOff(ctx, auth.orgId, today, today);
+    const entriesOf = new Map(
+      people.map(({ _id }) => [_id, todayEntries(pieces.filter((p) => p.userId === _id), today)] as const),
+    );
+    const wanted = [...new Set([...entriesOf.values()].flatMap((entries) => entries.map((e) => e.taskId)))];
+    const docs = (await Promise.all(wanted.slice(0, TEAM_TODAY_TASK_CAP).map((id) => ctx.db.get(id)))).filter(
+      (t): t is Doc<"tasks"> => t !== null && t.orgId === auth.orgId && offTodayReason(t) === null,
+    );
+    const tasks = await filterReadableTasks(ctx, auth, docs);
+    const shown = new Set(tasks.map((t) => t._id));
+    return {
+      people: people.map(({ _id: userId }) => ({
+        userId,
+        off: hasTimeOff(userId, today, timeOff),
+        taskIds: (entriesOf.get(userId) ?? []).flatMap((e) => (shown.has(e.taskId) ? [e.taskId] : [])),
+      })),
+      rows: tasks.map(toRowDTO),
+      parents: await loadParentRefs(ctx, auth, tasks),
+      perUser: await loadPerUser(ctx, auth.orgId, auth.userId, tasks.map((t) => t._id), today),
+      truncated: wanted.length > TEAM_TODAY_TASK_CAP,
+    };
+  },
+});
+
+// ─── Onto and off somebody's Today ──────────────────────────────────────────
+
+/** What one call put on: goes back into `undoPutOnToday`. */
+export type PutOnToday = {
+  marks: Id<"planSegments">[];
+  /** The tasks the person was not on before. */
+  assigned: Id<"tasks">[];
+  /** They had these on their Today already. */
+  already: number;
+  /** Closed, archived or not the caller's to change. */
+  skipped: number;
+};
+
+/**
+ * "Put on Today for…": one or more tasks onto one person's Today. It assigns
+ * them where they are not on the task yet, and never replaces anybody.
+ */
+export const putOnToday = mutation({
+  args: { taskIds: v.array(v.id("tasks")), userId: v.id("users"), today: todayArg },
+  handler: async (ctx, args): Promise<PutOnToday> => {
+    const auth = await getAuthContext(ctx);
+    assertBulk(args.taskIds);
+    const day = await resolvePlanDay(ctx, auth.orgId, args.today);
+    const result: PutOnToday = { marks: [], assigned: [], already: 0, skipped: 0 };
+    for (const taskId of new Set(args.taskIds)) {
+      const put = await putOnTodayForAuth(ctx, auth, taskId, day, args.userId);
+      if (!put.ok) {
+        result.skipped++;
+        continue;
+      }
+      if (put.mark) result.marks.push(put.mark);
+      else result.already++;
+      if (put.assigned) result.assigned.push(taskId);
+    }
+    return result;
+  },
+});
+
+/** Takes back what `putOnToday` did. What was changed since stays. Twice changes nothing. */
+export const undoPutOnToday = mutation({
+  args: { userId: v.id("users"), marks: v.array(v.id("planSegments")), assigned: v.array(v.id("tasks")) },
+  handler: async (ctx, args): Promise<null> => {
+    const auth = await getAuthContext(ctx);
+    assertBulk(args.marks);
+    assertBulk(args.assigned);
+    await undoPutOnForAuth(ctx, auth, args.userId, args);
+    return null;
+  },
+});
+
+/** "Take off Today": one or more tasks off one person's Today. Planned days and hours stay in the Planner. */
+export const takeOffToday = mutation({
+  args: { taskIds: v.array(v.id("tasks")), userId: v.id("users"), today: todayArg },
+  handler: async (ctx, args): Promise<TakenOffToday> => {
+    const auth = await getAuthContext(ctx);
+    assertBulk(args.taskIds);
+    const day = await resolvePlanDay(ctx, auth.orgId, args.today);
+    const all: TakenOffToday = { taken: [], laterDaysStay: false };
+    for (const taskId of new Set(args.taskIds)) {
+      const { taken, laterDaysStay } = await takeOffTodayForAuth(ctx, auth, taskId, day, args.userId);
+      all.taken.push(...taken);
+      all.laterDaysStay ||= laterDaysStay;
+    }
+    return all;
+  },
+});
+
+/** Puts back exactly what `takeOffToday` took. Twice changes nothing. */
+export const undoTakeOffToday = mutation({
+  args: { userId: v.id("users"), taken: v.array(takenOffValidator) },
+  handler: async (ctx, args): Promise<{ restored: number }> => {
+    const auth = await getAuthContext(ctx);
+    if (args.taken.length > UNDO_TAKEN_MAX) throw new ConvexError("Too many tasks to undo at once");
+    return { restored: await undoTakeOffForAuth(ctx, auth, args.userId, args.taken) };
+  },
+});
+
+// ─── The star of the version before (pages opened before the deploy) ────────
+//
+// Thin callers with the old answers, so such a page, or a rolled back app,
+// keeps working. Can go in the release after.
+
+/** Whose Today the old star meant: a member's own, for an admin every assignee's. */
+async function oldTargets(ctx: Ctx, auth: AuthContext, task: Doc<"tasks">): Promise<Id<"users">[]> {
+  const people: Id<"users">[] = [];
+  for (const id of task.assigneeIds) if (!(await ctx.db.get(id))?.isAgent) people.push(id);
+  return auth.isAdmin || people.length === 0 ? people : [auth.userId];
+}
+
+async function oldPutOn(ctx: MutationCtx, auth: AuthContext, task: Doc<"tasks">, day: string) {
+  const result: { added: Id<"users">[]; alreadyPlanned: Id<"users">[] } = { added: [], alreadyPlanned: [] };
+  for (const userId of await oldTargets(ctx, auth, task)) {
+    const put = await putOnTodayForAuth(ctx, auth, task._id, day, userId);
+    if (!put.ok) throw new ConvexError(put.reason);
+    (put.mark ? result.added : result.alreadyPlanned).push(userId);
   }
   return result;
 }
 
-/**
- * The sun (D9): plans the task today for its assignees — the caller only when
- * they are a member. Idempotent per (user, task, day). No assignee →
- * `{ code: "NO_ASSIGNEE" }`.
- */
+/** @deprecated `putOnToday` */
 export const addToToday = mutation({
   args: { taskId: v.id("tasks"), today: todayArg },
-  handler: async (ctx, args): Promise<AddToTodayResult> => {
+  handler: async (ctx, args) => {
     const auth = await getAuthContext(ctx);
     const { task } = await loadTaskForWrite(ctx, args.taskId, auth);
-    const reason = unplannableReason(task);
-    if (reason) throw new ConvexError(reason);
-    return await addForTargets(ctx, auth, task, await resolvePlanDay(ctx, auth.orgId, args.today));
+    const result = await oldPutOn(ctx, auth, task, await resolvePlanDay(ctx, auth.orgId, args.today));
+    if (result.added.length + result.alreadyPlanned.length === 0) throw new ConvexError("Assign somebody first");
+    return result;
   },
 });
 
-/**
- * The selection bar's "Add to today": the sun on every selected task. Tasks
- * without an assignee are skipped (`skippedNoAssignee`), as are ones that
- * cannot be planned or read (`skipped`). `added` counts tasks that are now in
- * at least one more day, `alreadyPlanned` tasks every target already had.
- */
+/** @deprecated `putOnToday` */
 export const bulkAddToToday = mutation({
   args: { taskIds: v.array(v.id("tasks")), today: todayArg },
   handler: async (ctx, args) => {
     const auth = await getAuthContext(ctx);
-    if (args.taskIds.length > BULK_TODAY_MAX) throw new ConvexError(`At most ${BULK_TODAY_MAX} tasks at once`);
+    assertBulk(args.taskIds);
     const day = await resolvePlanDay(ctx, auth.orgId, args.today);
-    let added = 0;
-    let alreadyPlanned = 0;
-    let skippedNoAssignee = 0;
-    let skipped = 0;
+    const counts = { added: 0, alreadyPlanned: 0, skippedNoAssignee: 0, skipped: 0 };
     for (const taskId of new Set(args.taskIds)) {
-      const task = await ctx.db.get(taskId);
-      if (!task || unplannableReason(task) || (await filterReadableTasks(ctx, auth, [task])).length === 0) {
-        skipped++;
+      const task = (await loadTaskForReadOrNull(ctx, taskId, auth))?.task;
+      if (!task || offTodayReason(task)) {
+        counts.skipped++;
         continue;
       }
-      if (planTargets(auth, await assigneesOf(ctx, taskId, auth.orgId)).length === 0) {
-        skippedNoAssignee++;
-        continue;
-      }
-      const result = await addForTargets(ctx, auth, task, day);
-      if (result.added.length > 0) added++;
-      else alreadyPlanned++;
+      const { added, alreadyPlanned } = await oldPutOn(ctx, auth, task, day);
+      counts[added.length > 0 ? "added" : alreadyPlanned.length > 0 ? "alreadyPlanned" : "skippedNoAssignee"]++;
     }
-    return { added, alreadyPlanned, skippedNoAssignee, skipped };
+    return counts;
   },
 });
 
-/**
- * Takes the task out of today. `mine` (the caller's own Today list) removes
- * it from the caller's day only; otherwise the same targets as the sun (D9),
- * plus the caller's own plan. Multi-day Planner bars keep their other days.
- */
+/** @deprecated `takeOffToday` */
 export const removeFromToday = mutation({
   args: { taskId: v.id("tasks"), mine: v.optional(v.boolean()), today: todayArg },
   handler: async (ctx, args) => {
     const auth = await getAuthContext(ctx);
     const { task } = await loadTaskForWrite(ctx, args.taskId, auth);
     const day = await resolvePlanDay(ctx, auth.orgId, args.today);
-    const targets = new Set<Id<"users">>([auth.userId]);
-    if (!args.mine) for (const id of planTargets(auth, await assigneesOf(ctx, task._id, auth.orgId))) targets.add(id);
-    const segments = await taskSegments(ctx, auth.orgId, task._id);
-    const kinds: NonNullable<ReturnType<typeof summarizeRemovalOps>>[] = [];
-    for (const userId of targets) {
-      const kind = await unplanDay(ctx, segments, userId, day);
-      if (kind) kinds.push(kind);
+    let removed = 0;
+    for (const userId of new Set([auth.userId, ...(args.mine ? [] : await oldTargets(ctx, auth, task))])) {
+      if ((await takeOffTodayForAuth(ctx, auth, task._id, day, userId)).taken.length > 0) removed++;
     }
-    const kind = kinds.includes("split") ? "split" : kinds.includes("trimmed") ? "trimmed" : kinds[0] ?? null;
-    return { removed: kinds.length, kind };
+    return { removed, kind: removed > 0 ? ("deleted" as const) : null };
   },
 });
 
-/**
- * Plans tasks for the caller's own day: "Keep for today" and "Keep all" on
- * carried-over rows, and the "Add tasks to today" picker. The caller must be
- * an assignee of the task, or have planned it before (a carried row).
- */
-export const keepCarried = mutation({
-  args: { taskIds: v.array(v.id("tasks")), today: todayArg },
-  handler: async (ctx, args) => {
+// ─── The caller's own day ───────────────────────────────────────────────────
+
+/** The writing line: the title becomes a task assigned to the caller, on today's list. */
+export const createOnToday = mutation({
+  args: { title: v.string(), today: todayArg },
+  handler: async (ctx, args): Promise<{ taskId: Id<"tasks"> }> => {
     const auth = await getAuthContext(ctx);
-    if (args.taskIds.length > BULK_TODAY_MAX) throw new ConvexError(`At most ${BULK_TODAY_MAX} tasks at once`);
-    const day = await resolvePlanDay(ctx, auth.orgId, args.today);
-    let added = 0;
-    let skipped = 0;
-    for (const taskId of new Set(args.taskIds)) {
-      const task = await ctx.db.get(taskId);
-      if (!task || unplannableReason(task) || (await filterReadableTasks(ctx, auth, [task])).length === 0) {
-        skipped++;
-        continue;
-      }
-      const segments = await taskSegments(ctx, auth.orgId, taskId);
-      const isAssignee = (await assigneesOf(ctx, taskId, auth.orgId)).includes(auth.userId);
-      const plannedBefore = segments.some((s) => s.userId === auth.userId);
-      if (!isAssignee && !plannedBefore) {
-        skipped++;
-        continue;
-      }
-      if (await planDay(ctx, { orgId: auth.orgId, taskId, userId: auth.userId, day, createdBy: auth.userId }, segments)) {
-        added++;
-      }
-    }
-    return { added, skipped };
+    const { task } = await createOnTodayForAuth(ctx, auth, args.title, await resolvePlanDay(ctx, auth.orgId, args.today));
+    return { taskId: task._id };
   },
 });
 
 /**
- * "Remove" on a carried-over row: deletes the caller's stale segments of the
- * task (ended in the carried window, before today). Segments covering today
- * or later, and older history, stay.
- */
-export const removeCarried = mutation({
-  args: { taskId: v.id("tasks"), today: todayArg },
-  handler: async (ctx, args) => {
-    const auth = await getAuthContext(ctx);
-    await loadTaskForRead(ctx, args.taskId, auth);
-    const day = await resolvePlanDay(ctx, auth.orgId, args.today);
-    const floor = addDaysToDateString(day, -CARRIED_WINDOW_DAYS);
-    const stale = (await taskSegments(ctx, auth.orgId, args.taskId)).filter(
-      (s) => s.userId === auth.userId && s.endDate < day && s.endDate >= floor,
-    );
-    for (const s of stale) await ctx.db.delete(s._id);
-    return { removed: stale.length };
-  },
-});
-
-/**
- * Manual order of the caller's Today list: `taskIds` is the list in its new
- * order. Writes fresh `todaySortKey`s onto the caller's segments covering
- * today, so rows that arrived without a key (new plans append at the bottom)
- * get one too. Ids not in the caller's today are ignored.
+ * The caller's own order of the list: the named tasks first, in that order,
+ * the rest after them as they were. The page sends the whole list. Ids that
+ * are not on the list are ignored.
  */
 export const reorderToday = mutation({
   args: { taskIds: v.array(v.id("tasks")), today: todayArg },
+  handler: async (ctx, args): Promise<{ ordered: number }> => {
+    const auth = await getAuthContext(ctx);
+    if (args.taskIds.length > REORDER_MAX) throw new ConvexError(`At most ${REORDER_MAX} tasks at once`);
+    const day = await resolvePlanDay(ctx, auth.orgId, args.today);
+    const { ordered } = await reorderTodayForAuth(ctx, auth, args.taskIds, day);
+    if (ordered === 0) throw new ConvexError("The task is not on your Today");
+    return { ordered };
+  },
+});
+
+/**
+ * The checkbox: the org's default completed status. `timer` says what became
+ * of the caller's timer when it ran on this task; `openSubtasks` how many
+ * steps stay open.
+ */
+export const checkOff = mutation({
+  args: { taskId: v.id("tasks") },
   handler: async (ctx, args) => {
     const auth = await getAuthContext(ctx);
-    if (args.taskIds.length > BULK_TODAY_MAX) throw new ConvexError(`At most ${BULK_TODAY_MAX} tasks at once`);
-    const day = await resolvePlanDay(ctx, auth.orgId, args.today);
-    const covering = (await loadUserSegments(ctx, auth.orgId, auth.userId, day)).filter((s) =>
-      segmentCoversDate(s, day),
-    );
-    const byTask = new Map<Id<"tasks">, Segment[]>();
-    for (const s of covering) byTask.set(s.taskId, [...(byTask.get(s.taskId) ?? []), s]);
-    const ordered = [...new Set(args.taskIds)].filter((id) => byTask.has(id));
-    if (ordered.length === 0) throw new ConvexError("Task is not in your today plan");
-    const keys = generateNKeysBetween(null, null, ordered.length);
-    const now = Date.now();
-    for (const [i, taskId] of ordered.entries()) {
-      for (const seg of byTask.get(taskId)!) await ctx.db.patch(seg._id, { todaySortKey: keys[i], updatedAt: now });
-    }
-    return { ordered: ordered.length };
+    const { changed, openSubtasks, timer } = await checkOffForAuth(ctx, auth, args.taskId);
+    return { changed, openSubtasks, timer };
+  },
+});
+
+/** The checkbox again: back to the status it had, and on today's list. */
+export const uncheck = mutation({
+  args: { taskId: v.id("tasks"), today: todayArg },
+  handler: async (ctx, args) => {
+    const auth = await getAuthContext(ctx);
+    return await uncheckForAuth(ctx, auth, args.taskId, await resolvePlanDay(ctx, auth.orgId, args.today));
   },
 });

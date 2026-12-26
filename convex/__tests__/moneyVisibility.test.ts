@@ -191,6 +191,7 @@ describe("money is for admins", () => {
           "billingStreet",
           "billingStreet2",
           "billingZip",
+          "color",
           "createdAt",
           "createdBy",
           "currency",

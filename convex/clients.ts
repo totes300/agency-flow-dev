@@ -18,7 +18,8 @@ import {
 } from "./lib/helpers";
 import { deleteProjectRows, hasPages, projectDeleteBlocker } from "./lib/projectDelete";
 import { visibleClient } from "./lib/moneyVisibility";
-import { currencyValidator } from "./lib/validators";
+import { nextClientColor } from "./lib/clientColor";
+import { clientColorValidator, currencyValidator } from "./lib/validators";
 
 // ─── Queries ────────────────────────────────────────────────────────────────────
 
@@ -126,6 +127,8 @@ const createClientArgs = {
   currency: v.optional(currencyValidator),
   prefix: v.optional(v.string()),
   usePrefix: v.optional(v.boolean()),
+  /** Left out = the colour the org's clients use least. */
+  color: v.optional(clientColorValidator),
   billingName: v.optional(v.string()),
   billingEmail: v.optional(v.string()),
   billingCountry: v.optional(v.string()),
@@ -184,6 +187,15 @@ export async function createClientForAuth(
     prefix = await ensureUniquePrefix(ctx, orgId, generateClientPrefix(name));
   }
 
+  const color =
+    args.color ??
+    nextClientColor(
+      await ctx.db
+        .query("clients")
+        .withIndex("by_orgId", (q) => q.eq("orgId", orgId))
+        .collect(),
+    );
+
   const now = Date.now();
   return await ctx.db.insert("clients", {
     orgId,
@@ -191,6 +203,7 @@ export async function createClientForAuth(
     currency,
     prefix,
     usePrefix: args.usePrefix,
+    color,
     billingName: args.billingName?.trim() || undefined,
     billingEmail: args.billingEmail?.trim() || undefined,
     billingCountry: args.billingCountry?.trim() || undefined,
@@ -219,6 +232,7 @@ const updateClientArgs = {
   // currency is immutable after creation — not accepted in update
   prefix: v.optional(v.string()),
   usePrefix: v.optional(v.boolean()),
+  color: v.optional(clientColorValidator),
   billingName: v.optional(v.string()),
   billingEmail: v.optional(v.string()),
   billingCountry: v.optional(v.string()),
@@ -285,6 +299,7 @@ export async function updateClientForAuth(
   }
 
   if (args.usePrefix !== undefined) updates.usePrefix = args.usePrefix;
+  if (args.color !== undefined) updates.color = args.color;
 
   // Billing fields — empty string → undefined (clear field)
   const trimOrClear = (val: string | undefined) =>

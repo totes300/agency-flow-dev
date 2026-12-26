@@ -11,7 +11,6 @@ import {
   FolderIcon,
   MoreHorizontalIcon,
   SignalIcon,
-  SunIcon,
   TagIcon,
   TagsIcon,
   TimerIcon,
@@ -42,6 +41,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { TodayNavIcon, TodayOnNavIcon } from "@/components/icons/nav-icons"
 import { PriorityIcon } from "@/components/icons/priority-icon"
 import { StatusIcon } from "@/components/icons/status-icon"
 import { CategoryBadge } from "@/components/category-badge"
@@ -55,7 +55,7 @@ import { toastError } from "@/lib/toast-helpers"
 import { cn } from "@/lib/utils"
 import type { PropertyMenuKind } from "@/components/task-view/property-menus"
 import type { MemberRef, TaskRowModel } from "@/components/task-view/row-model"
-import type { DetailSun, TaskDetailDTO } from "@/components/task-detail/use-task-detail"
+import type { DetailToday, TaskDetailDTO } from "@/components/task-detail/use-task-detail"
 import { Input } from "@/components/ui/input"
 
 export type PropertiesLayout = "stack" | "sidebar" | "inline"
@@ -115,11 +115,12 @@ export function MetadataRow({
  * the full page. Status, priority, assignees, category, labels, the dates and
  * the project open the shared `PropertyMenu` (Linear-style searchable menus,
  * §11.9) — no legacy reference data; estimate and billing keep their inline
- * editors; Today is the sun (D9). Members see project, category and billing
+ * editors; Today is the star, right by the assignees
+ * (docs/prd-today.md). Members see project, category and billing
  * read-only (D5); a sub-task's project is its parent's (T8).
  *
  * `inline` is the panel's "Below the title" layout: one quiet line with the
- * status, assignees, due date and category that are set, everything else
+ * status, assignees, Today, due date and category that are set, everything else
  * behind its "…" (`expanded`, held by the panel so it survives stepping).
  */
 export function TaskProperties({
@@ -127,7 +128,7 @@ export function TaskProperties({
   row,
   isAdmin,
   layout,
-  sun,
+  onToday,
   openMenu,
   memberById,
   expanded = false,
@@ -138,7 +139,7 @@ export function TaskProperties({
   memberById: ReadonlyMap<Id<"users">, MemberRef>
   isAdmin: boolean
   layout: PropertiesLayout
-  sun: DetailSun
+  onToday: DetailToday
   openMenu: (kind: PropertyMenuKind, taskId: Id<"tasks">, anchor: HTMLElement) => void
   /** `inline` only: the properties behind the "…" are shown. */
   expanded?: boolean
@@ -253,9 +254,9 @@ export function TaskProperties({
       {projectLabel ?? "No project"}
     </span>
   )
-  const todayRow = sun.state.kind === "hidden" ? null : (
-    <MetadataRow icon={SunIcon} label="Today" variant={variant}>
-      <TodayCell sun={sun} />
+  const todayRow = onToday.state.kind === "hidden" ? null : (
+    <MetadataRow icon={TodayNavIcon} label="Today" variant={variant}>
+      <TodayButton onToday={onToday} className="w-full py-0.5 text-ui" />
     </MetadataRow>
   )
   const createdRows = (
@@ -322,6 +323,7 @@ export function TaskProperties({
               <span className="truncate">{assigneeSummary(row.assignees)}</span>
             </PropertyButton>
           ) : null}
+          <TodayButton onToday={onToday} className={lineItem} />
           {task.dueDate ? (
             <PropertyButton
               onClick={open("due")}
@@ -364,7 +366,6 @@ export function TaskProperties({
             <MetadataRow icon={CalendarArrowUpIcon} label="Start date" variant={variant}>{startCell}</MetadataRow>
             <MetadataRow icon={ClockIcon} label="Estimate" variant={variant}>{estimateCell}</MetadataRow>
             <MetadataRow icon={TimerIcon} label="Tracked" variant={variant}>{formatHoursShort(task.trackedMinutes)}</MetadataRow>
-            {todayRow}
             {createdRows}
             <div className="col-span-full">
               <TaskPlanSection taskId={task._id} isAdmin={isAdmin} variant={variant} />
@@ -388,6 +389,7 @@ export function TaskProperties({
             <MetadataRow icon={CircleCheckIcon} label="Status" variant={variant}>{statusCell}</MetadataRow>
             <MetadataRow icon={SignalIcon} label="Priority" variant={variant}>{priorityCell}</MetadataRow>
             <MetadataRow icon={UsersIcon} label="Assignees" variant={variant}>{assigneeCell}</MetadataRow>
+            {todayRow}
             <MetadataRow icon={TagIcon} label="Category" variant={variant}>{categoryCell}</MetadataRow>
             <MetadataRow icon={TagsIcon} label="Labels" variant={variant}>{labelsCell}</MetadataRow>
           </div>
@@ -407,7 +409,6 @@ export function TaskProperties({
           </div>
 
           <div className="mb-4 border-b border-border-subtle pb-4">
-            {todayRow}
             <TaskPlanSection taskId={task._id} isAdmin={isAdmin} variant="stacked" />
           </div>
 
@@ -419,6 +420,7 @@ export function TaskProperties({
             <MetadataRow icon={CircleCheckIcon} label="Status" variant={variant}>{statusCell}</MetadataRow>
             <MetadataRow icon={SignalIcon} label="Priority" variant={variant}>{priorityCell}</MetadataRow>
             <MetadataRow icon={UsersIcon} label="Assignees" variant={variant}>{assigneeCell}</MetadataRow>
+            {todayRow}
             <MetadataRow icon={TagsIcon} label="Labels" variant={variant}>{labelsCell}</MetadataRow>
           </SidebarGroup>
           <SidebarGroup title="Work">
@@ -429,7 +431,6 @@ export function TaskProperties({
           <SidebarGroup title="Schedule">
             <MetadataRow icon={CalendarArrowUpIcon} label="Start date" variant={variant}>{startCell}</MetadataRow>
             <MetadataRow icon={CalendarIcon} label="Due date" variant={variant}>{dueCell}</MetadataRow>
-            {todayRow}
             <TaskPlanSection taskId={task._id} isAdmin={isAdmin} variant={variant} />
           </SidebarGroup>
           <SidebarGroup title="Time">
@@ -440,6 +441,7 @@ export function TaskProperties({
                   taskId={task._id}
                   totalMinutes={task.trackedMinutes}
                   isDone={row.isClosed}
+                  hasProject={task.projectId !== null}
                   isBillable={task.billable}
                 />
               </div>
@@ -512,29 +514,28 @@ function EmptyValue({
   )
 }
 
-/** "Add to {whose} today" / "In {whose} today" / "Assign first" (D9, `sun.ts`). */
-function TodayCell({ sun }: { sun: DetailSun }) {
-  const { state } = sun
+/** Whose Today the task is on, right by its assignees. A press changes the one person's, or asks whose. */
+function TodayButton({ onToday, className }: { onToday: DetailToday; className?: string }) {
+  const { state } = onToday
   if (state.kind === "hidden") return null
-  if (state.kind === "disabled") {
-    return (
-      <span className="flex items-center gap-1.5 py-0.5 text-ui text-muted-foreground" title={state.label}>
-        <SunIcon className="size-4" strokeWidth={1.75} />
-        Assign first
-      </span>
-    )
-  }
   const on = state.kind === "on"
+  const Icon = on ? TodayOnNavIcon : TodayNavIcon
   return (
     <button
       type="button"
-      onClick={sun.toggle}
-      title={state.label}
-      aria-pressed={on}
-      className={cn("flex w-full min-w-0 items-center gap-1.5 py-0.5 text-left text-ui focus-ring", on ? "text-foreground" : "text-muted-foreground")}
+      data-menu-anchor="today"
+      data-today-cell
+      onClick={(e) => onToday.press(e.currentTarget)}
+      title={`${state.label} (T)`}
+      {...(state.person ? { "aria-pressed": on } : { "aria-haspopup": "dialog" as const })}
+      className={cn(
+        "flex min-w-0 items-center gap-1.5 text-left focus-ring",
+        on ? "text-foreground" : "text-muted-foreground",
+        className,
+      )}
     >
-      <SunIcon className={cn("size-4 shrink-0", on && "text-today")} strokeWidth={on ? 2 : 1.75} />
-      <span className="truncate">{on ? `In ${sun.whose} today` : `Add to ${sun.whose} today`}</span>
+      <Icon className={cn("size-4 shrink-0", on && "text-today")} />
+      <span className="truncate">{onToday.text}</span>
     </button>
   )
 }

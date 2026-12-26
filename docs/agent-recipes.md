@@ -148,3 +148,105 @@ One run after each call (Granola or another note taker). Running it again for th
 4. `save_tasks` for what somebody has to do, each with `source: {ref: "granola:<id>", quote: "<the sentence>"}` and its own `externalRefs: ["granola:<id>#1"]`. Suggested ones: a Backlog status and `assignees: []`.
 
 An email thread works the same way with `gmail:<threadId>`. When the same ref is on a task and on a page, `fetch` returns both: pick one by its own ref.
+
+## 6. Plan my day
+
+For a person's own agent. `fetch("today")` and `save_today` are the Today list on My Tasks; a coworker agent sees and changes its person's day.
+
+```text
+1. fetch({"refs": ["today"]}): the list in the person's order. "from …" means it moved
+   along from an earlier day by itself. Nothing has to be carried over by hand.
+2. What could join it: search({"mine": true, "overdue": true}) and
+   search({"mine": true, "due_to": "<the day after tomorrow>"}).
+3. Suggest a short list, in order, with one reason each. Wait for the person's yes.
+4. One call with what they said yes to:
+   save_today({"create": ["Call the printer"], "add": ["ARLO-21"], "remove": ["KWAK-7"],
+     "order": ["ARLO-21", "KWAK-3"], "idempotencyKey": "<uuid>"})
+   - create: a new task assigned to the person, without a project. For a project, a due date
+     or a description use save_tasks first, then add.
+   - remove = "Not today": the task stays theirs, days planned after today stay too.
+   - order names the first ones; the rest keep their order.
+   The answer is the new list. Do not fetch it again.
+```
+
+## 7. Morning brief
+
+```text
+1. fetch({"refs": ["today", "inbox"]}).
+2. Say in a few lines: how many tasks, what is late, what moved along from earlier days, and
+   the news: the lines under a task are what others did since the person last opened it.
+3. To read more of a task's news: fetch({"refs": ["ARLO-21"], "include": ["comments"]}).
+4. When the person has heard the news of a task: mark_read({"refs": ["ARLO-21"]}). Never
+   before: it takes the red dot off their page.
+```
+
+## 8. Evening wrap-up
+
+```text
+1. fetch({"refs": ["today"]}): done, still open, time tracked, and the timer.
+2. Ask what else got done, then save_today({"done": ["ARLO-21"]}). A timer running on it stops
+   and its time is saved; the answer names the entry. A wrong tick: "reopen".
+3. A timer still running: ask, then timer({"action": "stop", "note": "…"}).
+   Done tasks with no time on them: ask how long they took, then save_time_entries.
+4. Leave the open ones: they are on tomorrow's list by themselves. "remove" only what the
+   person does not want to see tomorrow.
+5. save_daily_notes({"content": "- …"}) with what they want to remember. An older day:
+   fetch({"refs": ["note:2026-10-20"]}).
+```
+
+## 9. Planning
+
+`fetch("plan")` before and `save_plan` after; the answer to every write already holds the new
+hours, so no second read is needed. Amounts are whole minutes (a full day is 480). The server
+spreads a bar evenly over the person's working days and skips weekends and days off: give it the
+range, do not work around them. Over 8h is allowed and always said. A member's connection plans
+only that member; an admin's plans everybody.
+
+**Plan the week from the open tasks**
+
+```text
+1. fetch({"refs": ["plan"], "plan": {"from": "2026-11-09", "to": "2026-11-13"}})
+   Tasks still to plan are listed overdue and due soon first, with the hours left.
+   Only some clients: "clients": ["client:ARLO"]. The hours per day still count everything.
+2. Go down the list. For each task pick a person who is assigned to it (or does that kind of
+   work) and has free hours before the due date.
+3. One call for the whole week, so it saves all or nothing:
+   save_plan({"items": [
+     {"task": "ARLO-21", "member": "eva@…", "startDate": "2026-11-09", "endDate": "2026-11-11", "minutes": 720},
+     {"task": "ARLO-30", "member": "csaba@…", "startDate": "2026-11-12"}],
+     "idempotencyKey": "<uuid>"})
+   Without minutes a bar gets what is left of the estimate, else 2h a day; the result says which.
+4. Read "Hours per day now". Where a day is over 8h, spread, split or move, or report it.
+```
+
+**Who has room?** `fetch("plan")` for the days in question: every person's line starts with
+"… planned, … free", then day by day. To compare fewer people: `"members": ["eva@…", "csaba@…"]`.
+
+**Spread over more days** Move an edge; the total stays: `save_plan({"items": [{"ref": "<bar>",
+"endDate": "2026-11-13"}]})`. For a fixed pace: `{"ref": "<bar>", "endDate": "2026-11-13",
+"minutesPerDay": 120}`.
+
+**Split between people** `{"ref": "<bar>", "split": {"minutes": 240, "member": "csaba@…"}}` gives
+Csaba 4 hours on the same days and leaves the rest where it was. `"split": {"date": "2026-11-11",
+"member": "csaba@…"}` hands over everything from that day on. The two bars always add up to the
+old one.
+
+**Somebody is sick**
+
+```text
+1. save_time_off({"items": [{"member": "eva@…", "kind": "sick", "startDate": "2026-11-10", "endDate": "2026-11-11"}]})
+   Her bars stay; their hours move to her other working days, and the answer shows how full those are.
+2. Where that is too much or a due date is missed: split the bar or change its member, as above.
+3. In comments write "Eva is off until Thursday", never why.
+```
+
+**Vacation and holidays** `{"member": "eva@…", "kind": "vacation", "startDate": …, "endDate": …}`;
+a public holiday for all: `{"everyone": true, "name": "Christmas", "startDate": "2026-12-25"}`.
+Change one with its `ref` from `fetch("plan")`; `delete` its ref takes it away. "3 vacation days
+in 2026" on a person's line counts working days only.
+
+**Notice what changed** `fetch({"refs": ["changes"], "changes": {"cursor": "<last cursor>",
+"exclude_self": true, "types": ["plan_added", "plan_changed", "plan_removed", "time_off_added",
+"time_off_changed", "time_off_removed"]}})`. New time off on days with work, or a bar somebody moved
+past its due date, is worth a word to the person who plans. There is no webhook for the plan: ask
+on a schedule.

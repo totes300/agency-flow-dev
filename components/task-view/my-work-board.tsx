@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation"
 import { useConvexAuth, useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import { formatDateToYMD } from "@/lib/format"
+import { useToday } from "@/lib/hooks/use-today"
 import { useIsAdmin } from "@/lib/hooks/use-is-admin"
 import { useLastDefined } from "@/lib/hooks/use-last-defined"
 import { useOptionalQuery } from "@/lib/hooks/use-optional-query"
@@ -22,7 +22,7 @@ import {
 } from "@/components/task-view/my-work-model"
 import { PropertyMenu, type PropertyMenuKind, type PropertyMenuRequest } from "@/components/task-view/property-menus"
 import { buildRowModels, indexRefs } from "@/components/task-view/row-model"
-import { sunStateFor, type SunViewer } from "@/components/task-view/sun"
+import { onTodayOf, todayStateFor } from "@/components/task-view/today-state"
 import { TaskBoard } from "@/components/task-view/task-board"
 import { ActiveRunsProvider } from "@/components/task-view/task-run-labels"
 import { useTaskActions } from "@/components/task-view/use-task-actions"
@@ -39,14 +39,14 @@ const BOARD_KEYS: readonly ColumnKey[] = visibleColumnKeys(MY_WORK_SPEC).filter(
  * The dashboard "My work" board (§11.8): the `MY_WORK_SPEC` board preset on
  * the task-view engine — `listView` (my started + completed tasks) plus my
  * Today plan (`tasks.today.listToday`), the shared `TaskBoard` / board card,
- * property menus, the sun and the shared detail (drawer or full page per the
+ * property menus, the star and the shared detail (drawer or full page per the
  * user's setting). Columns and drop rules: `my-work-model.ts`.
  */
 export function MyWorkBoard() {
   const { isAuthenticated } = useConvexAuth()
   const isAdmin = useIsAdmin() ?? false
   const searchParams = useSearchParams()
-  const [today] = useState(() => formatDateToYMD(new Date()))
+  const today = useToday()
   const [timezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
 
   const refs = useQuery(api.workspaceRefs.get, isAuthenticated ? {} : "skip")
@@ -85,47 +85,56 @@ export function MyWorkBoard() {
     return [...rowById.values()].find((r) => r.task.identifier?.toUpperCase() === wanted)?.task._id ?? null
   }, [rowById, taskRef])
 
-  // ─── Property menus, the sun, drops ─────────────────────────────────────────
+  // ─── Property menus, the star, drops ────────────────────────────────────────
   const actions = useTaskActions()
   const [menu, setMenu] = useState<PropertyMenuRequest | null>(null)
   const menuTasks = useMemo(() => (menu ? menu.taskIds.flatMap((id) => rowById.get(id)?.task ?? []) : []), [menu, rowById])
   const memberById = useMemo(() => index?.memberById ?? new Map(), [index])
   const todayActions = useTodayActions({ today, me: refs?.me ?? null, memberById })
-  const viewer: SunViewer | null = useMemo(() => (refs ? { me: refs.me, isAdmin } : null), [isAdmin, refs])
+  const me = refs?.me
   const todayIds = board?.todayIds
+  const openMenu = useCallback((kind: PropertyMenuKind, taskId: Id<"tasks">, anchor: HTMLElement) => {
+    setMenu((current) =>
+      current && current.anchor === anchor && current.kind === kind ? null : { kind, taskIds: [taskId], anchor },
+    )
+  }, [])
   const cellContext: CellContext = useMemo(
     () => ({
       today,
       memberById,
       canEditBilling: isAdmin,
-      openMenu: (kind: PropertyMenuKind, taskId: Id<"tasks">, anchor: HTMLElement) =>
-        setMenu((current) =>
-          current && current.anchor === anchor && current.kind === kind ? null : { kind, taskIds: [taskId], anchor },
-        ),
-      sun: viewer
+      openMenu,
+      marks: me
         ? {
-            // The Today column already says "today": its cards don't repeat the chip.
-            stateFor: (row) => (todayIds?.has(row.task._id) ? { kind: "hidden" } : sunStateFor(row, viewer, planned, memberById)),
-            toggle: (row, state) => void todayActions.toggleSun(row.task._id, state),
+            // The Today column is mine: there the star is about me alone.
+            stateFor: (row) =>
+              todayIds?.has(row.task._id) ? onTodayOf(me, me, memberById) : todayStateFor(row, { me, isAdmin }, planned, memberById),
+            withoutKey: true,
+            press: (row, state, anchor) =>
+              todayActions.press(row.task._id, state, () => openMenu("today", row.task._id, anchor)),
           }
         : undefined,
     }),
-    [isAdmin, memberById, planned, today, todayActions, todayIds, viewer],
+    [isAdmin, me, memberById, openMenu, planned, today, todayActions, todayIds],
   )
 
   const statuses = index?.refs.statuses
   const moveCard = useCallback(
     async (taskId: Id<"tasks">, fromKey: string, toKey: string) => {
       const row = rowById.get(taskId)
-      if (!row || !statuses) return
+      if (!row || !statuses || !me) return
       const move = myWorkMoveFor(row, fromKey, toKey, statuses)
       if (!move) return
       if (move.kind === "status") return void actions.setStatus([row.task], move.statusId)
-      // Back to not-started first: closed tasks can't be planned, and In progress wins over Today.
-      if (move.resetStatusId) await actions.setStatus([row.task], move.resetStatusId)
-      await todayActions.planMyDay([taskId], () => "Planned for today")
+      if (move.kind === "takeOff") {
+        if (move.startStatusId) await actions.setStatus([row.task], move.startStatusId)
+        return void todayActions.setOn([taskId], me, false)
+      }
+      // A closed task cannot be on Today: it opens first.
+      if (move.reopenStatusId) await actions.setStatus([row.task], move.reopenStatusId)
+      await todayActions.setOn([taskId], me, true)
     },
-    [actions, rowById, statuses, todayActions],
+    [actions, me, rowById, statuses, todayActions],
   )
 
   const dividers = board?.dividers
@@ -147,7 +156,7 @@ export function MyWorkBoard() {
             dividerFor={(column, row) => (column.key === "done" ? (dividers?.get(row.task._id) ?? null) : null)}
             emptyFor={(column) =>
               column.key === "today" && planError
-                ? "Today's plan couldn't load."
+                ? "Today couldn't load."
                 : MY_WORK_EMPTY[column.key as MyWorkColumnKey]
             }
           />

@@ -76,7 +76,8 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
   const discardMutation = useMutation(api.timer.discard)
   const commitMutation = useMutation(api.timer.commitEntry)
 
-  const [runningMs, setRunningMs] = useState(0)
+  /** The clock, and the start it counts from: a timer that just started has not ticked yet, and must not show the previous one's time. */
+  const [tick, setTick] = useState<{ startedAt: number | null; ms: number }>({ startedAt: null, ms: 0 })
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   // Pending stop result from task-switch (so widget can show commit form)
@@ -95,12 +96,12 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
     }
 
     if (isRunning && startedAt != null) {
-      const tick = () => {
+      const count = () => {
         const currentSegment = Math.max(0, Date.now() - startedAt)
-        setRunningMs(accumulatedMs + currentSegment)
+        setTick({ startedAt, ms: accumulatedMs + currentSegment })
       }
-      tick()
-      intervalRef.current = setInterval(tick, 1000)
+      count()
+      intervalRef.current = setInterval(count, 1000)
     }
 
     return () => {
@@ -108,11 +109,8 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
     }
   }, [isRunning, startedAt, accumulatedMs])
 
-  const elapsedMs = isRunning
-    ? runningMs
-    : timerState?.status === "paused"
-      ? timerState.accumulatedMs
-      : 0
+  const ticked = isRunning && tick.startedAt === startedAt
+  const elapsedMs = ticked ? tick.ms : accumulatedMs
 
   // Stable callbacks
   const startTimer = useCallback(async (taskId: Id<"tasks">) => {

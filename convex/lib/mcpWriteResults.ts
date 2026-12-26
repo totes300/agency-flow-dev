@@ -1,5 +1,5 @@
 import { v, type Infer } from "convex/values";
-import { billingTypeValidator } from "./validators";
+import { billingTypeValidator, clientColorValidator, timeOffKindValidator } from "./validators";
 
 /**
  * Results of the MCP write tools (docs/prd-mcp.md §6: write tools return the
@@ -18,6 +18,8 @@ export const MCP_WRITE_TOOLS = [
   "save_clients",
   "save_projects",
   "save_plan",
+  "save_today",
+  "save_time_off",
   "save_daily_notes",
   "mark_read",
   "create_upload",
@@ -36,6 +38,39 @@ const notWoken = v.optional(
     }),
   ),
 );
+
+const discardReason = v.optional(v.union(v.literal("too_short"), v.literal("task_missing")));
+
+/** What became of the caller's own timer when the call closed the task it ran on. */
+const closedTaskTimer = v.optional(
+  v.union(
+    v.object({ state: v.literal("saved"), entryId: v.id("timeEntries"), minutes: v.number(), stale: v.optional(v.boolean()) }),
+    v.object({ state: v.literal("discarded"), reason: discardReason }),
+    v.object({ state: v.literal("left_running"), reason: v.string() }),
+  ),
+);
+
+/**
+ * What a write did to the plan (convex/lib/mcpPlanHours.ts): the hours of the
+ * people and days it touched, as they are after it. Information, never a
+ * refusal. Absent when the plan was not touched; no people when nobody had
+ * work there. Never says why a day is off.
+ */
+export const planHoursValidator = v.object({
+  people: v.array(
+    v.object({
+      id: v.id("users"),
+      name: v.string(),
+      /** As `dayLoads` counts them (planHours.ts), in date order. */
+      days: v.array(
+        v.object({ date: v.string(), minutes: v.number(), dayOff: v.boolean(), over: v.boolean(), free: v.number() }),
+      ),
+      /** Days past the cap, and how many of them are over 8 hours. */
+      more: v.optional(v.object({ days: v.number(), over: v.number() })),
+    }),
+  ),
+  morePeople: v.optional(v.number()),
+});
 
 const namedTaskFields = { identifier: v.string(), title: v.string() };
 
@@ -75,6 +110,7 @@ export const saveTasksResultValidator = v.object({
       matchedRef: v.optional(v.string()),
       /** With `matchedRef`: the fields the item changed (`title`, `description`, `assignees`, `externalRefs`, …). */
       changed: v.optional(v.array(v.string())),
+      timer: closedTaskTimer,
       notWoken,
     }),
   ),
@@ -94,6 +130,8 @@ export const saveTasksResultValidator = v.object({
       }),
     ),
   ),
+  /** An archived or restored task took its bars along. */
+  hours: v.optional(planHoursValidator),
 });
 
 export const saveCommentsResultValidator = v.object({
@@ -144,13 +182,15 @@ export const deleteResultValidator = v.object({
         v.literal("project"),
         v.literal("client"),
         v.literal("plan_segment"),
+        v.literal("time_off"),
         v.literal("file"),
         v.literal("doc"),
       ),
       /**
        * `ARLO-21 · Title`, `comment on ARLO-21`, `time entry 2026-10-20 · 1h 30m · Alice
        * on ARLO-21`, `project ARLO · Arlow site`, `client client:ARL · Arlow`,
-       * `planner bar 2026-10-26 – 2026-10-28 · Alice on ARLO-21` or
+       * `planner bar 2026-10-26 – 2026-10-28 · Alice on ARLO-21`,
+       * `time off 2026-10-26 – 2026-10-28 · Alice` (never its kind) or
        * `file "brief.pdf" on ARLO-21` (snapshot: the record is gone).
        */
       label: v.string(),
@@ -158,6 +198,7 @@ export const deleteResultValidator = v.object({
       action: v.union(v.literal("deleted"), v.literal("already_deleted"), v.literal("archived"), v.literal("already_archived")),
     }),
   ),
+  hours: v.optional(planHoursValidator),
 });
 
 /** No rates or amounts: members never see money (docs/prd-mcp.md D1, §8). */
@@ -186,7 +227,7 @@ export const timerResultValidator = v.object({
   /** Absent when a discarded timer's task no longer exists, or a coworker agent cannot open it. */
   task: v.optional(v.object({ identifier: v.string(), title: v.string() })),
   /** Why nothing was saved: under 30 seconds, or the timer's task / project is gone. */
-  discardReason: v.optional(v.union(v.literal("too_short"), v.literal("task_missing"))),
+  discardReason,
   /** The org timezone, for rendering `startedAt`. */
   timezone: v.optional(v.string()),
   startedAt: v.optional(v.number()),
@@ -207,6 +248,7 @@ export const saveClientsResultValidator = v.object({
       name: v.string(),
       /** The reference prefix (`client:KONV`); null when it has no valid one. */
       prefix: v.union(v.string(), v.null()),
+      color: v.optional(clientColorValidator),
       archived: v.boolean(),
       action: savedAction,
     }),
@@ -252,9 +294,73 @@ export const savePlanResultValidator = v.object({
       member: v.object({ id: v.id("users"), name: v.string() }),
       startDate: v.string(),
       endDate: v.string(),
+      /** The bar's total; null = it has no hours yet. */
+      minutes: v.optional(v.union(v.number(), v.null())),
+      /** The days the total is spread over. */
+      workingDays: v.optional(v.number()),
+      /** Nobody gave an amount: what was left of the estimate, or 2 hours a working day. */
+      amount: v.optional(v.union(v.literal("estimate"), v.literal("estimate_part"), v.literal("default"))),
+      /** The bar this one was split from. */
+      splitFrom: v.optional(v.id("planSegments")),
+      /** The member was not on the task before, and is assigned to it now. */
+      assigned: v.optional(v.boolean()),
       action: savedAction,
     }),
   ),
+  hours: v.optional(planHoursValidator),
+});
+
+export const saveTimeOffResultValidator = v.object({
+  tool: v.literal("save_time_off"),
+  items: v.array(
+    v.object({
+      timeOffId: v.id("timeOff"),
+      /** Null = everyone, a public holiday. */
+      member: v.union(v.object({ id: v.id("users"), name: v.string() }), v.null()),
+      /** `off`: the caller may not know the kind. Masked again on a replay (convex/mcp/write.ts). */
+      kind: v.union(timeOffKindValidator, v.literal("off")),
+      name: v.union(v.string(), v.null()),
+      startDate: v.string(),
+      endDate: v.string(),
+      /** How many working days it takes. */
+      workingDays: v.number(),
+      action: savedAction,
+    }),
+  ),
+  hours: v.optional(planHoursValidator),
+});
+
+/** What changed on Today; the list itself is read when the call answers. */
+export const saveTodayResultValidator = v.object({
+  tool: v.literal("save_today"),
+  date: v.string(),
+  /** Whose Today, when it is not the caller's. */
+  member: v.optional(v.object({ id: v.id("users"), name: v.string() })),
+  items: v.array(
+    v.object({
+      ...namedTaskFields,
+      action: v.union(
+        v.literal("created"),
+        v.literal("added"),
+        v.literal("already_on_today"),
+        v.literal("done"),
+        v.literal("already_closed"),
+        v.literal("reopened"),
+        v.literal("already_open"),
+        v.literal("removed"),
+        v.literal("not_on_today"),
+      ),
+      /** done: sub-tasks that stay open. */
+      openSubtasks: v.optional(v.number()),
+      timer: closedTaskTimer,
+      /** added: they were not on the task before, and are assigned to it now. */
+      assigned: v.optional(v.boolean()),
+      /** removed: they are planned for it on a later day too, and it is back then. */
+      laterDaysStay: v.optional(v.boolean()),
+    }),
+  ),
+  /** How many tasks `order` named. */
+  ordered: v.optional(v.number()),
 });
 
 export const saveDailyNotesResultValidator = v.object({
@@ -362,6 +468,8 @@ export const mcpWriteResultValidator = v.union(
   saveClientsResultValidator,
   saveProjectsResultValidator,
   savePlanResultValidator,
+  saveTodayResultValidator,
+  saveTimeOffResultValidator,
   saveDailyNotesResultValidator,
   markReadResultValidator,
   createUploadResultValidator,
@@ -379,6 +487,9 @@ export type TimerResult = Infer<typeof timerResultValidator>;
 export type SaveClientsResult = Infer<typeof saveClientsResultValidator>;
 export type SaveProjectsResult = Infer<typeof saveProjectsResultValidator>;
 export type SavePlanResult = Infer<typeof savePlanResultValidator>;
+export type SaveTodayResult = Infer<typeof saveTodayResultValidator>;
+export type SaveTimeOffResult = Infer<typeof saveTimeOffResultValidator>;
+export type PlanHours = Infer<typeof planHoursValidator>;
 export type SaveDailyNotesResult = Infer<typeof saveDailyNotesResultValidator>;
 export type MarkReadResult = Infer<typeof markReadResultValidator>;
 export type CreateUploadResult = Infer<typeof createUploadResultValidator>;

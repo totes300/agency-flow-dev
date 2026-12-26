@@ -11,6 +11,8 @@ import {
 } from "./tasks/model";
 import { mcpWriteResultValidator } from "./lib/mcpWriteResults";
 import { layoutPreferencesValidator } from "./lib/layoutPreferences";
+import { planLogValidator } from "./lib/planLog";
+import { clientColorValidator, timeOffKindValidator } from "./lib/validators";
 import { billingActionValidator, billingCommitResultValidator, billingParamsValidator } from "./lib/mcpBillingResults";
 
 export default defineSchema({
@@ -522,6 +524,8 @@ export default defineSchema({
     prefix: v.optional(v.string()),
     /** When true, task lists show the prefix instead of the full client name. */
     usePrefix: v.optional(v.boolean()),
+    /** Its colour in the Planner, given at creation (lib/clientColor.ts). Unset only before the v3 backfill. */
+    color: v.optional(clientColorValidator),
     /** @deprecated Use `prefix` instead. Kept temporarily for migration. */
     invoicePrefix: v.optional(v.string()),
     // Billing (structured for PDF invoices)
@@ -1111,16 +1115,20 @@ export default defineSchema({
     .index("by_task", ["taskId"])
     .index("by_task_user", ["taskId", "userId"]),
 
-  // ─── Plan segments (Planner: one bar = one person × one date range) ───────
+  // ─── Plan segments (Planner: one piece = one person × one date range) ─────
   // A task can have many segments (split sittings) across days and people.
   // Segments reference the task; the task's assigneeIds are NOT used for row
-  // placement. Invariant `endDate >= startDate` is enforced at write time.
+  // placement. Written only by convex/lib/planCore.ts, which keeps the
+  // invariants: end on or after start, at most 366 days, minutes in bounds.
   planSegments: defineTable({
     orgId: v.string(),
     taskId: v.id("tasks"),
     userId: v.id("users"),
     startDate: v.string(),  // "YYYY-MM-DD" inclusive (same convention as timeEntries.date)
     endDate: v.string(),    // "YYYY-MM-DD" inclusive
+    // The TOTAL of the piece, spread evenly over its working days
+    // (convex/lib/planHours.ts). Unset = no hours yet; counts as 0.
+    minutes: v.optional(v.number()),
     // Manual vertical stacking priority within a row (lower = higher on
     // screen). Unset = createdAt; written when the owner drags a bar
     // above/below another. Float midpoints — fine at MVP scale.
@@ -1129,16 +1137,52 @@ export default defineSchema({
     // key, same mechanism as tasks.sortKey). Unset = segment
     // createdAt (arrival order, new entrants append at the bottom).
     todaySortKey: v.optional(v.string()),
+    // Put on somebody's Today by hand: a mark, not a plan. It never has hours,
+    // its one day is the day it was put on, and the Planner reads leave it out
+    // (convex/lib/todayPlan.ts).
+    mark: v.optional(v.literal(true)),
+    // The last day it was taken off Today. The planned days stay as they are.
+    offOn: v.optional(v.string()),
+    // The task is closed or archived, so nobody has it on Today. Only bounds
+    // the reads of Today to open work: whoever reads still checks the task.
+    taskClosed: v.optional(v.literal(true)),
     createdAt: v.number(),
     updatedAt: v.number(),
     createdBy: v.id("users"),
   })
     .index("by_orgId_taskId", ["orgId", "taskId"])
     .index("by_orgId_startDate", ["orgId", "startDate"])
-    // Covering-today lookup for the derived My Tasks Today group. Queries
-    // bound startDate below by today − SEGMENT_SCAN_WINDOW_DAYS as a scan
-    // guard (see convex/lib/todayPlan.ts).
+    // Everybody's bars without the marks of Today (planReads.ts).
+    .index("by_orgId_mark_startDate", ["orgId", "mark", "startDate"])
+    // One person's bars in a range (planReads.ts).
+    .index("by_orgId_userId_startDate", ["orgId", "userId", "startDate"])
+    // Today of one person, and of everybody.
+    .index("by_orgId_userId_taskClosed_startDate", ["orgId", "userId", "taskClosed", "startDate"])
+    .index("by_orgId_taskClosed_startDate", ["orgId", "taskClosed", "startDate"]),
+
+  // ─── Time off (docs/prd-planner-v3.md §2) ─────────────────────────────────
+  // Whole days, at most 366 of them. `userId` unset = everyone, a public
+  // holiday (`kind: "holiday"` exactly then). Written only by
+  // convex/lib/planCore.ts. Sick is private: every read goes through
+  // convex/lib/timeOffVisibility.ts.
+  timeOff: defineTable({
+    orgId: v.string(),
+    userId: v.optional(v.id("users")),
+    kind: timeOffKindValidator,
+    name: v.optional(v.string()), // holidays only
+    startDate: v.string(), // "YYYY-MM-DD" inclusive
+    endDate: v.string(),   // "YYYY-MM-DD" inclusive
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    createdBy: v.id("users"),
+  })
+    .index("by_orgId_startDate", ["orgId", "startDate"])
     .index("by_orgId_userId_startDate", ["orgId", "userId", "startDate"]),
+
+  // ─── What changed in the plan and time off (convex/lib/planLog.ts) ────────
+  // For the agents' changes feed only; the feed merges it with activityLog by
+  // (createdAt, _creationTime).
+  planLog: defineTable(planLogValidator).index("by_org", ["orgId", "createdAt"]),
 
   // ─── MCP idempotency keys (docs/prd-mcp.md D23) ───────────────────────────
   // One row per (org, user, key): the first result of a write tool call,

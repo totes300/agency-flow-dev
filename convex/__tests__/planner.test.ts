@@ -544,7 +544,8 @@ describe("createSegment", () => {
     const s = await seed(t);
     const asMember = t.withIdentity(identityFor("clerk_member", "member"));
 
-    // Own row → allowed
+    // Own row, on a task they can open → allowed
+    await t.withIdentity(identityFor("clerk_admin", "admin")).mutation(api.tasks.update, { id: s.taskB, assigneeIds: [s.member] });
     const segId = await asMember.mutation(api.planner.createSegment, {
       taskId: s.taskB,
       userId: s.member,
@@ -650,7 +651,7 @@ describe("createTaskWithSegment", () => {
       title: "Drawn on the board", // trimmed
       statusId: twin!.statusId,
       statusCategory: twin!.statusCategory,
-      assigneeIds: [],
+      assigneeIds: [s.member], // the row's person
       billable: true,
       createdBy: s.admin,
     });

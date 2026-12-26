@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseDuration, formatDuration, formatTimerDisplay } from "./duration";
+import { parseDuration, formatDuration, formatTimerDisplay, splitDurationAndNote, parseEntryDuration } from "./duration";
 
 describe("parseDuration", () => {
   // ─── Hours + minutes ──────────────────────────────────────────────────────
@@ -51,6 +51,52 @@ describe("formatDuration", () => {
   it("formats 1 → '1m'", () => expect(formatDuration(1)).toBe("1m"));
   it("formats 61 → '1h 1m'", () => expect(formatDuration(61)).toBe("1h 1m"));
   it("formats negative → '0m'", () => expect(formatDuration(-10)).toBe("0m"));
+});
+
+describe("splitDurationAndNote", () => {
+  it.each([
+    ["1h 30m header fixes", 90, "header fixes"],
+    ["1h30 header fixes", 90, "header fixes"],
+    ["1h30m", 90, ""],
+    ["1h 30", 90, ""],
+    ["1h 30 banners", 60, "30 banners"],
+    ["2h", 120, ""],
+    ["45m call with Anna", 45, "call with Anna"],
+    ["45 min call", 45, "call"],
+    ["1:30 review", 90, "review"],
+    ["1,5 review", 90, "review"],
+    ["1.5h review", 90, "review"],
+    ["90 review", 90, "review"],
+    ["  2H  Review  ", 120, "Review"],
+    ["2 hours call", 120, "call"],
+    ["2 hrs call", 120, "call"],
+    ["1hour", 60, ""],
+    ["1 hour 15 minutes call", 75, "call"],
+    ["1.5 hours call", 90, "call"],
+    ["2 óra megbeszélés", 120, "megbeszélés"],
+    ["1 óra 20 perc hívás", 80, "hívás"],
+    ["45 mins call", 45, "call"],
+    ["1h 404", 60, "404"],
+    ["1h 59", 119, ""],
+  ])("reads %j", (line, minutes, note) => {
+    expect(splitDurationAndNote(line)).toMatchObject({ minutes, note });
+  });
+
+  it.each(["", "header fixes", "header 1h", "1h404", "1:75 review", "0m", "0h review", "2nd round"])(
+    "finds no time in %j",
+    (line) => expect(splitDurationAndNote(line).minutes).toBeNull(),
+  );
+
+  it("returns the time as it was typed, so it can be marked in the line", () => {
+    expect(splitDurationAndNote(" 1h 30m fixes").durationText).toBe(" 1h 30m");
+  });
+});
+
+describe("parseEntryDuration", () => {
+  it.each([["1h 30m", 90], ["1,5", 90], ["24h", 1440], ["25h", null], ["1h review", null], ["", null]])(
+    "%j → %s",
+    (text, minutes) => expect(parseEntryDuration(text)).toBe(minutes),
+  );
 });
 
 describe("formatTimerDisplay", () => {

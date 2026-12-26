@@ -3,11 +3,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { AuthContext } from "../lib/auth";
 import { getOrgSettings } from "../lib/orgHelpers";
 import { getDateInTimezone, ORG_TIMEZONE_FALLBACK } from "../lib/timer";
-import {
-  addDaysToDateString,
-  segmentCoversDate,
-  SEGMENT_SCAN_WINDOW_DAYS,
-} from "../lib/todayPlan";
+import { addDaysToDateString, putsOnToday } from "../lib/todayPlan";
 import {
   canArchive,
   canDelete,
@@ -507,24 +503,57 @@ export async function todayFor(ctx: ReadCtx, orgId: string, today: string | unde
   return getDateInTimezone(Date.now(), settings?.timezone ?? ORG_TIMEZONE_FALLBACK);
 }
 
-/** Tasks with a segment of the user's covering `today` (the sun state, §5.6). */
+/** Plan pieces read for one user's Today list (bounded, T7): their open work, newest first. */
+export const TODAY_PIECE_CAP = 1000;
+
+/**
+ * The user's pieces that put a task on their list of `today` (§5.6): one index
+ * range over open work, newest start first. It reaches one day further, for a
+ * task that somebody whose day is ahead of the user's has just put on.
+ */
+export async function loadTodayPieces(
+  ctx: ReadCtx,
+  orgId: string,
+  userId: Id<"users">,
+  today: string,
+): Promise<{ pieces: Doc<"planSegments">[]; truncated: boolean }> {
+  const rows = await ctx.db
+    .query("planSegments")
+    .withIndex("by_orgId_userId_taskClosed_startDate", (q) =>
+      q
+        .eq("orgId", orgId)
+        .eq("userId", userId)
+        .eq("taskClosed", undefined)
+        .lte("startDate", addDaysToDateString(today, 1)),
+    )
+    .order("desc")
+    .take(TODAY_PIECE_CAP);
+  return { pieces: rows.filter((piece) => putsOnToday(piece, today)), truncated: rows.length === TODAY_PIECE_CAP };
+}
+
+/** Plan pieces of open work read for everybody's Today, newest first. */
+export const TEAM_TODAY_PIECE_CAP = 4000;
+
+/** Everybody's pieces that put a task on their Today: one index range over the org's open work. */
+export async function loadTeamToday(ctx: ReadCtx, orgId: string, today: string): Promise<Doc<"planSegments">[]> {
+  const rows = await ctx.db
+    .query("planSegments")
+    .withIndex("by_orgId_taskClosed_startDate", (q) =>
+      q.eq("orgId", orgId).eq("taskClosed", undefined).lte("startDate", addDaysToDateString(today, 1)),
+    )
+    .order("desc")
+    .take(TEAM_TODAY_PIECE_CAP);
+  return rows.filter((piece) => putsOnToday(piece, today));
+}
+
+/** The tasks on the user's Today (§5.6). */
 export async function myTodayTaskIds(
   ctx: ReadCtx,
   orgId: string,
   userId: Id<"users">,
   today: string,
 ): Promise<Set<Id<"tasks">>> {
-  const segments = await ctx.db
-    .query("planSegments")
-    .withIndex("by_orgId_userId_startDate", (q) =>
-      q
-        .eq("orgId", orgId)
-        .eq("userId", userId)
-        .gte("startDate", addDaysToDateString(today, -SEGMENT_SCAN_WINDOW_DAYS))
-        .lte("startDate", today),
-    )
-    .take(OPEN_ROW_CAP);
-  return new Set(segments.filter((s) => segmentCoversDate(s, today)).map((s) => s.taskId));
+  return new Set((await loadTodayPieces(ctx, orgId, userId, today)).pieces.map((piece) => piece.taskId));
 }
 
 /**

@@ -1,7 +1,6 @@
 "use client"
 
 import { memo } from "react"
-import { useSortable } from "@dnd-kit/react/sortable"
 import type { Id } from "@/convex/_generated/dataModel"
 import { Checkbox } from "@/components/ui/checkbox"
 import { GripNavIcon } from "@/components/icons/nav-icons"
@@ -45,7 +44,7 @@ function rowStateClass({ isDragging, isSelected, isOpen, isFocused }: Record<"is
  * one track per visible column from the registry. Clicking the row opens the
  * task; editable cells open their property menu instead. The selection
  * checkbox sits in the left gutter and shows on hover or while a selection
- * exists (prototype v4). In manual order the row is sortable (`SortableTaskRow`)
+ * exists (prototype v4). In manual order the list drags the row (`task-blocks.tsx`)
  * and a quiet grip — always visible — sits at the gutter's edge.
  */
 export type TaskRowProps = {
@@ -56,7 +55,8 @@ export type TaskRowProps = {
   hasSelection: boolean
   isFocused: boolean
   isOpen: boolean
-  onToggleSelect: (taskId: Id<"tasks">, opts: { shiftKey: boolean }) => void
+  /** Absent = the list has no selection. */
+  onToggleSelect?: (taskId: Id<"tasks">, opts: { shiftKey: boolean }) => void
   onOpen: (taskId: Id<"tasks">) => void
   /** The row's place in a nested list. */
   nesting?: RowNesting
@@ -98,20 +98,6 @@ export type DragProps = {
 /** `DragProps` when a list drags the row's whole block itself (`TaskTable`). */
 export const TaskRow = memo(function TaskRow(props: TaskRowProps & DragProps) {
   return <TaskRowView {...props} />
-}, sameProps)
-
-/**
- * A row in a manual-order list: dnd-kit sortable inside its group's
- * provider. The grip is the drag source (pointer after 5px, or focus it and
- * use Space + arrows), so clicking anywhere else still opens the task.
- */
-export const SortableTaskRow = memo(function SortableTaskRow({
-  sortableId,
-  index,
-  ...props
-}: TaskRowProps & { sortableId: string; index: number }) {
-  const { ref, handleRef, isDragging } = useSortable({ id: sortableId, index })
-  return <TaskRowView {...props} setRowElement={ref} setHandleElement={handleRef} isDragging={isDragging} />
 }, sameProps)
 
 /** The thin line that ties sub-tasks to the task above, in the parent's icon column. It ends at the last one. */
@@ -178,7 +164,7 @@ function TaskRowView({
           <GripNavIcon size={12} />
         </button>
       ) : null}
-      <div
+      {onToggleSelect ? <div
         className={cn(
           ROW_CHECKBOX_CLASS,
           "transition-opacity",
@@ -193,7 +179,7 @@ function TaskRowView({
             onToggleSelect(taskId, { shiftKey: e.shiftKey })
           }}
         />
-      </div>
+      </div> : null}
       {columns.map((key) => (
         <div
           key={key}

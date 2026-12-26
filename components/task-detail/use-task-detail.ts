@@ -5,14 +5,15 @@ import { useConvexAuth, useMutation, useQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import { formatDateToYMD } from "@/lib/format"
 import { useOptionalQuery } from "@/lib/hooks/use-optional-query"
+import { useToday } from "@/lib/hooks/use-today"
 import { buildRowModels, indexRefs, type MemberRef, type TaskRowModel } from "@/components/task-view/row-model"
 import type { PropertyMenuKind, PropertyMenuRequest } from "@/components/task-view/property-menus"
-import { sunStateFor, whoseToday, type SunState } from "@/components/task-view/sun"
+import { todayStateFor, todayText, type TodayState } from "@/components/task-view/today-state"
 import { useTaskActions } from "@/components/task-view/use-task-actions"
 import { useTodayActions } from "@/components/task-view/use-today-actions"
 import { useToggleTaskTimer } from "@/components/task-view/use-toggle-task-timer"
+import { isHeldToggle } from "@/components/task-view/use-task-keyboard"
 import { overlayOpen } from "@/lib/overlay-open"
 
 /** `tasks.queries.getDetail` / `getByIdentifier` (§5.4): the row DTO + description, parent, permissions, per-user state. */
@@ -25,24 +26,28 @@ export function canAddSubtask(task: TaskDetailDTO): boolean {
 
 const NO_MEMBERS: ReadonlyMap<Id<"users">, MemberRef> = new Map()
 
-/** The Today property row (D9): the sun's state on the open task and whose day it means. */
-export type DetailSun = {
-  state: SunState
-  /** "your", "Bob's", … for the targets (empty when hidden/disabled). */
-  whose: string
-  toggle: () => void
+/** The open task's own Today control: the stars of the list behind it carry the same menu anchor. */
+const TODAY_CELL = "[data-today-cell]"
+
+/** Today on the open task (docs/prd-today.md): whose it is on, and what a press does. */
+export type DetailToday = {
+  state: TodayState
+  /** "Put on Today", "Today", "Bence’s Today" or "Today for Bence, Nóra". */
+  text: string
+  /** Changes the one person's Today, or opens the people menu, at the task's own control unless told where. */
+  press: (anchor?: HTMLElement) => void
 }
 
 /**
  * Everything the drawer and the full page share for one open task
  * (docs/prd-tasks-refactor.md §6.2): the resolved row model (names from
  * `workspaceRefs`), its sub-tasks as row models, one `PropertyMenu` request
- * for the property panel and the sub-task cells, the sun (D9) and the timer
+ * for the property panel and the sub-task cells, Today and the timer
  * (T / Y inside an open task), and `markViewed` on open (§4.3).
  */
 export function useTaskDetailController(task: TaskDetailDTO | null | undefined, { isAdmin }: { isAdmin: boolean }) {
   const { isAuthenticated } = useConvexAuth()
-  const [today] = useState(() => formatDateToYMD(new Date()))
+  const today = useToday()
   const refs = useQuery(api.workspaceRefs.get, isAuthenticated ? {} : "skip")
   const index = useMemo(() => (refs ? indexRefs(refs) : null), [refs])
   const memberById = index?.memberById ?? NO_MEMBERS
@@ -93,37 +98,30 @@ export function useTaskDetailController(task: TaskDetailDTO | null | undefined, 
     })
   }, [menu, subtaskRows, task])
 
-  // ─── Today (D9) and the timer ──────────────────────────────────────────────
+  // ─── Today and the timer ──────────────────────────────────────────────
   const { data: planned } = useOptionalQuery(api.tasks.today.plannedToday, isAuthenticated && task ? { today } : "skip")
   const todayActions = useTodayActions({ today, me: refs?.me ?? null, memberById })
-  const sun: DetailSun = useMemo(() => {
-    const state: SunState = row && refs ? sunStateFor(row, { me: refs.me, isAdmin }, planned, memberById) : { kind: "hidden" }
-    const whose = (state.kind === "on" || state.kind === "off") && refs ? whoseToday(state.targets, refs.me, memberById) : ""
+  const onToday: DetailToday = useMemo(() => {
+    const state: TodayState = row && refs ? todayStateFor(row, { me: refs.me, isAdmin }, planned, memberById) : { kind: "hidden" }
     return {
       state,
-      whose,
-      toggle: () => {
-        if (row) void todayActions.toggleSun(row.task._id, state)
+      text: todayText(state, refs?.me ?? null, memberById),
+      press: (anchor) => {
+        if (!row) return
+        todayActions.press(row.task._id, state, () => {
+          const at = anchor ?? document.querySelector<HTMLElement>(TODAY_CELL)
+          if (at) openMenu("today", row.task._id, at)
+        })
       },
     }
-  }, [isAdmin, memberById, planned, refs, row, todayActions])
+  }, [isAdmin, memberById, openMenu, planned, refs, row, todayActions])
 
   const toggleTaskTimer = useToggleTaskTimer()
   const toggleTimer = useCallback(() => {
-    if (row) void toggleTaskTimer(row.task._id, row.isClosed)
+    if (row) void toggleTaskTimer(row.task._id, { isClosed: row.isClosed, hasProject: row.task.projectId !== null })
   }, [row, toggleTaskTimer])
 
-  // ─── markViewed on open (§4.3): resets unread comments + the unseen dot ────
-  const markViewed = useMutation(api.tasks.userState.markViewed)
-  useEffect(() => {
-    if (!taskId) return
-    const timer = setTimeout(() => {
-      markViewed({ taskId }).catch(() => {
-        // Best effort: a failed stamp only leaves the row's unread state.
-      })
-    }, 500)
-    return () => clearTimeout(timer)
-  }, [taskId, markViewed])
+  useMarkViewed(task)
 
   return {
     today,
@@ -139,16 +137,55 @@ export function useTaskDetailController(task: TaskDetailDTO | null | undefined, 
     menuTasks,
     openMenu,
     closeMenu,
-    sun,
+    onToday,
     toggleTimer,
   }
+}
+
+/**
+ * Marks the open task viewed (§4.3), which resets its unread comments and the
+ * unseen dot: once when it opens, and again when something new happens on it
+ * while it is open. Only what is on screen is viewed: a page in the
+ * background waits until somebody looks at it.
+ */
+export function useMarkViewed(task: Pick<TaskDetailDTO, "_id" | "perUser"> | null | undefined) {
+  const markViewed = useMutation(api.tasks.userState.markViewed)
+  const taskId = task?._id
+  const comments = task?.perUser.unreadComments ?? 0
+  const changes = task?.perUser.hasUnseenChanges ?? false
+  /** The open task, once it was marked: from then on only news is a reason to write. */
+  const marked = useRef<Id<"tasks"> | undefined>(undefined)
+
+  useEffect(() => {
+    if (marked.current !== taskId) marked.current = undefined
+    if (!taskId || (marked.current && comments === 0 && !changes)) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stop = () => {
+      clearTimeout(timer)
+      document.removeEventListener("visibilitychange", start)
+    }
+    const start = () => {
+      clearTimeout(timer)
+      if (document.visibilityState !== "visible") return
+      timer = setTimeout(() => {
+        stop()
+        marked.current = taskId
+        markViewed({ taskId }).catch(() => {
+          // Best effort: a failed stamp only leaves the row's unread state.
+        })
+      }, 500)
+    }
+    document.addEventListener("visibilitychange", start)
+    start()
+    return stop
+  }, [changes, comments, markViewed, taskId])
 }
 
 export type TaskDetailController = ReturnType<typeof useTaskDetailController>
 
 /**
  * Keys inside an open task (U10): J/K step through the list it was opened
- * from, T plans it for today (D9), Y starts/stops its timer, D marks it done,
+ * from, T is Today, Y starts/stops its timer, D marks it done,
  * M goes to the comment field, ⌘⇧O (Ctrl+Shift+O) adds a sub-task. A key
  * without a handler is left alone. Ignored while typing (⌘⇧O works inside the
  * sub-task composer), with another modifier held, or while a dialog/menu is open.
@@ -192,6 +229,7 @@ export function useTaskDetailKeys(handlers: {
       }[e.key.toLowerCase()]
       if (!run) return
       e.preventDefault()
+      if (isHeldToggle(e)) return
       run()
     }
     document.addEventListener("keydown", onKeyDown)

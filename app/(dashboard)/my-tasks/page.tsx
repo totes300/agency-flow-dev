@@ -1,5 +1,6 @@
 import { Suspense } from "react"
 import type { Metadata } from "next"
+import { TodayPageSkeleton } from "@/components/my-tasks/today-skeleton"
 import { TaskView } from "@/components/task-view/task-view"
 import { TaskViewSkeleton } from "@/components/task-view/task-view-skeleton"
 
@@ -11,7 +12,13 @@ export default function MyTasksPage() {
   // My Tasks = the task view on the "myTasks" surface: Today | Assigned |
   // Created + saved views, `?tab=` in the URL (docs/prd-tasks-refactor.md §6.1).
   return (
-    <Suspense fallback={<TaskViewSkeleton />}>
+    <Suspense
+      fallback={
+        <TaskViewSkeleton>
+          <TodayPageSkeleton />
+        </TaskViewSkeleton>
+      }
+    >
       <TaskView surface="myTasks" />
     </Suspense>
   )

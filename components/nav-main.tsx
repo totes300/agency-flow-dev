@@ -1,6 +1,5 @@
 "use client"
 
-import { useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useQuery } from "convex/react"
@@ -15,8 +14,8 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
 import { CountBadge } from "@/components/ui/count-badge"
-import { formatDateToYMD } from "@/lib/format"
 import { useOptionalQuery } from "@/lib/hooks/use-optional-query"
+import { useToday } from "@/lib/hooks/use-today"
 
 /**
  * My Tasks: the caller's open tasks planned for today (§5.4 — today's
@@ -24,7 +23,7 @@ import { useOptionalQuery } from "@/lib/hooks/use-optional-query"
  */
 function MyTasksBadge() {
   const { isAuthenticated } = useConvexAuth()
-  const [today] = useState(() => formatDateToYMD(new Date()))
+  const today = useToday()
   // A failure (e.g. a deployment without tasks/today) hides the badge, never the sidebar.
   const { data: count } = useOptionalQuery(api.tasks.today.badgeCount, isAuthenticated ? { today } : "skip")
   if (!count) return null

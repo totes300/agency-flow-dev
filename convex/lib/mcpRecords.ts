@@ -13,7 +13,10 @@ import { agentTaskCheck } from "../tasks/access";
 import { getTaskDetailForAuth } from "../tasks/lookup";
 import { compareBySortKey, isClosedCategory } from "../tasks/model";
 import { loadSubtasksOf } from "../tasks/read";
+import { plannedMinutes, timeOffDays, workingDays } from "./planHours";
 import { rankTaskSegments } from "./plannerMath";
+import { loadTaskPieces, loadTimeOffOf } from "./planReads";
+import { visibleKind } from "./timeOffVisibility";
 import { visibleTimeEntries } from "../timeEntries";
 import type { Resolved } from "./mcpRefs";
 import { listTaskExternalRefs } from "./mcpExternalRefs";
@@ -319,10 +322,7 @@ async function taskTime(ctx: QueryCtx, auth: AuthContext, taskId: Id<"tasks">) {
  * badges the board shows (1/2, 2/2).
  */
 async function taskPlan(ctx: QueryCtx, auth: AuthContext, taskId: Id<"tasks">) {
-  const segments = await ctx.db
-    .query("planSegments")
-    .withIndex("by_orgId_taskId", (q) => q.eq("orgId", auth.orgId).eq("taskId", taskId))
-    .take(PLAN_ROWS_MAX + 1);
+  const segments = await loadTaskPieces(ctx, auth.orgId, taskId);
   const shown = segments.slice(0, PLAN_ROWS_MAX);
   const rank = rankTaskSegments(shown);
   const nameOf = userNames(ctx);
@@ -334,11 +334,13 @@ async function taskPlan(ctx: QueryCtx, auth: AuthContext, taskId: Id<"tasks">) {
       mine: s.userId === personIdOf(auth),
       startDate: s.startDate,
       endDate: s.endDate,
+      minutes: s.minutes ?? null,
       partIndex: rank.get(s._id)?.partIndex ?? 1,
       partCount: rank.get(s._id)?.partCount ?? 1,
     });
   }
-  return { rows, truncated: segments.length > PLAN_ROWS_MAX };
+  const truncated = segments.length > PLAN_ROWS_MAX;
+  return { rows, truncated, /** Null when not every bar was read. */ plannedMinutes: truncated ? null : plannedMinutes(segments) };
 }
 
 /** A single file of a task to read (fetch `file`): by attachment id or file name, from `offset`. */
@@ -591,6 +593,7 @@ async function recordFor(
         id: client._id,
         name: client.name,
         prefix: referenceClientPrefix(client),
+        ...(client.color ? { color: client.color } : {}),
         archived: client.archivedAt !== undefined,
         projects: inOrg.slice(0, CLIENT_PROJECTS_MAX).map((p) => ({
           id: p._id,
@@ -655,12 +658,7 @@ async function recordFor(
     case "plan_segment": {
       const { segment } = resolved;
       const task = (await agentTaskCheck(ctx, auth)(segment.taskId)) ? await ctx.db.get(segment.taskId) : null;
-      const rank = rankTaskSegments(
-        await ctx.db
-          .query("planSegments")
-          .withIndex("by_orgId_taskId", (q) => q.eq("orgId", orgId).eq("taskId", segment.taskId))
-          .take(PLAN_ROWS_MAX),
-      ).get(segment._id);
+      const rank = rankTaskSegments((await loadTaskPieces(ctx, orgId, segment.taskId)).slice(0, PLAN_ROWS_MAX)).get(segment._id);
       return {
         type: "plan_segment" as const,
         id: segment._id,
@@ -669,8 +667,26 @@ async function recordFor(
         mine: segment.userId === personIdOf(auth),
         startDate: segment.startDate,
         endDate: segment.endDate,
+        minutes: segment.minutes ?? null,
+        workingDays: workingDays(segment, await loadTimeOffOf(ctx, orgId, segment.userId, segment)).length,
         partIndex: rank?.partIndex ?? 1,
         partCount: rank?.partCount ?? 1,
+      };
+    }
+
+    case "time_off": {
+      const { entry } = resolved;
+      return {
+        type: "time_off" as const,
+        id: entry._id,
+        /** Null = everyone, a public holiday. */
+        member: entry.userId ? await userNames(ctx)(entry.userId) : null,
+        mine: entry.userId === personIdOf(auth),
+        kind: visibleKind(auth, entry),
+        name: entry.name ?? null,
+        startDate: entry.startDate,
+        endDate: entry.endDate,
+        workingDays: timeOffDays(entry, entry.userId ? await loadTimeOffOf(ctx, orgId, entry.userId, entry) : []),
       };
     }
 

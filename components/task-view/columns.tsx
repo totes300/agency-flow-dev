@@ -19,7 +19,6 @@ import {
   LabelNavIcon,
   NoAssigneeNavIcon,
   PlusNavIcon,
-  SunNavIcon,
 } from "@/components/icons/nav-icons"
 import { firstName, formatHoursShort, formatRelativeTime, formatShortDate } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -28,7 +27,7 @@ import { TaskRunLabel } from "@/components/task-view/task-run-labels"
 import type { ParentRef } from "@/convex/tasks/read"
 import type { PropertyMenuKind } from "@/components/task-view/property-menus"
 import type { MemberRef, TaskRowModel } from "@/components/task-view/row-model"
-import type { SunState } from "@/components/task-view/sun"
+import { TodayMark, type TodayMarks } from "@/components/task-view/today-mark"
 import { Dot } from "@/components/ui/dot"
 
 export {
@@ -56,7 +55,7 @@ export {
  * when `ctx.canEditBilling` (D5: members cannot change project or work
  * category) — otherwise they render read-only. Board cards build their own
  * chips and only reuse `statusIcon`, so these editors stay in the list.
- * The title cell carries the sun (`ctx.sun`, §5.6) after the sub-task ring.
+ * The star (`ctx.marks`, docs/prd-today.md) has its own narrow column right before the assignees.
  *
  * In a nested list (`RowNest`) a sub-task leads its title with its own status
  * icon, and leaves client, category and priority blank while they equal the
@@ -70,15 +69,8 @@ export type CellContext = {
   memberById: ReadonlyMap<Id<"users">, MemberRef>
   /** Admin: may change project and work category (D5, §5.3). The server enforces it. */
   canEditBilling: boolean
-  /** The sun in the title cell (§5.6, D9); absent = no sun on this surface. */
-  sun?: {
-    stateFor: (row: TaskRowModel) => SunState
-    toggle: (row: TaskRowModel, state: SunState) => void
-  }
-  /** Extra title-cell content after the title (My Tasks carried-over: when it was planned). */
-  titleAccessory?: (row: TaskRowModel) => ReactNode
-  /** Row actions at the title cell's right edge, aligned across rows (carried-over: Keep / Remove). */
-  titleActions?: (row: TaskRowModel) => ReactNode
+  /** The star; absent = none on this surface. */
+  marks?: TodayMarks
   /**
    * What follows the title: the client's name in a compact list (it has no
    * Client column), or only the comments and the sub-task ring when even that
@@ -111,40 +103,6 @@ function repeatsParent(row: TaskRowModel, nest: RowNest | undefined, property: "
   return property === "category"
     ? parentRow.task.workCategoryId === row.task.workCategoryId
     : parentRow.task.priority === row.task.priority
-}
-
-/**
- * The sun button (always visible, quiet): muted when off, the today colour
- * when the task is in today, disabled with "Assign first" without assignees.
- */
-function SunButton({ row, ctx }: { row: TaskRowModel; ctx: CellContext }) {
-  if (!ctx.sun) return null
-  const state = ctx.sun.stateFor(row)
-  if (state.kind === "hidden") return null
-  const on = state.kind === "on"
-  return (
-    <Button
-      variant="ghost"
-      size="icon-xs"
-      className={cn(
-        "size-5.5 shrink-0",
-        !on && ROW_REVEAL,
-        on ? "text-today hover:text-today" : "text-subtle-foreground hover:text-foreground",
-        state.kind === "disabled" && "disabled:pointer-events-auto disabled:cursor-not-allowed pointer-fine:not-group-hover/row:disabled:opacity-0",
-      )}
-      aria-label={state.label}
-      aria-pressed={on}
-      title={state.label}
-      disabled={state.kind === "disabled"}
-      data-menu-anchor="today"
-      onClick={(e) => {
-        e.stopPropagation()
-        ctx.sun?.toggle(row, state)
-      }}
-    >
-      <SunNavIcon size={14} strokeWidth={on ? 1.8 : 1.5} />
-    </Button>
-  )
 }
 
 /** Shown only while the row is hovered or holds focus; touch devices always see it. */
@@ -336,8 +294,6 @@ export const CELL_RENDERERS: Record<ColumnKey, CellRenderer> = {
             <CommentPill count={task.commentCount} unreadCount={unread} hasUnseen={unread > 0} quiet />
           </span>
         ) : null}
-        {ctx.titleAccessory?.(row)}
-        <SunButton row={row} ctx={ctx} />
         {nest?.onAddSubtask ? (
           <Button
             variant="ghost"
@@ -354,7 +310,6 @@ export const CELL_RENDERERS: Record<ColumnKey, CellRenderer> = {
           </Button>
         ) : null}
         <span className="flex-1" />
-        {ctx.titleActions?.(row)}
       </>
     )
   },
@@ -432,6 +387,14 @@ export const CELL_RENDERERS: Record<ColumnKey, CellRenderer> = {
     )
   },
 
+  // Its cell reaches into the gap on both sides: at the right end the star stands close to the faces.
+  today: (row, ctx) =>
+    ctx.marks ? (
+      <span className="ml-auto flex">
+        <TodayMark row={row} marks={ctx.marks} />
+      </span>
+    ) : null,
+
   assignee: (row, ctx) => {
     const names = assigneeNames(row.assignees)
     return (
@@ -480,6 +443,7 @@ export const CELL_RENDERERS: Record<ColumnKey, CellRenderer> = {
       taskId={row.task._id}
       totalMinutes={row.task.trackedMinutes}
       isDone={row.isClosed}
+      hasProject={row.task.projectId !== null}
       isBillable={row.task.billable}
       variant="list"
       align="end"

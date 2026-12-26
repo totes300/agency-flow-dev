@@ -9,7 +9,7 @@
  * imports only.
  *
  * Accepted forms:
- * - special refs `me`, `workspace`, `changes` and `inbox` (lowercase only);
+ * - special refs `me`, `workspace`, `today`, `plan`, `changes` and `inbox` (lowercase only);
  * - an app URL (a pasted link) — tasks, comments, projects, clients, members;
  * - a task identifier `KEY-N`, case-insensitive (old identifiers resolve
  *   through `taskIdentifierAliases` in Convex);
@@ -21,6 +21,7 @@
  *   `gmail:18c2f0a1b2c3d4e5`: the task or page that carries it. `client` and
  *   `project` are qualifiers, never sources;
  * - a page as its markdown names it, `doc:<record ID>`;
+ * - your own daily note of a day, `note:2026-12-24`;
  * - a member email;
  * - an invoice number as the app writes it (`INV-007`, `INV/2026/007`,
  *   `#12`; admins only, checked in Convex). A number shaped like a task key
@@ -32,11 +33,11 @@
 import { normalizeIdentifier } from "../../convex/tasks/model";
 import { CLIENT_PREFIX_PATTERN } from "../../convex/lib/clientPrefix";
 
-export const SPECIAL_REFS = ["me", "workspace", "changes", "inbox"] as const;
+export const SPECIAL_REFS = ["me", "workspace", "today", "plan", "changes", "inbox"] as const;
 export type SpecialRefName = (typeof SPECIAL_REFS)[number];
 
 /** Tables an ID or link can point at in this slice. */
-export const REF_TABLES = ["tasks", "comments", "projects", "clients", "users", "timeEntries", "invoices", "dailyNotes", "planSegments", "docs", "docComments"] as const;
+export const REF_TABLES = ["tasks", "comments", "projects", "clients", "users", "timeEntries", "invoices", "dailyNotes", "planSegments", "timeOff", "docs", "docComments"] as const;
 export type RefTable = (typeof REF_TABLES)[number];
 
 export type ParsedRef =
@@ -53,6 +54,8 @@ export type ParsedRef =
   | { kind: "external"; ref: string }
   /** An invoice number (`INV-007`), as typed; Convex matches it like the invoice page URL. */
   | { kind: "invoice"; number: string }
+  /** Your own daily note of a day (YYYY-MM-DD). */
+  | { kind: "daily_note"; date: string }
   /** A record ID; `table` is known when it came from a link. */
   | { kind: "id"; id: string; table?: RefTable };
 
@@ -91,6 +94,8 @@ const CLIENT_QUALIFIER = /^client:(.*)$/i;
 const PROJECT_QUALIFIER = /^project:(.*)$/i;
 /** A page link in markdown: `[Title](doc:<id>)`. */
 const DOC_LINK = /^doc:([A-Za-z0-9]{20,64})$/;
+/** Your own daily note of a day. */
+const NOTE_REF = /^note:(\d{4}-\d{2}-\d{2})$/;
 /** Convex IDs are long alphanumeric strings; never confused with a short key. */
 const ID_PATTERN = /^[A-Za-z0-9]{20,64}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -224,6 +229,8 @@ export function parseRef(raw: string, options: { appOrigin?: string } = {}): Ref
   }
   const page = DOC_LINK.exec(input);
   if (page) return { ok: true, input, ref: { kind: "id", id: page[1], table: "docs" } };
+  const note = NOTE_REF.exec(input);
+  if (note) return { ok: true, input, ref: { kind: "daily_note", date: note[1] } };
   if (input.includes(":")) {
     // Any other `x:y` is an external source ref (D21) — or a mistyped one.
     const external = normalizeExternalRef(input);

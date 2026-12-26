@@ -2,17 +2,11 @@
 
 import { useEffect, useRef, useMemo, useCallback } from "react"
 import dynamic from "next/dynamic"
-import { Skeleton } from "@/components/ui/skeleton"
 
 const TiptapEditor = dynamic(
   () => import("@/components/tasks/tiptap-editor").then((m) => ({ default: m.TiptapEditor })),
   {
     ssr: false,
-    loading: () => (
-      <div data-testid="daily-notes-editor">
-        <Skeleton className="min-h-75" />
-      </div>
-    ),
   },
 )
 
@@ -53,10 +47,8 @@ export function DailyNotesEditor({ content, onChange }: DailyNotesEditorProps) {
       <TiptapEditor
         content={parsedContent}
         onUpdate={handleUpdate}
-        placeholder="Write your daily notes..."
+        placeholder="Write your notes…"
         variant="document"
-        // On the editable itself: dropping an image only works there.
-        className="[&_.tiptap-content]:min-h-55"
         autoFocus={false}
         mentionPeopleOnly
       />

@@ -30,6 +30,7 @@ import {
   updateTask,
   type ActivatedSubtask,
   type TimerRescue,
+  type UpdateTaskResult,
 } from "./tasks/write";
 
 /**
@@ -117,13 +118,14 @@ export const update = mutation({
   /**
    * `openSubtasks` > 0: this call closed a parent that still has open
    * sub-tasks. `activatedSubtasks`: what followed the parent out of Backlog,
-   * so an undo can put it back too.
+   * so an undo can put it back too. `timer`: what became of the caller's own
+   * timer when this call closed the task it ran on.
    */
-  handler: async (ctx, args): Promise<{ openSubtasks: number; activatedSubtasks: ActivatedSubtask[] }> => {
+  handler: async (ctx, args): Promise<Pick<UpdateTaskResult, "openSubtasks" | "activatedSubtasks" | "timer">> => {
     const { id, estimate, ...patch } = args;
     const access = await loadTaskForWrite(ctx, id);
-    const { openSubtasks, activatedSubtasks } = await updateTask(ctx, access, { ...patch, estimateMinutes: estimate });
-    return { openSubtasks, activatedSubtasks };
+    const { openSubtasks, activatedSubtasks, timer } = await updateTask(ctx, access, { ...patch, estimateMinutes: estimate });
+    return { openSubtasks, activatedSubtasks, timer };
   },
 });
 
@@ -309,6 +311,8 @@ export const bulkUpdate = mutation({
           const result = await updateTask(ctx, access, { statusId: action.statusId }, { alsoUpdating: selected });
           if (result.openSubtasks > 0) closedWithOpenSubtasks.push(taskId);
           activatedSubtasks.push(...result.activatedSubtasks);
+          if (result.timer?.state === "saved") autoSavedTimers.push({ userName: auth.user.name, minutes: result.timer.minutes });
+          if (result.timer?.state === "left_running") timerSaveFailures.push({ userName: auth.user.name, reason: result.timer.reason });
           break;
         }
         case "addAssignee":

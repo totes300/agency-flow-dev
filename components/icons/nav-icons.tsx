@@ -1,4 +1,5 @@
 import * as React from "react"
+import { StarIcon } from "lucide-react"
 
 /**
  * The in-house Linear-style nav/toolbar icon set (docs/prd-tasks-refactor.md
@@ -113,10 +114,15 @@ export const MoreNavIcon = createNavIcon("MoreNavIcon", <>
 
 export const CloseNavIcon = createNavIcon("CloseNavIcon", <path d="m4.25 4.25 7.5 7.5M11.75 4.25l-7.5 7.5" />)
 
-export const SunNavIcon = createNavIcon("SunNavIcon", <>
-  <circle cx="8" cy="8" r="2.6" />
-  <path d="M8 1.75v1.3M8 12.95v1.3M3.6 3.6l.9.9M11.5 11.5l.9.9M1.75 8h1.3M12.95 8h1.3M3.6 12.4l.9-.9M11.5 4.5l.9-.9" />
-</>)
+/** The mark of Today, off (docs/prd-today.md): Lucide's star with a thin line, the one icon here not drawn in-house. */
+export function TodayNavIcon({ size = 16, strokeWidth = 1.5, ...rest }: NavIconProps) {
+  return <StarIcon size={size} strokeWidth={strokeWidth} aria-hidden="true" {...rest} />
+}
+
+/** The mark of Today, on: the same star, filled. */
+export function TodayOnNavIcon(props: NavIconProps) {
+  return <TodayNavIcon fill="currentColor" {...props} />
+}
 
 export const ListLayoutIcon = createNavIcon("ListLayoutIcon", <path d="M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01" />)
 

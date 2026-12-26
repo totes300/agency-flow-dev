@@ -1,5 +1,6 @@
 /** A name or a date written out after `@` counts as one picked from the menu (docs/prd-docs.md §4). */
 import { parseDate } from "@/components/docs/editor/dates"
+import { fold } from "@/lib/fold"
 import { firstName } from "@/lib/format"
 
 /** Whoever can be mentioned: a member, or an agent. */
@@ -9,8 +10,7 @@ export type ChipNode =
   | { type: "dateMention"; attrs: { date: string } }
   | { type: "pageMention"; attrs: { docId: string } }
 
-/** Case and accents do not matter: "nora" finds Nóra. */
-export const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+export { fold }
 
 /** Whether the typed name is exactly that of an agent and of no person: then the agents go above the people. */
 export function namesAgent(typed: string, { people, agents }: { people: readonly { name: string }[]; agents: readonly { name: string }[] }): boolean {

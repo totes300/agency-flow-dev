@@ -87,7 +87,7 @@ board layout, display options, a full-page task view, keyboard-first operation.
 | D6 | Sub-tasks stay **one level** deep. |
 | D7 | Priority: `0 none, 1 urgent, 2 high, 3 medium, 4 low` (Linear ordering). |
 | D8 | Labels are org-level, multi-value, non-billing. Work category stays a separate single-value billing property. |
-| D9 | Sun / Today plans for the task's **assignees**, never for the presser (carried over from the July map, ticket 03). Members plan only their own day. Admins plan for every assignee. With zero assignees the sun is disabled ("Assign first"). Bulk reports `added N · skipped M (no assignee)`. |
+| D9 | **Replaced by `docs/prd-today.md`.** Sun / Today plans for the task's **assignees**, never for the presser (carried over from the July map, ticket 03). Members plan only their own day. An admin can plan any assignee, **one named person at a time** (changed 2026-12-26: one press used to change everybody's day): with one person on the task the sun does it at once, with more it opens a "Today for" menu with their hours of the day. Every change says whose day it was and has an Undo. With zero assignees the sun is disabled ("Assign first"). The selection bar plans all assignees except those who are off today, and says so. |
 
 ## 4. Data model (target `convex/schema.ts`)
 
@@ -221,7 +221,7 @@ convex/tasks/
   queries.ts      public queries: listView, getByIdentifier, getDetail, subtasks, pickerCandidates
   mutations.ts    thin public mutations → write.ts (create, update, setStatus, setAssignees, setLabels,
                   move, reorder, archive, restore, remove, duplicate, bulk)
-  today.ts        sun/Today: addToToday, removeFromToday, keepCarried, reorderToday, listToday
+  today.ts        sun/Today: addToToday, undoAddToToday, notToday, undoNotToday, reorderToday, listToday
   views.ts        saved views CRUD + viewDefaults
 convex/statuses.ts, convex/labels.ts   org settings CRUD (admin), category-safe
 convex/workspaceRefs.ts                one query: statuses, labels, projects+clients, members, categories
@@ -310,6 +310,11 @@ They never touch tables directly.
 - **Activity:** every write appends typed `activityLog` rows and updates `lastActivity`.
 
 ### 5.6 Today (sun) semantics
+
+> **Replaced 2026-12-26 by `docs/prd-today.md`**, with D9 and the Today half of U8. Kept as history.
+> Carried over and its Keep / Remove are replaced since 2026-12-26: unfinished tasks move to
+> today by themselves (`docs/prd-my-tasks-journal.md` §2).
+
 - A plan is `planSegments(userId, taskId, date)`. Today for the user = segments on today's date.
 - **Carried over** = the user's segments on earlier dates whose task is not completed or
   canceled and that have no segment today. Window: 14 days.
@@ -317,9 +322,9 @@ They never touch tables directly.
   - Remove → delete the stale segment.
   - Keep all → batch create.
 - **Done today** = the user's tasks with `completedAt` today (fixes the `updatedAt` bug).
-- `addToToday(taskId)`: targets = the presser if they are a member. If the presser is an
-  admin, targets = all assignees. Idempotent per (user, task, date). With zero assignees
-  it rejects with a typed error.
+- `addToToday(taskId, userId)`: one named person (D9), themselves for a member, any assignee
+  for an admin. Idempotent per (user, task, date). With zero assignees it rejects with a
+  typed error.
 - Unchanged: Planner board CRUD with explicit `userId` and `assertCanManagePlanFor`.
 
 **Slice 5 details** (`convex/tasks/today.ts`):
@@ -327,11 +332,15 @@ They never touch tables directly.
   sun. A sub-task is planned on its own, independent of its parent (reversed 2026-12-24,
   `docs/prd-subtasks.md` §1). Today, carried and the badge list tasks the caller can read
   (T1) — a plan on a task the member lost access to is not shown.
-- `addToToday({taskId})` throws `{code: "NO_ASSIGNEE"}`; `bulkAddToToday({taskIds})` (the
-  selection bar) skips such tasks and returns `added · alreadyPlanned · skippedNoAssignee ·
-  skipped`. `removeFromToday({taskId, mine?})`: `mine` = the caller's own Today list (only
-  their day); otherwise the sun's targets plus the caller (symmetric with the add). Multi-day
-  Planner bars are trimmed/split, not deleted.
+- `addToToday({taskId, userId})` throws `{code: "NO_ASSIGNEE"}` and returns the piece it made;
+  `bulkAddToToday({taskIds})` (the selection bar) plans every assignee, skips such tasks and
+  others who are off today, and returns `added` (the pieces) `· tasks · alreadyPlanned ·
+  skippedNoAssignee · skipped · off`. `undoAddToToday({added})` takes back exactly those.
+  Switching the sun off is `notToday({taskId, userId})`, undone by `undoNotToday`
+  (`docs/prd-my-tasks-journal.md` §2.3): nobody else's day changes with it.
+- `assigneesToday({taskId})` feeds an admin's "Today for" menu: each assignee's planned hours
+  of the day, as in the Planner, the number of tasks on their list (shown when none has
+  hours: "free" means an empty list), and whether they are off (never why).
 - The caller's own day: `keepCarried({taskIds})` serves Keep, Keep all and the "Add tasks to
   today" picker (requires an assignee edge or an earlier plan of the caller);
   `removeCarried({taskId})` deletes the caller's segments that ended inside the 14-day window.

@@ -15,6 +15,9 @@ import {
   validateAssignees,
   validateWorkCategory,
 } from "../lib/task_helpers";
+import { getOrgSettings } from "../lib/orgHelpers";
+import { leaveToday, noteTaskClosed, rejoinToday } from "../lib/planCore";
+import { getDateInTimezone, ORG_TIMEZONE_FALLBACK } from "../lib/timer";
 import { autoSaveTimersForTasks } from "../lib/timerEntry";
 import {
   diffMentionIds,
@@ -36,6 +39,7 @@ import {
   type TaskAccess,
   type TaskField,
 } from "./access";
+import { stopTimerOfClosedTask, type ClosedTaskTimer } from "../timer";
 import { onSubtaskChange } from "./derived";
 import { taskSearchText } from "../lib/searchText";
 import {
@@ -1044,6 +1048,8 @@ export type UpdateTaskResult = {
   openSubtasks: number;
   /** Sub-tasks this call moved out of Backlog with their parent. */
   activatedSubtasks: ActivatedSubtask[];
+  /** The acting person's own timer, when closing the task stopped it. */
+  timer: ClosedTaskTimer | null;
   /** The coworker agents a new assignment woke, or could not. */
   wakes: WakeResult;
 };
@@ -1054,7 +1060,8 @@ export type UpdateTaskResult = {
  * written, policy-checked (§5.3) and logged. Validation and policy run
  * before any write. A parent change applies first: status and completion
  * count for the final parent. Nothing closes by itself: closing a parent
- * only reports its open sub-tasks.
+ * only reports its open sub-tasks. Closing a task stops the acting person's
+ * own timer on it.
  */
 export async function updateTask(
   ctx: MutationCtx,
@@ -1241,7 +1248,7 @@ export async function updateTask(
     throw new ConvexError("Assign yourself first: without its parent you would lose access to this task");
   }
   if (changed.size === 0 && nextAssignees === undefined) {
-    return { changed: [], assigneesChanged: false, openSubtasks: 0, activatedSubtasks: [], wakes: { woken: [], skipped: [] } };
+    return { changed: [], assigneesChanged: false, openSubtasks: 0, activatedSubtasks: [], timer: null, wakes: { woken: [], skipped: [] } };
   }
 
   // ── Writes ──
@@ -1318,6 +1325,15 @@ export async function updateTask(
     !(statusChange.from && isClosedCategory(statusChange.from));
   const openSubtasks = closedNow ? await countOpenSubtasks(ctx, task) : 0;
 
+  // ── Plan ──
+  if (statusChange) await noteTaskClosed(ctx, task._id);
+  const removedAssignees = nextAssignees ? task.assigneeIds.filter((id) => !nextAssignees!.includes(id)) : [];
+  if (removedAssignees.length + addedAssignees.length > 0) {
+    await todayOfAssignees(ctx, auth, task._id, { removed: removedAssignees, added: addedAssignees });
+  }
+
+  const timer = closedNow ? await stopTimerOfClosedTask(ctx, auth, task._id) : null;
+
   // ── Notifications: new assignees + newly added description mentions ──
   const notifications: Parameters<typeof createNotifications>[1]["events"] = [];
   for (const recipientId of addedAssignees) {
@@ -1346,7 +1362,27 @@ export async function updateTask(
     await trackMentions(ctx, auth, { taskId: task._id }, task.description, set.description, { typed: true, except: addedAssignees });
   }
 
-  return { changed: [...changed], assigneesChanged: nextAssignees !== undefined, openSubtasks, activatedSubtasks, wakes };
+  return { changed: [...changed], assigneesChanged: nextAssignees !== undefined, openSubtasks, activatedSubtasks, timer, wakes };
+}
+
+/** Whoever is taken off a task has it off their Today too, for good; put back on it, the days still planned count again. */
+async function todayOfAssignees(
+  ctx: MutationCtx,
+  auth: AuthContext,
+  taskId: Id<"tasks">,
+  { removed, added }: { removed: readonly Id<"users">[]; added: readonly Id<"users">[] },
+): Promise<void> {
+  const pieces = (
+    await ctx.db
+      .query("planSegments")
+      .withIndex("by_orgId_taskId", (q) => q.eq("orgId", auth.orgId).eq("taskId", taskId))
+      .collect()
+  ).filter((piece) => removed.includes(piece.userId) || (added.includes(piece.userId) && piece.offOn !== undefined));
+  if (pieces.length === 0) return;
+  const settings = await getOrgSettings(ctx, auth.orgId);
+  const today = getDateInTimezone(Date.now(), settings?.timezone ?? ORG_TIMEZONE_FALLBACK);
+  for (const userId of removed) await leaveToday(ctx, auth, pieces.filter((piece) => piece.userId === userId), today);
+  await rejoinToday(ctx, pieces.filter((piece) => added.includes(piece.userId)), today);
 }
 
 // ─── Archive / restore (T8) ──────────────────────────────────────────────────
@@ -1385,8 +1421,10 @@ export async function archiveTask(ctx: MutationCtx, access: TaskAccess): Promise
       metadata: { viaParent: task._id },
     });
     await taskArchived(ctx, child._id);
+    await noteTaskClosed(ctx, child._id);
   }
   await taskArchived(ctx, task._id);
+  await noteTaskClosed(ctx, task._id);
   if (children.length > 0) await onSubtaskChange(ctx, task._id);
   if (task.parentTaskId) await onSubtaskChange(ctx, task.parentTaskId);
 
@@ -1414,6 +1452,7 @@ export async function restoreTask(ctx: MutationCtx, access: TaskAccess): Promise
   if (blocked) throw new ConvexError(blocked);
   const now = Date.now();
   await ctx.db.patch(task._id, { archivedAt: undefined, updatedAt: now });
+  await noteTaskClosed(ctx, task._id);
   await logActivity(ctx, {
     taskId: task._id,
     orgId: task.orgId,
@@ -1427,6 +1466,7 @@ export async function restoreTask(ctx: MutationCtx, access: TaskAccess): Promise
   for (const child of children) {
     if (child.archivedAt !== task.archivedAt) continue;
     await ctx.db.patch(child._id, { archivedAt: undefined, updatedAt: now });
+    await noteTaskClosed(ctx, child._id);
     await logActivity(ctx, {
       taskId: child._id,
       orgId: task.orgId,

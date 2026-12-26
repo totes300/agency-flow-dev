@@ -317,6 +317,17 @@ After it:
 
 There is no way back to the old version once a period closed automatically or a page exists: the old schema refuses the new rows. Fix forward.
 
+## Release of Planner v3
+
+Every production command needs the owner's yes.
+
+1. Before the merge, back up: `npx convex export --prod --path <file>`, outside the repository.
+2. Right after the deploy, once: `npx convex run --prod planBackfill:run '{}'`. It gives clients without a colour one, bars without hours their share of the task's estimate, and takes plans that ended more than two weeks ago off Today. Until it ran, old bars say "No hours" and old plans stand on people's Today. Not again weeks later: it would take off what is rightly still on Today.
+3. Open the Planner and a client, and look at My Tasks → Today.
+4. Connect Grok Bot again so it sees the new tools (`save_time_off`, more in `save_plan`), and give it the new text of `docs/grok-bot-prompt.md`.
+
+The old app keeps working against the new Convex (`planner.createSegment`, `updateSegment` and `removeSegment`, and `tasks.today.addToToday`, `bulkAddToToday` and `removeFromToday` stay for one release), so a Vercel Instant Rollback is safe. Convex itself only goes forward: the old schema refuses bars with hours.
+
 ## Rollback
 
 - **Global stop (preferred):** `npx convex env set --prod MCP_DISABLED true` (owner's

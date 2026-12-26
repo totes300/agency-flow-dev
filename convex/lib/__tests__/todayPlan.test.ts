@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
+import type { Id } from "../../_generated/dataModel";
 import {
   addDaysToDateString,
+  putsOnToday,
   segmentCoversDate,
-  planRemovalOps,
-  summarizeRemovalOps,
-  type RemovableSegment,
+  todayEntries,
+  type TodayPiece,
 } from "../todayPlan";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -50,68 +51,69 @@ describe("segmentCoversDate", () => {
   });
 });
 
-// ─── planRemovalOps ───────────────────────────────────────────────────────────
+// ─── The list of today ────────────────────────────────────────────────────────
 
-describe("planRemovalOps", () => {
-  const seg = (id: string, startDate: string, endDate: string): RemovableSegment => ({
-    _id: id,
-    startDate,
-    endDate,
+const day = (offset: number) => addDaysToDateString(TODAY, offset);
+
+describe("putsOnToday", () => {
+  const bar = (from: number, to: number, offOn?: number) =>
+    putsOnToday({ startDate: day(from), endDate: day(to), offOn: offOn === undefined ? undefined : day(offOn) }, TODAY);
+  const mark = (from: number, offOn?: number) =>
+    putsOnToday({ startDate: day(from), endDate: day(from), mark: true, offOn: offOn === undefined ? undefined : day(offOn) }, TODAY);
+
+  it("a planned bar is on from its first day and stays on after its last, however long ago", () => {
+    expect(bar(0, 0)).toBe(true);
+    expect(bar(-3, 2)).toBe(true);
+    expect(bar(-1, -1)).toBe(true);
+    expect(bar(-90, -60)).toBe(true);
+    expect(bar(1, 3)).toBe(false);
   });
 
-  it("single-day segment → delete", () => {
-    const ops = planRemovalOps([seg("s1", TODAY, TODAY)], TODAY);
-    expect(ops).toEqual([{ op: "delete", segmentId: "s1" }]);
-    expect(summarizeRemovalOps(ops)).toBe("deleted");
+  it("taken off during its days it is back on the next one; taken off at its end it is off for good", () => {
+    expect(bar(-2, 2, 0)).toBe(false);
+    expect(bar(-2, 2, -1)).toBe(true);
+    expect(bar(-2, 0, 0)).toBe(false);
+    expect(bar(-3, -1, -1)).toBe(false);
+    expect(bar(-9, -5, -2)).toBe(false);
+    // Taken off on one of its days, then its last days passed: it had come back.
+    expect(bar(-9, -5, -7)).toBe(true);
   });
 
-  it("spans past and future → split: patch to yesterday + insert from tomorrow", () => {
-    const ops = planRemovalOps([seg("s1", "2026-07-02", "2026-07-10")], TODAY);
-    expect(ops).toEqual([
-      { op: "patch", segmentId: "s1", startDate: "2026-07-02", endDate: "2026-07-05" },
-      { op: "insert", fromSegmentId: "s1", startDate: "2026-07-07", endDate: "2026-07-10" },
+  it("a mark is on until it is taken off, whatever the date", () => {
+    expect(mark(0)).toBe(true);
+    expect(mark(-40)).toBe(true);
+    // Put on by somebody whose day is ahead.
+    expect(mark(1)).toBe(true);
+    expect(mark(-3, -3)).toBe(false);
+    expect(mark(0, 0)).toBe(false);
+  });
+});
+
+describe("todayEntries", () => {
+  let made = 0;
+  const piece = (task: string, from: number, to: number, todaySortKey?: string): TodayPiece & { n: number } => {
+    made += 1;
+    return { taskId: task as Id<"tasks">, startDate: day(from), endDate: day(to), createdAt: made, _creationTime: made, todaySortKey, n: made };
+  };
+  const list = (...pieces: TodayPiece[]) => todayEntries(pieces, TODAY).map((e) => [e.taskId, e.since]);
+
+  it("is one list: the person's order first, then what was put on first", () => {
+    expect(list(piece("a", 0, 0), piece("b", -1, -1), piece("c", 0, 2, "a1"), piece("d", -2, -2, "a0"))).toEqual([
+      ["d", day(-2)], ["c", TODAY], ["a", TODAY], ["b", day(-1)],
     ]);
-    expect(summarizeRemovalOps(ops)).toBe("split");
   });
 
-  it("starts today, ends later → trim start to tomorrow", () => {
-    const ops = planRemovalOps([seg("s1", TODAY, "2026-07-09")], TODAY);
-    expect(ops).toEqual([
-      { op: "patch", segmentId: "s1", startDate: "2026-07-07", endDate: "2026-07-09" },
-    ]);
-    expect(summarizeRemovalOps(ops)).toBe("trimmed");
+  it("a task is on it once, since its earliest day", () => {
+    expect(list(piece("a", -5, -4), piece("a", 0, 0), piece("a", -9, -9))).toEqual([["a", day(-9)]]);
   });
 
-  it("started earlier, ends today → trim end to yesterday", () => {
-    const ops = planRemovalOps([seg("s1", "2026-07-03", TODAY)], TODAY);
-    expect(ops).toEqual([
-      { op: "patch", segmentId: "s1", startDate: "2026-07-03", endDate: "2026-07-05" },
-    ]);
-    expect(summarizeRemovalOps(ops)).toBe("trimmed");
+  it("leaves out what is only planned later or was taken off", () => {
+    expect(list(piece("a", 1, 4), { ...piece("b", -3, -1), offOn: TODAY })).toEqual([]);
   });
 
-  it("multiple covering segments are all operated on at once", () => {
-    const ops = planRemovalOps(
-      [
-        seg("single", TODAY, TODAY),
-        seg("spanning", "2026-07-01", "2026-07-10"),
-        seg("endsToday", "2026-07-05", TODAY),
-      ],
-      TODAY,
-    );
-    expect(ops).toHaveLength(4); // delete + (patch+insert) + patch
-    expect(ops.filter((o) => o.op === "delete")).toHaveLength(1);
-    expect(ops.filter((o) => o.op === "insert")).toHaveLength(1);
-    expect(ops.filter((o) => o.op === "patch")).toHaveLength(2);
-    expect(summarizeRemovalOps(ops)).toBe("split");
-  });
-
-  it("ignores non-covering segments defensively and returns [] when nothing covers", () => {
-    const ops = planRemovalOps(
-      [seg("past", "2026-07-01", "2026-07-05"), seg("future", "2026-07-07", "2026-07-09")],
-      TODAY,
-    );
-    expect(ops).toEqual([]);
-    expect(summarizeRemovalOps(ops)).toBeNull();
+  it("hands over the pieces that put the task on the list, oldest first", () => {
+    const [old, now] = [piece("a", -3, -3), piece("a", 0, 1)];
+    const [entry] = todayEntries([now, piece("a", 2, 2), old], TODAY);
+    expect(entry.pieces).toEqual([old, now]);
   });
 });

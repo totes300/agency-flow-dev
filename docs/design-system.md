@@ -25,6 +25,7 @@ Areas are separated by one step of grey, not by divider lines.
 
 - `surface-float`: a white panel floating on the sheet (docked task panel, daily notes, hover toolbars, the open row).
 - `surface-raised` + `bg-background`: a white area whose children paint with `bg-background` (sticky bars, avatar rings).
+- `ruled-page` (`tiptap-editor.css`): ruled paper around a document editor, every word on a line. Only for daily notes.
 - Lines: `border` (default colour), `border-border-subtle` inside a surface.
 
 ## Colour
@@ -51,10 +52,11 @@ Areas are separated by one step of grey, not by divider lines.
 | Class | Size | Use |
 |---|---|---|
 | `text-3xl` | 30 | The one amount a billing or invoice page is about |
-| `text-2xl` | 24 | Key figures, titles of a full-screen form or report |
+| `text-2xl` | 24 | Key figures, titles of a full-screen form or report, the day on My Tasks |
 | `text-xl` | 20 | Page and task titles |
 | `text-lg` | 18 | Titles of a dialog, a document or a review, the new task title |
 | `text-base` | 16 | Detail page name |
+| `text-line` | 15 | A line you write yourself: the Today list, daily notes |
 | `text-sm` | 14 | Body, forms, section and card titles (`font-semibold`) |
 | `text-ui` | 13 | Lists, toolbars, small buttons |
 | `text-xs` | 12 | Meta, table heads, field help |
@@ -78,6 +80,26 @@ URLs. Sentence case everywhere ("New client",
 - **Toggles:** set `aria-pressed`; `outline` and `quiet` Buttons fill themselves.
 - **Motion:** name the property (`transition-colors`), up to 200 ms. No motion on keyboard actions.
 
+### Motion
+
+Motion answers a press or shows where something went. Only `transform` and
+`opacity` move (and the line of `strike`, which has to follow the text).
+
+| Need | Use |
+|---|---|
+| A curve | `ease-snap` answers a press, `ease-glide` takes something to its new place |
+| A list whose rows change places | `useGlide` (`lib/hooks/use-glide.ts`): mark the rows with `data-glide`, call the returned `arm` right before the change. A row travels for 280 ms, the one thing above 200 |
+| A motion started from code | `play` (`lib/motion.ts`), never `element.animate` |
+| A number that changes in place | `RollingDigits`: only the digits that changed roll |
+| A line through a finished title | `strike` on inline text, drawn while `data-struck` is set; runs through every line |
+| Something is running | `Dot breathing` |
+
+A page with such motion calls `useLastInput` and puts `pointer-motion` on its
+root: transitions inside then stop while the last input was a key, and with
+reduced motion only fades and colours are left. `play` and `useGlide` follow the
+same rule. A shared overlay that must open at once from a key takes `key-input:`
+(`HoverCard` does).
+
 ## Which component
 
 | Need | Use |
@@ -90,9 +112,14 @@ URLs. Sentence case everywhere ("New client",
 | Part of the Settings page | `SettingsSection`: title, one line, its action on the right. `Card` with `CardDescription` / `CardAction` in project settings |
 | Pick one of 2–4 | `Segmented` |
 | Date | `DatePicker` in forms, `DatePanel` in a popover with presets, `DueDatePanel` for tasks |
-| Menu | `DropdownMenu`; `Command` when searchable; `Option` for a popover list that can be neither |
+| Menu | `DropdownMenu`; `Command` when searchable; `Option` for a popover list that can be neither (`active` marks where the arrow keys are when a text field steers the list) |
 | State or category label | `Tag`: `tone` for meaning, `hue` for a picked colour. In list rows plain muted text comes first |
-| Coloured dot | `Dot` |
+| Coloured dot | `Dot`; `breathing` while something runs |
+| Tick to select or agree | `Checkbox` |
+| Tick to finish a line of a list | `Checkbox variant="done"`: green, the tick is drawn |
+| A closer look at a line of text | `HoverCard`; the same must be reachable by a click |
+| Time on a task | `TimeToggle` in a journal line, on hover (`size="row"`) and an open task's head (`"header"`): the time is the button. `InlineTimeCell` in other lists: a timer button, and the total logs by hand. `HeaderTimer` is the running timer itself and the only place that shows seconds |
+| Log time | `TimeLogForm`: one line, the time first, then the note |
 | Number on a nav item or tab | `CountBadge` |
 | Person | `UserAvatar` (`xs` 20, `sm` 24, default 32), `AvatarGroup` |
 | Callout | `Alert` |
@@ -112,10 +139,16 @@ properties for `FacetFilterButton` / `FacetFilterChips` (`lib/facet-filter.ts`).
 elsewhere. Components size their icons, so don't add `size-*` inside a `Button`,
 menu item or `Tag`. An icon-only button needs an `aria-label`.
 
+**The running timer.** A breathing blue dot, never red: red means something is
+wrong. Seconds tick in one place, the header timer; a task shows its total by
+the minute. A stopped timer is already saved, so what follows is optional and
+closes by itself.
+
 **Dates, money, time.** Through `lib/format.ts`, never `toLocaleString` at the
 call site: `Jun 5, 2026`, `Sunday, October 18`, `4:05 pm`,
 `2h 30m` (`formatHoursShort`, zero is `0h`) for amounts of time, `02:30`
-(`formatMinutes`) in time columns and timers. The Workday grid and its cards use
+(`formatMinutes`) in time columns and timers, `1:35` (`formatMinutesPlain`) where
+the time stands alone in a line, as in `TimeToggle`. The Workday grid and its cards use
 the 24-hour clock.
 
 ## Enforced by ESLint

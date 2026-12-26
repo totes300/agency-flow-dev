@@ -61,11 +61,13 @@ export function TaskFormModal({
   open,
   onOpenChange,
   defaults,
+  onCreated,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   /** Prefill applied each time the modal opens (e.g. "+" on a group header). */
   defaults?: TaskFormDefaults
+  onCreated?: (taskId: Id<"tasks">, assigneeIds: readonly Id<"users">[]) => void
 }) {
   const titleRef = useRef<HTMLInputElement>(null)
   const [title, setTitle] = useState("")
@@ -120,9 +122,10 @@ export function TaskFormModal({
   const [appliedDefaults, setAppliedDefaults] = useState<TaskFormDefaults | undefined>()
   if (open && defaults && appliedDefaults !== defaults) {
     setAppliedDefaults(defaults)
-    if (defaults.statusId) setStatusId(defaults.statusId)
+    // What an earlier opener filled in does not stay for the next one.
+    if (defaults.statusId || appliedDefaults?.statusId) setStatusId(defaults.statusId)
     if (defaults.projectId) setProjectId(defaults.projectId)
-    if (defaults.assigneeIds) setAssigneeIds(defaults.assigneeIds)
+    if (defaults.assigneeIds || appliedDefaults?.assigneeIds) setAssigneeIds(defaults.assigneeIds ?? [])
   }
 
   function resetForm() {
@@ -133,6 +136,8 @@ export function TaskFormModal({
     setAssigneeIds([])
     setWorkCategoryId(undefined)
     setShowDescription(false)
+    // "Add another" starts from the same prefill.
+    setAppliedDefaults(undefined)
   }
 
   async function handleCreate(keepOpen: boolean) {
@@ -140,7 +145,7 @@ export function TaskFormModal({
     if (!trimmed || isSubmitting) return
     setIsSubmitting(true)
     try {
-      await createTask({
+      const taskId = await createTask({
         title: trimmed,
         description: isTiptapDocEmpty(description) ? undefined : JSON.stringify(description),
         projectId,
@@ -148,6 +153,7 @@ export function TaskFormModal({
         assigneeIds: assigneeIds.length > 0 ? assigneeIds : undefined,
         workCategoryId,
       })
+      onCreated?.(taskId, assigneeIds)
       resetForm()
       if (keepOpen) {
         toast.success("Task created — add another")

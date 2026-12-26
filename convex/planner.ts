@@ -1,13 +1,14 @@
-import { v, ConvexError, type ObjectType } from "convex/values";
+import { v, ConvexError, type Infer } from "convex/values";
 import { query, mutation, internalMutation } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import type { MutationCtx } from "./_generated/server";
-import {
-  getAuthContext,
-  assertCanManagePlanFor,
-  type AuthContext,
-} from "./lib/auth";
+import { getAuthContext } from "./lib/auth";
+import type { ClientColorName } from "./lib/constants";
 import { assertValidDateString } from "./lib/dateValidation";
+import { removePiece } from "./lib/planCore";
+import { plannedMinutes, workingDays } from "./lib/planHours";
+import { loadPieces, loadPlanPeople, loadTaskPieces, loadTimeOff, PLAN_READ_CAP, type PlanPerson } from "./lib/planReads";
+import { changePlan, planTask, unassignAgain, type Planned } from "./tasks/planning";
+import { loadTeamToday } from "./tasks/read";
 import { createTask } from "./tasks/write";
 import type { TaskCategory } from "./tasks/model";
 import {
@@ -15,14 +16,13 @@ import {
   segmentSpanDays,
   type PartRank,
 } from "./lib/plannerMath";
+import { seedDemoWeek } from "./lib/plannerSeed";
 import { segmentCoversDate } from "./lib/todayPlan";
 import { getOrgSettings } from "./lib/orgHelpers";
-import { assertPerson } from "./lib/task_helpers";
 import { getDateInTimezone, ORG_TIMEZONE_FALLBACK } from "./lib/timer";
+import { REF_CAP, statusRefs, type WorkspaceStatusRef } from "./workspaceRefs";
 
-/** Cap one weekGrid call well below Convex's 16k-doc read limit (mirrors
- *  convex/workday.ts). Revisit if per-range segment counts grow. */
-const MAX_SEGMENTS_PER_RANGE = 10_000;
+export { assertSegmentRange } from "./lib/planCore";
 
 export type PlannerSegmentBar = {
   _id: Id<"planSegments">;
@@ -45,31 +45,30 @@ export type PlannerSegmentBar = {
   laneOrder: number;
 };
 
+/** One piece on the board: the fields of the first Planner plus v3's hours, client and status. */
+export type PlannerPiece = PlannerSegmentBar & {
+  /** The piece's total; null = no hours yet. */
+  minutes: number | null;
+  clientId: Id<"clients"> | null;
+  clientName: string | null;
+  clientColor: ClientColorName | null;
+  categoryId: Id<"workCategories"> | null;
+  dueDate: string | null;
+  estimateMinutes: number | null;
+  /** The total of ALL pieces of the task (incl. off-screen ones and other people's). */
+  taskPlannedMinutes: number;
+  /** What `StatusIcon` draws, with the status's name for its label. */
+  status: Pick<WorkspaceStatusRef, "_id" | "name" | "color" | "icon"> | null;
+};
+
 export type PlannerUserRow = {
-  user: {
-    _id: Id<"users">;
-    name: string;
-    imageUrl: string | undefined;
-    role: "admin" | "member";
-  };
-  segments: PlannerSegmentBar[];
+  user: PlanPerson;
+  segments: PlannerPiece[];
 };
 
 export type PlannerGridData = {
   rows: PlannerUserRow[];
 };
-
-/**
- * Write-time invariant shared by every planSegments write path (seed today;
- * createSegment/updateSegment/createTaskWithSegment in later slices).
- */
-export function assertSegmentRange(startDate: string, endDate: string): void {
-  assertValidDateString(startDate, "startDate");
-  assertValidDateString(endDate, "endDate");
-  if (endDate < startDate) {
-    throw new ConvexError("endDate must be on or after startDate");
-  }
-}
 
 /**
  * The Planner board: rows for ALL org members, each with its plan segments
@@ -95,57 +94,19 @@ export const weekGrid = query({
 
     const { orgId } = await getAuthContext(ctx);
 
-    // 1. Membership list — defines the rows even when there is no plan yet.
-    const memberships = await ctx.db
-      .query("orgMembers")
-      .withIndex("by_orgId", (q) => q.eq("orgId", orgId))
-      .collect();
-
-    const linkedMemberships = memberships.flatMap((m) =>
-      m.userId ? [{ userId: m.userId, role: m.role }] : [],
-    );
-    const userDocs = await Promise.all(
-      linkedMemberships.map((m) => ctx.db.get(m.userId)),
-    );
-    const rowUserById = new Map<string, PlannerUserRow["user"]>();
-    linkedMemberships.forEach((m, i) => {
-      const u = userDocs[i];
-      if (!u || u.deletedAt || u.isAgent) return;
-      rowUserById.set(u._id.toString(), {
-        _id: u._id,
-        name: u.name,
-        imageUrl: u.imageUrl,
-        role: m.role,
-      });
-    });
-
-    let rowUsers = [...rowUserById.values()];
+    // 1. The people define the rows even when there is no plan yet.
+    let rowUsers = await loadPlanPeople(ctx, orgId);
     if (args.userIds && args.userIds.length > 0) {
-      const allow = new Set(args.userIds.map((id) => id.toString()));
-      rowUsers = rowUsers.filter((u) => allow.has(u._id.toString()));
-    }
-    rowUsers.sort((a, b) => a.name.localeCompare(b.name));
-
-    // 2. Overlapping segments: index range on startDate <= rangeEnd, then
-    //    in-memory endDate >= rangeStart (per PRD — acceptable at MVP scale).
-    const segmentsRaw = await ctx.db
-      .query("planSegments")
-      .withIndex("by_orgId_startDate", (q) =>
-        q.eq("orgId", orgId).lte("startDate", args.endDate),
-      )
-      .take(MAX_SEGMENTS_PER_RANGE + 1);
-    if (segmentsRaw.length > MAX_SEGMENTS_PER_RANGE) {
-      throw new ConvexError(
-        `Planner range exceeded ${MAX_SEGMENTS_PER_RANGE} segments — switch to per-user paged queries.`,
-      );
+      const allow = new Set(args.userIds);
+      rowUsers = rowUsers.filter((u) => allow.has(u._id));
     }
 
-    const allowed = new Set(rowUsers.map((u) => u._id.toString()));
-    const segments = segmentsRaw.filter(
-      (s) => s.endDate >= args.startDate && allowed.has(s.userId.toString()),
-    );
+    // 2. Pieces overlapping the range (one index range, bounded on both sides).
+    const allowed = new Set(rowUsers.map((u) => u._id));
+    const segments = (await loadPieces(ctx, orgId, args)).filter((s) => allowed.has(s.userId));
 
-    // 3. Single-round-trip hydration — tasks → projects / categories.
+    // 3. Single-round-trip hydration — tasks → projects → clients,
+    //    categories, statuses.
     const taskIds = [...new Set(segments.map((s) => s.taskId.toString()))];
     const tasks = await Promise.all(
       taskIds.map((id) => ctx.db.get(id as Id<"tasks">)),
@@ -173,6 +134,18 @@ export const weekGrid = query({
       if (p && p.orgId === orgId) projectMap.set(p._id.toString(), p);
     }
 
+    const clientMap = new Map<Id<"clients">, Doc<"clients">>();
+    for (const clientId of new Set([...projectMap.values()].map((p) => p.clientId))) {
+      const client = await ctx.db.get(clientId);
+      if (client && client.orgId === orgId) clientMap.set(clientId, client);
+    }
+
+    const statusDocs = await ctx.db
+      .query("statuses")
+      .withIndex("by_orgId", (q) => q.eq("orgId", orgId))
+      .take(REF_CAP);
+    const statusMap = new Map(statusRefs(statusDocs).map((status) => [status._id, status]));
+
     const categoryIds = [
       ...new Set(
         [...taskMap.values()]
@@ -189,23 +162,20 @@ export const weekGrid = query({
       if (c && c.orgId === orgId) categoryMap.set(c._id.toString(), c);
     }
 
-    // 3b. Part badges: rank across ALL of each task's segments (a sibling
-    //     sitting may live outside the range or on another person's row).
+    // 3b. Part badges and planned hours: across ALL of each task's segments (a
+    //     sibling sitting may live outside the range or on another person's row).
     const partRankByTask = new Map<string, Map<string, PartRank>>();
+    const plannedByTask = new Map<Id<"tasks">, number>();
     await Promise.all(
       [...taskMap.values()].map(async (task) => {
-        const all = await ctx.db
-          .query("planSegments")
-          .withIndex("by_orgId_taskId", (q) =>
-            q.eq("orgId", orgId).eq("taskId", task._id),
-          )
-          .collect();
+        const all = await loadTaskPieces(ctx, orgId, task._id);
         partRankByTask.set(task._id.toString(), rankTaskSegments(all));
+        plannedByTask.set(task._id, plannedMinutes(all));
       }),
     );
 
     // 4. Group per user, sorted by startDate (ties by endDate) for stable lanes.
-    const segsByUser = new Map<string, PlannerSegmentBar[]>();
+    const segsByUser = new Map<string, PlannerPiece[]>();
     for (const s of segments) {
       const task = taskMap.get(s.taskId.toString());
       if (!task) continue; // archived or gone
@@ -216,11 +186,14 @@ export const weekGrid = query({
         ? categoryMap.get(task.workCategoryId.toString()) ?? null
         : null;
 
+      const client = project ? clientMap.get(project.clientId) ?? null : null;
+      const status = statusMap.get(task.statusId);
+
       const rank = partRankByTask
         .get(s.taskId.toString())
         ?.get(s._id.toString());
 
-      const bar: PlannerSegmentBar = {
+      const bar: PlannerPiece = {
         _id: s._id,
         taskId: s.taskId,
         startDate: s.startDate,
@@ -232,6 +205,15 @@ export const weekGrid = query({
         partIndex: rank?.partIndex ?? 1,
         partCount: rank?.partCount ?? 1,
         laneOrder: s.laneOrder ?? s.createdAt,
+        minutes: s.minutes ?? null,
+        clientId: client?._id ?? null,
+        clientName: client?.name ?? null,
+        clientColor: client?.color ?? null,
+        categoryId: category?._id ?? null,
+        dueDate: task.dueDate ?? null,
+        estimateMinutes: task.estimateMinutes ?? null,
+        taskPlannedMinutes: plannedByTask.get(task._id) ?? 0,
+        status: status ? { _id: status._id, name: status.name, color: status.color, icon: status.icon } : null,
       };
       const list = segsByUser.get(s.userId.toString()) ?? [];
       list.push(bar);
@@ -252,19 +234,52 @@ export const weekGrid = query({
   },
 });
 
+export type OnTodayRow = {
+  userId: Id<"users">;
+  taskId: Id<"tasks">;
+  title: string;
+  categoryId: Id<"workCategories"> | null;
+};
+
+/**
+ * What is on everybody's Today, for the board: a task without a bar for today
+ * is a quiet line under the day. Like the bars, every member sees everybody's.
+ */
+export const onToday = query({
+  args: { today: v.string() },
+  handler: async (ctx, { today }): Promise<OnTodayRow[]> => {
+    assertValidDateString(today, "today");
+    const { orgId } = await getAuthContext(ctx);
+    const pieces = (await loadTeamToday(ctx, orgId, today)).sort((a, b) => a.createdAt - b.createdAt);
+    const tasks = new Map<Id<"tasks">, Doc<"tasks"> | null>();
+    const rows = new Map<string, OnTodayRow>();
+    for (const { taskId, userId } of pieces) {
+      if (!tasks.has(taskId)) tasks.set(taskId, await ctx.db.get(taskId));
+      const task = tasks.get(taskId);
+      if (!task || task.orgId !== orgId) continue;
+      rows.set(`${userId} ${taskId}`, { userId, taskId, title: task.title, categoryId: task.workCategoryId ?? null });
+    }
+    return [...rows.values()];
+  },
+});
+
 export type TaskPlanStats = {
   taskId: Id<"tasks">;
   /** Sum of day-spans across ALL of the task's segments. */
   plannedDays: number;
   segmentCount: number;
+  /** The task's planned hours: the sum of its pieces' totals. */
+  plannedMinutes: number;
+  /** Pieces still waiting for an amount; they count as 0. */
+  piecesWithoutHours: number;
 };
 
 /**
  * Plan totals per task for the Planner's Tasks panel. The panel's rows are
  * the `planner` preset of `tasks.queries.listView` (§10); this adds how much
- * of each is already on the board (Unscheduled / Planned filter, default
- * span). One bounded read over the org's segments — the plan is a shared
- * board, so every member reads the same totals.
+ * of each is already on the board (what is left to plan). One bounded read
+ * over the org's segments — the plan is a shared board, so every member reads
+ * the same totals.
  */
 export const planStats = query({
   args: {},
@@ -272,18 +287,26 @@ export const planStats = query({
     const { orgId } = await getAuthContext(ctx);
     const segments = await ctx.db
       .query("planSegments")
-      .withIndex("by_orgId_startDate", (q) => q.eq("orgId", orgId))
-      .take(MAX_SEGMENTS_PER_RANGE + 1);
-    if (segments.length > MAX_SEGMENTS_PER_RANGE) {
+      .withIndex("by_orgId_mark_startDate", (q) => q.eq("orgId", orgId).eq("mark", undefined))
+      .take(PLAN_READ_CAP + 1);
+    if (segments.length > PLAN_READ_CAP) {
       throw new ConvexError(
-        `Task panel exceeded ${MAX_SEGMENTS_PER_RANGE} segments — switch to per-task reads.`,
+        `Task panel exceeded ${PLAN_READ_CAP} segments — switch to per-task reads.`,
       );
     }
     const byTask = new Map<Id<"tasks">, TaskPlanStats>();
     for (const s of segments) {
-      const stats = byTask.get(s.taskId) ?? { taskId: s.taskId, plannedDays: 0, segmentCount: 0 };
+      const stats = byTask.get(s.taskId) ?? {
+        taskId: s.taskId,
+        plannedDays: 0,
+        segmentCount: 0,
+        plannedMinutes: 0,
+        piecesWithoutHours: 0,
+      };
       stats.plannedDays += segmentSpanDays(s.startDate, s.endDate);
       stats.segmentCount += 1;
+      stats.plannedMinutes += s.minutes ?? 0;
+      if (s.minutes === undefined) stats.piecesWithoutHours += 1;
       byTask.set(s.taskId, stats);
     }
     return [...byTask.values()];
@@ -296,6 +319,10 @@ export type TaskPlanSegment = {
   userName: string;
   startDate: string;
   endDate: string;
+  /** The piece's total; null = no hours yet. */
+  minutes: number | null;
+  /** How many days those hours land on (its days off left out): "4h × 3". */
+  workingDays: number;
   partIndex: number;
   partCount: number;
   /** This segment belongs to the caller (member self-service gating). */
@@ -306,6 +333,9 @@ export type TaskPlanSegment = {
 
 export type TaskPlanData = {
   segments: TaskPlanSegment[];
+  estimateMinutes: number | null;
+  /** The sum of the pieces' totals. */
+  plannedMinutes: number;
 };
 
 /**
@@ -326,14 +356,20 @@ export const taskSegments = query({
     const timezone = orgSettings?.timezone ?? ORG_TIMEZONE_FALLBACK;
     const today = getDateInTimezone(Date.now(), timezone);
 
-    const segments = await ctx.db
-      .query("planSegments")
-      .withIndex("by_orgId_taskId", (q) =>
-        q.eq("orgId", orgId).eq("taskId", args.taskId),
-      )
-      .collect();
+    const segments = await loadTaskPieces(ctx, orgId, args.taskId);
 
     const rank = rankTaskSegments(segments);
+
+    // Days off around the whole plan of the task, in one read.
+    const timeOff =
+      segments.length > 0
+        ? await loadTimeOff(
+            ctx,
+            orgId,
+            segments.reduce((min, s) => (s.startDate < min ? s.startDate : min), segments[0].startDate),
+            segments.reduce((max, s) => (s.endDate > max ? s.endDate : max), segments[0].endDate),
+          )
+        : [];
 
     const userIds = [...new Set(segments.map((s) => s.userId.toString()))];
     const users = await Promise.all(
@@ -351,6 +387,8 @@ export const taskSegments = query({
         userName: nameById.get(s.userId.toString()) ?? "Unknown",
         startDate: s.startDate,
         endDate: s.endDate,
+        minutes: s.minutes ?? null,
+        workingDays: workingDays(s, timeOff).length,
         partIndex: rank.get(s._id.toString())?.partIndex ?? 1,
         partCount: rank.get(s._id.toString())?.partCount ?? 1,
         isMine: s.userId === userId,
@@ -362,32 +400,19 @@ export const taskSegments = query({
           a.endDate.localeCompare(b.endDate),
       );
 
-    return { segments: enriched };
+    return {
+      segments: enriched,
+      estimateMinutes: task.estimateMinutes ?? null,
+      plannedMinutes: plannedMinutes(segments),
+    };
   },
 });
 
-// ─── Mutations (admin-or-self gated; every referenced id org-validated) ──────
+// ─── Mutations (thin callers of lib/planCore.ts) ─────────────────────────────
 //
-// Permission model (Today × Planner PRD): admins manage every row; members
-// manage segments on their OWN row only (create with own userId, touch only
-// own segments, no reassigning to others). None of these mutations writes
-// activity-log events — the plan is not part of the task's workflow record.
-
-/** A user id is a valid segment target only if it belongs to this org. */
-async function assertOrgMember(
-  ctx: MutationCtx,
-  orgId: string,
-  userId: Id<"users">,
-): Promise<void> {
-  const memberships = await ctx.db
-    .query("orgMembers")
-    .withIndex("by_userId", (q) => q.eq("userId", userId))
-    .collect();
-  if (!memberships.some((m) => m.orgId === orgId)) {
-    throw new ConvexError("User is not a member of this organization");
-  }
-  await assertPerson(ctx, userId);
-}
+// Rights, checks and the log live in the core: admins manage every row,
+// members only their own. None of these writes activity events: the plan is
+// not part of the task's workflow record.
 
 const createSegmentArgs = {
   taskId: v.id("tasks"),
@@ -396,283 +421,137 @@ const createSegmentArgs = {
   endDate: v.string(),
 };
 
-export type CreateSegmentInput = ObjectType<typeof createSegmentArgs>;
+/** Most changes one gesture or save can make. */
+export const PLAN_OPS_MAX = 50;
 
-/** Schedule a (new) sitting of a task: the ⌥-split drop and, in later
- *  slices, panel drag-to-schedule. Never duplicates the task — segments are
- *  references, so the same taskId simply gains another row.
- *  Shared by the Planner and MCP `save_plan` (docs/prd-mcp.md §6). */
-export async function createSegmentForAuth(
-  ctx: MutationCtx,
-  auth: AuthContext,
-  args: CreateSegmentInput,
-): Promise<Id<"planSegments">> {
-  const { orgId, userId: createdBy } = auth;
-  assertCanManagePlanFor(auth, args.userId);
+const planOpValidator = v.union(
+  v.object({
+    op: v.literal("add"),
+    ...createSegmentArgs,
+    // Left out = what is left of the estimate, else 2 hours a day. Null = no hours
+    // (undoing the removal of a piece that had none).
+    minutes: v.optional(v.union(v.number(), v.null())),
+    laneOrder: v.optional(v.number()),
+  }),
+  v.object({
+    op: v.literal("change"),
+    id: v.id("planSegments"),
+    // What is left out stays. The total stays too when only the dates or the person change.
+    userId: v.optional(v.id("users")),
+    startDate: v.optional(v.string()),
+    endDate: v.optional(v.string()),
+    minutes: v.optional(v.union(v.number(), v.null())),
+    laneOrder: v.optional(v.number()),
+  }),
+  v.object({ op: v.literal("remove"), id: v.id("planSegments") }),
+  // Only in an undo: takes off again who an earlier change assigned.
+  v.object({ op: v.literal("unassign"), taskId: v.id("tasks"), userId: v.id("users") }),
+);
 
-  const task = await ctx.db.get(args.taskId);
-  if (!task || task.orgId !== orgId) throw new ConvexError("Task not found");
-  if (task.archivedAt) {
-    throw new ConvexError("Archived tasks cannot be scheduled");
-  }
+export type PlanOp = Infer<typeof planOpValidator>;
 
-  await assertOrgMember(ctx, orgId, args.userId);
-  assertSegmentRange(args.startDate, args.endDate);
+export type PlanSaved = {
+  /** The ids of the added pieces, in the order they were asked for. */
+  added: Id<"planSegments">[];
+  /** Who was not on the task before, and is now that they are planned for it. */
+  assigned: { taskId: Id<"tasks">; userId: Id<"users"> }[];
+};
 
-  const now = Date.now();
-  return await ctx.db.insert("planSegments", {
-    orgId,
-    taskId: args.taskId,
-    userId: args.userId,
-    startDate: args.startDate,
-    endDate: args.endDate,
-    createdAt: now,
-    updatedAt: now,
-    createdBy,
-  });
-}
-
-export const createSegment = mutation({
-  args: createSegmentArgs,
-  handler: async (ctx, args) => {
-    return await createSegmentForAuth(ctx, await getAuthContext(ctx), args);
+/**
+ * One gesture on the board (a move, a cut, an ⌥-drag, an undo): the changes
+ * run in order and save all or nothing. Planning somebody also assigns them.
+ */
+export const applyPlan = mutation({
+  args: { ops: v.array(planOpValidator) },
+  handler: async (ctx, { ops }): Promise<PlanSaved> => {
+    const auth = await getAuthContext(ctx);
+    if (ops.length < 1 || ops.length > PLAN_OPS_MAX) {
+      throw new ConvexError(`Between 1 and ${PLAN_OPS_MAX} changes at once`);
+    }
+    const saved: PlanSaved = { added: [], assigned: [] };
+    const note = ({ piece, assigned }: Planned) => {
+      if (assigned) saved.assigned.push({ taskId: piece.taskId, userId: piece.userId });
+      return piece._id;
+    };
+    for (const change of ops) {
+      if (change.op === "add") saved.added.push(note(await planTask(ctx, auth, change)));
+      else if (change.op === "change") note(await changePlan(ctx, auth, change.id, change));
+      else if (change.op === "remove") await removePiece(ctx, auth, change.id);
+      else await unassignAgain(ctx, auth, change.taskId, change.userId);
+    }
+    return saved;
   },
 });
 
-const updateSegmentArgs = {
-  id: v.id("planSegments"),
-  userId: v.optional(v.id("users")),
-  startDate: v.optional(v.string()),
-  endDate: v.optional(v.string()),
-  laneOrder: v.optional(v.number()),
-};
+/** Schedules a (new) sitting of a task with the default hours. */
+export const createSegment = mutation({
+  args: createSegmentArgs,
+  handler: async (ctx, args): Promise<Id<"planSegments">> => {
+    return (await planTask(ctx, await getAuthContext(ctx), args)).piece._id;
+  },
+});
 
-export type UpdateSegmentInput = ObjectType<typeof updateSegmentArgs>;
-
-/** Move / resize / reassign / restack one segment. Partial args merge onto
- *  the stored segment; the merged range must satisfy the date invariant.
- *  `laneOrder` is the manual vertical stacking priority within a row
- *  (lower = higher; unset segments fall back to createdAt).
- *  Shared by the Planner and MCP `save_plan`. */
-export async function updateSegmentForAuth(
-  ctx: MutationCtx,
-  auth: AuthContext,
-  args: UpdateSegmentInput,
-): Promise<void> {
-  const { orgId } = auth;
-  const seg = await ctx.db.get(args.id);
-  if (!seg || seg.orgId !== orgId) throw new ConvexError("Segment not found");
-  // Own-segment guard + no-reassign-to-others guard (both no-ops for admins)
-  assertCanManagePlanFor(auth, seg.userId);
-  if (args.userId) assertCanManagePlanFor(auth, args.userId);
-
-  if (args.userId) await assertOrgMember(ctx, orgId, args.userId);
-
-  const startDate = args.startDate ?? seg.startDate;
-  const endDate = args.endDate ?? seg.endDate;
-  assertSegmentRange(startDate, endDate);
-
-  await ctx.db.patch(args.id, {
-    userId: args.userId ?? seg.userId,
-    startDate,
-    endDate,
-    ...(args.laneOrder !== undefined ? { laneOrder: args.laneOrder } : {}),
-    updatedAt: Date.now(),
-  });
-}
-
+/** Moves / resizes / reassigns / restacks one segment; its hours stay. */
 export const updateSegment = mutation({
-  args: updateSegmentArgs,
-  handler: async (ctx, args) => {
-    return await updateSegmentForAuth(ctx, await getAuthContext(ctx), args);
+  args: {
+    id: v.id("planSegments"),
+    userId: v.optional(v.id("users")),
+    startDate: v.optional(v.string()),
+    endDate: v.optional(v.string()),
+    laneOrder: v.optional(v.number()),
+  },
+  handler: async (ctx, { id, ...patch }): Promise<null> => {
+    await changePlan(ctx, await getAuthContext(ctx), id, patch);
+    return null;
+  },
+});
+
+/** Unschedules one segment (the task itself is untouched). */
+export const removeSegment = mutation({
+  args: { id: v.id("planSegments") },
+  handler: async (ctx, args): Promise<null> => {
+    await removePiece(ctx, await getAuthContext(ctx), args.id);
+    return null;
   },
 });
 
 /**
- * Draw-to-create: one atomic mutation creates the task AND its first plan
- * segment — a failure anywhere (bad project, cross-org user, inverted
- * range) leaves no half-created task behind (Convex mutations are
- * transactions, and every referenced id is validated before any write).
+ * Draw-to-create: one atomic mutation creates the task AND its first piece —
+ * a failure anywhere (bad project, cross-org user, inverted range) leaves no
+ * half-created task behind (Convex mutations are transactions).
  *
  * The task goes through the one write path (tasks/write.ts createTask) with
- * the /tasks inline-add defaults: default backlog status, no category, no
- * due date, billable, appended sort key. Assignees: none for an admin; a
- * member is assigned to what they create (§5.3).
+ * the /tasks inline-add defaults: default backlog status, no due date,
+ * billable, appended sort key. The row's person is its assignee.
  */
 export const createTaskWithSegment = mutation({
   args: {
     title: v.string(),
     projectId: v.optional(v.id("projects")),
+    workCategoryId: v.optional(v.id("workCategories")),
     userId: v.id("users"),
     startDate: v.string(),
     endDate: v.string(),
+    /** Left out = 2 hours a day. */
+    minutes: v.optional(v.number()),
   },
-  handler: async (ctx, args) => {
-    // Draw-to-create is a self-scheduling gesture: a member may create a
-    // task + segment on their OWN row; admins on anyone's (admin-or-self,
-    // same rule as createSegment — slice 06).
+  handler: async (ctx, { title, projectId, workCategoryId, ...piece }) => {
     const auth = await getAuthContext(ctx);
-    const { orgId, userId: createdBy } = auth;
-    assertCanManagePlanFor(auth, args.userId);
-    await assertOrgMember(ctx, orgId, args.userId);
-    assertSegmentRange(args.startDate, args.endDate);
-
-    // The write path appends the task with the default backlog status. A
-    // member is auto-assigned (§5.3: a member is assigned to what they
-    // create; their own row is the only one they may draw on). The segment's
-    // row user is otherwise NOT assigned: segments carry their own userId.
-    const taskId = await createTask(ctx, auth, { title: args.title, projectId: args.projectId });
-    const now = Date.now();
-
-    const segmentId = await ctx.db.insert("planSegments", {
-      orgId,
-      taskId,
-      userId: args.userId,
-      startDate: args.startDate,
-      endDate: args.endDate,
-      createdAt: now,
-      updatedAt: now,
-      createdBy,
-    });
-
+    const taskId = await createTask(ctx, auth, { title, projectId, workCategoryId, assigneeIds: [piece.userId] });
+    const { piece: { _id: segmentId } } = await planTask(ctx, auth, { ...piece, taskId });
     return { taskId, segmentId };
-  },
-});
-
-const removeSegmentArgs = { id: v.id("planSegments") };
-
-export type RemoveSegmentInput = ObjectType<typeof removeSegmentArgs>;
-
-/** Unschedule one segment (the task itself is untouched).
- *  Shared by the Planner and MCP `save_plan`. */
-export async function removeSegmentForAuth(
-  ctx: MutationCtx,
-  auth: AuthContext,
-  args: RemoveSegmentInput,
-): Promise<void> {
-  const seg = await ctx.db.get(args.id);
-  if (!seg || seg.orgId !== auth.orgId) throw new ConvexError("Segment not found");
-  assertCanManagePlanFor(auth, seg.userId);
-  await ctx.db.delete(args.id);
-}
-
-export const removeSegment = mutation({
-  args: removeSegmentArgs,
-  handler: async (ctx, args) => {
-    return await removeSegmentForAuth(ctx, await getAuthContext(ctx), args);
   },
 });
 
 // ─── Dev seed ─────────────────────────────────────────────────────────────────
 
-function ymdFromUtcMs(t: number): string {
-  const d = new Date(t);
-  const y = d.getUTCFullYear();
-  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(d.getUTCDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-function addDaysYmd(ymd: string, n: number): string {
-  const [y, m, d] = ymd.split("-").map(Number);
-  return ymdFromUtcMs(Date.UTC(y, m - 1, d) + n * 86_400_000);
-}
-
 /**
- * DEV-ONLY seed for Slice 1 verification. Not part of the product API —
- * internal so it is only reachable via `npx convex run planner:seedDemo`.
- * Replaces the org's existing segments with a demo set on real tasks and
- * real members: one split task (two segments), one overlap (lane stacking),
- * one weekend-spanning bar.
+ * DEV-ONLY: replaces the plan and the time off of ONE workspace with a demo
+ * week on its real tasks and people (lib/plannerSeed.ts). Internal, so only:
+ *
+ *   npx convex run planner:seedDemo '{"orgId":"org_..."}'
  */
 export const seedDemo = internalMutation({
-  args: { orgId: v.optional(v.string()) },
-  handler: async (ctx, args) => {
-    const anyMember = args.orgId
-      ? null
-      : await ctx.db.query("orgMembers").first();
-    const orgId = args.orgId ?? anyMember?.orgId;
-    if (!orgId) throw new ConvexError("No orgMembers found — pass { orgId }");
-
-    const memberships = await ctx.db
-      .query("orgMembers")
-      .withIndex("by_orgId", (q) => q.eq("orgId", orgId))
-      .collect();
-    const users: Doc<"users">[] = [];
-    for (const m of memberships) {
-      if (!m.userId) continue;
-      const u = await ctx.db.get(m.userId);
-      if (u && !u.deletedAt) users.push(u);
-    }
-    if (users.length === 0) throw new ConvexError(`Org ${orgId} has no members`);
-
-    const allTasks = await ctx.db
-      .query("tasks")
-      .withIndex("by_orgId", (q) => q.eq("orgId", orgId))
-      .take(200);
-    const tasks = allTasks
-      .filter((t) => !t.archivedAt && !t.parentTaskId)
-      .slice(0, 3);
-    if (tasks.length === 0) {
-      throw new ConvexError(`Org ${orgId} has no active tasks to plan`);
-    }
-
-    // Wipe existing segments so re-running the seed stays deterministic.
-    let wiped = 0;
-    for (;;) {
-      const batch = await ctx.db
-        .query("planSegments")
-        .withIndex("by_orgId_startDate", (q) => q.eq("orgId", orgId))
-        .take(500);
-      if (batch.length === 0) break;
-      for (const s of batch) await ctx.db.delete(s._id);
-      wiped += batch.length;
-    }
-
-    // Monday of the current week (UTC — good enough for a dev seed).
-    const now = Date.now();
-    const today = ymdFromUtcMs(now);
-    const [y, m, d] = today.split("-").map(Number);
-    const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 0 = Sun
-    const monday = addDaysYmd(today, dow === 0 ? -6 : 1 - dow);
-
-    const userA = users[0];
-    const userB = users[1] ?? users[0];
-    const createdBy =
-      memberships.find((mm) => mm.role === "admin" && mm.userId)?.userId ??
-      userA._id;
-
-    const day = (n: number) => addDaysYmd(monday, n);
-    const wanted: Array<{
-      taskId: Id<"tasks">;
-      userId: Id<"users">;
-      startDate: string;
-      endDate: string;
-    }> = [
-      // Task 0, split into two sittings on userA's row (part 1/2 + 2/2).
-      { taskId: tasks[0]._id, userId: userA._id, startDate: day(0), endDate: day(2) },
-      { taskId: tasks[0]._id, userId: userA._id, startDate: day(7), endDate: day(8) },
-    ];
-    if (tasks[1]) {
-      // Overlaps task 0 on the same row → demoes lane stacking.
-      wanted.push({ taskId: tasks[1]._id, userId: userA._id, startDate: day(1), endDate: day(3) });
-    }
-    if (tasks[2]) {
-      // Thu → Sun on another row → demoes continuous weekend spanning.
-      wanted.push({ taskId: tasks[2]._id, userId: userB._id, startDate: day(3), endDate: day(6) });
-    }
-
-    for (const w of wanted) {
-      assertSegmentRange(w.startDate, w.endDate);
-      await ctx.db.insert("planSegments", {
-        orgId,
-        ...w,
-        createdAt: now,
-        updatedAt: now,
-        createdBy,
-      });
-    }
-
-    return { orgId, wiped, created: wanted.length, weekStart: monday };
-  },
+  args: { orgId: v.string() },
+  handler: async (ctx, args) => await seedDemoWeek(ctx, args.orgId),
 });

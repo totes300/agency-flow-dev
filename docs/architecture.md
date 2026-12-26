@@ -119,8 +119,9 @@ enforced and tested).
 - `convex/tasks/read.ts` has the bounded loaders (one index range + cap each,
   T7) and the row/detail DTOs. Public reads: `tasks/queries.ts` (`listView` for
   every surface — tasks, myTasks, project, planner — `getByIdentifier`,
-  `getDetail`, `subtasks`, `pickerCandidates`), `tasks/today.ts` (the Today
-  plan and the sun), `tasks/views.ts` (saved views), `tasks/agent.ts` (agent
+  `getDetail`, `subtasks`, `pickerCandidates`), `tasks/today.ts` (My Tasks
+  Today, its counts and the sun; the writes are `tasks/todayWrites.ts`, the
+  news of a row `tasks/news.ts`), `tasks/views.ts` (saved views), `tasks/agent.ts` (agent
   tools). Rows are id-based; names come from `convex/workspaceRefs.ts`.
 - Public mutations are thin wrappers in `convex/tasks.ts` and `tasks/today.ts`.
 - UI: `components/task-view/` (the one view engine: table, board, views,

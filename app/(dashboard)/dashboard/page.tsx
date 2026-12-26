@@ -1,11 +1,12 @@
 "use client"
-import { Suspense, useState } from "react"
+import { Suspense } from "react"
 import Link from "next/link"
 import { useUser } from "@clerk/nextjs"
 import { useOrganization } from "@clerk/nextjs"
 import { Authenticated, AuthLoading, useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
-import { formatDateToYMD, formatHoursShort, getWeekBounds } from "@/lib/format"
+import { formatHoursShort, getWeekBounds } from "@/lib/format"
+import { useToday } from "@/lib/hooks/use-today"
 import { startOfTodayInTimezone } from "@/lib/workday"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -30,7 +31,7 @@ function StatCard({ label, value }: { label: string; value: string | undefined }
 function DashboardContent() {
   const { user } = useUser()
   const { organization } = useOrganization()
-  const [today] = useState(() => formatDateToYMD(new Date()))
+  const today = useToday()
   const trackedToday = useQuery(api.timeEntries.sumMyToday, {})
 
   // The same reads as the screens they summarise: the My Tasks "Assigned" tab,

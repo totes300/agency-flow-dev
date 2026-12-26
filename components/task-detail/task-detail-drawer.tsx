@@ -10,7 +10,7 @@ import { ErrorBoundary } from "@/components/error-boundary"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import { StatusIcon } from "@/components/icons/status-icon"
-import { InlineTimeCell } from "@/components/tasks/inline-time-cell"
+import { TimeToggle } from "@/components/tasks/time-toggle"
 import { PropertyMenu } from "@/components/task-view/property-menus"
 import type { RefIndex, TaskRowModel } from "@/components/task-view/row-model"
 import type { TaskActions } from "@/components/task-view/use-task-actions"
@@ -66,6 +66,7 @@ export function TaskDetailDrawer({
   isAdmin,
   identifierOf,
   panel,
+  listHasKeys = true,
   hasSelection = false,
   setStatus,
   finished = false,
@@ -76,6 +77,8 @@ export function TaskDetailDrawer({
   identifierOf?: (taskId: string) => string | null
   /** The list's docked panel (`useTaskPanel`); the drawer must then sit in its split. */
   panel?: TaskPanel
+  /** False = what it is docked beside has no J/K, T and Y of its own: they stay here. */
+  listHasKeys?: boolean
   /** Rows are selected in the list: a docked panel leaves Escape to clear them first. */
   hasSelection?: boolean
   /** Replaces the plain status write (`useStatusAdvance`: the list moves on to the next task). */
@@ -154,9 +157,9 @@ export function TaskDetailDrawer({
   useTaskDetailKeys({
     enabled: isOpen && !!task && !finished,
     // Docked, the list's own keyboard covers these keys.
-    onStep: docked ? undefined : route.step,
-    onToday: docked ? undefined : controller.sun.toggle,
-    onTimer: docked ? undefined : controller.toggleTimer,
+    onStep: docked && listHasKeys ? undefined : route.step,
+    onToday: docked && listHasKeys ? undefined : () => controller.onToday.press(),
+    onTimer: docked && listHasKeys ? undefined : controller.toggleTimer,
     onDone: markDone,
     onComment: () => bodyRef.current?.focusComment(),
     onAddSubtask: addSubtask,
@@ -269,7 +272,7 @@ export function TaskDetailDrawer({
                           memberById={controller.memberById}
                           isAdmin={isAdmin}
                           layout="inline"
-                          sun={controller.sun}
+                          onToday={controller.onToday}
                           openMenu={controller.openMenu}
                           expanded={expanded}
                           onExpandedChange={setExpanded}
@@ -299,7 +302,7 @@ export function TaskDetailDrawer({
                     memberById={controller.memberById}
                     isAdmin={isAdmin}
                     layout="stack"
-                    sun={controller.sun}
+                    onToday={controller.onToday}
                     openMenu={controller.openMenu}
                   />
                 </div>
@@ -378,14 +381,14 @@ function DrawerHeader({
         {stepper}
 
         {task ? (
-          // A narrow panel keeps the breadcrumb; the row beside it shows the time.
-          <div className="group/row shrink-0 @max-[520px]:hidden">
-            <InlineTimeCell
+          // A narrow panel keeps the breadcrumb: the time shows there only while it runs.
+          <div className="shrink-0 @max-[520px]:not-has-data-running:hidden">
+            <TimeToggle
               taskId={task._id}
               totalMinutes={task.trackedMinutes}
               isDone={isClosed}
-              isBillable={task.billable}
-              variant="header"
+              hasProject={task.projectId !== null}
+              size="header"
             />
           </div>
         ) : null}

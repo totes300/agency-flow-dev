@@ -20,13 +20,13 @@ describe("column registry (§6.3)", () => {
   it("has every registry key once, in display order", () => {
     expect(COLUMNS.map((c) => c.key)).toEqual([
       "priority", "id", "statusIcon", "title", "status", "client", "category", "labels",
-      "assignee", "due", "estimate", "time", "created", "activity",
+      "today", "assignee", "due", "estimate", "time", "created", "activity",
     ])
   })
 
   it("default columns (no ID, labels, estimate, created, activity)", () => {
     expect(visibleColumnKeys(spec("none"))).toEqual([
-      "priority", "title", "status", "client", "category", "assignee", "due", "time",
+      "priority", "title", "status", "client", "category", "today", "assignee", "due", "time",
     ])
   })
 })
@@ -69,17 +69,17 @@ describe("U3 visibility rules", () => {
     }
   })
 
-  it("title is always shown, even when not listed", () => {
-    expect(visibleColumnKeys(spec("none", []))).toEqual(["title"])
+  it("title and the star are always shown, even when not listed", () => {
+    expect(visibleColumnKeys(spec("none", []))).toEqual(["title", "today"])
   })
 
   it("statusIcon in visibleProperties has no effect on its own", () => {
-    expect(visibleColumnKeys(spec("none", ["statusIcon", "title"]))).toEqual(["title"])
+    expect(visibleColumnKeys(spec("none", ["statusIcon", "title"]))).toEqual(["title", "today"])
   })
 
   it("no task ID unless the view turns it on", () => {
     expect(visibleColumnKeys(spec("status"))).not.toContain("id")
-    expect(visibleColumnKeys(spec("none", ["id", "title"]))).toEqual(["id", "title"])
+    expect(visibleColumnKeys(spec("none", ["id", "title"]))).toEqual(["id", "title", "today"])
   })
 
   it("system views: Active by status, Backlog by project (no Client)", () => {

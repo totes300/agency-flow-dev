@@ -206,10 +206,11 @@ describe("save_plan", () => {
     const record = data.results[0];
     expect(record.ok && record.record.type === "task" && record.record.plan).toEqual({
       rows: [
-        { id: saved.items[0].segmentId, member: "Alice", mine: true, startDate: "2026-10-26", endDate: "2026-10-27", partIndex: 1, partCount: 2 },
-        { id: saved.items[1].segmentId, member: "Admin", mine: false, startDate: "2026-11-02", endDate: "2026-11-02", partIndex: 2, partCount: 2 },
+        { id: saved.items[0].segmentId, member: "Alice", mine: true, startDate: "2026-10-26", endDate: "2026-10-27", minutes: 240, partIndex: 1, partCount: 2 },
+        { id: saved.items[1].segmentId, member: "Admin", mine: false, startDate: "2026-11-02", endDate: "2026-11-02", minutes: 120, partIndex: 2, partCount: 2 },
       ],
       truncated: false,
+      plannedMinutes: 360,
     });
   });
 });

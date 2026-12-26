@@ -9,11 +9,10 @@ import { sortRows, type StatusRef, type TaskGroup, type TaskRowModel } from "@/c
  * a task-view board preset over the caller's tasks, rebuilt from the owner's
  * prototype. Pure, so the column and drop rules are unit-tested.
  *
- *   In progress — the caller's tasks in the `started` category. Wins over
- *                 Today: a started task planned for today stays here and
- *                 carries the "☀ Today" chip instead of showing twice.
- *   Today       — the caller's Today plan (`tasks.today.listToday`) in the
- *                 hand-made order, minus anything started or closed.
+ *   In progress — the caller's tasks in the `started` category that are not on
+ *                 their Today: no task shows twice.
+ *   Today       — everything on the caller's Today (`tasks.today.listToday`), in
+ *                 their own order, started or not.
  *   Done this week — the caller's tasks completed (category `completed`, by
  *                 `completedAt`, §11.3: canceled does not count) since Monday,
  *                 newest first, with a day divider per completion day.
@@ -41,8 +40,8 @@ export const MY_WORK_SPEC: TaskViewSpec = {
 export type MyWorkColumnKey = "inProgress" | "today" | "done"
 
 export const MY_WORK_EMPTY: Record<MyWorkColumnKey, string> = {
-  inProgress: "Nothing started yet. Drag a card here to start it.",
-  today: "Nothing left on today's plan. Add tasks from My Tasks or the Planner.",
+  inProgress: "Nothing else in progress. Drag a card here to start it.",
+  today: "Nothing on Today. Drag a card here to work on it today.",
   done: "Nothing finished yet this week.",
 }
 
@@ -75,7 +74,7 @@ export type MyWorkBoardModel = {
   columns: TaskGroup[]
   /** The Done column's day divider before a card (first card of each day). */
   dividers: ReadonlyMap<Id<"tasks">, string>
-  /** Tasks in the Today column (their cards don't repeat the sun chip). */
+  /** Tasks in the Today column: their star takes them off the caller's Today. */
   todayIds: ReadonlySet<Id<"tasks">>
 }
 
@@ -94,17 +93,17 @@ export function buildMyWorkBoard({
   today: string
 }): MyWorkBoardModel {
   const started = new Map<Id<"tasks">, TaskRowModel>()
-  for (const row of [...listRows, ...todayRows]) {
-    if (row.category === "started") started.set(row.task._id, row)
+  const plannedRows = todayRows.filter((r) => !r.isClosed)
+  const plannedIds = new Set(plannedRows.map((r) => r.task._id))
+  for (const row of listRows) {
+    if (row.category === "started" && !plannedIds.has(row.task._id)) started.set(row.task._id, row)
   }
-  const plannedRows = todayRows.filter((r) => r.category !== "started" && !r.isClosed)
 
   const weekStart = weekStartOf(today)
   const doneRows = listRows.filter((r) => r.category === "completed" && (completedDay(r) ?? "") >= weekStart)
 
   const all = [...started.values(), ...plannedRows, ...doneRows]
   const byId = new Map(all.map((r) => [r.task._id, r]))
-  const plannedIds = new Set(todayRows.map((r) => r.task._id))
   const cards = new Set(
     all.filter((row) => {
       const parent = row.task.parentTaskId ? byId.get(row.task.parentTaskId) : undefined
@@ -146,16 +145,17 @@ export function buildMyWorkBoard({
 
 /**
  * What a drop means (the owner's prototype, on D3 categories):
- *   → In progress  start it (the org's default `started` status)
- *   → Today        plan it for the caller's day; a started or finished task is
- *                  first moved back to the default `unstarted` status (In
- *                  progress wins over Today, and closed tasks can't be planned)
+ *   → In progress  start it (the org's default `started` status); from Today it
+ *                  also comes off the caller's Today, or it would stay there
+ *   → Today        put it on the caller's Today; a finished one is opened again
+ *                  first (the default `unstarted` status)
  *   → Done         complete it (the default `completed` status)
  * Null when nothing changes (same column, or already there).
  */
 export type MyWorkMove =
   | { kind: "status"; statusId: Id<"statuses"> }
-  | { kind: "plan"; resetStatusId: Id<"statuses"> | null }
+  | { kind: "putOn"; reopenStatusId: Id<"statuses"> | null }
+  | { kind: "takeOff"; startStatusId: Id<"statuses"> | null }
 
 export function myWorkMoveFor(
   row: Pick<TaskRowModel, "category" | "isClosed">,
@@ -166,8 +166,8 @@ export function myWorkMoveFor(
   if (fromKey === toKey) return null
   switch (toKey as MyWorkColumnKey) {
     case "inProgress": {
-      if (row.category === "started") return null
-      const status = defaultStatusOf(statuses, "started")
+      const status = row.category === "started" ? null : defaultStatusOf(statuses, "started")
+      if (fromKey === ("today" satisfies MyWorkColumnKey)) return { kind: "takeOff", startStatusId: status?._id ?? null }
       return status ? { kind: "status", statusId: status._id } : null
     }
     case "done": {
@@ -176,9 +176,9 @@ export function myWorkMoveFor(
       return status ? { kind: "status", statusId: status._id } : null
     }
     case "today": {
-      if (row.category !== "started" && !row.isClosed) return { kind: "plan", resetStatusId: null }
+      if (!row.isClosed) return { kind: "putOn", reopenStatusId: null }
       const status = defaultStatusOf(statuses, "unstarted")
-      return status ? { kind: "plan", resetStatusId: status._id } : null
+      return status ? { kind: "putOn", reopenStatusId: status._id } : null
     }
     default:
       return null

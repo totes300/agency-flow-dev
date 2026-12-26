@@ -48,6 +48,13 @@ describe("useStatusAdvance", () => {
 
   const lastOptions = () => save.mock.lastCall![2] as SetStatusOptions
 
+  it("the last one still open ends the run: finished tasks are not in the list it is given", async () => {
+    const { result } = setup("A-1", true, [id("A-1")])
+    await act(async () => void (await result.current.setStatus([task("A-1")], status("done"))))
+    expect(show).not.toHaveBeenCalled()
+    expect(result.current.finished).toBe(true)
+  })
+
   it("moves on after the open task's status change, and undo returns to it", async () => {
     const { result } = setup("A-1")
     await act(async () => void (await result.current.setStatus([task("A-1")], status("review"))))

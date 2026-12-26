@@ -158,6 +158,7 @@ export function SubtaskRow({
           taskId={task._id}
           totalMinutes={task.trackedMinutes}
           isDone={isClosed}
+          hasProject={task.projectId !== null}
           isBillable={task.billable}
           variant="list"
           align="end"

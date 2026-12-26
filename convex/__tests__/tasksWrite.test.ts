@@ -317,7 +317,7 @@ describe("create paths (all go through write.ts)", () => {
       title: "Drawn", projectId: f.prag, userId: f.alice, startDate: "2026-10-19", endDate: "2026-10-20",
     });
     expect(await getTask(t, drawn.taskId)).toMatchObject({
-      identifier: "PRAG-1", statusCategory: "backlog", assigneeIds: [],
+      identifier: "PRAG-1", statusCategory: "backlog", assigneeIds: [f.alice],
     });
     await expectTaskInvariants(t, drawn.taskId);
   });

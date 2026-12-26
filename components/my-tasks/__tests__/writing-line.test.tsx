@@ -1,5 +1,5 @@
 import { createRef } from "react"
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { WritingLine, type Suggestion } from "@/components/my-tasks/writing-line"
 
@@ -16,7 +16,7 @@ const SUGGESTIONS = [suggestion("a", "Cookie banner", "2026-10-16"), suggestion(
 
 describe("WritingLine", () => {
   const onAsk = vi.fn()
-  const onCreate = vi.fn()
+  const onCreate = vi.fn<(title: string) => Promise<boolean>>(async () => true)
   const onPick = vi.fn()
   const input = () => screen.getByRole("combobox", { name: "Add a task for today" }) as HTMLInputElement
   const press = (key: string, extra = {}) => fireEvent.keyDown(input(), { key, ...extra })
@@ -47,6 +47,19 @@ describe("WritingLine", () => {
     expect(onCreate).toHaveBeenCalledWith("Call Dana")
     expect(input()).toHaveValue("")
     expect(input()).toHaveFocus()
+  })
+
+  it("gives a refused title back, unless the next one is being written", async () => {
+    onCreate.mockResolvedValueOnce(false)
+    fireEvent.change(input(), { target: { value: "Call Dana" } })
+    press("Enter")
+    await waitFor(() => expect(input()).toHaveValue("Call Dana"))
+
+    onCreate.mockResolvedValueOnce(false)
+    press("Enter")
+    fireEvent.change(input(), { target: { value: "Next" } })
+    await act(async () => {})
+    expect(input()).toHaveValue("Next")
   })
 
   it("Enter on an empty line does nothing", () => {

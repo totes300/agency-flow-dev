@@ -228,7 +228,7 @@ export function useTaskKeyboard(handlers: TaskKeyboardHandlers) {
       }
 
       if (isHeldToggle(e)) return e.preventDefault()
-      const target = h.targetId ?? (key === "y" && h.timesPointedRow ? pointedRow() : null)
+      const target = h.targetId ?? (key === "y" && h.timesPointedRow && !h.panelOpen ? pointedRow() : null)
       if (!target) return
       switch (key) {
         case "d":

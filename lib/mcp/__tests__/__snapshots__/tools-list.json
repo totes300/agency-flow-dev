@@ -1152,7 +1152,7 @@
                 "format": "date"
               },
               "endDate": {
-                "description": "Inclusive; default startDate.",
+                "description": "Inclusive; default startDate; move needs both.",
                 "type": "string",
                 "format": "date"
               },
@@ -1321,7 +1321,7 @@
                 "format": "date"
               },
               "endDate": {
-                "description": "Inclusive; default startDate.",
+                "description": "Inclusive; default startDate; move needs both.",
                 "type": "string",
                 "format": "date"
               }

@@ -10,6 +10,20 @@ import { toastError } from "@/lib/toast-helpers"
 /** Shorter sessions are dropped at stop (TIMER_MIN_SAVE_MS in convex/lib/timer.ts). */
 const MIN_SAVE_MS = 30_000
 
+/** A start or stop is on its way. One for the whole page: every timer button acts on the same timer. */
+let busy = false
+
+/** A second press before the first one is answered would stop a timer that is already gone, and report an error. */
+async function once<T>(ignored: T, action: () => Promise<T>): Promise<T> {
+  if (busy) return ignored
+  busy = true
+  try {
+    return await action()
+  } finally {
+    busy = false
+  }
+}
+
 /**
  * Stops the running (or paused) timer. The entry is saved at stop; the timer
  * in the header then opens it for a note. When the stop only makes room for
@@ -18,6 +32,11 @@ const MIN_SAVE_MS = 30_000
  * place that stops a timer.
  */
 export function useStopTimer() {
+  const stop = useStopAndReport()
+  return useCallback(() => once(undefined, () => stop()), [stop])
+}
+
+function useStopAndReport() {
   const { stopTimer, commitEntry, setPendingStopResult } = useTimerActions()
 
   return useCallback(async ({ switching = false }: { switching?: boolean } = {}) => {
@@ -54,10 +73,10 @@ export function useStopTimer() {
 /** Starts the timer on a task. A timer on another task is stopped, and saved, first. */
 export function useStartTimer() {
   const { timerState, startTimer } = useTimerActions()
-  const stop = useStopTimer()
+  const stop = useStopAndReport()
 
   return useCallback(
-    async (taskId: Id<"tasks">) => {
+    (taskId: Id<"tasks">) => once(false, async () => {
       try {
         if (timerState !== null) await stop({ switching: true })
       } catch (err) {
@@ -71,7 +90,7 @@ export function useStartTimer() {
         toastError(err, "Failed to start timer")
         return false
       }
-    },
+    }),
     [startTimer, stop, timerState],
   )
 }
@@ -83,10 +102,10 @@ export function useStartTimer() {
  */
 export function useToggleTaskTimer() {
   const { timerState, isRunningOn, startTimer } = useTimerActions()
-  const stop = useStopTimer()
+  const stop = useStopAndReport()
 
   return useCallback(
-    async (taskId: Id<"tasks">, { isClosed, hasProject }: { isClosed: boolean; hasProject: boolean }) => {
+    (taskId: Id<"tasks">, { isClosed, hasProject }: { isClosed: boolean; hasProject: boolean }) => once(undefined, async () => {
       const running = isRunningOn(taskId)
       if (!running && isClosed) return
       // Said before the running timer is stopped for nothing.
@@ -100,7 +119,7 @@ export function useToggleTaskTimer() {
       } catch (err) {
         toastError(err, running ? "Failed to stop timer" : "Failed to start timer")
       }
-    },
+    }),
     [isRunningOn, startTimer, stop, timerState],
   )
 }

@@ -35,6 +35,7 @@ export function TodayNotes({
       <DailyNotesPanel
         today={today}
         content={note?.content ?? null}
+        isLoading={note === undefined}
         onContentChange={handleNoteChange}
         saveStatus={saveStatus}
         selectedDate={noteDate}

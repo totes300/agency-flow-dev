@@ -30,7 +30,8 @@ export function WritingLine({
   today: string
   /** What is written, while suggestions are wanted; null when they are not. */
   onAsk: (text: string | null) => void
-  onCreate: (title: string) => void
+  /** False when it was refused: the title comes back to the line. */
+  onCreate: (title: string) => Promise<boolean>
   onPick: (task: TaskRowDTO) => void
 }) {
   const listId = useId()
@@ -61,6 +62,12 @@ export function WritingLine({
     clear()
   }
 
+  const create = async () => {
+    clear()
+    const isSaved = await onCreate(title)
+    if (!isSaved) setText((written) => written || title)
+  }
+
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.nativeEvent.isComposing) return
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -73,10 +80,7 @@ export function WritingLine({
     } else if (e.key === "Enter") {
       e.preventDefault()
       if (activeTask) pick(activeTask)
-      else if (title) {
-        onCreate(title)
-        clear()
-      }
+      else if (title) void create()
     } else if (e.key === "Escape") {
       // The first one closes the list, the next one leaves the line; neither closes the open task.
       e.stopPropagation()

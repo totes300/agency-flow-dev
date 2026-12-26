@@ -60,13 +60,19 @@ export function parseDuration(input: string): number | null {
 export const MAX_ENTRY_MINUTES = 24 * 60;
 
 /**
- * The time a line starts with: `1h 30m`, `1h30`, `2 h`, `45m`, `45 min`,
- * `1:30`, `1,5` or `1.5h` (hours), `90` (minutes). A bare number after the
- * hours counts as minutes only when nothing follows it: "1h 30" is an hour and
- * a half, "1h 30 banners" is an hour spent on 30 banners.
+ * The time a line starts with: `1h 30m`, `1h30`, `2 hours`, `45m`, `45 min`,
+ * `1:30`, `1,5` or `1.5h` (hours), `90` (minutes). The units may be written out,
+ * in Hungarian too ("2 óra", "45 perc"): read as a bare number, two hours would
+ * be saved as two minutes. A bare number after the hours counts as minutes only
+ * under 60 and when nothing follows it: "1h 30" is an hour and a half, "1h 30
+ * banners" is an hour spent on 30 banners, "1h 404" an hour on ticket 404.
  */
-const LEADING_DURATION =
-  /^\s*(?:(\d+)\s*h(?:\s*(\d+)\s*m(?:in)?|(\d+)|\s+(\d+)(?=\s*$))?|(\d+)\s*m(?:in)?|(\d+):([0-5]\d)|(\d+[.,]\d+)\s*h?|(\d+))(?=\s|$)/i;
+const HOURS = "(?:h|hrs?|hours?|óra)";
+const MINUTES = "(?:m|mins?|minutes?|perc)";
+const LEADING_DURATION = new RegExp(
+  `^\\s*(?:(\\d+)\\s*${HOURS}(?:\\s*(\\d+)\\s*${MINUTES}|([0-5]?\\d)|\\s+([0-5]?\\d)(?=\\s*$))?|(\\d+)\\s*${MINUTES}|(\\d+):([0-5]\\d)|(\\d+[.,]\\d+)\\s*${HOURS}?|(\\d+))(?=\\s|$)`,
+  "i",
+);
 
 /**
  * Splits a line such as "1h 30m header fixes" into the time and the note.

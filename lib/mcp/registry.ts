@@ -1404,7 +1404,7 @@ const planItem = z.object({
   task: ref.optional(),
   member: ref.optional().describe("Whose row (default you)."),
   startDate: date.optional(),
-  endDate: date.optional().describe("Inclusive; default startDate."),
+  endDate: date.optional().describe("Inclusive; default startDate; move needs both."),
   minutes: minutes.optional().describe("Total. New bar default: what is left of the estimate, else 120 a day."),
   minutesPerDay: minutes.optional().describe("Instead of minutes."),
   split: z
@@ -1474,7 +1474,7 @@ const timeOffItem = z
     kind: z.enum(["vacation", "sick", "other", "holiday"]).optional(),
     name: z.string().max(100).nullable().optional().describe("Holidays only."),
     startDate: date.optional(),
-    endDate: date.optional().describe("Inclusive; default startDate."),
+    endDate: date.optional().describe("Inclusive; default startDate; move needs both."),
   })
   .strict();
 

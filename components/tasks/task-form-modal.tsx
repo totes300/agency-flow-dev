@@ -122,9 +122,10 @@ export function TaskFormModal({
   const [appliedDefaults, setAppliedDefaults] = useState<TaskFormDefaults | undefined>()
   if (open && defaults && appliedDefaults !== defaults) {
     setAppliedDefaults(defaults)
-    if (defaults.statusId) setStatusId(defaults.statusId)
+    // What an earlier opener filled in does not stay for the next one.
+    if (defaults.statusId || appliedDefaults?.statusId) setStatusId(defaults.statusId)
     if (defaults.projectId) setProjectId(defaults.projectId)
-    if (defaults.assigneeIds) setAssigneeIds(defaults.assigneeIds)
+    if (defaults.assigneeIds || appliedDefaults?.assigneeIds) setAssigneeIds(defaults.assigneeIds ?? [])
   }
 
   function resetForm() {

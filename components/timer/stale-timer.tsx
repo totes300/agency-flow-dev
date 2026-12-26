@@ -42,7 +42,7 @@ export function StaleTimer({
 
   return (
     <div className="flex flex-col gap-2.5 px-3.5 pb-3">
-      <p className="text-xs text-muted-foreground">
+      <p role="status" className="text-xs text-muted-foreground">
         <span className="font-medium text-foreground">Still working?</span>{" "}
         {since ? `On since ${since}.` : `${formatHoursShort(Math.floor(elapsedMs / 60_000))} so far.`} Fix the time or let it run.
       </p>

@@ -9,6 +9,7 @@ import { requireTask } from "./mcpSaveTasks";
 import { timerState } from "./mcpTimer";
 import { runItem } from "./mcpWrites";
 import type { SaveTodayResult } from "./mcpWriteResults";
+import { isClosedCategory } from "../tasks/model";
 import { listTodayForAuth } from "../tasks/today";
 import {
   addToMyTodayForAuth,
@@ -124,6 +125,8 @@ export type SaveTodayArgs = {
 
 type Item = SaveTodayResult["items"][number];
 
+const isClosedTask = (task: Doc<"tasks">) => task.statusCategory !== undefined && isClosedCategory(task.statusCategory);
+
 const NOT_THEIRS = "This task is not yours: it is neither assigned to you nor planned by you. Use save_tasks to change its status.";
 
 export async function saveToday(ctx: MutationCtx, auth: McpAuthContext, args: SaveTodayArgs, now: number): Promise<SaveTodayResult> {
@@ -183,6 +186,8 @@ export async function saveToday(ctx: MutationCtx, auth: McpAuthContext, args: Sa
   for (const ref of remove) {
     await run(`remove ${ref}`, async () => {
       const task = await requireTask(resolver, ref);
+      // A done task stays under "Done today" whatever its plan is.
+      if (isClosedTask(task)) return { task, action: "already_closed" };
       const { taken, laterDaysStay } = await notTodayForAuth(ctx, auth, task._id, today);
       return {
         task,
@@ -193,7 +198,14 @@ export async function saveToday(ctx: MutationCtx, auth: McpAuthContext, args: Sa
   }
   if (order.length > 0) {
     const ids: Id<"tasks">[] = [];
-    for (const ref of order) ids.push((await runItem(items.length, `order ${ref}`, () => requireTask(resolver, ref)))._id);
+    for (const ref of order) {
+      const task = await runItem(items.length, `order ${ref}`, async () => {
+        const named = await requireTask(resolver, ref);
+        if (isClosedTask(named)) throw new ConvexError("The task is done, so it has no place in the order.");
+        return named;
+      });
+      ids.push(task._id);
+    }
     const { ignored } = await reorderTodayForAuth(ctx, auth, ids, today);
     if (ignored.length > 0) {
       const names = ignored.map((id) => order[ids.indexOf(id)]).join(", ");

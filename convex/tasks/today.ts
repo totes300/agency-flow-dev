@@ -131,6 +131,8 @@ export type TodayListResult = {
   hiddenDone: number;
   /** A plan or done-today read hit its cap. */
   truncated: boolean;
+  /** Always empty: pages opened before the journal went live still read it. Can go in the release after. */
+  carried: never[];
 };
 
 /** The person's open tasks on the list of `today`, those the caller may read, in order. */
@@ -216,6 +218,7 @@ export async function listTodayForAuth(
     hidden: plan.hidden,
     hiddenDone: done.hidden,
     truncated: plan.truncated || done.truncated,
+    carried: [],
   };
 }
 

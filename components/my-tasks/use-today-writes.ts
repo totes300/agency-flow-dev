@@ -125,8 +125,8 @@ export function useTodayWrites({
         }
       },
 
-      /** A new task of mine, on today. */
-      async create(title: string) {
+      /** A new task of mine, on today. False when it was refused. */
+      async create(title: string): Promise<boolean> {
         const status = index.refs.statuses.find((s) => s.category === "unstarted" && s.isDefault)
         const draft = status ? draftRow(title, { me: index.refs.me, statusId: status._id, now: Date.now() }) : null
         try {
@@ -135,8 +135,10 @@ export function useTodayWrites({
             { title, today },
             draft ? editToday((r) => withTask(r, draft)) : undefined,
           )
+          return true
         } catch (err) {
           toastError(err, "Failed to create task")
+          return false
         }
       },
 

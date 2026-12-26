@@ -202,7 +202,11 @@ export type InversePlan = {
   restores: PieceId[]
 }
 
-/** The changes that put the plan back as it was in `before`. */
+/**
+ * The changes that put the plan back as it was in `before`. A changed piece
+ * gets back only what these ops changed on it: somebody else may have given it
+ * other hours or days since, and those are not ours to undo.
+ */
 export function inverseOps(before: PlanRows, ops: readonly PlanOp[], addedIds: readonly PieceId[]): InversePlan {
   const inverse: PlanOp[] = addedIds.map((id) => ({ op: "remove", id }))
   const restores: PieceId[] = []
@@ -216,10 +220,24 @@ export function inverseOps(before: PlanRows, ops: readonly PlanOp[], addedIds: r
       inverse.push({ op: "add", taskId: piece.taskId, userId, startDate, endDate, minutes, laneOrder })
       restores.push(id)
     } else {
-      inverse.push({ op: "change", id, userId, startDate, endDate, minutes, laneOrder })
+      const changed = new Set(ops.flatMap((op) => (op.op === "change" && op.id === id ? definedKeys(op) : [])))
+      // The two ends go together: one alone could turn a piece around that was moved since.
+      const days = changed.has("startDate") || changed.has("endDate")
+      inverse.push({
+        op: "change",
+        id,
+        ...(changed.has("userId") ? { userId } : {}),
+        ...(days ? { startDate, endDate } : {}),
+        ...(changed.has("minutes") ? { minutes } : {}),
+        ...(changed.has("laneOrder") ? { laneOrder } : {}),
+      })
     }
   }
   return { ops: inverse, restores }
+}
+
+function definedKeys(op: object): string[] {
+  return Object.entries(op).flatMap(([key, value]) => (value === undefined ? [] : [key]))
 }
 
 /** Two undo steps as one: first `newer` is taken back, then `older`. */

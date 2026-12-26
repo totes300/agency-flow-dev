@@ -46,6 +46,13 @@ describe("DailyNotesPanel", () => {
     expect(screen.getByText("Daily Notes")).toBeInTheDocument();
   });
 
+  it("lets nothing be written before the note of the day is here", () => {
+    const { rerender } = render(<DailyNotesPanel {...defaultProps} isLoading />);
+    expect(screen.queryByTestId("mock-editor")).toBeNull();
+    rerender(<DailyNotesPanel {...defaultProps} content="{}" />);
+    expect(screen.getByTestId("mock-editor")).toHaveTextContent("has-content");
+  });
+
   it("renders DateNavigator", () => {
     render(<DailyNotesPanel {...defaultProps} />);
     expect(screen.getByRole("navigation")).toBeInTheDocument();

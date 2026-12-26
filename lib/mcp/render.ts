@@ -1769,9 +1769,16 @@ function todayRow(row: TodayRow, bullet: string, timezone: string, ctx: RenderCo
       row.timer ? `timer ${row.timer}` : null,
       row.news ? `news: ${oneLine(row.news.headline)}` : null,
     )}`,
-    ...(row.news?.events ?? []).map(
-      (e) => `   - ${formatTimestamp(e.at, timezone)} · ${oneLine(e.who)} ${oneLine(e.did)}${e.detail ? `: "${oneLine(e.detail)}"` : ""}`,
-    ),
+    // Fenced like every other comment: people's words must not read as part of the answer.
+    ...(row.news && row.news.events.length > 0
+      ? [
+          userContent(
+            row.news.events
+              .map((e) => `- ${formatTimestamp(e.at, timezone)} · ${oneLine(e.who)} ${oneLine(e.did)}${e.detail ? `: "${oneLine(e.detail)}"` : ""}`)
+              .join("\n"),
+          ),
+        ]
+      : []),
   ];
 }
 

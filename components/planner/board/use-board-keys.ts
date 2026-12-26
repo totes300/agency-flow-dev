@@ -23,6 +23,8 @@ export type BoardKeys = {
   pieceAt: (element: Element | null) => OwnedPiece | null
   canEdit: (piece: OwnedPiece) => boolean
   onOpen: (piece: OwnedPiece) => void
+  /** H */
+  onHours: (piece: OwnedPiece) => void
   onRemove: (piece: OwnedPiece) => void
   onNudge: (piece: OwnedPiece, by: 1 | -1) => void
   onStretch: (piece: OwnedPiece, by: 1 | -1) => void
@@ -78,6 +80,10 @@ function handleCard({ key, shiftKey }: KeyboardEvent, target: Element | null, ke
   if (!keys.canEdit(piece)) return false
   if (isDelete) {
     keys.onRemove(piece)
+    return true
+  }
+  if (key.toLowerCase() === "h") {
+    keys.onHours(piece)
     return true
   }
   const by = key === "ArrowLeft" ? -1 : key === "ArrowRight" ? 1 : null

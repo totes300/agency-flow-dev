@@ -160,7 +160,6 @@ export function TimeLogForm({
   }
 
   function resetForm() {
-    setLine("")
     setBillable(isBillable)
     setCategoryId(undefined)
     setSelectedUserId(null)
@@ -185,6 +184,8 @@ export function TimeLogForm({
       })
       toast.success(`${formatHoursShort(minutes)} logged${onBehalfOf ? ` for ${onBehalfOf.name}` : ""}`)
       resetForm()
+      // What was typed while it saved is the next entry's.
+      setLine((current) => (current === line ? "" : current))
       onSaved?.()
     } catch (err) {
       toastError(err, "Failed to log time")

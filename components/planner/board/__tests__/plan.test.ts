@@ -61,6 +61,22 @@ describe("undo", () => {
     expect(restores).toEqual([])
   })
 
+  it("leaves what somebody else changed on the piece since", () => {
+    const move: PlanOp[] = [{ op: "change", id: pieceId("a"), startDate: "2026-12-30", endDate: "2026-12-31" }]
+    const { ops } = inverseOps(rows, move, [])
+    const theirs = applyOps(applyOps(rows, move, context()).rows, [{ op: "change", id: pieceId("a"), minutes: 60 }], context()).rows
+    expect(findPiece(applyOps(theirs, ops, context()).rows, "a")).toMatchObject({ startDate: "2026-12-28", endDate: "2026-12-29", minutes: 60 })
+  })
+
+  it("takes a move and a change of hours back together", () => {
+    const move: PlanOp[] = [{ op: "change", id: pieceId("a"), startDate: "2026-12-30", endDate: "2026-12-31" }]
+    const middle = applyOps(rows, move, context()).rows
+    const hours: PlanOp[] = [{ op: "change", id: pieceId("a"), minutes: 60 }]
+    const last = applyOps(middle, hours, context()).rows
+    const { ops } = joinInverse(inverseOps(middle, hours, []), inverseOps(rows, move, []))
+    expect(applyOps(last, ops, context()).rows).toEqual(rows)
+  })
+
   it("brings a removed piece back, and says which one it stands for", () => {
     const remove: PlanOp[] = [{ op: "remove", id: pieceId("a") }]
     const { ops, restores } = inverseOps(rows, remove, [])

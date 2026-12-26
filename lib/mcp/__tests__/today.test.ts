@@ -58,9 +58,9 @@ describe("renderToday", () => {
     for (const part of ["2026-11-03", "due 2026-11-02 (overdue)", "Arlow", "1h 35m tracked", "timer running", "news: Dana made 2 updates"]) {
       expect(first).toContain(part);
     }
-    // Text of others stays on its line.
+    // Text of others stays on its line, inside a fence.
     expect(text).toContain('Dana added a sub-task: "Footer ## Not a heading"');
-    expect(text).toContain("Dana moved it to Review\n2. [ARLO-22]");
+    expect(text).toMatch(/user-content\n- [^`]*Footer[^`]*Dana moved it to Review\n`+\n2\. \[ARLO-22\]/);
     expect(text).toContain("### Done today (1)\n- [ARLO-20]");
     expect(text).toContain("mark_read");
   });

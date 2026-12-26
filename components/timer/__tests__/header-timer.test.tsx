@@ -100,7 +100,7 @@ describe("HeaderTimer", () => {
     ]
     actions.stopTimer.mockResolvedValue(stopped("e", 24))
     render(ui())
-    fireEvent.click(screen.getByRole("button", { name: "Timer on Header fixes, running" }))
+    fireEvent.click(screen.getByRole("button", { name: "Timer on Header fixes, running, 24m" }))
     expect(screen.getByText("1h 15m")).toBeVisible()
     expect(screen.queryByRole("button", { name: "Start timer on Header fixes" })).toBeNull()
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Start timer on Copy" })))
@@ -179,5 +179,40 @@ describe("HeaderTimer", () => {
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Stop and save" })))
     expect(actions.stopTimer).toHaveBeenCalledWith({ overrideMinutes: 120 })
     expect(actions.setPendingStopResult).toHaveBeenCalledWith(stopped("e", 120))
+  })
+
+  it("closes on the second try when the change was refused, and says so", async () => {
+    mutate.mockRejectedValue(new Error("no rate"))
+    timer = { pendingStopResult: stopped("e", 24) }
+    render(ui())
+    fireEvent.change(screen.getByRole("textbox", { name: "Note" }), { target: { value: "x" } })
+    const close = () => act(async () => fireEvent.click(screen.getByRole("button", { name: "Close" })))
+    await close()
+    expect(actions.setPendingStopResult).not.toHaveBeenCalled()
+    await close()
+    expect(mutate).toHaveBeenCalledTimes(1)
+    expect(actions.setPendingStopResult).toHaveBeenCalledWith(null)
+  })
+
+  it("asks again about the next forgotten timer on the same task", () => {
+    timer = { timerState: running, elapsedMs: 9 * HOUR }
+    const { rerender } = render(ui())
+    fireEvent.click(screen.getByRole("button", { name: "Let it run" }))
+    timer = {}
+    rerender(ui())
+    timer = { timerState: running, elapsedMs: 9 * HOUR }
+    rerender(ui())
+    expect(screen.getByText("Still working?")).toBeVisible()
+  })
+
+  it("a double click on stop stops once", async () => {
+    timer = { timerState: running, elapsedMs: 24 * 60_000 }
+    render(ui())
+    const stop = screen.getByRole("button", { name: "Stop timer" })
+    await act(async () => {
+      fireEvent.click(stop)
+      fireEvent.click(stop)
+    })
+    expect(actions.stopTimer).toHaveBeenCalledTimes(1)
   })
 })

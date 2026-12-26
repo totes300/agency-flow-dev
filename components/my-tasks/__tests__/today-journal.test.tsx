@@ -28,7 +28,7 @@ const calls: Call[] = []
 let answer: (name: string) => unknown = () => ({})
 let day: TodayListResult
 /** The page's own setter, so what the store writes reaches the screen. */
-const page: { set?: (next: TodayListResult) => void } = {}
+const page: { set?: (next: TodayListResult) => void; openId: string | null } = { openId: null }
 function show(next: TodayListResult) {
   day = next
   act(() => page.set?.(next))
@@ -90,6 +90,7 @@ const START = {
 } as unknown as TodayListResult
 
 const onOpen = vi.fn()
+const onClose = vi.fn()
 const onFocusRow = vi.fn()
 const journal = createRef<TodayJournalHandle>()
 
@@ -114,9 +115,10 @@ function Harness() {
         index={index}
         today={TODAY}
         focusedId={null}
-        openId={null}
+        openId={page.openId}
         narrow={false}
         onOpen={onOpen}
+        onClose={onClose}
         onFocusRow={onFocusRow}
       />
     </TooltipProvider>
@@ -147,6 +149,7 @@ describe("TodayJournal", () => {
     }
     answer = (name) => answers[name] ?? {}
     day = START
+    page.openId = null
     render(<Harness />)
   })
   afterEach(() => {
@@ -342,6 +345,18 @@ describe("TodayJournal", () => {
     await settle()
     expect(calls.at(-1)).toEqual({ name: "undoNotToday", args: { taskId: "Quote", taken: ["x"] } })
     expect(lines()).toEqual(["Report", "Quote", "Invoice", "Logo"])
+  })
+
+  it("Not today closes the task when it is the open one", async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Take Quote off today" }))
+    await settle()
+    expect(onClose).not.toHaveBeenCalled()
+    cleanup()
+    page.openId = "Report"
+    render(<Harness />)
+    fireEvent.click(screen.getByRole("button", { name: "Take Report off today" }))
+    await settle()
+    expect(onClose).toHaveBeenCalledOnce()
   })
 
   it("Not today from the keyboard hands the focus to the task that takes the place", async () => {

@@ -118,7 +118,7 @@ afterEach(() => {
 const card = (name: RegExp) => screen.getByRole("button", { name })
 const drag = (element: Element, from: ReturnType<typeof at>, to: ReturnType<typeof at>, options = {}) => {
   fireEvent.pointerDown(element, from)
-  fireEvent.pointerMove(document, { ...to, ...options })
+  fireEvent.pointerMove(document, { ...to, buttons: 1, ...options })
 }
 const drop = () => act(async () => { fireEvent.pointerUp(document) })
 
@@ -140,6 +140,16 @@ describe("dragging", () => {
     drag(card(/^Homepage build/), at(0, 0), at(3, 0))
     fireEvent.keyDown(document.body, { key: "Escape" })
     expect(card(/^Homepage build.*Mon 28 to Tue 29/)).toBeTruthy()
+    await drop()
+    expect(applyPlan()).not.toHaveBeenCalled()
+  })
+
+  it("lets go when the button came up out of sight, and leaves Ctrl-click to the menu", async () => {
+    render(<PlannerPage />)
+    drag(card(/^Homepage build/), at(0, 0), at(3, 0))
+    fireEvent.pointerMove(document, { ...at(4, 0), buttons: 0 })
+    await drop()
+    drag(card(/^Homepage build/), { ...at(0, 0), ctrlKey: true } as ReturnType<typeof at>, at(3, 0))
     await drop()
     expect(applyPlan()).not.toHaveBeenCalled()
   })
@@ -240,6 +250,14 @@ describe("the keyboard", () => {
     expect(applyPlan()).toHaveBeenLastCalledWith({
       ops: [expect.objectContaining({ op: "add", userId: "bence", minutes: 480, laneOrder: 1 })],
     })
+  })
+
+  it("opens the hours of the focused card on H", () => {
+    render(<PlannerPage />)
+    const focused = card(/^Homepage build/)
+    focused.focus()
+    fireEvent.keyDown(focused, { key: "h" })
+    expect(screen.getByRole("dialog", { name: "Homepage build" })).toBeTruthy()
   })
 
   it("switches the zoom", () => {

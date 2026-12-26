@@ -29,7 +29,7 @@ export type BoardDrag = {
   drag: Drag | null
   /** Hands a press over. A press without a move ends in `onClick`. */
   begin: (
-    event: { button: number; clientX: number; clientY: number; altKey: boolean },
+    event: { button: number; clientX: number; clientY: number; altKey: boolean; ctrlKey: boolean; pointerId: number },
     held: Held,
     options: { grabY?: number; onClick: () => void },
   ) => void
@@ -96,7 +96,8 @@ export function useBoardDrag({
 
   const begin = useCallback<BoardDrag["begin"]>(
     (event, held, { grabY = 0, onClick }) => {
-      if (event.button !== 0 || pressRef.current) return
+      // Ctrl and a click is the right button on a Mac.
+      if (event.button !== 0 || event.ctrlKey || pressRef.current) return
       const start: Point = { x: event.clientX, y: event.clientY, takeOff: event.altKey }
       const press: Press = { held, start, last: start, grabY, onClick, isDragging: false }
       pressRef.current = press
@@ -114,7 +115,9 @@ export function useBoardDrag({
         const board = boardRef.current
         if (!board) return
         placeFly()
-        const aim = aimAt(board, panelRef.current, press, latest.current)
+        // A docked task stands in the place of the side panel, and takes a piece off the plan just the same.
+        const panels = [panelRef.current, document.querySelector<HTMLElement>("[data-task-panel]")]
+        const aim = aimAt(board, panels, press, latest.current)
         if (JSON.stringify(aim) !== JSON.stringify(dragRef.current?.aim)) update({ held, aim })
       }
 
@@ -126,6 +129,9 @@ export function useBoardDrag({
       }
 
       const onMove = (move: PointerEvent) => {
+        if (move.pointerId !== event.pointerId) return
+        // The button came up where the page could not see it.
+        if (move.buttons === 0) return stop()
         press.last = { x: move.clientX, y: move.clientY, takeOff: move.altKey }
         if (!press.isDragging) {
           if (Math.hypot(move.clientX - start.x, move.clientY - start.y) < DRAG_THRESHOLD) return
@@ -145,7 +151,8 @@ export function useBoardDrag({
         stopRef.current = () => {}
         if (dragRef.current) update(null)
       }
-      const onUp = () => {
+      const onUp = (up: PointerEvent) => {
+        if (up.pointerId !== event.pointerId) return
         const dropped = dragRef.current
         stop()
         if (dropped) latest.current.onDrop(dropped)
@@ -182,7 +189,7 @@ export function useBoardDrag({
 /** Which day, whose row and where between the cards the pointer is. */
 function aimAt(
   board: HTMLElement,
-  panel: HTMLElement | null,
+  panels: readonly (HTMLElement | null)[],
   { held, last, grabY }: Press,
   {
     axis,
@@ -199,12 +206,16 @@ function aimAt(
   },
 ): Aim {
   const box = board.getBoundingClientRect()
-  const pointed = Math.floor((last.x - box.left - railWidth + board.scrollLeft) / columnWidth)
+  // Beside the board the nearest day in view counts, never one that is scrolled away.
+  const x = Math.max(box.left + railWidth, Math.min(box.right - 1, last.x))
+  const pointed = Math.floor((x - box.left - railWidth + board.scrollLeft) / columnWidth)
   const column = Math.max(0, Math.min(columnCount(axis) - 1, pointed))
   const aim: Aim = { day: dayAt(axis, column), userId: null, drop: NO_DROP, takeOff: false, overPanel: false }
 
+  const isOverPanel = panels.some((panel) => panel !== null && contains(panel.getBoundingClientRect(), last))
+
   if (held.kind === "move") {
-    if (panel && contains(panel.getBoundingClientRect(), last)) return { ...aim, day: axis.start, overPanel: true }
+    if (isOverPanel) return { ...aim, day: axis.start, overPanel: true }
     const row = nearestRow(board, last.y, canEdit)
     if (!row) return aim
     const own = indexSpan(axis, held.piece)
@@ -218,7 +229,6 @@ function aimAt(
   if (held.kind === "task") {
     const days = { left: box.left + railWidth, right: box.right, top: box.top, bottom: box.bottom }
     // On a narrow screen the panel lies over the days.
-    const isOverPanel = panel !== null && contains(panel.getBoundingClientRect(), last)
     const row = contains(days, last) && !isOverPanel ? nearestRow(board, last.y, canEdit) : null
     if (!row) return { ...aim, day: axis.start }
     const drop = dropOrder(stack(axis, piecesOf(row.userId)), { from: column, to: column }, row.y - 8, null)

@@ -131,13 +131,15 @@ export const listByTask = query({
 });
 
 export const listToday = query({
-  args: {},
-  handler: async (ctx) => {
+  // The workspace's day, sent by the page: the clock alone does not run a query again, so a tab
+  // left open overnight would keep yesterday. Older clients leave it out.
+  args: { date: v.optional(v.string()) },
+  handler: async (ctx, args) => {
     const { userId, orgId, isAdmin } = await getAuthContext(ctx);
 
     const orgSettings = await getOrgSettings(ctx, orgId);
     const timezone = orgSettings?.timezone ?? ORG_TIMEZONE_FALLBACK;
-    const todayStr = getDateInTimezone(Date.now(), timezone);
+    const todayStr = args.date ?? getDateInTimezone(Date.now(), timezone);
 
     const entries = await ctx.db
       .query("timeEntries")

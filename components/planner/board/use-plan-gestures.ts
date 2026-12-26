@@ -27,7 +27,7 @@ export function usePlanGestures(input: {
   actions: PlanActions & { planNewTask: (task: NewPlannedTask) => Promise<PieceId | null> }
   onSelect: (id: PieceId) => void
   /** A piece whose hours nobody knows yet: ask. */
-  onAskHours: (id: PieceId) => void
+  onAskHours: (id: PieceId, userId: Id<"users">) => void
   onReveal: (day: string) => void
 }) {
   const latest = useLatest(input)
@@ -35,12 +35,12 @@ export function usePlanGestures(input: {
 
   return useMemo(() => {
     /** Adds one piece, and asks for its hours when the task has no estimate to take them from. */
-    const plan = async (ops: PlanOp[], taskId: Id<"tasks">) => {
+    const plan = async (ops: PlanOp[], taskId: Id<"tasks">, userId: Id<"users">) => {
       const { tasks, actions, onAskHours } = latest.current
       const hasEstimate = tasks?.find((task) => task._id === taskId)?.estimateMinutes != null
       const added = await actions.applyPieces(ops)
       const id = added?.at(-1)
-      if (id && !hasEstimate) onAskHours(id)
+      if (id && !hasEstimate) onAskHours(id, userId)
     }
 
     /** "Lili Szabó is off Mon 5. 2 planned tasks fall on that day." */
@@ -98,18 +98,18 @@ export function usePlanGestures(input: {
         const { held, aim } = drag
         const ops = dragOps(drag, { axis, timeOff })
         if (ops.length === 0) return
-        if (held.kind === "task") {
-          void plan(ops, held.taskId)
+        if (held.kind === "task" && aim.userId) {
+          void plan(ops, held.taskId, aim.userId)
         } else {
           const message = held.kind === "move" && aim.overPanel ? `${quoted(held.piece)} is back in the list` : undefined
           void actions.applyPieces(ops, { message })
         }
       },
       planTask: (taskId: Id<"tasks">, on: DateSpan & { userId: Id<"users"> }) =>
-        void plan([{ op: "add", taskId, userId: on.userId, startDate: on.startDate, endDate: on.endDate }], taskId),
+        void plan([{ op: "add", taskId, userId: on.userId, startDate: on.startDate, endDate: on.endDate }], taskId, on.userId),
       planNewTask: async (task: NewPlannedTask) => {
         const id = await latest.current.actions.planNewTask(task)
-        if (id) latest.current.onAskHours(id)
+        if (id) latest.current.onAskHours(id, task.userId)
       },
       /** Resolves to its id, or null when it failed. */
       addTimeOff: ({ userId, startDate, endDate }: DateSpan & { userId: Id<"users"> }) => {

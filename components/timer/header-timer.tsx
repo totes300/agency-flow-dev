@@ -20,6 +20,7 @@ import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/compon
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { formatHoursShort, formatMinutesPlain } from "@/lib/format"
 import { useOrgTimezone } from "@/lib/hooks/use-org-timezone"
+import { useOrgToday } from "@/lib/hooks/use-today"
 import { useTimer } from "@/lib/hooks/use-timer"
 import { buildTaskDeepLink } from "@/lib/task-detail"
 import { toastError } from "@/lib/toast-helpers"
@@ -39,8 +40,9 @@ export function HeaderTimer() {
   const { organization } = useOrganization()
   const { isAuthenticated } = useConvexAuth()
   const { timerState, elapsedMs, stopTimer, pauseTimer, resumeTimer, discardTimer, pendingStopResult, setPendingStopResult } = useTimer()
-  const today = useQuery(api.timeEntries.listToday, isAuthenticated && organization ? {} : "skip")
   const { timezone } = useOrgTimezone()
+  const date = useOrgToday()
+  const today = useQuery(api.timeEntries.listToday, isAuthenticated && organization && date ? { date } : "skip")
   const stop = useStopTimer()
   const start = useStartTimer()
 
@@ -48,6 +50,8 @@ export function HeaderTimer() {
   /** The forgotten timer the person said to leave running. */
   const [keptTaskId, setKeptTaskId] = useState<Id<"tasks"> | null>(null)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
+  // Another timer, or none: the answer was about the last one.
+  if (keptTaskId !== null && keptTaskId !== timerState?.taskId) setKeptTaskId(null)
   const chipRef = useRef<HTMLDivElement>(null)
   const savedRef = useRef<SavedEntryHandle>(null)
   const noteRef = useRef<HTMLInputElement>(null)
@@ -102,7 +106,7 @@ export function HeaderTimer() {
                     variant="ghost"
                     size="sm"
                     className="gap-2 font-normal"
-                    aria-label={`Timer on ${timerState.taskName}, ${running ? "running" : "paused"}`}
+                    aria-label={`Timer on ${timerState.taskName}, ${running ? "running" : "paused"}, ${formatHoursShort(Math.floor(elapsedMs / 60_000))}`}
                   >
                     <Dot size="sm" tone={stale ? "warning" : running ? "primary" : "empty"} breathing={running && !stale} />
                     <span className="max-w-52 truncate max-md:hidden">{timerState.taskName}</span>
@@ -151,6 +155,8 @@ export function HeaderTimer() {
             if (document.activeElement === document.body && before instanceof HTMLElement && before.isConnected) before.focus()
           }}
           onInteractOutside={(e) => {
+            // A click somewhere else is no answer to the question about a forgotten timer.
+            if (asksStale && !saved) return e.preventDefault()
             // Pause and stop belong to the panel; an entry being edited is saved first.
             if (!saved && e.target instanceof Node && chipRef.current?.contains(e.target)) e.preventDefault()
           }}

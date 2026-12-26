@@ -157,7 +157,11 @@ export default function PlannerPage() {
     axis,
     actions,
     onSelect: setSelectedId,
-    onAskHours: (pieceId) => setPopup({ kind: "hours", pieceId }),
+    onAskHours: (pieceId, userId) => {
+      // A folded person shows no cards: the question would stand at nothing.
+      preferences.unfold(userId)
+      setPopup({ kind: "hours", pieceId })
+    },
     onReveal: view.revealDay,
   })
 
@@ -275,6 +279,7 @@ export default function PlannerPage() {
     },
     canEdit: (piece) => canEdit(piece.userId) && !isTemporary(piece._id),
     onOpen: openPiece,
+    onHours: (piece) => setPopup({ kind: "hours", pieceId: piece._id }),
     onRemove: gestures.unplan,
     onNudge: gestures.nudge,
     onStretch: gestures.stretch,

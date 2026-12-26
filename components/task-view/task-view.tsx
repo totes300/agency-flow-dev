@@ -431,11 +431,14 @@ export function TaskView({
   const notesCovered = panelOpen && panel.dock === "right"
   /** On Today the notes are the other page of the day: asked for while a task covers them, they come back. */
   const uncoversNotes = isToday && notesCovered
+  const closeOpenTask = () => {
+    const query = buildTaskUrl(new URLSearchParams(window.location.search), null)
+    window.history.replaceState(null, "", `${window.location.pathname}${query}`)
+  }
   const toggleNotes = () => {
     if (!uncoversNotes) return setNotesOpen(!showNotes)
     setNotesOpen(true)
-    const query = buildTaskUrl(new URLSearchParams(window.location.search), null)
-    window.history.replaceState(null, "", `${window.location.pathname}${query}`)
+    closeOpenTask()
   }
 
   // The full columns when they fit beside the panel or the notes, otherwise the compact ones.
@@ -814,6 +817,7 @@ export function TaskView({
               openId={detailId}
               narrow={notesCovered}
               onOpen={openTask}
+              onClose={closeOpenTask}
               onFocusRow={setFocusedId}
             />
           ) : !loaded ? (

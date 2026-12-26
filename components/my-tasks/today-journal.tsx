@@ -72,6 +72,7 @@ export function TodayJournal({
   openId,
   narrow,
   onOpen,
+  onClose,
   onFocusRow,
 }: {
   ref: Ref<TodayJournalHandle>
@@ -84,6 +85,8 @@ export function TodayJournal({
   /** An open task takes the space beside it. */
   narrow: boolean
   onOpen: (taskId: Id<"tasks">) => void
+  /** Closes the open task. */
+  onClose: () => void
   onFocusRow: (taskId: Id<"tasks"> | null) => void
 }) {
   if (list.failed) {
@@ -108,6 +111,7 @@ export function TodayJournal({
       openId={openId}
       narrow={narrow}
       onOpen={onOpen}
+      onClose={onClose}
       onFocusRow={onFocusRow}
     />
   )
@@ -123,6 +127,7 @@ function LoadedJournal({
   openId,
   narrow,
   onOpen,
+  onClose,
   onFocusRow,
 }: Omit<Parameters<typeof TodayJournal>[0], "index"> & { result: TodayListResult; index: RefIndex }) {
   const { sections, openIds } = list
@@ -186,6 +191,7 @@ function LoadedJournal({
       from: sections.from.get(row.task._id) ?? null,
     }
     if (lastInputWasKey()) passFocus(row.task._id)
+    if (openId === row.task._id) onClose()
     await play(line, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateX(10px)" }], {
       duration: 130,
       easing: "snap",
@@ -297,7 +303,7 @@ function LoadedJournal({
                 openIds={openIds}
                 index={index}
                 today={result.date}
-                onCreate={(title) => void writes.create(title)}
+                onCreate={writes.create}
                 onPick={(task) => {
                   armGlide()
                   void writes.add(task)

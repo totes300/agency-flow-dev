@@ -79,9 +79,13 @@ export const pieceHours = internalMutation({
       );
       const rest = task.estimateMinutes - plannedMinutes(pieces);
       if (rest <= 0) continue; // all planned already: a piece without hours is meant that way
-      const allDays = empty.reduce((total, { days }) => total + days, 0);
+      // Each share is of what is still left, so rounding does not leave a planned task with 15 minutes to plan.
+      let restLeft = rest;
+      let daysLeft = empty.reduce((total, { days }) => total + days, 0);
       for (const { piece, days } of empty) {
-        const share = Math.max(MIN_PIECE_MINUTES, Math.round((rest * days) / allDays / 15) * 15);
+        const share = Math.max(MIN_PIECE_MINUTES, daysLeft > 0 ? Math.round((restLeft * days) / daysLeft / 15) * 15 : 0);
+        restLeft -= share;
+        daysLeft -= days;
         await ctx.db.patch(piece._id, { minutes: Math.min(share, maxPieceMinutes(piece)) });
       }
     }

@@ -3,12 +3,10 @@ import {
   addDaysYmd,
   assignLanes,
   dayDiff,
-  eachDateYmd,
   formatSegmentRange,
   isMondayYmd,
   isWeekendYmd,
   mondayOfYmd,
-  spanDays,
 } from "./planner"
 
 // 2026-07-06 is a Monday; 2026-07-11/12 are Sat/Sun.
@@ -27,22 +25,11 @@ describe("date-string math", () => {
     expect(addDaysYmd("2026-03-01", -1)).toBe("2026-02-28")
   })
 
-  it("eachDateYmd yields the inclusive range", () => {
-    expect(eachDateYmd(MON, "2026-07-08")).toEqual([
-      "2026-07-06", "2026-07-07", "2026-07-08",
-    ])
-  })
-
   it("isWeekendYmd flags Sat/Sun only", () => {
     expect(isWeekendYmd("2026-07-11")).toBe(true) // Sat
     expect(isWeekendYmd("2026-07-12")).toBe(true) // Sun
     expect(isWeekendYmd(MON)).toBe(false)
     expect(isWeekendYmd("2026-07-10")).toBe(false) // Fri
-  })
-
-  it("spanDays counts inclusively", () => {
-    expect(spanDays({ startDate: MON, endDate: MON })).toBe(1)
-    expect(spanDays({ startDate: MON, endDate: "2026-07-09" })).toBe(4)
   })
 
   it("isMondayYmd flags Mondays only", () => {

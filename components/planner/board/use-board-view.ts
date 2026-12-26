@@ -113,6 +113,8 @@ export function useBoardView({
         extendForward()
         return
       }
+      // The columns are about to change (another zoom): this is the day to stand on then.
+      if (targetRef.current !== null) targetRef.current = day
       headingRef.current = smooth && Math.abs(left - element.scrollLeft) > 1 ? day : null
       element.scrollTo({ left, behavior: smooth ? "smooth" : "auto" })
     },
@@ -135,14 +137,20 @@ export function useBoardView({
         board.scrollLeft += indexFrom(axis, drawn.axis.start) * width
       } else {
         const day = target ?? leftDayRef.current
-        board.scrollLeft = indexFrom(axis, day) * width
+        const left = indexFrom(axis, day) * width
+        board.scrollLeft = left
         setLeft(day)
+        if (left > board.scrollWidth - board.clientWidth) {
+          // Too few days are loaded after it to stand there: again once there are more.
+          targetRef.current = day
+          extendForward()
+        }
       }
       pinTitles(board)
     })
     // The jump stopped a smooth scroll that was under way.
     if (grew && headingRef.current) showDay(headingRef.current, { smooth: true })
-  }, [axis, board, boardWidth, setLeft, showDay, width])
+  }, [axis, board, boardWidth, extendForward, setLeft, showDay, width])
 
   // Cards that moved or were added since.
   useLayoutEffect(() => {

@@ -705,6 +705,7 @@ const planOptions = z
     order: z.enum(PLAN_ORDERS).optional().describe("Of tasks; default newest."),
     tasks: z.enum(PLAN_TASKS).optional().describe("Default to_plan: hours left, or no estimate and no bar."),
   })
+  .strict()
   .describe('For the "plan" ref.');
 
 const inboxOptions = z

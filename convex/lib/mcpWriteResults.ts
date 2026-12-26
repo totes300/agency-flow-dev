@@ -286,7 +286,7 @@ export const savePlanResultValidator = v.object({
       /** The days the total is spread over. */
       workingDays: v.optional(v.number()),
       /** Nobody gave an amount: what was left of the estimate, or 2 hours a working day. */
-      amount: v.optional(v.union(v.literal("estimate"), v.literal("default"))),
+      amount: v.optional(v.union(v.literal("estimate"), v.literal("estimate_part"), v.literal("default"))),
       /** The bar this one was split from. */
       splitFrom: v.optional(v.id("planSegments")),
       action: savedAction,

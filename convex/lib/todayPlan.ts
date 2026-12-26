@@ -9,11 +9,11 @@
 // ─── Constants ──────────────────────────────────────────────────────────────
 
 /**
- * Scan guard for the covering-today segment query: segments starting more
- * than this many days ago cannot matter (a bar spanning 60+ days into today
- * is not a real plan). Bounds the by_orgId_userId_startDate index range.
+ * Scan guard for the covering-today segment query: a piece is at most
+ * MAX_RANGE_DAYS (planHours.ts) long, so one that started earlier than this
+ * cannot reach today. Bounds the by_orgId_userId_startDate index range.
  */
-export const SEGMENT_SCAN_WINDOW_DAYS = 60;
+export const SEGMENT_SCAN_WINDOW_DAYS = 365;
 
 // ─── Date string math ───────────────────────────────────────────────────────
 

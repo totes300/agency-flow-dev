@@ -198,7 +198,7 @@ export function renderPlan(data: PlanData, ctx: RenderContext): string {
     tasks: data.tasks.rows.length,
   };
   let text = planText(data, ctx, shown);
-  while (ctx.budget !== undefined && text.length > ctx.budget && shown.people > 1) {
+  while (ctx.budget !== undefined && text.length > ctx.budget && (shown.people > 1 || shown.bars > 0 || shown.tasks > 5)) {
     if (shown.bars > 0 || shown.tasks > 5) {
       shown.bars = Math.floor(shown.bars * 0.7);
       shown.tasks = Math.max(Math.min(5, shown.tasks), Math.floor(shown.tasks * 0.7));

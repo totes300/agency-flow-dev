@@ -27,10 +27,12 @@ import { usePlanGestures } from "@/components/planner/board/use-plan-gestures"
 import { useShownPlan } from "@/components/planner/board/use-shown-plan"
 import { useViewPreferences } from "@/components/planner/board/use-view-preferences"
 import type { PlanSideTab } from "@/components/planner/contract"
+import { MAX_RANGE_DAYS } from "@/convex/lib/planHours"
 import { PlannerSide } from "@/components/planner/side/planner-side"
 import { useOpenTaskId } from "@/components/task-detail/open-task-store"
 import { PanelDropPreview } from "@/components/task-detail/panel-controls"
 import { TaskDetailDrawer } from "@/components/task-detail/task-detail-drawer"
+import { useTaskDetailMode } from "@/components/task-detail/task-detail-actions"
 import { useTaskPanel } from "@/components/task-detail/use-task-panel"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
@@ -42,7 +44,7 @@ import { usePlanActions, type Restored } from "@/lib/hooks/use-plan-actions"
 import { usePlannerPanelTasks } from "@/lib/hooks/use-planner-panel-tasks"
 import { usePlannerQueryArgs, type PlannerZoom } from "@/lib/hooks/use-planner-query-args"
 import { formatRange, formatYMD } from "@/lib/hooks/use-week-picker"
-import { mondayOfYmd, ymdToLocalDate } from "@/lib/planner"
+import { addDaysYmd, mondayOfYmd, ymdToLocalDate } from "@/lib/planner"
 import { buildDetailUrl, isTaskDetailOpen } from "@/lib/task-detail"
 import { cn } from "@/lib/utils"
 import { getYMDInTimezone } from "@/lib/workday"
@@ -77,19 +79,36 @@ export default function PlannerPage() {
 
   // ─── What is shown ───
   const query = usePlannerQueryArgs({ orgTimezone: timezone })
-  const { zoom, categoryIds, setCategoryIds, commitAnchor } = query
+  const { zoom, setCategoryIds, commitAnchor } = query
+  // A link can carry a category that is gone; it must not empty the board.
+  const categoryIds = useMemo<ReadonlySet<string>>(
+    () => (refs ? new Set(refs.workCategories.map(({ _id }) => _id as string).filter((id) => query.categoryIds.has(id))) : query.categoryIds),
+    [refs, query.categoryIds],
+  )
   const preferences = useViewPreferences()
   const foldedIds = useMemo(() => new Set(preferences.folded), [preferences.folded])
   const [focusedClient, setFocusedClient] = useState<{ id: Id<"clients">; name: string; color: string | null } | null>(null)
   const [tab, setTab] = useState<PlanSideTab>("plan")
   const [composerNonce, setComposerNonce] = useState(0)
+  const [isComposerAsked, setIsComposerAsked] = useState(false)
   const [popup, setPopup] = useState<BoardPopupState | null>(null)
   const [selectedId, setSelectedId] = useState<PieceId | null>(null)
   const [restoredIds, setRestoredIds] = useState(NOTHING_RESTORED)
 
   // More days load while the board is panned: until they are here it keeps showing what it has.
   const loadedRows = useLastDefined(useQuery(api.planner.weekGrid, isAuthenticated ? query.window : "skip"))?.rows
-  const loadedTimeOff = useLastDefined(useQuery(api.timeOff.list, isAuthenticated ? query.window : "skip"))
+  // A bar that reaches past the loaded weeks spreads its hours over days off out there too.
+  const loadedTimeOff = useLastDefined(
+    useQuery(
+      api.timeOff.list,
+      isAuthenticated
+        ? {
+            startDate: addDaysYmd(query.window.startDate, 1 - MAX_RANGE_DAYS),
+            endDate: addDaysYmd(query.window.endDate, MAX_RANGE_DAYS - 1),
+          }
+        : "skip",
+    ),
+  )
   const rows = loadedRows ?? NO_ROWS
   const timeOff = loadedTimeOff ?? NO_TIME_OFF
   const tasks = usePlannerPanelTasks(isAuthenticated, todayYmd)
@@ -110,10 +129,14 @@ export default function PlannerPage() {
   })
   const { axis, leftDay, rightDay, revealDay, columnWidth } = view
 
+  const searchParams = useSearchParams()
+  // A task was just opened: a write to the address now would cancel the router's way to it.
+  const isOpeningTask = searchParams.has("detail")
   useEffect(() => {
+    if (isOpeningTask) return
     const timer = window.setTimeout(() => commitAnchor(leftDay), SETTLE_MS)
     return () => window.clearTimeout(timer)
-  }, [leftDay, commitAnchor])
+  }, [leftDay, commitAnchor, isOpeningTask])
 
   // ─── Changing it ───
   useEffect(() => {
@@ -162,37 +185,40 @@ export default function PlannerPage() {
   // ─── The task panel, beside the plan in the place of the side panel ───
   const splitRef = useRef<HTMLDivElement>(null)
   const taskPanel = useTaskPanel(splitRef, { enabled: true })
-  const isTaskOpen = isTaskDetailOpen(new URLSearchParams(useSearchParams().toString()))
+  const isTaskOpen = isTaskDetailOpen(new URLSearchParams(searchParams.toString()))
   const openTaskId = useOpenTaskId()
   const isNarrow = useMediaQuery(NARROW_SCREEN)
-  const isDocked = isTaskOpen && taskPanel.dock !== null
-  const isSideOpen = (query.panelOpen ?? !isNarrow) && !isDocked
+  const { mode: taskMode } = useTaskDetailMode()
+  const goesToPage = isOpeningTask && taskMode === "page"
+  const isDocked = isTaskOpen && taskPanel.dock !== null && !goesToPage
+  const isSideWanted = query.panelOpen ?? !isNarrow
+  const isSideOpen = isSideWanted && !isDocked
   const [wasTaskOpen, setWasTaskOpen] = useState(isTaskOpen)
   if (wasTaskOpen !== isTaskOpen) {
     setWasTaskOpen(isTaskOpen)
     if (!isTaskOpen) setSelectedId(null)
   }
   // The task panel steps through the tasks as they stand on the board.
-  const boardTaskIds = useMemo(
-    () => [...new Set(rows.flatMap(({ segments }) => segments.map(({ taskId }) => taskId)))],
-    [rows],
-  )
+  const boardTaskIds = [
+    ...new Set(rows.filter(({ user }) => isShown(user._id)).flatMap(({ user }) => piecesOf(user._id).map(({ taskId }) => taskId))),
+  ]
 
   const openPiece = (piece: OwnedPiece) => {
     setSelectedId(piece._id)
-    openedDay.current = piece.startDate > leftDay ? piece.startDate : leftDay
+    if (!isTaskOpen) openedDay.current = piece.startDate > leftDay ? piece.startDate : leftDay
     showTask(piece.taskId)
   }
   // The task panel takes days away from the board: the card it was opened from stays in view.
   const openedDay = useRef<string | null>(null)
   useEffect(() => {
+    if (!isTaskOpen) openedDay.current = null
     if (!isDocked || openedDay.current === null) return
     const timer = window.setTimeout(() => {
       if (openedDay.current) revealDay(openedDay.current)
       openedDay.current = null
     }, 50)
     return () => window.clearTimeout(timer)
-  }, [isDocked, columnWidth, revealDay])
+  }, [isTaskOpen, isDocked, columnWidth, revealDay])
   const toggleSide = () => {
     if (isTaskOpen) showTask(null)
     query.setPanelOpen(!isSideOpen)
@@ -200,6 +226,11 @@ export default function PlannerPage() {
   const startNewTask = () => {
     if (isTaskOpen) showTask(null)
     query.setPanelOpen(true)
+    setIsComposerAsked(true)
+  }
+  // Its field can only take the focus once the panel is in view.
+  if (isComposerAsked && isSideOpen) {
+    setIsComposerAsked(false)
     setComposerNonce((nonce) => nonce + 1)
   }
 
@@ -373,15 +404,18 @@ export default function PlannerPage() {
           ) : (
             <BoardSkeleton />
           )}
-          {isSideOpen ? (
-            <div ref={(wrapper) => { sideRef.current = (wrapper?.firstElementChild as HTMLElement | null) ?? null }} className="contents">
+          {isSideWanted ? (
+            // Behind a docked task it is only hidden: its scroll and a half-typed task are there again on Esc.
+            <div
+              ref={(wrapper) => { sideRef.current = (wrapper?.firstElementChild as HTMLElement | null) ?? null }}
+              className={isSideOpen ? "contents" : "hidden"}
+            >
               <PlannerSide
                 tab={tab}
                 onTabChange={setTab}
                 tasks={tasks}
                 plannedPreview={plan.plannedPreview}
                 categoryIds={categoryIds}
-                isAdmin={isAdmin}
                 todayYmd={todayYmd}
                 actions={actions}
                 onTaskPointerDown={(event, task) =>
@@ -397,7 +431,7 @@ export default function PlannerPage() {
             </div>
           ) : null}
         </div>
-        <TaskDetailDrawer taskIds={boardTaskIds} isAdmin={isAdmin} panel={taskPanel} />
+        <TaskDetailDrawer taskIds={boardTaskIds} isAdmin={isAdmin} panel={taskPanel} listHasKeys={false} />
         <PanelDropPreview dock={taskPanel.dropDock} />
       </div>
 

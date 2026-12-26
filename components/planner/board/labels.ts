@@ -144,10 +144,10 @@ const HOURS_IN_A_DAY = 24
 
 /**
  * An amount typed into the hours box. The field asks for hours, so a bare "3"
- * is three hours (`parseDuration` alone reads it as minutes) and "1,5" works
- * too. Null = not an amount.
+ * is three hours (`parseDuration` alone reads it as minutes), and "1,5" and
+ * "1.5h" work too. Null = not an amount.
  */
 export function parseHours(input: string): number | null {
-  const text = input.trim().replace(",", ".")
+  const text = input.trim().replace(",", ".").replace(/^(\d*\.\d+)\s*h$/i, "$1")
   return /^\d+$/.test(text) && Number(text) <= HOURS_IN_A_DAY ? parseDuration(`${text}h`) : parseDuration(text)
 }

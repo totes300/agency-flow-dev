@@ -51,7 +51,7 @@ it("names a month once", () => {
 })
 
 it.each([
-  ["3", 180], ["1,5", 90], ["1.5", 90], ["1h 30m", 90], ["45m", 45], ["90", 90], ["", null], ["soon", null],
+  ["3", 180], ["1,5", 90], ["1.5", 90], ["1.5h", 90], ["2,5 h", 150], ["2h", 120], ["1h 30m", 90], ["45m", 45], ["90", 90], ["", null], ["soon", null],
 ])("reads %j as hours", (text, minutes) => {
   expect(parseHours(text)).toBe(minutes)
 })

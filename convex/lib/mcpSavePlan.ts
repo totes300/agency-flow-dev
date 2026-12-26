@@ -184,6 +184,12 @@ async function splitItem(call: Call, item: SavePlanItem, segment: Segment, split
   return [await row(call, kept, "updated"), await row(call, added, "created", { splitFrom: segment._id })];
 }
 
+/** Which amount a bar got when nobody gave one: a day holds at most 24h, so a big estimate may not fit whole. */
+function givenAmount(left: number | null, minutes: number | undefined): "estimate" | "estimate_part" | "default" {
+  if (!left) return "default";
+  return minutes !== undefined && minutes < Math.round(left) ? "estimate_part" : "estimate";
+}
+
 async function createItem(call: Call, item: SavePlanItem): Promise<Row[]> {
   const { ctx, auth, resolver } = call;
   if (item.split !== undefined) throw new ConvexError("split cuts an existing bar: pass its ref.");
@@ -202,7 +208,7 @@ async function createItem(call: Call, item: SavePlanItem): Promise<Row[]> {
   const left = minutes === undefined ? minutesLeft(task.estimateMinutes, plannedMinutes(await loadTaskPieces(ctx, auth.orgId, task._id))) : null;
   const segment = await addPiece(ctx, auth, { taskId: task._id, ...piece, minutes });
   call.hours.piece(segment);
-  return [await row(call, segment, "created", minutes === undefined ? { amount: left ? "estimate" : "default" } : {})];
+  return [await row(call, segment, "created", minutes === undefined ? { amount: givenAmount(left, segment.minutes) } : {})];
 }
 
 /** Runs every item in order; the first failing item aborts the whole call (I5). */

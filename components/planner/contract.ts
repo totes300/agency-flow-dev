@@ -78,7 +78,6 @@ export type PlannerSideProps = {
   plannedPreview: ReadonlyMap<Id<"tasks">, number> | null
   /** The page's category filter; empty = all. It narrows the list too. */
   categoryIds: ReadonlySet<string>
-  isAdmin: boolean
   todayYmd: string
   actions: PlanActions
   /** Presses on a row go here; the board's engine takes the drag over. A press without a move opens the task. */

@@ -55,7 +55,6 @@ function show(props: Partial<Props> = {}) {
     tasks: [],
     plannedPreview: null,
     categoryIds: new Set(),
-    isAdmin: true,
     todayYmd: TODAY,
     actions,
     onTaskPointerDown: vi.fn(),

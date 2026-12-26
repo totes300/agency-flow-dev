@@ -1695,6 +1695,7 @@ export function renderSaveProjects(data: SaveProjectsData, ctx: RenderContext): 
 /** Which amount a new bar got when nobody gave one. */
 const AMOUNT_NOTE: Record<NonNullable<SavePlanData["items"][number]["amount"]>, string> = {
   estimate: "amount not given: what was left of the estimate",
+  estimate_part: "amount not given: only part of what was left of the estimate fits these days, the rest is still to plan",
   default: "amount not given: 2h a working day",
 };
 

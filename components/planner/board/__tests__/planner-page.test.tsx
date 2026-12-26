@@ -7,12 +7,15 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vite
 import PlannerPage from "@/app/(dashboard)/planner/page"
 import type { PlannerSideProps } from "@/components/planner/contract"
 import type { Id } from "@/convex/_generated/dataModel"
+import { MAX_RANGE_DAYS } from "@/convex/lib/planHours"
+import { dayDiff, type DateSpan } from "@/lib/planner"
 import { panelTask, timeOff } from "../../side/__tests__/fixture"
 import { RAIL_WIDTH } from "../measures"
 import { piece, pieceId, row } from "./fixture"
 
 const server = vi.hoisted(() => ({
   queries: {} as Record<string, unknown>,
+  asked: {} as Record<string, unknown>,
   calls: {} as Record<string, Mock<(args: unknown) => Promise<unknown>>>,
   isAdmin: true,
 }))
@@ -20,7 +23,10 @@ const call = (name: string) => (server.calls[name] ??= vi.fn().mockResolvedValue
 
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: true }),
-  useQuery: (query: FunctionReference<"query">) => server.queries[getFunctionName(query)],
+  useQuery: (query: FunctionReference<"query">, args: unknown) => {
+    server.asked[getFunctionName(query)] = args
+    return server.queries[getFunctionName(query)]
+  },
   useQueries: () => ({}),
   useMutation: (mutation: FunctionReference<"mutation">) => {
     const run = (args: unknown) => call(getFunctionName(mutation))(args)
@@ -29,6 +35,7 @@ vi.mock("convex/react", () => ({
 }))
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }))
 vi.mock("@/lib/hooks/use-is-admin", () => ({ useIsAdmin: () => server.isAdmin }))
+vi.mock("@/components/task-detail/task-detail-actions", () => ({ useTaskDetailMode: () => ({ mode: "drawer", ready: true }) }))
 vi.mock("@/lib/hooks/use-planner-panel-tasks", () => ({
   usePlannerPanelTasks: () => [TASK, WITHOUT_ESTIMATE],
 }))
@@ -48,6 +55,7 @@ const applyPlan = () => call("planner:applyPlan")
 
 const DAY = 70
 const PANEL_LEFT = 5000
+let panelLeft = PANEL_LEFT
 globalThis.ResizeObserver ??= class {
   observe() {}
   unobserve() {}
@@ -63,7 +71,7 @@ function rectOf(element: Element) {
   const box = (left: number, top: number, width: number, height: number) =>
     ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top }) as DOMRect
   if (element.matches("[data-board]")) return box(0, 0, RAIL_WIDTH + 10 * DAY, 400)
-  if (element.matches("aside")) return box(PANEL_LEFT, 0, 300, 400)
+  if (element.matches("aside")) return box(panelLeft, 0, 300, 400)
   const person = element.closest("[data-person]")
   if (!person) return box(0, 0, 0, 0)
   const top = 100 * [...document.querySelectorAll("[data-person]")].indexOf(person)
@@ -80,6 +88,7 @@ const at = (weekday: number, person: number) => ({
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-29T12:00:00Z") })
   window.localStorage.clear()
+  panelLeft = PANEL_LEFT
   window.history.replaceState(null, "", "/planner")
   window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) { return rectOf(this) })
@@ -150,6 +159,14 @@ describe("dragging", () => {
     expect(applyPlan()).toHaveBeenCalledExactlyOnceWith({
       ops: [expect.objectContaining({ op: "add", taskId: "news", userId: "bence", startDate: "2027-01-01", endDate: "2027-01-01" })],
     })
+  })
+
+  it("does not plan a task that is let go over the panel, also where the panel lies over the days", async () => {
+    render(<PlannerPage />)
+    panelLeft = RAIL_WIDTH + 2 * DAY
+    drag(screen.getByText("Drag me in"), at(4, 0), at(3, 0))
+    await drop()
+    expect(applyPlan()).not.toHaveBeenCalled()
   })
 
   it("moves a time off and says how many tasks fall on it", async () => {
@@ -264,4 +281,26 @@ describe("a member", () => {
       ops: [{ op: "change", id: "b", startDate: "2026-12-30", endDate: "2026-12-30" }],
     })
   })
+})
+
+it("knows the days off of a bar that reaches past the loaded weeks", () => {
+  render(<PlannerPage />)
+  const bars = server.asked["planner:weekGrid"] as DateSpan
+  const daysOff = server.asked["timeOff:list"] as DateSpan
+  expect(dayDiff(daysOff.startDate, bars.startDate)).toBe(MAX_RANGE_DAYS - 1)
+  expect(dayDiff(bars.endDate, daysOff.endDate)).toBe(MAX_RANGE_DAYS - 1)
+})
+
+it("ignores a category that is gone", () => {
+  window.history.replaceState(null, "", "/planner?cats=gone")
+  render(<PlannerPage />)
+  expect(card(/^Homepage build/)).toBeTruthy()
+})
+
+it("does not touch the address while a task is being opened", async () => {
+  window.history.replaceState(null, "", "/planner?week=2026-W50&detail=homepage")
+  render(<PlannerPage />)
+  const replace = vi.spyOn(window.history, "replaceState")
+  await new Promise((resolve) => setTimeout(resolve, 600))
+  expect(replace).not.toHaveBeenCalled()
 })

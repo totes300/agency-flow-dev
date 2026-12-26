@@ -84,6 +84,13 @@ describe("renderPlan", () => {
       expect(count(/- Person /g) + Number(people?.[1] ?? 0)).toBe(30);
     }
   });
+
+  it("cuts one person's bars too", () => {
+    const one: PlanData = { ...plan, people: [{ ...alice, bars: Array.from({ length: 60 }, () => alice.bars[0]), moreBars: 0 }] };
+    const text = renderPlan(one, { ...ctx, budget: 5_000 });
+    expect(text.length).toBeLessThanOrEqual(5_000);
+    expect(text).toMatch(/\(\d+ more bars/);
+  });
 });
 
 describe("hours after a write", () => {

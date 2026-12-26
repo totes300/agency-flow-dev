@@ -35,7 +35,7 @@ A range (piece or time off) is at most 366 days, so every overlap read is a boun
 
 A one-off internal backfill, safe to run twice, in batches: gives every client without a colour one in creation
 order; gives pieces without hours their share of the task's estimate (the estimate minus pieces that have hours,
-split by working days, rounded to 15, at least 15). No estimate = stays unset.
+split by working days, rounded to 15, at least 15). No estimate, or all of it planned = stays unset.
 
 ## 3. The one calculation (`convex/lib/planHours.ts`, pure, used by UI, queries and MCP)
 

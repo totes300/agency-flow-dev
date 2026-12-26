@@ -3,7 +3,7 @@
 // from "YYYY-MM-DD" strings (same approach as convex/workday.ts eachDate).
 
 import type { Id } from "@/convex/_generated/dataModel"
-import { eachDay, isWeekend } from "@/convex/lib/planHours"
+import { isWeekend } from "@/convex/lib/planHours"
 import { addDaysToDateString } from "@/convex/lib/todayPlan"
 import type { TaskCategory } from "@/convex/tasks/model"
 import type { ClientColorName } from "@/convex/lib/constants"
@@ -25,7 +25,7 @@ export function dayDiff(a: string, b: string): number {
 }
 
 // Shared with the backend's plan maths (convex/lib/planHours.ts).
-export { addDaysToDateString as addDaysYmd, eachDay as eachDateYmd, isWeekend as isWeekendYmd }
+export { addDaysToDateString as addDaysYmd, isWeekend as isWeekendYmd }
 
 /** True for Monday (used to emphasize week boundaries in the month zoom). */
 export function isMondayYmd(ymd: string): boolean {
@@ -42,11 +42,6 @@ export function mondayOfYmd(ymd: string): string {
 export function ymdToLocalDate(ymd: string): Date {
   const [y, m, d] = ymd.split("-").map(Number)
   return new Date(y, m - 1, d)
-}
-
-/** Inclusive span of a segment in days (a single-day segment = 1). */
-export function spanDays(seg: DateSpan): number {
-  return dayDiff(seg.startDate, seg.endDate) + 1
 }
 
 /**

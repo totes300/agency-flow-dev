@@ -217,7 +217,9 @@ function aimAt(
 
   if (held.kind === "task") {
     const days = { left: box.left + railWidth, right: box.right, top: box.top, bottom: box.bottom }
-    const row = contains(days, last) ? nearestRow(board, last.y, canEdit) : null
+    // On a narrow screen the panel lies over the days.
+    const isOverPanel = panel !== null && contains(panel.getBoundingClientRect(), last)
+    const row = contains(days, last) && !isOverPanel ? nearestRow(board, last.y, canEdit) : null
     if (!row) return { ...aim, day: axis.start }
     const drop = dropOrder(stack(axis, piecesOf(row.userId)), { from: column, to: column }, row.y - 8, null)
     return { ...aim, userId: row.userId, drop }

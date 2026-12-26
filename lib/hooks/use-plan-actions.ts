@@ -69,6 +69,17 @@ function updateTimeOffLists(store: OptimisticLocalStore, change: (entries: Visib
   for (const { args, value } of store.getAllQueries(api.timeOff.list)) {
     if (value) store.setQuery(api.timeOff.list, args, change(value))
   }
+  for (const { args, value } of store.getAllQueries(api.timeOff.overview)) {
+    if (!value) continue
+    const entries = change([value.everyone.entries, ...value.people.map((person) => person.entries)].flat())
+      .filter((entry) => entry.endDate >= args.fromDate)
+      .sort((a, b) => a.startDate.localeCompare(b.startDate))
+    const entriesOf = (userId: Id<"users"> | null) => entries.filter((entry) => entry.userId === userId)
+    store.setQuery(api.timeOff.overview, args, {
+      people: value.people.map((person) => ({ ...person, entries: entriesOf(person.user._id) })),
+      everyone: { ...value.everyone, entries: entriesOf(null) },
+    })
+  }
 }
 
 /** One toast for the whole page: a newer message takes the place of the last. */

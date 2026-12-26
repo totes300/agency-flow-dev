@@ -523,6 +523,7 @@ export async function myTodayTaskIds(
         .gte("startDate", addDaysToDateString(today, -SEGMENT_SCAN_WINDOW_DAYS))
         .lte("startDate", today),
     )
+    .order("desc")
     .take(OPEN_ROW_CAP);
   return new Set(segments.filter((s) => segmentCoversDate(s, today)).map((s) => s.taskId));
 }

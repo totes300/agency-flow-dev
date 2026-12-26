@@ -221,6 +221,13 @@ describe("save_plan hours", () => {
     expect((await storedPieces(t)).map((p) => p.minutes)).toEqual([90, 180, 330, 240, 240]);
   });
 
+  it("says so when the days given cannot hold all that is left of the estimate", async () => {
+    const { t, estimated } = await setup();
+    await t.run(async (ctx) => await ctx.db.patch(estimated, { estimateMinutes: 2400 }));
+    const { items } = await savePlan(t, "admin", [{ task: estimated, startDate: nov(2) }]);
+    expect(items[0]).toMatchObject({ minutes: 1440, amount: "estimate_part" });
+  });
+
   it("minutesPerDay with a move counts the new person's working days", async () => {
     const { t, open } = await setup();
     await saveTimeOff(t, "admin", [{ member: email("bob"), kind: "vacation", startDate: nov(10) }]);

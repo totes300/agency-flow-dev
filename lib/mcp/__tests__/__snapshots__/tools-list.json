@@ -219,6 +219,7 @@
               ]
             }
           },
+          "additionalProperties": false,
           "description": "For the \"plan\" ref."
         },
         "changes": {

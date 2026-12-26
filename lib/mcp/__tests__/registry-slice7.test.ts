@@ -73,6 +73,8 @@ describe("slice 7a tools in the registry", () => {
       { name: "mcp/fetch:plan", args: { order: "newest", tasks: "to_plan", now: NOW } },
       { name: "mcp/fetch:plan", args: { from: "2026-10-26", members: ["me"], order: "client", tasks: "open", now: NOW } },
     ]);
+    // A misspelt filter is refused, not dropped: the answer would be the whole team.
+    await expect(async () => await tool("fetch").execute({ refs: ["plan"], plan: { member: ["me"] } }, ctx)).rejects.toThrow("member");
     expect(await tool("fetch").execute({ refs: ["me"], plan: {} }, ctx)).toMatchObject({
       isError: true, text: expect.stringContaining('plan options apply to the "plan" ref only'),
     });

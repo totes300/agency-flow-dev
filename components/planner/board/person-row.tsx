@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils"
 import { visibleSpan, type TimeAxis } from "./axis"
 import { HoursLine } from "./hours-line"
 import { pieceAmount, pieceAriaLabel, weekSummary } from "./labels"
-import { CARD_HEIGHT, CARD_INSET, CARDS_TOP, FOLDED_HEIGHT } from "./measures"
+import { CARD_HEIGHT, CARD_INSET, CARDS_TOP, FOLDED_HEIGHT, HEADER_HEIGHT } from "./measures"
 import { freeTop, stack, stackHeight } from "./packing"
 import { PendingCard } from "./pending-card"
 import { PlanCard } from "./plan-card"
@@ -133,6 +133,8 @@ export const PersonRow = memo(function PersonRow({
       data-person={user._id}
       data-editable={canEdit || undefined}
       className="relative border-b border-border"
+      // Scrolled to, it stands under the day names, not behind them.
+      style={{ scrollMarginTop: HEADER_HEIGHT }}
     >
       <div className="pointer-events-none absolute inset-0 z-6 flex">
         <div className="sticky left-0 z-2 w-(--plan-rail) shrink-0 bg-background">

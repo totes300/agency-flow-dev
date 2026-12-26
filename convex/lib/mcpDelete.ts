@@ -12,7 +12,8 @@ import { loadTaskForWrite } from "../tasks/access";
 import { removeTask } from "../tasks/write";
 import { removeProjectForAuth } from "../projects";
 import { removeClientForAuth } from "../clients";
-import { removePiece } from "./planCore";
+import { removePiece, removeTimeOff } from "./planCore";
+import { planHoursAfter } from "./mcpPlanHours";
 import { referenceClientPrefix } from "./helpers";
 import { removeTaskAttachmentForAuth } from "../attachments";
 import { removeCommentAttachmentForAuth } from "../commentAttachments";
@@ -44,6 +45,8 @@ import { archiveDoc } from "../docs/write";
  *   project); its contacts, projects, estimates and overrides go with it.
  * - Planner bar → `removePiece`, the Planner's unschedule: admins
  *   any bar, members only their own (the task is untouched).
+ * - Time off → `removeTimeOff`: admins any and the public holidays, members
+ *   their own. Its label never says the kind.
  * - File (a task or comment attachment, by the file id `fetch` lists with
  *   include ["files"]) → `removeTaskAttachmentForAuth` /
  *   `removeCommentAttachmentForAuth`, the drawer's file "Delete": your own,
@@ -58,6 +61,9 @@ import { archiveDoc } from "../docs/write";
  * Every ref is resolved (and access-checked) before anything is deleted. A
  * comment or sub-task already removed with an earlier ref in the same call
  * reports "already deleted".
+ *
+ * Bars, time off and tasks with bars change people's days: the result carries
+ * those hours (mcpPlanHours.ts).
  *
  * Read budget: ~5 ranges per ref, then the delete cascade (removeTask reads
  * the tree's time entries and org members; each task's comments, activity,
@@ -81,12 +87,13 @@ type Target =
   | { index: number; input: string; type: "project"; id: Id<"projects">; label: string }
   | { index: number; input: string; type: "client"; id: Id<"clients">; label: string }
   | { index: number; input: string; type: "plan_segment"; id: Id<"planSegments">; label: string }
+  | { index: number; input: string; type: "time_off"; id: Id<"timeOff">; label: string }
   | { index: number; input: string; type: "doc"; id: Id<"docs">; label: string }
   | { index: number; input: string; type: "file"; id: Id<"attachments">; label: string }
   | { index: number; input: string; type: "comment_file"; id: Id<"commentAttachments">; label: string };
 
 /** What delete removes, for model-facing errors. */
-const DELETABLE = "tasks, comments, time entries, projects, clients, planner bars, files and pages (archived)";
+const DELETABLE = "tasks, comments, time entries, projects, clients, planner bars, time off, files and pages (archived)";
 
 const UNOPENED = "a task you cannot open";
 
@@ -187,6 +194,14 @@ export async function deleteRecords(
             label: `planner bar ${dates} · ${member?.name ?? "Former member"} on ${(await mayOpen(segment.taskId)) ? (task?.identifier ?? segment.taskId) : UNOPENED}`,
           };
         }
+        case "time_off": {
+          const { entry } = resolved;
+          const dates = entry.startDate === entry.endDate ? entry.startDate : `${entry.startDate} – ${entry.endDate}`;
+          const what = entry.userId
+            ? `time off ${dates} · ${(await ctx.db.get(entry.userId))?.name ?? "Former member"}`
+            : `public holiday ${entry.name ? `${entry.name} · ` : ""}${dates}`;
+          return { index, input, type: "time_off", id: entry._id, label: what };
+        }
         case "doc":
           return { index, input, type: "doc", id: resolved.doc._id, label: `page ${resolved.doc.title || "Untitled"}` };
         case "invoice":
@@ -205,6 +220,7 @@ export async function deleteRecords(
   }
 
   const items: DeleteResult["items"] = [];
+  const hours = planHoursAfter(ctx, auth.orgId);
   for (const target of targets) {
     const action = await runItem(target.index, target.input, async () => {
       if (target.type === "doc") {
@@ -223,6 +239,7 @@ export async function deleteRecords(
       if ((await ctx.db.get(target.id)) === null) return "already_deleted" as const;
       if (target.type === "task") {
         const access = await loadTaskForWrite(ctx, target.id, auth);
+        await hours.task(access.task);
         await removeTask(ctx, access, { deleteEntries: options.deleteTimeEntries });
       } else if (target.type === "comment") {
         await removeCommentForAuth(ctx, auth, target.id);
@@ -236,13 +253,15 @@ export async function deleteRecords(
         await removeTaskAttachmentForAuth(ctx, auth, target.id);
       } else if (target.type === "comment_file") {
         await removeCommentAttachmentForAuth(ctx, auth, target.id);
+      } else if (target.type === "time_off") {
+        hours.timeOff(await removeTimeOff(ctx, auth, target.id));
       } else {
-        await removePiece(ctx, auth, target.id);
+        hours.piece(await removePiece(ctx, auth, target.id));
       }
       return "deleted" as const;
     });
     const type = target.type === "comment_file" ? "file" : target.type === "doc_comment" ? "comment" : target.type;
     items.push({ input: target.input, type, label: target.label, action });
   }
-  return { tool: "delete", items };
+  return { tool: "delete", items, ...(await hours.result()) };
 }

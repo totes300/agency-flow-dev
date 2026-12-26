@@ -10,9 +10,10 @@ import { saveTimeEntries as saveTimeEntryItems } from "../lib/mcpSaveTimeEntries
 import { saveClients as saveClientItems } from "../lib/mcpSaveClients";
 import { saveProjects as saveProjectItems } from "../lib/mcpSaveProjects";
 import { savePlan as savePlanItems } from "../lib/mcpSavePlan";
+import { maskTimeOffResult, saveTimeOff as saveTimeOffItems } from "../lib/mcpSaveTimeOff";
 import { saveDailyNote } from "../lib/mcpSaveDailyNotes";
 import { markRead as markReadRefs } from "../lib/mcpInbox";
-import { billingTypeValidator } from "../lib/validators";
+import { billingTypeValidator, timeOffKindValidator } from "../lib/validators";
 
 /**
  * MCP write tools (docs/prd-mcp.md §6). Each mutation calls
@@ -209,6 +210,7 @@ export const saveClients = mutation({
         currency: v.optional(v.string()),
         prefix: v.optional(v.string()),
         usePrefix: v.optional(v.boolean()),
+        color: v.optional(v.string()),
         billingName: nullableText,
         billingEmail: nullableText,
         billingCountry: nullableText,
@@ -287,6 +289,17 @@ export const savePlan = mutation({
         member: v.optional(v.string()),
         startDate: v.optional(v.string()),
         endDate: v.optional(v.string()),
+        minutes: v.optional(v.number()),
+        minutesPerDay: v.optional(v.number()),
+        split: v.optional(
+          v.object({
+            date: v.optional(v.string()),
+            minutes: v.optional(v.number()),
+            member: v.optional(v.string()),
+            startDate: v.optional(v.string()),
+            endDate: v.optional(v.string()),
+          }),
+        ),
       }),
     ),
     idempotencyKey: v.optional(v.string()),
@@ -301,6 +314,36 @@ export const savePlan = mutation({
     assertBatch(args.items.length, "item");
     const result = await savePlanItems(ctx, auth, args.items);
     await recordWrite(ctx, auth, "save_plan", args.idempotencyKey, fingerprint, result, now);
+    return { ...result, replayed: false };
+  },
+});
+
+/** Time off and public holidays: convex/lib/mcpSaveTimeOff.ts. */
+export const saveTimeOff = mutation({
+  args: {
+    items: v.array(
+      v.object({
+        ref: v.optional(v.string()),
+        member: v.optional(v.string()),
+        everyone: v.optional(v.boolean()),
+        kind: v.optional(timeOffKindValidator),
+        name: v.optional(v.union(v.string(), v.null())),
+        startDate: v.optional(v.string()),
+        endDate: v.optional(v.string()),
+      }),
+    ),
+    idempotencyKey: v.optional(v.string()),
+    clientName: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const auth = mcpActor(await getMcpAuthContext(ctx), args.clientName);
+    const now = Date.now();
+    const fingerprint = requestFingerprint("save_time_off", { items: args.items });
+    const replay = await replayIdempotent(ctx, auth, "save_time_off", args.idempotencyKey, fingerprint, now);
+    if (replay) return { ...maskTimeOffResult(auth, replay), replayed: true };
+    assertBatch(args.items.length, "item");
+    const result = await saveTimeOffItems(ctx, auth, args.items);
+    await recordWrite(ctx, auth, "save_time_off", args.idempotencyKey, fingerprint, result, now);
     return { ...result, replayed: false };
   },
 });

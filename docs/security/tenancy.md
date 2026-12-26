@@ -54,6 +54,12 @@ must be callable by clients.
   admins too: `orgSettings.get` drops it for members.
 - Rate tables (`categoryRates`, `userRates`, `projectRateOverrides`) are admin-only.
 
+## Time off
+
+- Why somebody is away is for admins and the person: every answer a member can get (queries, MCP
+  reads, write results and replays, the changes feed, errors) shows the kind only through
+  `visibleKind` in `convex/lib/timeOffVisibility.ts`, which says `off` for sick and other alike.
+
 ## Tasks
 
 - Every task read and write goes through `convex/tasks/access.ts`

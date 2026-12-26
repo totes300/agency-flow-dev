@@ -1,7 +1,8 @@
 import { ConvexError } from "convex/values";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { McpAuthContext } from "./mcpAuth";
+import { planHoursAfter, type PlanHoursAfter } from "./mcpPlanHours";
 import { createRefResolver, type RefResolver } from "./mcpRefs";
 import { markdownToRichText, notWoken, richTextOptions, runItem } from "./mcpWrites";
 import type { SaveTasksResult } from "./mcpWriteResults";
@@ -118,7 +119,7 @@ const WORKSPACE_HINT = 'Use a name listed in fetch("workspace").';
  * Status, label and work-category names → ids, each table read once per call
  * (≤ REF_CAP rows). Shared with save_time_entries (categories).
  */
-export function referenceNames(ctx: MutationCtx, orgId: string) {
+export function referenceNames(ctx: QueryCtx, orgId: string) {
   const load = <T>(rows: Promise<T[]>, noun: string) =>
     rows.then((all) => {
       if (all.length > REF_CAP) {
@@ -271,6 +272,8 @@ type SaveCall = {
   saved: Id<"tasks">[];
   /** Parents whose progress the result reports, in the order touched. */
   parents: Set<Id<"tasks">>;
+  /** Whose days change when a task with bars is archived or restored. */
+  hours: PlanHoursAfter;
 };
 
 /** `#n`: item n of the same call, valid in `parent` only. */
@@ -446,12 +449,14 @@ async function saveItem(
     const linked = sourceDocId !== null && (await linkSource(ctx, auth, sourceDocId, targetId, item));
     const order = matchedRef !== undefined ? "same" : await position(ctx, auth, resolver, updated, item, false);
     const orderKept = matchedRef !== undefined && !parentKept && (item.after ?? item.before) !== undefined;
+    if (restored) await call.hours.task(updated);
     let archived = false;
     /** Read before the archive: its cascade empties the counters. */
     const subtasks = updated.subtaskCount ?? 0;
     const openSubtasks = subtasks - (updated.subtaskDoneCount ?? 0);
     if (item.archived === true && updated.archivedAt === undefined) {
       // The app's archive path: sub-tasks cascade, running timers are saved.
+      await call.hours.task(updated);
       await archiveTask(ctx, await loadTaskForWrite(ctx, targetId, auth));
       updated = (await ctx.db.get(targetId))!;
       archived = true;
@@ -587,6 +592,7 @@ async function saveTasksResult(
           })),
         }
       : {}),
+    ...(await call.hours.result()),
   };
 }
 
@@ -604,6 +610,7 @@ export async function saveTasks(
     now,
     saved: [],
     parents: new Set(),
+    hours: planHoursAfter(ctx, auth.orgId),
   };
   const results: SavedItem[] = [];
   for (const [index, item] of items.entries()) {

@@ -29,6 +29,8 @@ import { parseRef, REF_TABLES, type RefTable } from "../../lib/mcp/refs";
  * - clients: ID or `client:PREFIX` (case-insensitive; valid prefixes only);
  * - members: ID, email (case-insensitive), with a membership in the org;
  * - planner bars: ID (the Planner is a shared board: every member reads every bar);
+ * - time off and public holidays: ID (every member sees who is away; the kind
+ *   is masked where it is shown, timeOffVisibility.ts);
  * - daily notes: ID, the caller's own — admins any member's (as the app's
  *   Daily Notes panel and `/my-tasks?user=`);
  * - comments on pages: ID or link, on a page the caller can read;
@@ -52,7 +54,7 @@ import { parseRef, REF_TABLES, type RefTable } from "../../lib/mcp/refs";
  * per org member (bounded by REF_CAP), read once per call.
  */
 
-export type RefType = "task" | "comment" | "time_entry" | "project" | "client" | "member" | "invoice" | "daily_note" | "plan_segment" | "doc" | "doc_comment";
+export type RefType = "task" | "comment" | "time_entry" | "project" | "client" | "member" | "invoice" | "daily_note" | "plan_segment" | "time_off" | "doc" | "doc_comment";
 
 export type Resolved =
   | { type: "task"; access: TaskAccess }
@@ -64,6 +66,7 @@ export type Resolved =
   | { type: "invoice"; invoice: Doc<"invoices"> }
   | { type: "daily_note"; note: Doc<"dailyNotes"> }
   | { type: "plan_segment"; segment: Doc<"planSegments"> }
+  | { type: "time_off"; entry: Doc<"timeOff"> }
   | { type: "doc"; doc: Doc<"docs"> }
   | { type: "doc_comment"; comment: Doc<"docComments">; thread: Doc<"docThreads">; doc: Doc<"docs"> };
 
@@ -84,6 +87,7 @@ const TABLE_TYPE: Record<RefTable, RefType> = {
   invoices: "invoice",
   dailyNotes: "daily_note",
   planSegments: "plan_segment",
+  timeOff: "time_off",
   docs: "doc",
   docComments: "doc_comment",
 };
@@ -98,6 +102,7 @@ const TYPE_NOUN: Record<RefType, string> = {
   invoice: "invoice",
   daily_note: "daily note",
   plan_segment: "planner bar",
+  time_off: "time off",
   doc: "page",
   doc_comment: "comment on a page",
 };
@@ -111,7 +116,8 @@ const NOT_FOUND_HINT: Record<RefType, string> = {
   member: 'Members are listed in fetch("workspace").',
   invoice: 'Use search with types ["invoice"] to find invoices.',
   daily_note: 'Use search with types ["daily_note"] to find daily notes.',
-  plan_segment: 'Bar refs are listed by fetch on the task with include ["plan"].',
+  plan_segment: 'Bar refs are listed by fetch("plan"), and on the task with include ["plan"].',
+  time_off: 'Time off refs are listed by fetch("plan").',
   doc: 'Use search with types ["doc"] to find pages.',
   doc_comment: "Fetch the page to see its comments.",
 };
@@ -153,6 +159,8 @@ function candidateOf(resolved: Resolved): RefCandidate {
       return { type: "daily_note", id: resolved.note._id, key: null, name: resolved.note.date };
     case "plan_segment":
       return { type: "plan_segment", id: resolved.segment._id, key: null, name: `${resolved.segment.startDate} – ${resolved.segment.endDate}` };
+    case "time_off":
+      return { type: "time_off", id: resolved.entry._id, key: null, name: `${resolved.entry.startDate} – ${resolved.entry.endDate}` };
     case "doc":
       return { type: "doc", id: resolved.doc._id, key: null, name: resolved.doc.title || "Untitled" };
     case "doc_comment":
@@ -279,6 +287,11 @@ export function createRefResolver(ctx: QueryCtx, auth: AuthContext) {
         const id = ctx.db.normalizeId("planSegments", raw);
         const segment = id ? await ctx.db.get(id) : null;
         return segment && segment.orgId === orgId ? { type: "plan_segment", segment } : null;
+      }
+      case "timeOff": {
+        const id = ctx.db.normalizeId("timeOff", raw);
+        const entry = id ? await ctx.db.get(id) : null;
+        return entry && entry.orgId === orgId ? { type: "time_off", entry } : null;
       }
       case "docs": {
         const id = ctx.db.normalizeId("docs", raw);

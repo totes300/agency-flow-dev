@@ -61,6 +61,36 @@ describe("slice 7a tools in the registry", () => {
     expect(calls.length).toBe(before);
   });
 
+  it("fetch plan runs mcp/fetch:plan with its options; plan options need the plan ref", async () => {
+    const { ctx, calls } = fake(() => ({
+      timezone: "UTC", today: "2026-10-24", from: "2026-10-19", to: "2026-10-25", year: 2026, order: "newest", list: "to_plan", narrowed: false,
+      people: [], timeOff: [], tasks: { total: 0, incomplete: false, rows: [] },
+    }));
+    const result = await tool("fetch").execute({ refs: ["plan"] }, ctx);
+    expect(result).toMatchObject({ isError: false, text: expect.stringContaining("## Plan Mon 2026-10-19") });
+    await tool("fetch").execute({ refs: ["plan"], plan: { from: "2026-10-26", members: ["me"], order: "client", tasks: "open" } }, ctx);
+    expect(calls).toEqual([
+      { name: "mcp/fetch:plan", args: { order: "newest", tasks: "to_plan", now: NOW } },
+      { name: "mcp/fetch:plan", args: { from: "2026-10-26", members: ["me"], order: "client", tasks: "open", now: NOW } },
+    ]);
+    expect(await tool("fetch").execute({ refs: ["me"], plan: {} }, ctx)).toMatchObject({
+      isError: true, text: expect.stringContaining('plan options apply to the "plan" ref only'),
+    });
+  });
+
+  it("save_time_off passes its items through; a foreign link in a split or an entry never reaches Convex", async () => {
+    const { ctx, calls } = fake(() => ({ tool: "save_time_off", items: [], replayed: false }));
+    const items = [{ everyone: true, name: "Founders", startDate: "2026-11-06" }];
+    expect((await tool("save_time_off").execute({ items }, ctx)).isError).toBe(false);
+    expect(calls).toEqual([{ name: "mcp/write:saveTimeOff", args: { items, idempotencyKey: undefined, clientName: "Claude" } }]);
+    const evil = "https://evil.test/my-tasks?user=x";
+    expect((await tool("save_time_off").execute({ items: [{ member: evil, startDate: "2026-11-06" }] }, ctx)).text).toMatch(/Item 1 member/);
+    expect((await tool("save_plan").execute({ items: [{ ref: "s1", split: { member: evil } }] }, ctx)).text).toMatch(/Item 1 split\.member/);
+    expect(calls).toHaveLength(1);
+    expect(tool("save_time_off").inputSchema.safeParse({ items: [{ kind: "off", startDate: "2026-11-06" }] }).success).toBe(false);
+    expect(tool("save_plan").inputSchema.safeParse({ items: [{ ref: "s1", minutes: 1.5 }] }).success).toBe(false);
+  });
+
   it("invite_members refuses without a Clerk invite runner, before any Convex call", async () => {
     const { ctx, calls } = fake(() => ({}));
     expect(await tool("invite_members").execute({ items: [{ email: "ada@x.test", role: "member" }] }, ctx)).toEqual({

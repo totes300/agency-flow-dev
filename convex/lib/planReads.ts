@@ -102,3 +102,23 @@ export async function loadPlanPeople(ctx: Ctx, orgId: string): Promise<PlanPerso
   );
   return people.filter((person) => person !== null).sort((a, b) => a.name.localeCompare(b.name));
 }
+
+/** One person's pieces that overlap the span. */
+export async function loadPiecesOf(
+  ctx: Ctx,
+  orgId: string,
+  userId: Id<"users">,
+  span: DaySpan,
+): Promise<Doc<"planSegments">[]> {
+  const rows = await ctx.db
+    .query("planSegments")
+    .withIndex("by_orgId_userId_startDate", (q) =>
+      q
+        .eq("orgId", orgId)
+        .eq("userId", userId)
+        .gte("startDate", earliestStart(span.startDate))
+        .lte("startDate", span.endDate),
+    )
+    .take(PLAN_READ_CAP);
+  return rows.filter((piece) => piece.endDate >= span.startDate);
+}

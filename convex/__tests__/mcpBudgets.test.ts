@@ -18,6 +18,8 @@
 //   ST     sub-tasks (docs/prd-subtasks.md §2): a breakdown and a batch of
 //          moves of 25 items with their parent lines, a search page of 100
 //          parents with 25 next steps, a changes page naming both ends
+//   PL     the Planner (docs/prd-planner-v3.md §6): two months of a team of 50
+//          with 1,000 open tasks, and writes that touch everybody's days
 // The counter wraps `ctx.db` inside `t.run`, so the numbers are exactly what
 // the shared cores (convex/lib/mcpDelete.ts, convex/tasks/lookup.ts,
 // convex/lib/mcpSaveTasks.ts) read.
@@ -33,7 +35,11 @@ import { findTaskDocsForAuth } from "../tasks/lookup";
 import { saveTasks, type SaveTaskItem } from "../lib/mcpSaveTasks";
 import { ATTACHMENT_HIT_CAP, searchTasks } from "../lib/mcpSearch";
 import { listChanges } from "../lib/mcpChanges";
-import { NEXT_STEP_SHOWN_CAP } from "../../lib/mcp/limits";
+import { readPlan } from "../lib/mcpPlan";
+import { savePlan } from "../lib/mcpSavePlan";
+import { saveTimeOff } from "../lib/mcpSaveTimeOff";
+import { addDaysToDateString } from "../lib/todayPlan";
+import { NEXT_STEP_SHOWN_CAP, PLAN_HOURS_DAYS_MAX, PLAN_HOURS_PEOPLE_MAX, PLAN_TASK_ROWS_MAX } from "../../lib/mcp/limits";
 import { countingCtx } from "./helpers/countingCtx";
 import { statusRow, taskRow } from "./helpers/taskFixtures";
 
@@ -130,8 +136,9 @@ describe("MCP read budgets", () => {
     // Measured 2026-10-25: 1,850 before CVX-2 = 25 × (23 + 1 + 50): per task
     // ~23 ranges for the ref and the cascade, plus one orgMembers range and
     // one user get per member. 600 after = 25 × 24: the member term is gone,
-    // replaced by one `by_timerTaskId` range per deleted task.
-    expect(ranges).toBeLessThan(780);
+    // replaced by one `by_timerTaskId` range per deleted task. Planner v3 adds
+    // two per task, its sub-tasks and its bars, for the hours in the result.
+    expect(ranges).toBeLessThan(850);
   });
 
   it(`a member's task search over ${PARENTS} assigned parents with ${SUBTASKS_PER_PARENT} sub-tasks each re-checks no edge`, async () => {
@@ -314,4 +321,60 @@ describe("MCP read budgets", () => {
     // hit (its attachment row, its task) and the page's rows. ~30 % headroom.
     expect(ranges).toBeLessThan(BUDGET_FULL_TEXT);
   });
+
+  it(`the plan of ${MEMBERS} people with 1,000 open tasks, and writes that touch all of them, stay bounded`, async () => {
+    const t = createT();
+    const f = await t.run(setupOrg);
+    const day = (offset: number) => addDaysToDateString("2026-11-02", offset);
+    const people = await t.run(async (ctx) => {
+      const now = Date.UTC(2026, 10, 4);
+      const users = (await ctx.db.query("orgMembers").collect()).map((m) => m.userId!);
+      for (let i = 0; i < 1_000; i += 1) {
+        const taskId = await ctx.db.insert(
+          "tasks",
+          taskRow({ orgId: ORG, title: `Task ${i}`, statusId: f.statusId, createdBy: f.admin, statusCategory: "started", createdAt: now - i, estimateMinutes: 6_000 }),
+        );
+        // A bar of three days each: 20 per person over the two months.
+        await ctx.db.insert("planSegments", {
+          orgId: ORG, taskId, userId: users[i % users.length], startDate: day(i % 58), endDate: day((i % 58) + 2), minutes: 360,
+          createdAt: now, updatedAt: now, createdBy: f.admin,
+        });
+      }
+      return users;
+    });
+    const measure = async <R>(run: (ctx: MutationCtx, auth: McpAuthContext) => Promise<R>) =>
+      await t.run(async (raw) => {
+        const auth = await adminAuth(raw, f);
+        const { ctx, ranges } = countingCtx(raw);
+        return { result: await run(ctx, auth), ranges: ranges() };
+      });
+
+    const plan = await measure((ctx, auth) =>
+      readPlan(ctx, auth, { from: day(0), to: day(61), order: "newest", tasks: "to_plan", now: Date.UTC(2026, 10, 4) }),
+    );
+    expect(plan.result.people).toHaveLength(MEMBERS);
+    expect(plan.result.tasks).toMatchObject({ total: 1_000, incomplete: false });
+    expect(plan.result.tasks.rows).toHaveLength(PLAN_TASK_ROWS_MAX);
+    // Long lists are cut per person, and say by how much.
+    expect(plan.result.people.every((p) => p.bars.length === 4 && p.moreBars === 16)).toBe(true);
+
+    // A bar for 25 different people, each over 40 days: more than one result shows.
+    const [task] = await t.run((ctx) => ctx.db.query("tasks").take(1));
+    const bars = await measure((ctx, auth) =>
+      savePlan(ctx, auth, people.slice(0, 25).map((member) => ({ task: task._id, member, startDate: day(0), endDate: day(39), minutes: 600 }))),
+    );
+    expect(bars.result.hours!.people).toHaveLength(PLAN_HOURS_PEOPLE_MAX);
+    expect(bars.result.hours!.morePeople).toBe(25 - PLAN_HOURS_PEOPLE_MAX);
+    expect(bars.result.hours!.people.every((p) => p.days.length === PLAN_HOURS_DAYS_MAX && p.more!.days > 0)).toBe(true);
+
+    const holiday = await measure((ctx, auth) => saveTimeOff(ctx, auth, [{ everyone: true, startDate: day(0), endDate: day(4) }]));
+    expect(holiday.result.hours!.people).toHaveLength(PLAN_HOURS_PEOPLE_MAX);
+    expect(holiday.result.hours!.morePeople).toBeGreaterThan(0);
+
+    // Measured 2026-12-26: 2,109 for the plan (one read per task with a bar, one
+    // range per open task for its bars), 768 and 458 for the writes.
+    expect(plan.ranges).toBeLessThan(2_800);
+    expect(bars.ranges).toBeLessThan(1_000);
+    expect(holiday.ranges).toBeLessThan(600);
+  }, 30_000);
 });

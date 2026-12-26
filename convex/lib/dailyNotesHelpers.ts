@@ -20,6 +20,13 @@ export function buildNoteKey(userId: Id<"users">, date: string): string {
   return `${userId}:${date}`;
 }
 
+/** Throws unless `date` is written as YYYY-MM-DD. */
+export function validateNoteDate(date: string): void {
+  if (!DATE_REGEX.test(date)) {
+    throw new ConvexError("Invalid date format — expected YYYY-MM-DD");
+  }
+}
+
 /**
  * Validate upsert arguments (pure function, no DB access).
  * Throws descriptive errors for invalid input.
@@ -28,9 +35,7 @@ export function validateUpsertArgs(
   date: string,
   content: string | undefined
 ): void {
-  if (!DATE_REGEX.test(date)) {
-    throw new ConvexError("Invalid date format — expected YYYY-MM-DD");
-  }
+  validateNoteDate(date);
   if (content !== undefined && content.length > MAX_CONTENT_BYTES) {
     throw new ConvexError(
       `Note content too large (${content.length} bytes, max ${MAX_CONTENT_BYTES})`

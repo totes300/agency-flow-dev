@@ -1,6 +1,6 @@
 import { Suspense } from "react"
 import type { Metadata } from "next"
-import { TodayJournalSkeleton } from "@/components/my-tasks/today-skeleton"
+import { TodayPageSkeleton } from "@/components/my-tasks/today-skeleton"
 import { TaskView } from "@/components/task-view/task-view"
 import { TaskViewSkeleton } from "@/components/task-view/task-view-skeleton"
 
@@ -15,7 +15,7 @@ export default function MyTasksPage() {
     <Suspense
       fallback={
         <TaskViewSkeleton>
-          <TodayJournalSkeleton />
+          <TodayPageSkeleton />
         </TaskViewSkeleton>
       }
     >

@@ -605,3 +605,99 @@
   color: var(--muted-foreground);
   pointer-events: none;
 }
+
+/* ─── Ruled page (daily notes) ───────────────────────────────────────────────── */
+
+/* Every word sits on a line. The lines belong to the blocks, not to the page:
+   each block of text starts them afresh, so a picture or a table of any height
+   does not push the text below it off its lines. The rest of the page is ruled
+   by `::after`. The writing area fills the page, so an image can be dropped
+   anywhere on it. */
+.ruled-page {
+  --line: 1.75rem;
+  --page-inset: 1.75rem;
+  --ruling: linear-gradient(
+    transparent calc(100% - 3px),
+    var(--color-border-subtle) calc(100% - 3px) calc(100% - 2px),
+    transparent calc(100% - 2px)
+  );
+}
+
+.ruled-page div:has(.tiptap-content),
+.ruled-page .tiptap-editor[data-variant="document"] .tiptap-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+}
+
+.ruled-page .tiptap-editor[data-variant="document"] .tiptap-content {
+  padding: 0;
+  font-size: var(--text-line);
+  line-height: var(--line);
+}
+
+.ruled-page .tiptap-content::after {
+  content: "";
+  flex: 1 0 calc(var(--line) * 2);
+}
+
+.ruled-page .tiptap-content::after,
+.ruled-page .tiptap-content > :is(p, h1, h2, h3, ul, ol, blockquote, [data-type="details"]) {
+  background: var(--ruling) 0 0 / 100% var(--line);
+}
+
+.ruled-page
+  .tiptap-editor[data-variant="document"]
+  .tiptap-content
+  :is(p, h1, h2, h3, ul, ol, li, [data-type="details"], [data-type="detailsContent"], [data-type="taskList"] *) {
+  margin-block: 0;
+  line-height: var(--line);
+}
+
+.ruled-page .tiptap-editor[data-variant="document"] .tiptap-content h1 {
+  font-size: var(--text-xl);
+}
+
+.ruled-page .tiptap-editor[data-variant="document"] .tiptap-content h2 {
+  font-size: var(--text-lg);
+}
+
+.ruled-page .tiptap-editor[data-variant="document"] .tiptap-content h3 {
+  font-size: var(--text-line);
+}
+
+.ruled-page .tiptap-content > :is(p, h1, h2, h3, [data-type="details"], ul[data-type="taskList"]) {
+  padding-inline: var(--page-inset);
+}
+
+.ruled-page .tiptap-content > :is(ul:not([data-type="taskList"]), ol) {
+  padding-inline: calc(var(--page-inset) + 1.125rem) var(--page-inset);
+}
+
+.ruled-page .tiptap-editor .tiptap-content > blockquote {
+  margin: 0;
+  padding: 0 var(--page-inset) 0 calc(var(--page-inset) + 0.875rem);
+  border: 0;
+  background:
+    linear-gradient(var(--border), var(--border)) var(--page-inset) 0 / 3px 100% no-repeat,
+    var(--ruling) 0 0 / 100% var(--line);
+}
+
+.ruled-page .tiptap-content > :not(p, h1, h2, h3, ul, ol, blockquote, [data-type="details"]) {
+  max-width: calc(100% - 2 * var(--page-inset));
+  margin: 0.5rem var(--page-inset);
+}
+
+.ruled-page .tiptap-content > img {
+  align-self: flex-start;
+}
+
+.ruled-page .tiptap-content [data-type="taskList"] li > label,
+.ruled-page .tiptap-editor[data-variant="document"] .tiptap-content [data-type="details"] > button {
+  height: var(--line);
+}
+
+/* Another font in the line would make the line a little taller. */
+.ruled-page .tiptap-content :is(code, .mention) {
+  line-height: 1;
+}

@@ -25,6 +25,7 @@ Areas are separated by one step of grey, not by divider lines.
 
 - `surface-float`: a white panel floating on the sheet (docked task panel, daily notes, hover toolbars, the open row).
 - `surface-raised` + `bg-background`: a white area whose children paint with `bg-background` (sticky bars, avatar rings).
+- `ruled-page` (`tiptap-editor.css`): ruled paper around a document editor, every word on a line. Only for daily notes.
 - Lines: `border` (default colour), `border-border-subtle` inside a surface.
 
 ## Colour
@@ -51,11 +52,11 @@ Areas are separated by one step of grey, not by divider lines.
 | Class | Size | Use |
 |---|---|---|
 | `text-3xl` | 30 | The one amount a billing or invoice page is about |
-| `text-2xl` | 24 | Key figures, titles of a full-screen form or report |
+| `text-2xl` | 24 | Key figures, titles of a full-screen form or report, the day on My Tasks |
 | `text-xl` | 20 | Page and task titles |
 | `text-lg` | 18 | Titles of a dialog, a document or a review, the new task title |
 | `text-base` | 16 | Detail page name |
-| `text-line` | 15 | A line you write yourself: the Today list |
+| `text-line` | 15 | A line you write yourself: the Today list, daily notes |
 | `text-sm` | 14 | Body, forms, section and card titles (`font-semibold`) |
 | `text-ui` | 13 | Lists, toolbars, small buttons |
 | `text-xs` | 12 | Meta, table heads, field help |

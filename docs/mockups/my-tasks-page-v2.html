@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>My Tasks page v2</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Values copied from app/globals.css */
+:root{color-scheme:light;
+ --background:oklch(0.982 0 0);--foreground:oklch(0.248 0.002 90);--card:#fff;--primary:oklch(0.565 0.161 252.33);
+ --muted:oklch(0.953 0 0);--muted-fg:oklch(0.52 0.0084 80.71);--subtle-fg:oklch(0.65 0.008 80);--accent:oklch(0.93 0 0);
+ --destructive:oklch(0.577 0.245 27.325);--success:oklch(0.517 0.174 142.495);--border:oklch(0.922 0 0);--sidebar:oklch(0.953 0 0);
+ --out:cubic-bezier(.23,1,.32,1);--io:cubic-bezier(.32,.72,0,1)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;background:var(--sidebar);color:var(--foreground);font:14px/20px Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input{font:inherit;color:inherit}button{background:none;border:0;padding:0;cursor:pointer;text-align:left}
+ul,p,h1{margin:0;padding:0;font:inherit;list-style:none}svg{flex:none;display:block}:focus{outline:none}
+:focus-visible{box-shadow:0 0 0 2px color-mix(in oklab,var(--primary) 45%,transparent)}
+.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* prototype strip, not part of the design */
+#ctl{flex:none;display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;padding:7px 14px;background:#23221f;color:#c9c7c3;font-size:12px}
+#ctl div{display:flex;align-items:center;gap:7px}
+#ctl span{display:flex;gap:2px;padding:2px;border-radius:7px;background:#3a3835}
+#ctl button{padding:0 9px;height:22px;border-radius:5px;color:#d8d6d2;white-space:nowrap}
+#ctl button[aria-pressed=true]{background:#fff;color:#23221f}
+
+#app{flex:1;display:flex;min-height:0;transition:none}
+#side{flex:none;width:248px;padding:16px 12px;font-size:14px}
+#side .org{display:flex;gap:10px;align-items:center;padding:0 6px 14px;font-size:13px;font-weight:500;line-height:16px}#side .org b{width:32px;height:32px;border-radius:9px;background:#23221f}#side .org small{display:block;font-weight:400;color:var(--muted-fg);font-size:12px}
+#side p{height:32px;display:flex;align-items:center;gap:10px;padding:0 10px;border-radius:9px}#side p::before{content:"";width:14px;height:14px;border-radius:4px;box-shadow:inset 0 0 0 1.4px var(--foreground)}
+#side p.on{background:var(--accent);font-weight:500}#side h6{margin:16px 10px 4px;font-size:12px;font-weight:400;color:var(--muted-fg)}
+#side em{font-style:normal;margin-left:2px;padding:0 6px;border-radius:9px;background:color-mix(in oklab,var(--destructive) 16%,transparent);color:oklch(.45 .19 27);font-size:11px;font-weight:600;line-height:18px}
+#main{flex:1;margin:8px 8px 8px 0;border-radius:14px;background:var(--background);box-shadow:0 0 0 1px var(--border);display:flex;flex-direction:column;overflow:hidden}
+#head{height:48px;flex:none;display:flex;align-items:center;padding:0 20px;border-bottom:1px solid var(--border);font-size:14px}
+#tabs{height:48px;flex:none;display:flex;align-items:center;gap:6px;padding:0 12px;font-size:13px}
+.pill{height:28px;padding:4px 12px;border-radius:14px;background:var(--card);box-shadow:inset 0 0 0 1px var(--border);color:var(--muted-fg);white-space:nowrap}
+.pill.on{background:var(--accent);box-shadow:none;color:var(--foreground);font-weight:500}.pill i{font-style:normal;font-weight:400;color:var(--muted-fg);margin-left:3px}
+.ib{width:30px;height:30px;border-radius:15px;display:grid;place-items:center;background:var(--card);box-shadow:inset 0 0 0 1px var(--border)}.ib[aria-pressed=true]{background:var(--accent);box-shadow:none}.ib svg{width:16px;fill:none;stroke:currentColor;stroke-width:1.4}
+#desk{flex:1;min-height:0;display:flex;container-type:size}
+#left{flex:1;overflow:auto;scrollbar-gutter:stable both-edges}
+.page{display:grid;grid-template-rows:auto 1fr}
+.day h1{font-size:24px;line-height:32px;font-weight:600;letter-spacing:-.015em}
+
+/* ── The notes ── a page of paper as tall as the screen. --l is the line everything sits on. */
+#notes{--l:28px;--paper:var(--card);--rule:oklch(0.938 0.004 90);position:relative;display:flex}
+.paper{position:relative;flex:1;display:flex;flex-direction:column;overflow:hidden;border-radius:12px;background:var(--paper);box-shadow:0 0 0 1px var(--border),0 1px 3px oklch(0 0 0/4%)}
+#notes header{flex:none;display:flex;align-items:center;gap:2px;padding:18px 20px 0 28px;min-height:46px}
+#notes h2{margin:0;font-size:16px;line-height:28px;font-weight:600;letter-spacing:-.005em}#notes h2 small{margin-left:8px;font-size:12px;font-weight:400;letter-spacing:0;color:var(--muted-fg)}
+#notes .arr{display:flex;margin-left:auto;opacity:0;transition:opacity .12s}#notes:hover .arr,#notes:focus-within .arr{opacity:1}
+.arr button{width:28px;height:28px;border-radius:7px;display:grid;place-items:center;color:var(--muted-fg)}.arr button:disabled{opacity:.35}.arr svg{width:13px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.arr button:not(:disabled):hover{background:var(--muted);color:var(--foreground)}
+#sheet{flex:1;overflow:auto;margin-top:6px;cursor:text}
+#pad{min-height:100%;padding:0 28px 28px;font-size:15px;line-height:var(--l);outline:none;box-shadow:none!important;overflow-wrap:anywhere;background-origin:border-box}
+#pad:empty::before{content:"Write your notes…";color:var(--muted-fg)}
+#pad h3{margin:0;font-size:15px;line-height:var(--l);font-weight:600}#pad p+h3,#pad ul+h3{margin-top:var(--l)}
+#pad ul{padding:0}#pad li{position:relative;padding-left:18px}#pad li::before{content:"";position:absolute;left:4px;top:12px;width:4px;height:4px;border-radius:50%;background:var(--subtle-fg)}
+@keyframes turn{from{opacity:0;transform:translateX(var(--from))}}.turn{animation:turn .22s var(--out)}
+#week{display:none}
+
+/* 1 ── Ruled: the words sit on the lines. */
+.k-ruled #pad,.k-week #pad{background-image:repeating-linear-gradient(transparent 0 25px,var(--rule) 25px 26px,transparent 26px var(--l))}
+/* 2 ── Dotted, like a bullet journal. */
+.k-dots #notes{--l:26px}.k-dots #pad,.k-dots .paper{background-image:radial-gradient(circle,oklch(0.87 0.004 90) 1px,transparent 1.3px);background-size:26px 26px}
+.k-dots .paper{background-position:-3px 5px}.k-dots #pad{background-image:none;padding-inline:28px}.k-dots #sheet{margin-top:4px}
+/* 3 ── Notepad: warm paper bound at the top, a few more sheets under it. */
+.k-pad #notes{--paper:oklch(0.988 0.016 95);--rule:oklch(0.925 0.022 92);--edge:oklch(0.9 0.02 92);margin-bottom:8px}
+.k-pad .paper{border-radius:7px 7px 10px 10px;box-shadow:0 0 0 1px var(--edge),0 3px 0 -1px var(--paper),0 3px 0 0 var(--edge),0 6px 0 -2px var(--paper),0 6px 0 -1px var(--edge),0 10px 20px -6px oklch(0.4 0.03 90/14%)}
+.k-pad .paper::before{content:"";flex:none;height:20px;background:oklch(0.955 0.032 92);border-bottom:1px solid var(--edge);box-shadow:inset 0 -4px 0 oklch(0.97 0.024 92)}
+.k-pad #notes header{padding-top:12px;padding-left:46px}
+.k-pad #pad{padding-left:46px;background-image:linear-gradient(90deg,transparent 33px,oklch(0.86 0.07 30/70%) 33px 34px,transparent 34px),repeating-linear-gradient(transparent 0 25px,var(--rule) 25px 26px,transparent 26px var(--l))}
+.k-pad .paper::after{content:"";position:absolute;left:33px;top:21px;width:1px;height:50px;background:oklch(0.86 0.07 30/70%)}
+.k-pad .arr button:not(:disabled):hover{background:oklch(0.95 0.03 92)}
+/* 4 ── Diary: the week along the top, a mark under the days you wrote on. */
+.k-week #week{display:flex;flex:none;gap:2px;padding:12px 8px;border-bottom:1px solid var(--border)}
+#week button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0 5px;border-radius:9px;font-size:11px;line-height:14px;color:var(--muted-fg);transition:background .12s}
+#week b{font-size:15px;line-height:20px;font-weight:500;color:var(--foreground);font-variant-numeric:tabular-nums}#week i{width:4px;height:4px;border-radius:50%}#week .w i{background:var(--subtle-fg)}
+#week button:hover:not(:disabled){background:var(--muted)}#week button[aria-pressed=true]{background:var(--accent);color:var(--foreground)}#week button[aria-pressed=true] b{font-weight:600}
+#week button:disabled{opacity:.4;cursor:default}
+.k-week #notes header{display:none}.k-week #sheet{margin-top:8px}
+#week .wk{flex:none;width:22px;justify-content:center;opacity:.55}#week .wk svg{width:12px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}#week .wk:disabled{opacity:.2}
+/* 0 ── As last time. */
+.k-plain #notes{align-self:start!important;height:380px!important}
+.nonotes #notes{display:none}
+
+/* The list and the notes are one pair in the middle of the sheet. */
+.l-pair .page{grid-template-columns:minmax(0,620px) clamp(320px,38cqi,460px);column-gap:clamp(24px,3.6cqi,52px);justify-content:center;padding:32px 28px 96px}
+.l-pair #notes{grid-column:2;grid-row:1/3;position:sticky;top:12px;align-self:start;margin-top:-20px;height:calc(100cqh - 32px)}
+.l-pair.nonotes .page,.l-pair.task .page{grid-template-columns:minmax(0,640px)}
+
+/* The open task: the app's own panel, in the place of the notes. */
+#task{flex:none;width:min(46%,600px);margin:0 8px 8px 0;padding:14px 28px;border-radius:10px;background:var(--card);box-shadow:0 0 0 1px var(--border),0 1px 3px oklch(0 0 0/4%);display:none;flex-direction:column}
+.task #task{display:flex}.task #notes{display:none!important}
+#task small{display:flex;align-items:center;font-size:12px;color:var(--muted-fg)}#task small button{margin-left:auto;width:24px;height:24px;display:grid;place-items:center;border-radius:6px}#task small svg{width:14px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round}
+#task h1{margin-top:18px;font-size:20px;line-height:28px;font-weight:600;letter-spacing:-.01em}#task .pr{margin-top:8px;display:flex;gap:16px;font-size:13px;color:var(--muted-fg)}#task .tx{margin-top:28px;flex:1;color:var(--muted-fg)}
+#task .co{padding:11px 14px;border-radius:12px;box-shadow:inset 0 0 0 1px var(--border);color:var(--muted-fg)}
+.row.open{background:var(--muted)}
+@media (max-width:760px){#side,#task{display:none!important}#notes{display:none!important}#main{margin:0;border-radius:0}.page{grid-template-columns:minmax(0,1fr)!important}.l-pair .page{padding:18px 16px 96px}#left{scrollbar-gutter:auto}}
+/* A laptop, to compare without resizing the window. */
+.laptop #app{width:1280px;max-width:100%;margin:0 auto;box-shadow:0 0 0 100vmax #dcdad6}
+
+#sum{margin-top:2px;color:var(--muted-fg);font-size:13px;min-height:20px}
+
+/* ── The checklist ── the title is the line; everything else is a quiet note to it */
+#list{position:relative;margin:18px 0 0 -10px;max-width:600px}
+.row{position:relative;display:flex;align-items:flex-start;border-radius:8px;padding:5px 6px 5px 0;transition:background .12s}
+.ck{flex:none;width:38px;height:22px;display:grid;place-items:center;border-radius:8px;position:relative}
+.ck::after{content:"";position:absolute;inset:-5px 0}
+/* The app's own checkbox (components/ui/checkbox.tsx, variant done) */
+.ck i{position:relative;display:block;width:18px;height:18px;border-radius:6px;border:1.5px solid var(--subtle-fg);background:var(--card);transition:.15s var(--out)}.ck:active i{transform:scale(.9)}
+.ck svg{position:absolute;inset:-1.5px;width:18px;height:18px}
+.ck path{fill:none;stroke:var(--subtle-fg);stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:1;opacity:0;transition:stroke-dashoffset .12s var(--out),opacity .1s}
+.done .ck i{background:var(--success);border-color:var(--success)}
+.done .ck path{stroke:#fff;opacity:1;stroke-dashoffset:0;transition:stroke-dashoffset .2s var(--out)}
+.body{flex:1;text-align:left;border-radius:6px;cursor:default}
+.body:focus-visible{box-shadow:none}
+.tt{position:relative;display:inline-block;max-width:100%;vertical-align:top;font-size:15px;line-height:22px;transition:color .2s}
+.tt>span{display:block}
+.tt::after{content:"";position:absolute;inset-inline:0;top:54%;height:1px;background:var(--subtle-fg);transform:scaleX(0);transform-origin:left;transition:transform .16s var(--out)}
+.done .tt::after{transform:none}
+.done .tt{color:var(--muted-fg)}
+.sub{display:block;font-size:11px;line-height:14px;color:var(--muted-fg)}
+.sub:empty,.done .sub>*+*::before{content:"·";margin:0 4px;color:var(--subtle-fg)}
+/* What you can do shows only where you point. */
+.act{flex:none;display:flex;align-items:center;height:22px;margin-left:10px;opacity:0;transition:opacity .12s}
+.tm{display:flex;align-items:center;gap:6px;height:28px;padding:0 6px;border-radius:7px;font-size:13px;color:var(--muted-fg);font-variant-numeric:tabular-nums}
+.tm svg{width:11px;height:11px;fill:currentColor}
+.x{width:28px;height:28px;display:grid;place-items:center;border-radius:7px;color:var(--subtle-fg)}
+.x svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round}
+.run .tm{color:var(--primary)}
+.done .act{visibility:hidden}
+@media (hover:hover){.row:hover{background:var(--muted)}.row:hover .act,.row:hover .x{opacity:1}.tm:hover,.x:hover{color:var(--foreground)}
+ .row:not(.done) .ck:hover i{border-color:var(--success)}.row:not(.done) .ck:hover path{opacity:.75;stroke-dashoffset:0}}
+.row:has(:focus-visible){background:var(--muted)}.row:has(:focus-visible) .act{opacity:1}
+#new{display:flex;align-items:center;height:34px;cursor:text}
+#new b{width:38px;display:grid;place-items:center;color:var(--subtle-fg);font-weight:400;font-size:18px}
+#new input{flex:1;border:0;padding:0;background:none;font-size:15px}#new input:focus-visible{box-shadow:none}#new input::placeholder{color:var(--muted-fg)}
+#gap{height:16px}
+#chip{margin-left:auto;display:flex;align-items:center;gap:8px;height:28px;padding:0 10px;border-radius:14px;background:var(--card);box-shadow:inset 0 0 0 1px var(--border);font-weight:400;font-variant-numeric:tabular-nums}#chip[hidden]{display:none}#chip svg{width:11px;fill:var(--muted-fg)}
+
+/* ── Refined ── written like a line on paper: the title is never cut, its note follows the last word,
+   nothing stands on the right, and what is done steps back. */
+.note{display:none}
+#list{max-width:700px}
+.body{display:block;padding-right:88px;line-height:22px}
+.tt{display:inline;margin-right:8px;padding:2px 0;background:linear-gradient(var(--subtle-fg),var(--subtle-fg)) 0 54%/0 1px no-repeat;transition:background-size .2s var(--out),color .2s}
+.tt>span{display:inline;white-space:normal;overflow:visible}.tt::after{content:none}
+.done .tt{background-size:100% 1px}
+.sub{display:none}
+.note{display:inline-block;font-size:12px;line-height:16px;color:var(--muted-fg);white-space:nowrap;font-variant-numeric:tabular-nums}
+.note:empty,.set .note{display:none}
+.note>*+*::before{content:"·";margin:0 5px;color:var(--subtle-fg)}
+.note .new{color:var(--foreground)}.note .on{color:var(--primary)}
+.act{position:absolute;right:6px;top:5px;margin:0;opacity:0}
+.run .x{opacity:1}
+.set .ck i{opacity:.45}
+@media (hover:hover){.row:hover .act{opacity:1}.set:hover .ck i{opacity:1}}
+.row:has(:focus-visible) .act{opacity:1}
+
+/* ── News ── one dot beside the words, whatever happened and however much; the title does not move or change.
+   What it was waits on the dot and on the title. */
+.dot,.end{display:none}
+@keyframes pop{from{transform:scale(0)}60%{transform:scale(1.25)}}
+/* After the title: it follows the last word and never starts a line of its own. */
+.has .end{display:inline;padding:2px 14px 2px 7px;margin-left:-8px;background:radial-gradient(circle at 10.5px 54%,var(--primary) 3px,transparent 3.6px);transition:opacity .18s}
+.read .end{opacity:0}
+#card{position:fixed;z-index:9;width:320px;padding:12px 14px 10px;border-radius:12px;background:var(--card);box-shadow:0 0 0 1px var(--border),0 8px 24px oklch(0 0 0/10%);font-size:13px;line-height:19px;opacity:0;transform:translateY(-3px) scale(.985);transform-origin:24px 0;pointer-events:none;transition:opacity .13s,transform .16s var(--out)}
+#card.on{opacity:1;transform:none;pointer-events:auto}
+#card::before{content:"";position:absolute;left:0;right:0;top:-8px;height:8px}
+#card .ev+.ev{margin-top:10px}
+#card .who{display:flex;align-items:baseline;gap:8px;color:var(--muted-fg)}#card .who b{font-weight:500;color:var(--foreground)}
+#card time{margin-left:auto;flex:none;font-size:12px;color:var(--muted-fg)}
+#card .say{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#card .say+.say{margin-top:4px}
+#card footer{display:flex;align-items:center;margin-top:10px;font-size:12px;color:var(--muted-fg)}
+#card footer button{margin-left:auto;padding:2px 6px;margin-right:-6px;border-radius:6px}
+@media (hover:hover){#card footer button:hover{background:var(--muted);color:var(--foreground)}}
+
+#toast{position:fixed;right:20px;bottom:20px;display:flex;align-items:center;gap:16px;padding:10px 10px 10px 16px;border-radius:10px;background:var(--card);box-shadow:0 0 0 1px var(--border),0 8px 24px oklch(0 0 0/10%);font-size:13px;font-weight:500;opacity:0;transform:translateY(8px);pointer-events:none;transition:.16s var(--out)}
+#toast.on{opacity:1;transform:none;pointer-events:auto}#toast button{padding:3px 9px;border-radius:6px;background:var(--foreground);color:#fff;font-size:12px}
+@media (max-width:760px){.row{padding:8px 0}.body{padding-right:0}#card{display:none}}
+@media (hover:none){.act,.run .act{display:none!important}.run .act{display:flex}.run .x{display:none}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div id="ctl">
+ <div>Notes <span data-set="k"><button data-v="plain">As last time</button><button data-v="ruled">1 Ruled</button><button data-v="dots">2 Dotted</button><button data-v="pad">3 Notepad</button><button data-v="week" aria-pressed="true">4 Diary</button></span></div>
+ <div><span data-set="p"><button data-v="full" aria-pressed="true">Written</button><button data-v="empty">Empty</button></span></div>
+ <div>Screen <span data-set="w"><button data-v="full" aria-pressed="true">Your window</button><button data-v="laptop">Laptop</button></span></div>
+</div>
+<div id="app">
+<nav id="side" aria-hidden="true"><div class="org"><b></b><span>Konverted Web Ag…<small>Organization</small></span></div><p>Inbox <em>30</em></p><p>Search</p><h6>Overview</h6><p>Dashboard</p><h6>Work</h6><p class="on">My Tasks <em>13</em></p><p>Tasks</p><p>Docs</p><h6>Manage</h6><p>Clients</p><p>Projects</p><h6>Insights</h6><p>Workday</p><p>Planner</p><h6>Finance</h6><p>Billing <em>10</em></p><p>My Time</p></nav>
+<div id="main">
+ <div id="head">My Tasks<button id="chip" aria-label="Stop timer"><span></span><svg viewBox="0 0 12 12"><rect x="2" y="1.5" width="3" height="9" rx="1"/><rect x="7" y="1.5" width="3" height="9" rx="1"/></svg></button></div>
+ <div id="tabs"><span class="pill on">Today <i id="n"></i></span><span class="pill">Assigned <i>66</i></span><span class="pill">Created <i>83</i></span><button class="ib" id="tog" style="margin-left:auto" aria-label="Notes" aria-pressed="true"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2.5"/><path d="M10 3v10"/></svg></button></div>
+ <div id="desk">
+  <div id="left"><div class="page">
+   <div class="day"><h1>Saturday, December 26</h1><p id="sum"></p></div>
+   <div id="tasks"><ul id="list"></ul></div>
+   <section id="notes" aria-label="Notes"><div class="paper"><div id="week" role="group" aria-label="Day"></div><header><h2>Notes</h2><span class="arr"><button aria-label="Previous day"><svg viewBox="0 0 12 12"><path d="M7.5 2.5 4 6l3.5 3.5"/></svg></button><button aria-label="Next day"><svg viewBox="0 0 12 12"><path d="M4.5 2.5 8 6l-3.5 3.5"/></svg></button></span></header><div id="sheet"><div id="pad" contenteditable role="textbox" aria-multiline="true" aria-label="Notes"></div></div></div></section>
+  </div></div>
+  <aside id="task" aria-label="Task"><small><span></span><button aria-label="Close task"><svg viewBox="0 0 16 16"><path d="m4.25 4.25 7.5 7.5M11.75 4.25l-7.5 7.5"/></svg></button></small><h1></h1><div class="pr"><span>To do</span><span>Adam</span><span>★ Today</span><span id="td"></span></div><p class="tx">Add a description…</p><p class="co">Comment, or @ to ask a person or an agent</p></aside>
+ </div>
+</div></div>
+<div id="card" role="tooltip"></div>
+<div id="toast" role="status"><span></span><button>Undo</button></div>
+<script>
+const T=(id,title,client,o={})=>({id,title,client,min:0,...o})
+let tasks=[
+ T(1,"Ez egy teszt feladat","Pragmatico",{min:555}),
+ T(2,"RNG Girls podcast hozzáadása a Redtail weboldalhoz","Arlow",{due:"due Dec 24",min:38}),
+ T(3,"Old reatiner task from january","Arlow",{due:"due Apr 22",min:1245,news:{head:"Dana left 2 comments",n:2,ev:[["Dana","","2h","The January hours look too low to me. Did we count the two workshop days as well?"],["Dana","","2h","Sorry, found them. Only the invoice number is missing now."]]}}),
+ T(4,"Copywriting task","Pragmatico",{min:540}),
+ T(5,"Mallrad","Pragmatico"),T(6,"ftthhzbj","Pragmatico"),T(7,"sacafsrbed",""),T(8,"csadvadsvesard",""),
+ T(9,"jhbdcskajvcsd","Pragmatico",{due:"due Aug 16"}),
+ T(10,"Send response to Bence's application","Pragmatico"),
+ T(11,"Build the thing f","Brightside",{min:720}),T(12,"Ez egy subtask","Arlow"),
+ T(13,"Hosszú ingyenes kipróbálás regisztrációs aloldal - új verzió és A/B teszt lehetősége?","Pragmatico",{due:"due Apr 26"}),
+ T(14,"June monthly report + July planning call prep","Arlow",{done:1,min:60}),T(15,"Journal test C","",{done:1}),T(16,"Journal test A","",{done:1,min:1})]
+let running=2, nextId=30,openId=null, undo=null
+const $=s=>document.querySelector(s), list=$("#list"), esc=s=>s.replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`)
+const hm=m=>m?`${m/60|0}:${String(m%60).padStart(2,"0")}`:""
+const PLAY='<svg viewBox="0 0 12 12"><path d="M3 1.9v8.2a.6.6 0 0 0 .9.5l6.6-4.1a.6.6 0 0 0 0-1L3.9 1.4a.6.6 0 0 0-.9.5z"/></svg>',PAUSE='<svg viewBox="0 0 12 12"><rect x="2" y="1.5" width="3" height="9" rx="1"/><rect x="7" y="1.5" width="3" height="9" rx="1"/></svg>'
+/* The client, then at most one more thing: what is new, a date that presses, or who asked. The running time joins while it runs. */
+const note=t=>[t.client&&`<span>${esc(t.client)}</span>`,t.due?`<span>${t.due==="due today"?t.due:t.due.slice(4)}</span>`:t.by&&`<span>${t.by}</span>`,running===t.id&&`<span class="on">${hm(t.min)||"0:00"}</span>`].filter(Boolean).join("")
+function row(t){
+ const run=running===t.id
+ return `<li class="row ${t.done?"done":""} ${t.done&&!t.wait?"set":""} ${t.news?"has":""} ${t.fresh?"fresh":""} ${run?"run":""} ${openId===t.id?"open":""}" data-id="${t.id}">
+ <button class="ck" role="checkbox" aria-checked="${!!t.done}" aria-label="${esc(t.title)}"><i><svg viewBox="0 0 18 18"><path pathLength="1" d="m5.2 9.3 2.6 2.6 5-5.5"/></svg></i></button>
+ <button class="body" ${t.news?`aria-label="${esc(t.title)}. New: ${t.news.head}"`:""}><span class="tt"><span class="cut">${esc(t.title)}</span></span><span class="end">&#x2060;</span><wbr><span class="note">${note(t)}</span></button>
+ <span class="act"><button class="tm" aria-label="${run?"Stop":"Start"} timer">${run?PAUSE:PLAY}${hm(t.min)}</button><button class="x" title="Take off Today" aria-label="Take off Today"><svg viewBox="0 0 16 16"><path d="m4.25 4.25 7.5 7.5M11.75 4.25l-7.5 7.5"/></svg></button></span></li>`}
+function render(){
+ const old=new Map([...list.querySelectorAll("[data-id]")].map(e=>[e.dataset.id,e.getBoundingClientRect().top]))
+ const text=$("#new input")?.value??"",had=document.activeElement===$("#new input")
+ const open=tasks.filter(t=>!t.done||t.wait),done=tasks.filter(t=>t.done&&!t.wait)
+ list.innerHTML=open.map(row).join("")+`<li><label id="new"><b><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M8 3.25v9.5M3.25 8h9.5"/></svg></b><input placeholder="Add a task" aria-label="Add a task" autocomplete="off"></label></li><li id="gap"></li>`+done.map(row).join("")
+ $("#new input").value=text;if(had)$("#new input").focus()
+ const rt=tasks.find(t=>t.id===running);$("#chip").hidden=!rt;if(rt)$("#chip span").textContent=hm(rt.min)||"0:00"
+ $("#n").textContent=tasks.filter(t=>!t.done).length
+ $("#sum").textContent=`${tasks.filter(t=>t.done).length} of ${tasks.length} done · 39m tracked`
+ if(!matchMedia("(prefers-reduced-motion:reduce)").matches)for(const e of list.querySelectorAll("[data-id]")){const y=old.get(e.dataset.id);if(y===undefined)continue;const d=y-e.getBoundingClientRect().top;if(d)e.animate([{transform:`translateY(${d}px)`},{transform:"none"}],{duration:260,easing:"cubic-bezier(.32,.72,0,1)"})}}
+function toast(text,fn){undo=fn;$("#toast span").textContent=text;$("#toast").classList.add("on");clearTimeout(toast.t);toast.t=setTimeout(()=>$("#toast").classList.remove("on"),6000)}
+$("#toast button").onclick=()=>{undo?.();$("#toast").classList.remove("on");render()}
+list.onclick=e=>{const el=e.target.closest(".row");if(!el)return;const t=tasks.find(t=>t.id==el.dataset.id)
+ if(e.target.closest(".ck")){const waiting=!!t.wait;t.done=!t.done;clearTimeout(t.wait);t.wait=null
+  if(t.done){if(running===t.id)running=null;el.classList.add("done");el.classList.remove("run");el.querySelector(".ck").setAttribute("aria-checked",true)
+   t.wait=setTimeout(()=>{t.wait=null;tasks=[...tasks.filter(x=>!x.done||x.wait),t,...tasks.filter(x=>x.done&&!x.wait&&x!==t)];render()},700)}
+  else if(waiting){el.classList.remove("done");el.querySelector(".ck").setAttribute("aria-checked",false)}else render()}
+ else if(e.target.closest(".body")){read(t);openTask(openId===t.id?null:t)}
+ else if(e.target.closest(".tm")){running=running===t.id?null:t.id;render()}
+ else if(e.target.closest(".x")){const i=tasks.indexOf(t);tasks.splice(i,1);render();toast("Off your Today",()=>tasks.splice(i,0,t))}}
+list.addEventListener("keydown",e=>{if(e.target.matches("#new input")&&e.key==="Enter"&&e.target.value.trim()){const i=tasks.findIndex(t=>t.done&&!t.wait);const t=T(nextId++,e.target.value.trim(),"");e.target.value="";tasks.splice(i<0?tasks.length:i,0,t);render()}})
+$("#chip").onclick=()=>{running=null;render()}
+/* The card: at once on the dot, after a moment on the title. One person's words in a row stand under one name. */
+const card=$("#card");let shown=null,timer=0
+const fine=matchMedia("(hover:hover)")
+function cardHtml(n){let html="",last="";n.ev.forEach(([who,did,at,say],i)=>{const same=who+did===last&&!did;last=who+did
+  if(!same)html+=`${i?"</div>":""}<div class="ev"><p class="who"><span class="cut"><b>${who}</b> ${did}</span><time>${at}</time></p>`
+  if(say)html+=`<p class="say">${esc(say)}</p>`})
+ return html+`</div><footer>${n.n>n.ev.length?`<span>${n.n-n.ev.length} earlier</span>`:""}<button>Mark as read</button></footer>`}
+function show(t,el){shown=t;card.innerHTML=cardHtml(t.news);const r=el.querySelector(".body").getBoundingClientRect(),h=card.offsetHeight
+ const lines=el.querySelector(".tt").getClientRects(),b=lines[lines.length-1].bottom+6
+ card.style.left=Math.max(8,Math.min(r.left-14,innerWidth-328))+"px";card.style.top=(b+h>innerHeight-8?r.top-h-8:b)+"px";card.style.transformOrigin=b+h>innerHeight-8?"24px 100%":"24px 0";card.classList.add("on")}
+function hide(){shown=null;card.classList.remove("on")}
+function read(t){if(!t.news)return;hide();const el=list.querySelector(`[data-id="${t.id}"]`);el.classList.add("read");t.fresh=0;setTimeout(()=>{t.news=null;render()},200)}
+document.addEventListener("pointerover",e=>{if(!fine.matches)return;clearTimeout(timer)
+ if(e.target.closest("#card"))return
+ const hit=e.target.closest(".has .end,.has .tt"),el=hit?.closest(".row"),t=el&&tasks.find(t=>t.id==el.dataset.id)
+ if(!t?.news){timer=setTimeout(hide,shown?140:0);return}
+ if(shown===t)return
+ timer=setTimeout(()=>el.isConnected&&show(t,el),shown?60:hit.matches(".end")?80:350)})
+list.addEventListener("focusin",e=>{const el=e.target.closest(".has");if(el&&e.target.matches(".body:focus-visible"))show(tasks.find(t=>t.id==el.dataset.id),el)})
+list.addEventListener("focusout",()=>hide());$("#left").addEventListener("scroll",hide)
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(shown)hide();else openTask(null)}})
+card.onclick=e=>{if(shown&&e.target.closest("button"))read(shown)}
+function openTask(t){const x0=list.getBoundingClientRect().left;openId=t?.id??null;document.body.classList.toggle("task",!!t)
+ if(t){$("#task small span").textContent=[t.client,"Ongoing"].filter(Boolean).join(" / ");$("#task h1").textContent=t.title;$("#td").textContent=t.due?t.due.slice(4):""}
+ render();const d=x0-list.getBoundingClientRect().left;if(d&&!matchMedia("(prefers-reduced-motion:reduce)").matches)for(const e of document.querySelectorAll(".day,#tasks"))e.animate([{transform:`translateX(${d}px)`},{transform:"none"}],{duration:260,easing:"cubic-bezier(.32,.72,0,1)"})}
+$("#task small button").onclick=()=>openTask(null)
+let notes=true
+$("#tog").onclick=()=>{if(openId){notes=true;openTask(null)}else notes=!notes;$("#tog").setAttribute("aria-pressed",notes);document.body.classList.toggle("nonotes",!notes)}
+/* A page per day; the arrows and the week turn them. */
+const PAGES={26:"<h3>Call with Arlow</h3><ul><li>Podcast page has to be live before New Year</li><li>They send the last two episodes on Monday</li></ul><h3>Do not forget</h3><p>Ask Bence about the A/B test tool, he used one at his last job.</p><p>The copywriting task waits for the price list.</p>",
+ 25:"",24:"<p>Short day. Sent the January hours to Arlow, waiting for their answer.</p><p>Idea: one page for every client with the open questions.</p>",23:"<h3>Planning call</h3><ul><li>July report first, then the retainer</li><li>Réka takes the redesign</li></ul>",22:"",21:"<p>New week. Focus on the registration page.</p>",18:"<p>Everything for the July report is with Dana.</p>",16:"<p>Invoice numbers: ask the accountant before the 20th.</p>"}
+const DAYS=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];let day=26
+const keep=()=>{if(state.p==="full"||day!==26)PAGES[day]=$("#pad").textContent.trim()?$("#pad").innerHTML:""}
+let monday=21
+const ARROW=d=>`<svg viewBox="0 0 12 12"><path d="${d<0?"M7.5 2.5 4 6l3.5 3.5":"M4.5 2.5 8 6l-3.5 3.5"}"/></svg>`
+const written=d=>state.p==="full"?PAGES[d]:d!==26&&PAGES[d]
+function pageOf(){$("#pad").innerHTML=day===26&&state.p!=="full"?"":PAGES[day]||"";$("#notes h2").textContent=day===26?"Notes":`${DAYS[(day-14)%7]}, December ${day}`
+ $("#week").innerHTML=`<button class="wk" data-w="-7" aria-label="Previous week" ${monday===14?"disabled":""}>${ARROW(-1)}</button>`+DAYS.map((d,i)=>`<button data-d="${monday+i}" class="${written(monday+i)?"w":""}" aria-pressed="${day===monday+i}" aria-label="${d}, December ${monday+i}" ${monday+i>26?"disabled":""}>${d.slice(0,3)}<b>${monday+i}</b><i></i></button>`).join("")+`<button class="wk" data-w="7" aria-label="Next week" ${monday===21?"disabled":""}>${ARROW(1)}</button>`
+ const [a,b]=document.querySelectorAll(".arr button");a.disabled=day===14;b.disabled=day===26}
+function turn(to){if(to===day||to<14||to>26)return;keep();const pad=$("#pad");pad.style.setProperty("--from",to>day?"10px":"-10px");day=to;monday=day<21?14:21;pageOf();pad.classList.remove("turn");void pad.offsetWidth;pad.classList.add("turn")}
+document.querySelectorAll(".arr button").forEach((b,i)=>b.onclick=()=>turn(day+(i?1:-1)))
+$("#week").onclick=e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.w){keep();monday+=+b.dataset.w;pageOf()}else turn(+b.dataset.d)}
+$("#sheet").onclick=e=>{if(e.target.id==="sheet")$("#pad").focus()}
+const state={l:"pair",k:"week",p:"full",w:"full"}
+function apply(){hide();document.body.className=`l-pair k-${state.k} ${state.w} ${openId?"task":""} ${notes?"":"nonotes"}`;render()}
+$("#ctl").onclick=e=>{const b=e.target.closest("button");if(!b)return;const s=b.parentElement;if(s.dataset.set==="p"){keep();state.p=b.dataset.v;day=26;monday=21;pageOf()}state[s.dataset.set]=b.dataset.v;for(const o of s.children)o.setAttribute("aria-pressed",o===b);apply()}
+pageOf();apply()
+</script>
+</body>
+</html>

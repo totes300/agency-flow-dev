@@ -96,6 +96,7 @@ import { TodayJournal, type TodayJournalHandle } from "@/components/my-tasks/tod
 import { useTodayList } from "@/components/my-tasks/use-today-list"
 import { useWidthBesideNotes } from "@/components/task-view/use-width-beside-notes"
 import { TodayNotes } from "@/components/my-tasks/today-notes"
+import { TODAY_SCROLLER_CLASS, TodayPage } from "@/components/my-tasks/today-page"
 import { MobileFab } from "@/components/my-tasks/mobile-fab"
 
 /** Closed-row paging, mirroring `CLOSED_ROW_DEFAULT` / `CLOSED_ROW_MAX` in convex/tasks/read.ts (server clamps). */
@@ -240,8 +241,6 @@ export function TaskView({
         : undefined,
     [tabCounts],
   )
-
-  const currentUser = useQuery(api.users.current, isAuthenticated ? {} : "skip")
 
   // ─── Rows → search → chips → groups ─────────────────────────────────────────
   const index = useMemo(() => (refs ? indexRefs(refs) : null), [refs])
@@ -476,6 +475,16 @@ export function TaskView({
     setNotesOpen(true)
     closeOpenTask()
   }
+
+  const notesPage =
+    showNotes && !notesCovered ? (
+      <TodayNotes
+        placement={isToday ? "page" : "side"}
+        myId={myId ?? null}
+        viewingUserId={viewingUserId}
+        viewingUserName={viewingUserId ? (index?.memberById.get(viewingUserId)?.name ?? null) : null}
+      />
+    ) : null
 
   // The full columns when they fit beside the panel or the notes, otherwise the compact ones.
   const listRef = useRef<HTMLDivElement>(null)
@@ -849,19 +858,21 @@ export function TaskView({
           className={cn("relative flex min-h-0 flex-1", panel.dock === "bottom" && "flex-col")}
         >
         <div className="flex min-h-0 min-w-0 flex-1">
-        <div ref={listRef} className={workList ? "min-w-0 flex-1 overflow-x-auto" : board && !isPlan ? "min-w-0 flex-1 overflow-auto" : "min-w-0 flex-1 overflow-auto pb-20"}>
+        <div ref={listRef} className={isToday ? TODAY_SCROLLER_CLASS : workList ? "min-w-0 flex-1 overflow-x-auto" : board && !isPlan ? "min-w-0 flex-1 overflow-auto" : "min-w-0 flex-1 overflow-auto pb-20"}>
           {isToday ? (
-            <TodayJournal
-              ref={journalRef}
-              list={todayList}
-              index={index}
-              today={today}
-              focusedId={panelOpen ? null : focusedId}
-              openId={detailId}
-              onOpen={openTask}
-              onClose={closeOpenTask}
-              onFocusRow={setFocusedId}
-            />
+            <TodayPage notes={notesPage}>
+              <TodayJournal
+                ref={journalRef}
+                list={todayList}
+                index={index}
+                today={today}
+                focusedId={panelOpen ? null : focusedId}
+                openId={detailId}
+                onOpen={openTask}
+                onClose={closeOpenTask}
+                onFocusRow={setFocusedId}
+              />
+            </TodayPage>
           ) : !loaded ? (
             <TaskTableSkeleton />
           ) : isTeamToday && team ? (
@@ -960,13 +971,7 @@ export function TaskView({
             </>
           )}
         </div>
-        {showNotes && !notesCovered ? (
-          <TodayNotes
-            me={currentUser ? { _id: currentUser._id, name: currentUser.name, imageUrl: currentUser.imageUrl } : null}
-            viewingUserId={viewingUserId}
-            viewingUserName={viewingUserId ? (index?.memberById.get(viewingUserId)?.name ?? null) : null}
-          />
-        ) : null}
+        {isToday ? null : notesPage}
         </div>
         <TaskDetailDrawer
           taskIds={orderedIds}

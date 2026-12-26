@@ -18,9 +18,20 @@ worktree: do not touch that worktree or branch.
 A simple list for the day, like opening a diary. The list lies on the grey sheet; the
 only white card is on the right: Daily Notes, or the open task in its place.
 
+> **Changed 2026-12-26 (owner), reference
+> [`docs/mockups/my-tasks-page-v2.html`](mockups/my-tasks-page-v2.html), "Diary":** the list
+> and the notes are one pair in the middle of the screen, not one at each edge
+> (`TodayPage`). The page starts with the day as its heading. Daily Notes is a page of a
+> diary: the week along the top with a mark under the days that were written on, ruled
+> paper below. The arrows turn a week, a click or ← → a day, never past today. An earlier
+> day is named on the first line, with "Today" to come back; for an admin reading
+> somebody's notes, their name stands there too. The author line, "Last updated" and the
+> panel's own collapse button are gone (the toolbar button hides the notes). On Assigned and
+> Created the same notes stay a panel at the edge.
+
 Decided by the owner, not to be reopened:
 
-- List on the left, Daily Notes on the right. The notes panel is not redesigned.
+- List on the left, Daily Notes on the right.
 - Unfinished tasks from earlier days move to today by themselves, with a quiet "from
   yesterday" / "from Thu". No Carried over section, no Keep, no Remove.
 - Typing a title and Enter creates a real task assigned to me and puts it on today,

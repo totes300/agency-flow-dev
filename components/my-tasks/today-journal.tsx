@@ -20,7 +20,7 @@ import {
   type TodayListResult,
 } from "@/components/my-tasks/today-model"
 import { TodayRow, type TodayRowProps } from "@/components/my-tasks/today-row"
-import { TODAY_PAGE_CLASS, TodayJournalSkeleton } from "@/components/my-tasks/today-skeleton"
+import { TodayJournalSkeleton } from "@/components/my-tasks/today-skeleton"
 import { useChecks } from "@/components/my-tasks/use-checks"
 import type { TodayListData } from "@/components/my-tasks/use-today-list"
 import { useTodayWrites } from "@/components/my-tasks/use-today-writes"
@@ -32,7 +32,7 @@ import { useGlide } from "@/lib/hooks/use-glide"
 import { useLastDefined } from "@/lib/hooks/use-last-defined"
 import { useTimerTick } from "@/lib/hooks/use-timer"
 import { lastInputWasKey, play, useLastInput } from "@/lib/motion"
-import { cn } from "@/lib/utils"
+import { formatNoteDateHeading } from "@/lib/daily-notes-helpers"
 
 /** The whole line is the handle: 5px with a mouse, so a click still opens; a short press on touch, so the page still scrolls. */
 const DRAG_SENSORS = [
@@ -247,8 +247,9 @@ function LoadedJournal({
   }
 
   return (
-    <section aria-label="Tasks for today" className={cn(TODAY_PAGE_CLASS, "pointer-motion")}>
-      <p className="min-h-5 text-ui text-muted-foreground tabular-nums">
+    <section aria-label="Tasks for today" className="pointer-motion">
+      <h2 className="text-2xl font-semibold tracking-tight">{formatNoteDateHeading(result.date, result.date)}</h2>
+      <p className="mt-1 min-h-5 text-ui text-muted-foreground tabular-nums">
         <span aria-live="polite">
           {summary ? (
             <>
@@ -281,7 +282,7 @@ function LoadedJournal({
       >
         <ul
           ref={listRef}
-          className="relative mt-2 -ml-2.5"
+          className="relative mt-3 -ml-2.5"
           onPointerDownCapture={() => {
             dragged.current = false
           }}

@@ -2,7 +2,8 @@ import { v, ConvexError, type ObjectType } from "convex/values";
 import { query, mutation, type MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { getAuthContext, personIdOf, type AuthContext } from "./lib/auth";
-import { validateUpsertArgs } from "./lib/dailyNotesHelpers";
+import { validateNoteDate, validateUpsertArgs } from "./lib/dailyNotesHelpers";
+import { addDaysToDateString } from "./lib/todayPlan";
 
 // ─── get ─────────────────────────────────────────────────────────────────────
 
@@ -28,6 +29,38 @@ export const get = query({
 
     // Cross-tenant guard: only return note from current org
     return notes.find((n) => n.orgId === auth.orgId) ?? null;
+  },
+});
+
+// ─── week ────────────────────────────────────────────────────────────────────
+
+/** The notes of the seven days from `from`: the diary shows which days have one and turns between them at once. */
+export const week = query({
+  args: {
+    userId: v.id("users"),
+    from: v.string(),
+  },
+  handler: async (ctx, { userId, from }) => {
+    const auth = await getAuthContext(ctx);
+
+    // Members can only read their own notes
+    if (!auth.isAdmin && auth.userId !== userId) {
+      throw new ConvexError("You can only view your own daily notes");
+    }
+    validateNoteDate(from);
+
+    const notes = await ctx.db
+      .query("dailyNotes")
+      .withIndex("by_orgId_userId_date", (q) =>
+        q
+          .eq("orgId", auth.orgId)
+          .eq("userId", userId)
+          .gte("date", from)
+          .lte("date", addDaysToDateString(from, 6))
+      )
+      .collect();
+
+    return notes.map((n) => ({ date: n.date, content: n.content ?? null }));
   },
 });
 

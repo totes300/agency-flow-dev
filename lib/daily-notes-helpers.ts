@@ -93,48 +93,10 @@ export function formatNoteDateHeading(dateStr: string, todayStr: string): string
   return `${weekday}, ${monthName} ${day}, ${year}`;
 }
 
-/**
- * Format a timestamp into a "Last updated" display string.
- * E.g., "Today at 11:36 am", "Yesterday at 3:15 pm", "Apr 2 at 10:00 am"
- */
-export function formatLastUpdated(
-  timestamp: number,
-  todayStr: string
-): string {
-  const date = new Date(timestamp);
-  const hours = date.getHours();
-  const minutes = String(date.getMinutes()).padStart(2, "0");
-  const ampm = hours >= 12 ? "pm" : "am";
-  const displayHours = hours % 12 || 12;
-  const timeStr = `${displayHours}:${minutes} ${ampm}`;
-
-  const dateStr = formatISOLocal(date);
-
-  if (dateStr === todayStr) {
-    return `Today at ${timeStr}`;
-  }
-
-  const yesterdayStr = getPrevDay(todayStr);
-  if (dateStr === yesterdayStr) {
-    return `Yesterday at ${timeStr}`;
-  }
-
-  const { month, day } = parseDateParts(dateStr);
-  return `${MONTHS[month]} ${day} at ${timeStr}`;
-}
-
 /** Format a Date to YYYY-MM-DD string (UTC — used for date arithmetic). */
 function formatISO(date: Date): string {
   const y = date.getUTCFullYear();
   const m = String(date.getUTCMonth() + 1).padStart(2, "0");
   const d = String(date.getUTCDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
-/** Format a Date to YYYY-MM-DD string (local timezone — used for timestamp comparisons). */
-function formatISOLocal(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
 }

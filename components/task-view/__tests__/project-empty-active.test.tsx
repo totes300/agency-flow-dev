@@ -36,6 +36,15 @@ describe("emptyActiveCopy", () => {
     expect(title({ completed: 5 }, false)).toBe("All your 5 tasks are done")
     expect(title({ completed: 1 }, false)).toBe("Your only task is done")
     expect(title({}, false)).toBe("No tasks for you here")
+    expect(emptyActiveCopy(totals({ backlog: 3, completed: 16 }), false)).toMatchObject({
+      title: "Nothing active for you right now",
+      description: "3 of your tasks are waiting in the backlog, 16 are done.",
+    })
+    expect(emptyActiveCopy(totals({ backlog: 1 }), false)?.description).toBe("1 of your tasks is waiting in the backlog.")
+    expect(emptyActiveCopy(totals({ backlog: 3, completed: 200, truncated: true }), false)?.description).toBe(
+      "You have tasks waiting in the backlog.",
+    )
+    expect(title({ completed: 200, truncated: true }, false)).toBe("No open tasks for you")
   })
 
   it("claims nothing it does not know", () => {

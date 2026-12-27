@@ -32,11 +32,14 @@ export function emptyActiveCopy(totals: ProjectTaskTotals, isAdmin: boolean): Em
   const closed = completed + canceled
 
   if (backlog > 0) {
-    const waiting = `${tasks(backlog)} ${backlog === 1 ? "is" : "are"} waiting in the backlog`
+    const mine = isAdmin ? tasks(backlog) : `${backlog} of your tasks`
+    const waiting = `${mine} ${backlog === 1 ? "is" : "are"} waiting in the backlog`
     return {
-      title: "Nothing active right now",
+      title: isAdmin ? "Nothing active right now" : "Nothing active for you right now",
       description: truncated
-        ? "There are tasks waiting in the backlog."
+        ? isAdmin
+          ? "There are tasks waiting in the backlog."
+          : "You have tasks waiting in the backlog."
         : completed > 0
           ? `${waiting}, ${completed} ${completed === 1 ? "is" : "are"} done.`
           : `${waiting}.`,
@@ -49,7 +52,9 @@ export function emptyActiveCopy(totals: ProjectTaskTotals, isAdmin: boolean): Em
     const whose = isAdmin ? "" : "your "
     return {
       title: truncated
-        ? "No open tasks"
+        ? isAdmin
+          ? "No open tasks"
+          : "No open tasks for you"
         : closed === 1
           ? `${isAdmin ? "The only task" : "Your only task"} is ${state}`
           : `All ${whose}${closed} tasks are ${state}`,

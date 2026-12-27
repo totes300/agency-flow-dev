@@ -687,6 +687,28 @@ describe("projectTaskTotals: what the empty Active tab says", () => {
     await bulkInsert(t, f, 201, { category: "completed", projectId: f.prag, completedAt: (i) => 1_000 + i });
     expect((await totals(t, "admin", f.prag)).truncated).toBe(true);
   });
+
+  it("archived tasks among the closed ones it read do not hide that there are more", async () => {
+    const t = createT();
+    const f = await setup(t);
+    await bulkInsert(t, f, 210, { category: "completed", projectId: f.prag, completedAt: (i) => 1_000 + i });
+    // The read takes the newest 201: archive three of those, 207 stay.
+    await t.run(async (ctx) => {
+      const newest = await ctx.db
+        .query("tasks")
+        .withIndex("by_orgId_projectId_statusCategory", (q) =>
+          q.eq("orgId", ORG).eq("projectId", f.prag).eq("statusCategory", "completed"),
+        )
+        .order("desc")
+        .take(3);
+      for (const task of newest) await ctx.db.patch(task._id, { archivedAt: Date.now() });
+    });
+    const result = await totals(t, "admin", f.prag);
+    expect(result.completed).toBeLessThan(207);
+    expect(result.truncated).toBe(true);
+    const list = await as(t, "admin").query(api.tasks.queries.listView, { surface: "project", viewKey: "all", projectId: f.prag });
+    expect(list.hasMoreClosed).toBe(true);
+  });
 });
 
 describe("getByIdentifier resolves aliases (T5)", () => {

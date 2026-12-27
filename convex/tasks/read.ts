@@ -765,6 +765,12 @@ export async function loadWorkedIn(
   return { tasks, truncated, workedMinutes };
 }
 
+/** Tasks as the lists count them: a sub-task counts only when its parent is not among them. */
+export function topLevelOf(tasks: readonly Doc<"tasks">[]): Doc<"tasks">[] {
+  const ids = new Set(tasks.map((t) => t._id));
+  return tasks.filter((t) => !t.parentTaskId || !ids.has(t.parentTaskId));
+}
+
 export function clampClosedLimit(limit: number | undefined): number {
   if (limit === undefined || !Number.isFinite(limit)) return CLOSED_ROW_DEFAULT;
   return Math.max(0, Math.min(CLOSED_ROW_MAX, Math.floor(limit)));

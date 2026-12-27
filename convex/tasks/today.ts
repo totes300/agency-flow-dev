@@ -22,6 +22,7 @@ import {
   loadTodayPieces,
   toRowDTO,
   todayFor,
+  topLevelOf,
   type ParentRef,
   type PerUserRowState,
   type TaskRowDTO,
@@ -257,12 +258,6 @@ function isOpen(task: Doc<"tasks">): boolean {
   return task.statusCategory === undefined || !isClosedCategory(task.statusCategory);
 }
 
-/** Open tasks as the lists count them: a sub-task counts only when its parent is not counted itself. */
-function countWithParents(open: readonly Doc<"tasks">[]): number {
-  const ids = new Set(open.map((t) => t._id));
-  return open.filter((t) => !t.parentTaskId || !ids.has(t.parentTaskId)).length;
-}
-
 /**
  * My Tasks tab counts (§11.11): Today = the open tasks on the caller's list (the
  * sidebar badge); Assigned = open tasks assigned to the caller (the Assigned
@@ -287,8 +282,8 @@ export const tabCounts = query({
     );
     return {
       today: { count: plan.open.length, truncated: plan.truncated },
-      assigned: { count: countWithParents(assigned.tasks.filter(isOpen)), truncated: assigned.truncated },
-      created: { count: countWithParents(createdOpen), truncated: created.truncated },
+      assigned: { count: topLevelOf(assigned.tasks.filter(isOpen)).length, truncated: assigned.truncated },
+      created: { count: topLevelOf(createdOpen).length, truncated: created.truncated },
     };
   },
 });

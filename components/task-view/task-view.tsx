@@ -45,6 +45,7 @@ import { createSubtasks } from "@/components/task-view/create-subtasks"
 import { DisplayMenu, boardGroupBy } from "@/components/task-view/display-menu"
 import { applyChips, applySearch, type FilterField } from "@/components/task-view/filter-model"
 import { FilterButton, FilterChips, type FacetContext } from "@/components/task-view/filter-menu"
+import { ProjectEmptyActive } from "@/components/task-view/project-empty-active"
 import { SearchBox, type SearchBoxHandle } from "@/components/task-view/search-box"
 import { TaskBoard } from "@/components/task-view/task-board"
 import { ViewDialog, type ViewDialogRequest } from "@/components/task-view/view-dialog"
@@ -783,6 +784,26 @@ export function TaskView({
 
   const loaded = !view.pending && (isTeamToday ? team : isByPage ? pageTable : result) !== undefined && index !== null
   const narrowed = draft.chips.length > 0 || view.search !== ""
+  // After a tab switch the rows are still the previous tab's: do not call the new one empty yet.
+  const settled = liveResult !== undefined
+  const emptyView = (
+    <EmptyState
+      className="h-full"
+      icon={ListTodoIcon}
+      title="No tasks in this view"
+      description={
+        projectScoped
+          ? "Tasks of this project you can see show up here."
+          : "Tasks you create or are assigned to show up here."
+      }
+      action={
+        <Button variant="outline" size="sm" onClick={() => openCreate()}>
+          <ComposeIcon data-icon="inline-start" />
+          New task
+        </Button>
+      }
+    />
+  )
 
   return (
     <ActiveRunsProvider>
@@ -983,23 +1004,16 @@ export function TaskView({
                   </Button>
                 }
               />
-            ) : (
-              <EmptyState
-                className="h-full"
-                icon={ListTodoIcon}
-                title="No tasks in this view"
-                description={
-                  projectScoped
-                    ? "Tasks of this project you can see show up here."
-                    : "Tasks you create or are assigned to show up here."
-                }
-                action={
-                  <Button variant="outline" size="sm" onClick={() => openCreate()}>
-                    <ComposeIcon data-icon="inline-start" />
-                    New task
-                  </Button>
-                }
+            ) : projectScoped && !settled ? null : scopedProjectId && !workList && viewKey === "active" ? (
+              <ProjectEmptyActive
+                projectId={scopedProjectId}
+                isAdmin={isAdmin}
+                onShowView={(key) => view.setView(key)}
+                onCreate={() => openCreate()}
+                fallback={emptyView}
               />
+            ) : (
+              emptyView
             )
           ) : board ? (
             <TaskBoard

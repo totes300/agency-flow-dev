@@ -641,6 +641,76 @@ describe("T1: task-scoped reads go through access.ts", () => {
 
 // ─── T5: identifiers ─────────────────────────────────────────────────────────
 
+describe("projectTaskTotals: what the empty Active tab says", () => {
+  const totals = (t: T, caller: Caller, projectId: Id<"projects">) =>
+    as(t, caller).query(api.tasks.queries.projectTaskTotals, { projectId });
+  const none = { active: 0, backlog: 0, completed: 0, canceled: 0, truncated: false };
+
+  it("counts like the lists: a sub-task with its parent, archived tasks not at all", async () => {
+    const t = createT();
+    const f = await setup(t);
+    const admin = as(t, "admin");
+    // P with its sub-task S in the backlog, A in progress.
+    expect(await totals(t, "admin", f.arlo)).toEqual({ ...none, active: 1, backlog: 1 });
+    await admin.mutation(api.tasks.update, { id: f.A, statusId: f.status.Canceled });
+    await admin.mutation(api.tasks.update, { id: f.S, statusId: f.status.Done });
+    await admin.mutation(api.tasks.update, { id: f.P, statusId: f.status.Done });
+    expect(await totals(t, "admin", f.arlo)).toEqual({ ...none, completed: 1, canceled: 1 });
+    await admin.mutation(api.tasks.archive, { id: f.A });
+    expect(await totals(t, "admin", f.arlo)).toEqual({ ...none, completed: 1 });
+  });
+
+  it("an open sub-task under a done parent is still reported", async () => {
+    const t = createT();
+    const f = await setup(t);
+    const admin = as(t, "admin");
+    await admin.mutation(api.tasks.update, { id: f.A, statusId: f.status.Done });
+    await admin.mutation(api.tasks.update, { id: f.P, statusId: f.status.Done });
+    expect(await totals(t, "admin", f.arlo)).toEqual({ ...none, backlog: 1, completed: 2 });
+    await admin.mutation(api.tasks.update, { id: f.S, statusId: f.status["In progress"] });
+    expect(await totals(t, "admin", f.arlo)).toEqual({ ...none, active: 1, completed: 2 });
+  });
+
+  it("a member counts only what they can read; another org's project is refused", async () => {
+    const t = createT();
+    const f = await setup(t);
+    await as(t, "admin").mutation(api.tasks.update, { id: f.A, statusId: f.status.Done });
+    expect(await totals(t, "assigned", f.arlo)).toEqual({ ...none, backlog: 1, completed: 1 });
+    expect(await totals(t, "viaParent", f.arlo)).toEqual({ ...none, backlog: 1 });
+    expect(await totals(t, "unassigned", f.arlo)).toEqual(none);
+    await expect(totals(t, "otherOrg", f.arlo)).rejects.toThrow("Project not found");
+  });
+
+  it("says when there are more closed tasks than it read", async () => {
+    const t = createT();
+    const f = await setup(t);
+    await bulkInsert(t, f, 201, { category: "completed", projectId: f.prag, completedAt: (i) => 1_000 + i });
+    expect((await totals(t, "admin", f.prag)).truncated).toBe(true);
+  });
+
+  it("archived tasks among the closed ones it read do not hide that there are more", async () => {
+    const t = createT();
+    const f = await setup(t);
+    await bulkInsert(t, f, 210, { category: "completed", projectId: f.prag, completedAt: (i) => 1_000 + i });
+    // The read takes the newest 201: archive three of those, 207 stay.
+    await t.run(async (ctx) => {
+      const newest = await ctx.db
+        .query("tasks")
+        .withIndex("by_orgId_projectId_statusCategory", (q) =>
+          q.eq("orgId", ORG).eq("projectId", f.prag).eq("statusCategory", "completed"),
+        )
+        .order("desc")
+        .take(3);
+      for (const task of newest) await ctx.db.patch(task._id, { archivedAt: Date.now() });
+    });
+    const result = await totals(t, "admin", f.prag);
+    expect(result.completed).toBeLessThan(207);
+    expect(result.truncated).toBe(true);
+    const list = await as(t, "admin").query(api.tasks.queries.listView, { surface: "project", viewKey: "all", projectId: f.prag });
+    expect(list.hasMoreClosed).toBe(true);
+  });
+});
+
 describe("getByIdentifier resolves aliases (T5)", () => {
   it("an old identifier resolves to the moved task and says so", async () => {
     const t = createT();

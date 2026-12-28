@@ -12,6 +12,7 @@ import {
   type TaskViewSpec,
 } from "./model";
 import {
+  CLOSED_ROW_DEFAULT,
   OPEN_CATEGORIES,
   OPEN_ROW_CAP,
   PICKER_DEFAULT_LIMIT,
@@ -30,6 +31,7 @@ import {
   toDetailDTO,
   toRowDTO,
   todayFor,
+  topLevelOf,
   type TaskDetailDTO,
   type TaskRowDTO,
 } from "./read";
@@ -131,6 +133,40 @@ export const listView = query({
       spec,
       /** Minutes logged per task in `workedIn` (absent without it). */
       workedMinutes: "workedMinutes" in loaded ? loaded.workedMinutes : undefined,
+    };
+  },
+});
+
+/**
+ * What a project has besides its active work, for the empty Active tab: the
+ * tasks the caller sees on All tasks, counted like that list's groups (a
+ * sub-task counts with its parent). `backlog` counts like the Backlog tab.
+ * `active` counts every active task, sub-tasks included: above zero, the tab
+ * hides something and must not say that all is done. `truncated`: more tasks
+ * than one read takes, so the numbers are not the whole.
+ */
+export const projectTaskTotals = query({
+  args: { projectId: v.id("projects") },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{ active: number; backlog: number; completed: number; canceled: number; truncated: boolean }> => {
+    const auth = await getAuthContext(ctx);
+    const project = await ctx.db.get(args.projectId);
+    if (!project || project.orgId !== auth.orgId) throw new ConvexError("Project not found");
+    const loaded = await loadView(ctx, auth, {
+      filters: [],
+      showSubtasks: true,
+      projectId: args.projectId,
+      closedLimit: CLOSED_ROW_DEFAULT,
+    });
+    const topLevel = topLevelOf(loaded.tasks);
+    return {
+      active: loaded.tasks.filter((t) => t.statusCategory === "unstarted" || t.statusCategory === "started").length,
+      backlog: topLevelOf(loaded.tasks.filter((t) => t.statusCategory === "backlog")).length,
+      completed: topLevel.filter((t) => t.statusCategory === "completed").length,
+      canceled: topLevel.filter((t) => t.statusCategory === "canceled").length,
+      truncated: loaded.truncated || loaded.hasMoreClosed,
     };
   },
 });

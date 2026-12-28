@@ -620,6 +620,9 @@ export async function loadView(
   let truncated = false;
   let candidates: Doc<"tasks">[] = [];
   let ownEdges: OwnEdges;
+  // The closed read stopped at its limit, before archived rows and the spec's
+  // filters were taken out: what is left may be short of the limit with more behind it.
+  let closedCut = false;
 
   switch (plan.kind) {
     case "assignee": {
@@ -662,6 +665,7 @@ export async function loadView(
         input.closedLimit + 1,
       );
       truncated = open.truncated;
+      closedCut = closed.tasks.length > input.closedLimit;
       candidates = [...open.tasks, ...closed.tasks];
       break;
     }
@@ -704,7 +708,7 @@ export async function loadView(
   return {
     tasks: [...open.slice(0, OPEN_ROW_CAP), ...closed.slice(0, input.closedLimit)],
     truncated,
-    hasMoreClosed: closed.length > input.closedLimit,
+    hasMoreClosed: closedCut || closed.length > input.closedLimit,
     plan,
     ownEdges,
   };
@@ -763,6 +767,12 @@ export async function loadWorkedIn(
       ),
   );
   return { tasks, truncated, workedMinutes };
+}
+
+/** Tasks as the lists count them: a sub-task counts only when its parent is not among them. */
+export function topLevelOf(tasks: readonly Doc<"tasks">[]): Doc<"tasks">[] {
+  const ids = new Set(tasks.map((t) => t._id));
+  return tasks.filter((t) => !t.parentTaskId || !ids.has(t.parentTaskId));
 }
 
 export function clampClosedLimit(limit: number | undefined): number {

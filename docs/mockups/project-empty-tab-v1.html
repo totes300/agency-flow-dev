@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Empty project tab mockup v1</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Geist+Mono:wght@400&display=swap">
+<style>
+/* Values copied from app/globals.css. The app is light only. */
+:root{color-scheme:light;
+ --background:oklch(0.982 0 0);--foreground:oklch(0.248 0.002 90);--card:#fff;
+ --primary:oklch(0.565 0.161 252.33);--muted:oklch(0.953 0 0);--muted-subtle:color-mix(in oklab,var(--muted) 50%,transparent);
+ --muted-fg:oklch(0.52 0.0084 80.71);--subtle-fg:oklch(0.65 0.008 80);--accent:oklch(0.93 0 0);
+ --destructive:oklch(0.577 0.245 27.325);--success:oklch(0.517 0.174 142.495);--warning:oklch(0.555 0.13 62);
+ --gray:oklch(0.714 0.019 261.3);--blue:oklch(0.604 0.161 252.3);--orange:oklch(0.679 0.134 56.7);--purple:oklch(0.606 0.219 292.7);--green:oklch(0.603 0.125 158.4);--teal:oklch(0.704 0.123 182.5);--pink:oklch(0.656 0.212 354.3);--indigo:oklch(0.585 0.204 277.1);
+ --border:oklch(0.922 0 0);--border-subtle:color-mix(in oklab,var(--border) 60%,transparent);
+ --sidebar:oklch(0.953 0 0);--sidebar-accent:oklch(0.913 0 0);
+ --float:0 0 0 1px var(--border),0 1px 3px oklch(0 0 0/4%);--raised:0 0 0 1px var(--border),0 8px 24px oklch(0 0 0/10%)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;background:var(--sidebar);color:var(--foreground);font:13px/20px Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input,textarea{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer;text-align:left}
+input,textarea{background:none;border:0;padding:0;width:100%;resize:none}
+input::placeholder,textarea::placeholder{color:var(--subtle-fg)}
+h1,h2,h3,p,ul,dl,dd{margin:0;padding:0;font:inherit}
+a{color:inherit;text-decoration:none}
+svg{flex:none;display:block}
+:focus{outline:none}
+button:focus-visible,a:focus-visible,tr:focus-visible{box-shadow:0 0 0 2px color-mix(in oklab,var(--primary) 40%,transparent);border-radius:8px}
+[hidden]{display:none!important}
+.num{font-variant-numeric:tabular-nums}.mono{font-family:"Geist Mono",ui-monospace,monospace;font-size:12px}
+.sp{flex:1}.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mut{color:var(--muted-fg)}.red{color:var(--destructive)}.med{font-weight:500}.sm{font-size:12px;line-height:16px}
+
+/* mockup strip, not part of the design */
+#ctl{flex:none;display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;padding:7px 14px;background:#23221f;color:#b9b6b1;font-size:12px}
+.seg{display:flex;gap:2px;padding:2px;border-radius:7px;background:#3a3835}
+.seg button{padding:0 9px;height:22px;border-radius:5px;color:#d8d6d2;white-space:nowrap}
+.seg button[aria-pressed=true]{background:#fff;color:#23221f}
+#ctl p{flex:1 1 260px;color:#d8d6d2}
+#botbtn{height:26px;padding:0 10px;border-radius:7px;background:#3a3835;color:#fff}
+#botbtn[aria-pressed=true]{background:#fff;color:#23221f}
+
+/* shell, unchanged */
+#app{flex:1;display:flex;min-height:0}
+#side{width:228px;flex:none;padding:12px 10px 12px 14px;display:flex;flex-direction:column}
+#side nav{flex:1;overflow:auto;scrollbar-width:none}
+#side .org{display:flex;align-items:center;gap:9px;padding:4px 6px 10px;font-weight:600}
+#side .org i{width:28px;height:28px;border-radius:8px;background:#23221f}
+#side h2{margin:14px 0 4px;padding:0 8px;font-size:12px;color:var(--muted-fg)}
+#side .n{display:flex;align-items:center;gap:9px;width:100%;height:30px;padding:0 8px;border-radius:8px}
+#side .n[aria-current]{background:var(--sidebar-accent);font-weight:500}
+#side .n b,.badge{padding:0 6px;border-radius:9px;font-size:11px;line-height:17px;font-weight:600;background:color-mix(in oklab,var(--destructive) 15%,transparent);color:color-mix(in oklab,var(--destructive) 55%,var(--foreground))}
+#main{position:relative;flex:1;margin:8px 8px 8px 0;border-radius:14px;background:var(--background);box-shadow:0 0 0 1px var(--border);display:flex;flex-direction:column;overflow:hidden}
+#top{height:43px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px 0 20px;border-bottom:1px solid var(--border-subtle)}
+#page{flex:1;overflow:auto;display:flex;flex-direction:column}
+
+/* pieces of the design system */
+.ib{flex:none;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--muted-fg);transition:background-color .12s,color .12s}
+.ib:hover,.ib[aria-expanded=true]{background:var(--accent);color:var(--foreground)}
+.ib.pill{border-radius:50%;background:var(--card);box-shadow:inset 0 0 0 1px var(--border)}
+.ib.pill:hover,.ib.pill[aria-pressed=true]{background:var(--accent)}
+.ib.s{width:24px;height:24px;border-radius:6px}
+.btn{flex:none;height:28px;padding:0 10px;border-radius:8px;font-weight:500;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;background:var(--card);box-shadow:inset 0 0 0 1px var(--border);transition:background-color .12s}
+.btn:hover{background:var(--muted)}
+.btn.pri{background:var(--primary);color:#fff;box-shadow:none}.btn.pri:hover{background:color-mix(in oklab,var(--primary) 90%,#000)}
+.btn.gh{background:none;box-shadow:none}.btn.gh:hover{background:var(--muted)}
+.q{height:28px;padding:0 7px;border-radius:8px;color:var(--muted-fg);display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.q:hover,.q[aria-expanded=true]{background:var(--muted);color:var(--foreground)}
+.tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:1px}
+.tabs button{flex:none;height:26px;padding:0 11px;border-radius:13px;display:flex;align-items:center;gap:6px;color:var(--muted-fg);background:var(--card);box-shadow:inset 0 0 0 1px var(--border)}
+.tabs button[aria-selected=true]{background:var(--accent);color:var(--foreground);font-weight:500;box-shadow:none}
+.tabs i{font-style:normal;color:var(--muted-fg);font-weight:400}
+
+#head{padding:18px 20px 0}
+#head h1{font-size:16px;line-height:24px;font-weight:600}
+#head .row{display:flex;align-items:center;gap:10px}
+#head .meta{color:var(--muted-fg);margin:2px 0 14px}
+#bar{display:flex;align-items:center;gap:6px;padding:10px 20px;margin-top:14px;border-top:1px solid var(--border-subtle)}
+#body{flex:1;display:flex;flex-direction:column}
+/* components/ui/empty.tsx, unchanged */
+.empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;text-wrap:balance}
+.empty .h{display:flex;flex-direction:column;align-items:center;gap:8px;max-width:384px}
+.empty .ic{width:32px;height:32px;margin-bottom:8px;border-radius:10px;background:var(--muted);display:grid;place-items:center}
+.empty .t{font-size:14px;line-height:20px;font-weight:500;letter-spacing:-.01em}
+.empty .d{font-size:14px;line-height:23px;color:var(--muted-fg)}
+/* list, as it is today */
+.list{padding:0 20px 60px}
+.grp{height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:10px;background:var(--muted);font-weight:500}
+.grp span{font-weight:400;color:var(--muted-fg)}
+.tr{display:grid;grid-template-columns:86px minmax(0,1fr) 110px 74px 64px;align-items:center;gap:12px;height:38px;padding:0 12px;border-radius:10px}
+.tr:hover{background:var(--muted)}
+.tr .r{text-align:right}
+@media(max-width:760px){#side{display:none}#main{margin:8px}.tr{grid-template-columns:minmax(0,1fr) 60px}.tr>:nth-child(1),.tr>:nth-child(3),.tr>:nth-child(4){display:none}}
+</style>
+</head>
+<body>
+<div id="ctl"><span>Mockup</span><div class="seg" id="seg"></div><p id="note"></p></div>
+<div id="app">
+<aside id="side"><div class="org"><i></i>Konverted Web Agency</div><nav>
+<div class="n">Inbox</div><div class="n">Search</div>
+<h2>Overview</h2><div class="n">Dashboard</div>
+<h2>Work</h2><div class="n">My Tasks</div><div class="n">Tasks</div><div class="n">Docs</div>
+<h2>Manage</h2><div class="n">Clients</div><div class="n" aria-current="page">Projects</div>
+<h2>Insights</h2><div class="n">Workday</div><div class="n">Planner</div>
+<h2>Finance</h2><div class="n">Billing</div><div class="n">My Time</div>
+</nav></aside>
+<main id="main">
+<div id="top"><span class="mut">Projects</span><span class="mut">›</span><span>Kairos website</span></div>
+<div id="page">
+<div id="head"><div class="row"><h1>Kairos website</h1><span class="sp"></span><span class="mut sm">Last logged: Dec 4</span></div>
+<div class="meta"><span class="mono">KAIROS</span> · Kairos · Fixed fee</div>
+<div class="tabs"><button>Overview</button><button aria-selected="true">Tasks</button><button>Docs</button><button>Time</button><button>Billing</button><button>Settings</button></div></div>
+<div id="bar"><div class="tabs" id="views" role="tablist"></div><span class="sp"></span>
+<button class="ib pill" aria-label="New task" title="New task"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4Z"/></svg></button></div>
+<div id="body"></div>
+</div></main></div>
+<script>
+const svg=p=>`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`
+const I={list:svg('<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8M13 12h8M13 18h8"/>'),check:svg('<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>')}
+const done='<svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="6.5" fill="var(--green)"/><path d="M4.3 7.3 6.15 9.1 9.8 5.2" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+const T=[[68,'First staging review: fixes from 27 November','Csaba','Dec 4','15:00',5],[67,'Team bios and colour headshots','Adam','Dec 3','00:45',0],[50,'S-curve scroll animation in Webflow','Csaba','Nov 26','11:00',3],[44,'Platform decision: Webflow or Astro + Sanity','Adam','Nov 13','03:00',2],[36,'Contact form concept: write to a coach','Adam','Nov 2','05:00',3],[16,'Leadership maturity diagram (S-curve)','Attila','Oct 22','07:09',3],[64,'Contact form build and routing to coaches','Csaba','Dec 2','03:00',2],[59,'Library in the CMS: riffs, articles, tools','Csaba','Dec 4','12:00',4],[54,'Static pages in Webflow','Csaba','Nov 26','18:00',4],[47,'Webflow build: style guide, tokens and homepage','Csaba','Nov 18','19:00',2],[74,'Review calls and client communication','Adam','Dec 5','11:45',0],[1,'Wireframe review, estimate and project kickoff','Adam','Sep 16','04:00',4],[40,'Figma feedback rounds on v4','Attila','Nov 13','07:00',3],[33,'Resources pages design','Attila','Oct 30','01:30',2],[29,'Results and testimonial page design','Attila','Oct 26','05:30',3],[25,'Who We Are and coach bio page design','Attila','Oct 22','04:30',3],[20,'How We Work page design','Attila','Oct 22','12:00',4],[10,'Homepage design, v1 to v3','Attila','Oct 9','23:00',5],[6,'Grayscale wireframes for every page','Attila','Sep 24','20:00',3]]
+const S={
+ now:{tab:'Today’s screen',note:'What you see now. It reads as if the project had no tasks.',ic:'list',t:'No tasks in this view',d:'Tasks of this project you can see show up here.',b:'New task'},
+ done:{tab:'All done',note:'Real Kairos data. Press the button to see the list.',ic:'check',t:'All 19 tasks are done',d:'Active only shows open tasks.',b:'Show all tasks',go:'all'},
+ back:{tab:'Only backlog left',note:'Sample numbers.',ic:'list',t:'Nothing active right now',d:'3 tasks are waiting in the backlog, 16 are done.',b:'Open backlog',go:'backlog'},
+ none:{tab:'No tasks at all',note:'Only here is New task the main action.',ic:'list',t:'No tasks yet',d:'Create the first task of this project.',b:'New task'}}
+let s='done',v='active'
+const $=id=>document.getElementById(id)
+function draw(){
+ $('seg').innerHTML=Object.entries(S).map(([k,x])=>`<button data-s="${k}" aria-pressed="${k===s}">${x.tab}</button>`).join('')
+ $('note').textContent=S[s].note
+ $('views').innerHTML=[['active','Active'],['backlog','Backlog'],['all','All tasks']].map(([k,n])=>`<button role="tab" data-v="${k}" aria-selected="${k===v}">${n}</button>`).join('')
+ const x=S[s]
+ if(v==='all'&&(s==='done'||s==='now'))$('body').innerHTML=`<div class="list"><div class="grp">${done}Done <span class="num">19</span></div>${T.map(([n,t,a,d,h,c])=>`<div class="tr"><span class="mono mut">KAIROS-${n}</span><span class="cut">${t}${c?` <span class="mut sm num">${c}/${c}</span>`:''}</span><span class="mut">${a}</span><span class="mut r">${d}</span><span class="num r">${h}</span></div>`).join('')}</div>`
+ else if(v!=='active')$('body').innerHTML='<div class="empty"><div class="d">This tab is not part of the mockup.</div></div>'
+ else $('body').innerHTML=`<div class="empty"><div class="h"><div class="ic">${I[x.ic]}</div><div class="t">${x.t}</div><div class="d">${x.d}</div></div><button class="btn" ${x.go?`data-v="${x.go}"`:''}>${x.b}</button></div>`
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-s],[data-v]');if(!b)return;if(b.dataset.s){s=b.dataset.s;v='active'}else v=b.dataset.v;draw()})
+draw()
+</script></body></html>

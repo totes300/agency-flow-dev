@@ -54,6 +54,17 @@ describe("names of fields", () => {
   })
 })
 
+it("offers a client no links into the app, and the team all of them", () => {
+  const email: Step = { id: "e1", parentId: null, branch: null, type: "email", to: { kind: "clientContact" }, subject: "", text: "", ask: true }
+  const keys = (step: Step) => {
+    const { task: own, made } = fieldOptions([task, step], step)
+    return [...own, ...made.flatMap(({ options }) => options)].map(({ key }) => key)
+  }
+  expect(keys(email).filter((key) => key.endsWith("link"))).toEqual([])
+  expect(keys(email)).toContain("contact")
+  expect(keys({ ...email, to: { kind: "owner" } }).filter((key) => key.endsWith("link"))).toEqual(["link", "step.t1.link"])
+})
+
 describe("emptyWarnings", () => {
   it("names each empty field once, in readable words", () => {
     expect(emptyWarnings(["client", "client"], [])).toEqual(["Client is empty for this task. Add words for when it is empty."])

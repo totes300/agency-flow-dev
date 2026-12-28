@@ -38,6 +38,7 @@ const facts: TaskFacts = {
   priority: 1,
   project: { id: "p1" as Id<"projects">, name: "Arlow site" },
   client: null,
+  contact: null,
   assignees: [{ id: "u1" as Id<"users">, name: "Alice" }],
   labels: [],
   dueDate: "2026-07-01",

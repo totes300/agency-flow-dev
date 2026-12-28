@@ -11,7 +11,7 @@ import { useEditorContext } from "@/components/workflows/editor-context"
 import { FieldChip } from "@/components/workflows/fields/field-node"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { Field, FieldLabel } from "@/components/ui/field"
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { useLatest } from "@/lib/hooks/use-latest"
 import { cn } from "@/lib/utils"
 import { docToText, fieldOptions, textToDoc, type FieldNode, type FieldOption, type TextDoc } from "@/lib/workflows/text"
@@ -47,10 +47,12 @@ export function TextField({
   placeholder,
   value,
   onChange,
+  description,
   step,
   isMultiline = false,
 }: {
   label: string
+  description?: string
   placeholder: string
   value: string
   onChange: (text: string) => void
@@ -114,6 +116,7 @@ export function TextField({
           }}
         />
       </div>
+      {description ? <FieldDescription>{description}</FieldDescription> : null}
     </Field>
   )
 }

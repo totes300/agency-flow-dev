@@ -243,6 +243,7 @@ const updateClientArgs = {
   taxId: v.optional(v.string()),
   notes: v.optional(v.string()),
   logoStorageId: v.optional(v.union(v.id("_storage"), v.null())),
+  noAutomaticEmail: v.optional(v.boolean()),
 };
 
 export type UpdateClientInput = ObjectType<typeof updateClientArgs>;
@@ -300,6 +301,7 @@ export async function updateClientForAuth(
 
   if (args.usePrefix !== undefined) updates.usePrefix = args.usePrefix;
   if (args.color !== undefined) updates.color = args.color;
+  if (args.noAutomaticEmail !== undefined) updates.noAutomaticEmail = args.noAutomaticEmail || undefined;
 
   // Billing fields — empty string → undefined (clear field)
   const trimOrClear = (val: string | undefined) =>

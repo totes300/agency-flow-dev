@@ -61,6 +61,37 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
     }),
   },
   {
+    id: "urgentSlack",
+    name: "Urgent task goes to Slack",
+    description: "The team’s channel hears at once who has it, with a link.",
+    make: () => ({
+      trigger: { type: "task.priority", to: [PRIORITY.urgent], scope: all(), subtasks: false, repeat: { mode: "every" } },
+      // Everybody picks a channel of their own workspace.
+      steps: inARow({ type: "slack", to: null, text: "Urgent for {{client|no client}}: {{key}} {{title}}. {{assignee|Nobody}} has it.\n{{link}}" }),
+    }),
+  },
+  {
+    id: "clientDone",
+    name: "Client hears when it is done",
+    description: "A task of a client gets done: an email to their main contact is written, and waits for your OK.",
+    make: () => ({
+      trigger: {
+        type: "task.status",
+        to: [{ kind: "category", category: "completed" }],
+        scope: all({ kind: "filled", field: "client", filled: true }),
+        subtasks: false,
+        repeat: { mode: "once" },
+      },
+      steps: inARow({
+        type: "email",
+        to: { kind: "clientContact" },
+        subject: "Done: {{title}}",
+        text: "Hi {{contact|there}},\n\n“{{title}}” is done. If you have a question about it, just reply to this email.\n\nThank you!",
+        ask: true,
+      }),
+    }),
+  },
+  {
     id: "late",
     name: "Late task",
     description: "The assignee hears first. If nothing changes in two days, you do too.",

@@ -1,4 +1,4 @@
-import { findStep, outputKey, STEP_OUTPUTS, stepsBefore, TASK_FIELD_KEYS, TEXT_FIELD, type Step } from "@/convex/workflows/model"
+import { appLinksIn, fieldLabel, isClientRecipient, outputKey, STEP_OUTPUTS, stepsBefore, TASK_FIELD_KEYS, TEXT_FIELD, type Step } from "@/convex/workflows/model"
 
 /**
  * Texts with fields as people see them. Stored: `{{title}}`, or
@@ -27,43 +27,26 @@ export function fieldToken(key: string, whenEmpty = ""): string {
 
 // ─── Names of fields ─────────────────────────────────────────────────────────
 
-const TASK_FIELD_LABELS: Record<string, string> = {
-  title: "Task title",
-  key: "Task number",
-  link: "Link to the task",
-  status: "Status",
-  priority: "Priority",
-  project: "Project",
-  client: "Client",
-  assignee: "Assignee",
-  due: "Due date",
-  daysLate: "Days late",
-  daysInStatus: "Days in this status",
-}
-
 export type FieldOption = { key: string; label: string }
 
 const outputsOf = (step: Step): FieldOption[] =>
   Object.entries(STEP_OUTPUTS[step.type] ?? {}).map(([name, label]) => ({ key: outputKey(step.id, name), label }))
 
-/** Null for a field that nothing gives a value to. */
-export function fieldLabel(key: string, steps: readonly Step[]): string | null {
-  if (TASK_FIELD_KEYS.includes(key)) return TASK_FIELD_LABELS[key] ?? key
-  const [, stepId] = key.split(".")
-  const step = findStep(steps, stepId ?? null)
-  return (step && outputsOf(step).find((option) => option.key === key)?.label) ?? null
-}
+export { fieldLabel }
 
 /** What a test says about the fields that left a hole in a text. */
 export const emptyWarnings = (keys: readonly string[], steps: readonly Step[]): string[] =>
   [...new Set(keys)].map((key) => `${fieldLabel(key, steps) ?? "A field"} is empty for this task. Add words for when it is empty.`)
 
-/** What a text of `step` may use: the task, and what the steps before it made. */
+const goesToClient = (step: Step): boolean => step.type === "email" && step.to !== null && isClientRecipient(step.to)
+
+/** What a text of `step` may use: the task, and what the steps before it made. A client gets no links into the app. */
 export function fieldOptions(steps: readonly Step[], step: Step): { task: FieldOption[]; made: { step: Step; options: FieldOption[] }[] } {
+  const fits = ({ key }: FieldOption) => !goesToClient(step) || appLinksIn(fieldToken(key)).length === 0
   return {
-    task: TASK_FIELD_KEYS.map((key) => ({ key, label: TASK_FIELD_LABELS[key] ?? key })),
+    task: TASK_FIELD_KEYS.map((key) => ({ key, label: fieldLabel(key, steps) ?? key })).filter(fits),
     made: stepsBefore(steps, step).flatMap((before) => {
-      const options = outputsOf(before)
+      const options = outputsOf(before).filter(fits)
       return options.length > 0 ? [{ step: before, options }] : []
     }),
   }

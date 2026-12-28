@@ -19,7 +19,8 @@ export type NotificationType =
   | "agent_done"
   | "agent_failed"
   | "workflow"
-  | "workflow_failed";
+  | "workflow_failed"
+  | "workflow_ask";
 
 // Hot queries read bounded slices of the recipient's index; the badge shows
 // "99+" when the unread slice is capped.

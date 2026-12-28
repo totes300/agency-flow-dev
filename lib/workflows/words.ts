@@ -1,4 +1,4 @@
-import type { Definition, Recipient, StatusTarget, Step, Trigger } from "@/convex/workflows/model"
+import type { Definition, EmailRecipient, StatusTarget, Step, Trigger } from "@/convex/workflows/model"
 import { CATEGORY_LABELS, PRIORITY_LABELS, type TaskPriority } from "@/convex/tasks/model"
 import { conditionsWords, joinWords } from "@/lib/workflows/conditions"
 import type { Names } from "@/lib/workflows/names"
@@ -6,8 +6,12 @@ import { isDeadEnd, MAIN_WAY, stepsOfWay, type Way } from "@/lib/workflows/steps
 
 /** A workflow in plain words. The catalogs say what one step or trigger is; this puts them together. */
 
-export function recipientWords(to: Recipient, names: Names): string {
+export function recipientWords(to: EmailRecipient, names: Names): string {
   switch (to.kind) {
+    case "clientContact":
+      return "the client’s main contact"
+    case "clientBilling":
+      return "the client’s billing address"
     case "assignees":
       return "the assignee"
     case "owner":

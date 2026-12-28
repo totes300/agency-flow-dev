@@ -5,6 +5,7 @@ import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { PanelBody, PanelHeader } from "@/components/workflows/panel/panel"
 import { RunActions } from "@/components/workflows/runs/run-actions"
+import { RunMessages } from "@/components/workflows/runs/run-messages"
 import { RunStatusLabel } from "@/components/workflows/runs/run-status"
 import { StepLog, StepLogSkeleton } from "@/components/workflows/runs/step-log"
 import { knownStepType, stepLabel } from "@/components/workflows/steps/catalog"
@@ -41,6 +42,7 @@ export function RunDetails({ runId, workflow, hasChanges, onFixStep }: { runId: 
       />
       <PanelBody>
         <RunActions run={run} workflow={workflow} hasChanges={hasChanges} onFixStep={onFixStep} />
+        <RunMessages messages={run.messages} />
         {run.steps.length > 0 ? (
           <StepLog
             steps={run.steps.map(({ type, at, ...step }, i) => {

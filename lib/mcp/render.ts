@@ -1286,6 +1286,7 @@ const INBOX_TEXT: Record<InboxData["items"][number]["type"], string> = {
   agent_failed: "did not respond",
   workflow: "has a message",
   workflow_failed: "got stuck",
+  workflow_ask: "has an email that waits for an OK",
 };
 
 /**

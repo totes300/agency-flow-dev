@@ -8,21 +8,23 @@ import { Field, FieldLabel } from "@/components/ui/field"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select"
 
 const NOBODY = "nobody"
-const idOf = (to: Recipient) => (to.kind === "user" ? to.userId : to.kind)
+const idOf = (to: Recipient | { kind: string }) => ("userId" in to ? to.userId : to.kind)
 
-/** Who a message, a task or a Today list is for. */
-export function RecipientField({
+/** Who a message, a task or a Today list is for. `others` are not on the team: the client of the task. */
+export function RecipientField<Other extends { kind: string } = never>({
   label,
   value,
   onChange,
   nobody,
+  others,
   withAgents = false,
 }: {
   label: string
-  value: Recipient | null
-  onChange: (to: Recipient | null) => void
+  value: Recipient | NoInfer<Other> | null
+  onChange: (to: Recipient | NoInfer<Other> | null) => void
   /** What choosing nobody is called; without it somebody has to be chosen. */
   nobody?: string
+  others?: { label: string; options: readonly { to: Other; label: string }[] }
   /** An agent has no Inbox and no Today, but it can have a task. */
   withAgents?: boolean
 }) {
@@ -32,6 +34,8 @@ export function RecipientField({
     if (picked === NOBODY) onChange(null)
     else if (picked === "assignees" || picked === "owner") onChange({ kind: picked })
     else {
+      const other = others?.options.find(({ to }) => to.kind === picked)
+      if (other) return onChange(other.to)
       const member = refs.members.find((m) => m._id === picked)
       if (member) onChange({ kind: "user", userId: member._id })
     }
@@ -44,7 +48,18 @@ export function RecipientField({
           <SelectValue placeholder="Choose…" />
         </SelectTrigger>
         <SelectContent>
+          {others ? (
+            <SelectGroup>
+              <SelectLabel>{others.label}</SelectLabel>
+              {others.options.map(({ to, label }) => (
+                <SelectItem key={to.kind} value={to.kind}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          ) : null}
           <SelectGroup>
+            {others ? <SelectLabel>The team</SelectLabel> : null}
             {nobody ? <SelectItem value={NOBODY}>{nobody}</SelectItem> : null}
             <SelectItem value="assignees">The assignee</SelectItem>
             <SelectItem value="owner">The workflow’s owner</SelectItem>

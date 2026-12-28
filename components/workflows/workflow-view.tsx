@@ -5,7 +5,7 @@ import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs"
 import { toast } from "sonner"
 import { EditorContext } from "@/components/workflows/editor-context"
 import { plainWords } from "@/components/workflows/plain-words"
-import { PublishDialog } from "@/components/workflows/publish-dialog"
+import { PublishDialog, type ToPublish } from "@/components/workflows/publish-dialog"
 import { WorkflowRuns } from "@/components/workflows/runs/workflow-runs"
 import { stepLabel } from "@/components/workflows/steps/catalog"
 import { useDraft, type Workflow } from "@/components/workflows/use-draft"
@@ -26,7 +26,7 @@ export function WorkflowView({ workflow, refs }: { workflow: Workflow; refs: Wor
   const [{ view, run }, setUrl] = useQueryStates({ view: parseAsStringLiteral(WORKFLOW_VIEWS).withDefault("editor"), run: parseAsString })
   const [selection, setSelection] = useState<Selection>(null)
   const [wantsLive, setWantsLive] = useState(false)
-  const [isPublishing, setIsPublishing] = useState(false)
+  const [toPublish, setToPublish] = useState<ToPublish | null>(null)
   useBreadcrumbTitle(draft.name.trim() || workflow.name)
 
   const { live } = workflow
@@ -58,9 +58,7 @@ export function WorkflowView({ workflow, refs }: { workflow: Workflow; refs: Wor
             toast("Back to what is live", { description: "Undo brings your changes back." })
           }}
           onPublish={() => {
-            // The dialog counts with the draft the server has.
-            void draft.flush()
-            setIsPublishing(true)
+            if (trigger) setToPublish({ trigger, words: plainWords(draft.definition, names), saved: draft.flush() })
           }}
         >
           <Tabs value={view} onValueChange={(next) => void setUrl({ view: next as typeof view, run: null })}>
@@ -86,16 +84,8 @@ export function WorkflowView({ workflow, refs }: { workflow: Workflow; refs: Wor
           />
         )}
       </div>
-      {isPublishing && trigger ? (
-        <PublishDialog
-          workflow={workflow}
-          trigger={trigger}
-          words={plainWords(draft.definition, names)}
-          name={draft.name}
-          onRename={draft.rename}
-          flush={draft.flush}
-          onClose={() => setIsPublishing(false)}
-        />
+      {toPublish ? (
+        <PublishDialog workflow={workflow} toPublish={toPublish} name={draft.name} onRename={draft.rename} flush={draft.flush} onClose={() => setToPublish(null)} />
       ) : null}
     </EditorContext>
   )

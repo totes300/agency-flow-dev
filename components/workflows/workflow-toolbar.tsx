@@ -1,12 +1,11 @@
 "use client"
 
 import type { ReactNode } from "react"
-import { useWorkflowSwitch } from "@/components/workflows/use-workflow-switch"
 import type { DraftEditor, Workflow } from "@/components/workflows/use-draft"
 import { WorkflowMenu } from "@/components/workflows/workflow-menu"
+import { WorkflowSwitch } from "@/components/workflows/workflow-switch"
 import { Button } from "@/components/ui/button"
 import { Segmented, SegmentedItem } from "@/components/ui/segmented"
-import { Switch } from "@/components/ui/switch"
 import { extractErrorMessage } from "@/lib/toast-helpers"
 import type { DraftSaveState } from "@/lib/workflows/draft-session"
 
@@ -26,7 +25,6 @@ type Props = {
 }
 
 export function WorkflowToolbar({ workflow, draft, hasChanges, problemCount, isEditing, showsLive, onShowLive, onDiscard, onPublish, children }: Props) {
-  const turn = useWorkflowSwitch()
   const { live, enabled } = workflow
   return (
     <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border-subtle px-3 py-2">
@@ -59,7 +57,7 @@ export function WorkflowToolbar({ workflow, draft, hasChanges, problemCount, isE
         {live ? (
           <label className="flex items-center gap-2 text-ui text-muted-foreground">
             <span aria-hidden="true">{enabled ? "On" : "Off"}</span>
-            <Switch aria-label="Workflow is on" checked={enabled} onCheckedChange={(next) => void turn({ id: workflow._id, name: draft.name, enabled: next })} />
+            <WorkflowSwitch id={workflow._id} name={draft.name} enabled={enabled} aria-label="Workflow is on" />
           </label>
         ) : null}
         <WorkflowMenu workflow={workflow} draft={draft} />

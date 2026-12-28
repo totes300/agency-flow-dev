@@ -12,7 +12,7 @@ import { DialogClose } from "@/components/ui/dialog"
 import { Spinner } from "@/components/ui/spinner"
 import { Checkbox } from "@/components/ui/checkbox"
 import { ColorSwatchPicker } from "@/components/color-swatch-picker"
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
+import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field"
 import {
   FormModal,
   FormModalDescription,
@@ -27,6 +27,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { Switch } from "@/components/ui/switch"
 import { ImageIcon, Trash2Icon } from "lucide-react"
 import { CLIENT_COLOR_NAMES, CURRENCIES } from "@/convex/lib/constants"
 import { toast } from "sonner"
@@ -65,6 +66,8 @@ export function ClientFormModal({ open, onOpenChange, client, defaultCurrency = 
   const [uploading, setUploading] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const logoPreviewUrlRef = useRef<string | null>(null)
+  // Only of a client that exists
+  const [noAutomaticEmail, setNoAutomaticEmail] = useState(false)
   // Billing
   const [billingName, setBillingName] = useState("")
   const [taxId, setTaxId] = useState("")
@@ -96,6 +99,7 @@ export function ClientFormModal({ open, onOpenChange, client, defaultCurrency = 
       setPrefix(client.prefix ?? client.invoicePrefix ?? "")
       setUsePrefix(client.usePrefix ?? false)
       setColor(client.color)
+      setNoAutomaticEmail(client.noAutomaticEmail ?? false)
       setBillingName(client.billingName ?? "")
       setTaxId(client.taxId ?? "")
       setBillingEmail(client.billingEmail ?? "")
@@ -226,6 +230,7 @@ export function ClientFormModal({ open, onOpenChange, client, defaultCurrency = 
         const updatePayload = {
           id: client._id,
           ...updateFields,
+          noAutomaticEmail,
           ...(removeExistingLogo && resolvedLogoStorageId && !pendingLogoFile
             ? { logoStorageId: null as null }
             : {}),
@@ -388,6 +393,16 @@ export function ClientFormModal({ open, onOpenChange, client, defaultCurrency = 
                     colors={CLIENT_COLOR_NAMES}
                   />
                   <FieldDescription>Shown on the Planner. New clients get one automatically.</FieldDescription>
+                </Field>
+              ) : null}
+
+              {isEdit ? (
+                <Field orientation="horizontal">
+                  <FieldContent>
+                    <FieldLabel htmlFor="client-no-automatic-email">No automatic emails</FieldLabel>
+                    <FieldDescription id="client-no-automatic-email-hint">Workflows send nothing to this client.</FieldDescription>
+                  </FieldContent>
+                  <Switch id="client-no-automatic-email" aria-describedby="client-no-automatic-email-hint" checked={noAutomaticEmail} onCheckedChange={setNoAutomaticEmail} />
                 </Field>
               ) : null}
 

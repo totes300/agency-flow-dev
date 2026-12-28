@@ -6,6 +6,7 @@ import { usePaginatedQuery, useQuery } from "convex/react"
 import { CircleCheckIcon, PlusIcon, WorkflowIcon } from "lucide-react"
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs"
 import { api } from "@/convex/_generated/api"
+import { ApprovalsView } from "@/components/workflows/approvals/approvals-view"
 import { NewWorkflowDialog } from "@/components/workflows/list/new-workflow-dialog"
 import { WorkflowsTable, WorkflowsTableSkeleton, type WorkflowRow } from "@/components/workflows/list/workflows-table"
 import { RUNS_PAGE, RunsTable } from "@/components/workflows/runs/runs-table"
@@ -13,12 +14,14 @@ import { EmptyState } from "@/components/empty-state"
 import { SearchBox } from "@/components/task-view/search-box"
 import { TASK_VIEW_PANEL_CLASS } from "@/components/task-view/task-view-skeleton"
 import { Button } from "@/components/ui/button"
+import { CountBadge } from "@/components/ui/count-badge"
 import { Tabs, TabsContent, TabsList, TabsScroller, TabsTrigger } from "@/components/ui/tabs"
+import { useOptionalQuery } from "@/lib/hooks/use-optional-query"
 import { workflowRunsHref } from "@/lib/workflows/links"
 import { namesOf } from "@/lib/workflows/names"
 import { cn } from "@/lib/utils"
 
-const TABS = ["all", "on", "off", "failed"] as const
+const TABS = ["all", "on", "off", "asking", "failed"] as const
 type Tab = (typeof TABS)[number]
 
 const inTab = (row: WorkflowRow, tab: Tab): boolean => tab === "all" || row.enabled === (tab === "on")
@@ -27,6 +30,7 @@ const inTab = (row: WorkflowRow, tab: Tab): boolean => tab === "all" || row.enab
 export function WorkflowList() {
   const router = useRouter()
   const [{ tab, q }, setUrl] = useQueryStates({ tab: parseAsStringLiteral(TABS).withDefault("all"), q: parseAsString.withDefault("") })
+  const { data: askingCount = 0 } = useOptionalQuery(api.workflowMessages.countAsking, {})
   const [isCreating, setIsCreating] = useState(false)
   const workflows = useQuery(api.workflows.list, {})
   const refs = useQuery(api.workspaceRefs.get, {})
@@ -60,6 +64,11 @@ export function WorkflowList() {
             <TabsTrigger value="all">All {count("all")}</TabsTrigger>
             <TabsTrigger value="on">On {count("on")}</TabsTrigger>
             <TabsTrigger value="off">Off {count("off")}</TabsTrigger>
+            {askingCount > 0 || tab === "asking" ? (
+              <TabsTrigger value="asking">
+                Waiting for OK <CountBadge count={askingCount} />
+              </TabsTrigger>
+            ) : null}
             {failed.results.length > 0 || tab === "failed" ? (
               <TabsTrigger value="failed">
                 Failed runs{" "}
@@ -72,12 +81,14 @@ export function WorkflowList() {
           </TabsList>
         </TabsScroller>
         <div className="ml-auto flex items-center gap-2">
-          {tab === "failed" ? null : <SearchBox value={q} onChange={(next) => void setUrl({ q: next || null })} label="Search workflows" />}
+          {tab === "failed" || tab === "asking" ? null : <SearchBox value={q} onChange={(next) => void setUrl({ q: next || null })} label="Search workflows" />}
           {create}
         </div>
       </div>
       <TabsContent key={tab} value={tab} className="flex min-h-0 flex-col overflow-y-auto pb-4">
-        {tab !== "failed" ? (
+        {tab === "asking" ? (
+          <ApprovalsView />
+        ) : tab !== "failed" ? (
           list()
         ) : failed.status !== "LoadingFirstPage" && failed.results.length === 0 ? (
           <EmptyState className="h-full" icon={CircleCheckIcon} title="Nothing has failed" />

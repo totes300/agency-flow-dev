@@ -18,6 +18,7 @@ export const STEPS_MAX = 50;
 export const CONDITIONS_MAX = 20;
 export const VALUES_MAX = 50;
 export const TEXT_MAX = 5000;
+export const SUBJECT_MAX = 200;
 export const DAYS_MAX = 365;
 /** Characters of a definition: every workflow of an org has to fit in one read. */
 export const DEFINITION_MAX = 32_000;
@@ -117,6 +118,14 @@ export const recipientValidator = v.union(
 );
 export type Recipient = Infer<typeof recipientValidator>;
 
+/** Who an email goes to: somebody of the task's client, or somebody of the team. */
+export const emailRecipientValidator = v.union(v.object({ kind: v.literal("clientContact") }), v.object({ kind: v.literal("clientBilling") }), ...recipientValidator.members);
+export type EmailRecipient = Infer<typeof emailRecipientValidator>;
+export const isClientRecipient = (to: EmailRecipient): to is Extract<EmailRecipient, { kind: "clientContact" | "clientBilling" }> => to.kind === "clientContact" || to.kind === "clientBilling";
+
+/** `isShared`: people of another company read it, and whoever chose it knew. */
+const slackChannelValidator = v.object({ kind: v.literal("channel"), id: v.string(), name: v.string(), isShared: v.boolean() });
+
 /**
  * Steps are a flat list: a step inside a branch names its "if" step
  * (`parentId`, which comes before it) and the way (`branch`). Steps of one way
@@ -151,6 +160,16 @@ export const stepValidator = v.union(
   }),
   v.object({ ...stepBase, type: v.literal("today"), to: v.union(recipientValidator, v.null()) }),
   v.object({ ...stepBase, type: v.literal("comment"), text: v.string() }),
+  v.object({
+    ...stepBase,
+    type: v.literal("email"),
+    to: v.union(emailRecipientValidator, v.null()),
+    subject: v.string(),
+    text: v.string(),
+    /** An email to a client waits for the OK of an admin. */
+    ask: v.boolean(),
+  }),
+  v.object({ ...stepBase, type: v.literal("slack"), to: v.union(slackChannelValidator, ...recipientValidator.members, v.null()), text: v.string() }),
   v.object({ ...stepBase, type: v.literal("onlyIf"), conditions: conditionsValidator }),
   v.object({ ...stepBase, type: v.literal("if"), conditions: conditionsValidator }),
   v.object({ ...stepBase, type: v.literal("wait"), amount: v.number(), unit: v.union(v.literal("hours"), v.literal("days")) }),
@@ -175,11 +194,55 @@ export function sameContent(a: unknown, b: unknown): boolean {
   return keys.length === Object.keys(y).length && keys.every((key) => Object.hasOwn(y, key) && sameContent(x[key], y[key]));
 }
 
+// ─── Messages ────────────────────────────────────────────────────────────────
+
+export const connectionKindValidator = v.union(v.literal("slack"), v.literal("email"));
+export type ConnectionKind = Infer<typeof connectionKindValidator>;
+
+export const slackTargetValidator = v.union(slackChannelValidator, v.object({ kind: v.literal("member"), name: v.string(), email: v.string() }));
+export type SlackTarget = Infer<typeof slackTargetValidator>;
+
+/** One message to one place, as it leaves. */
+export const messageContentValidator = v.union(
+  v.object({ kind: v.literal("slack"), to: slackTargetValidator, text: v.string() }),
+  v.object({ kind: v.literal("email"), to: v.object({ name: v.string(), email: v.string() }), subject: v.string(), text: v.string() }),
+);
+export type MessageContent = Infer<typeof messageContentValidator>;
+
+/** A person who just said yes can still take it back. */
+export const UNDO_MS = 10_000;
+/** Emails somebody can decide about in one go. */
+export const DECIDE_AT_ONCE_MAX = 50;
+
+export const messageStatusValidator = v.union(
+  /** Waits for the OK of an admin. */
+  v.literal("asking"),
+  v.literal("queued"),
+  v.literal("sending"),
+  /** Its workflow is off; it goes out when that is on again. */
+  v.literal("held"),
+  v.literal("sent"),
+  v.literal("failed"),
+  /** A person said no, or its client gets no automatic email. */
+  v.literal("skipped"),
+  /** Its run ended, or another message took its place. */
+  v.literal("dropped"),
+);
+
+export const isEmailAddress = (text: string): boolean => text.length <= 254 && /^[^\s@<>",;:()[\]\\]+@[^\s@<>",;:()[\]\\]+\.[^\s@<>",;:()[\]\\.]{2,}$/.test(text);
+
+/** "Anna Kiss (anna@example.com)" or "#design". */
+export const messageTo = ({ to }: MessageContent): string => ("id" in to ? `#${to.name}` : `${to.name} (${to.email})`);
+
 // ─── Runs ────────────────────────────────────────────────────────────────────
 
 export const runStatusValidator = v.union(
   v.literal("running"),
   v.literal("waiting"),
+  /** An email of its step waits for the OK of an admin. */
+  v.literal("asking"),
+  /** The messages of its step are on their way. */
+  v.literal("sending"),
   /** Its workflow is off; it goes on when that is on again. */
   v.literal("paused"),
   v.literal("done"),
@@ -206,7 +269,9 @@ export type Output = Infer<typeof outputValidator>;
 export const checkedValidator = v.object({ ok: v.boolean(), text: v.string() });
 export type Checked = Infer<typeof checkedValidator>;
 
-export const isOpenRun = (status: RunStatus): boolean => status === "running" || status === "waiting" || status === "paused";
+/** Its step wrote messages, and it goes on when they left (messages.ts). */
+export const isSendingRun = (status: RunStatus): boolean => status === "asking" || status === "sending";
+export const isOpenRun = (status: RunStatus): boolean => status === "running" || status === "waiting" || status === "paused" || isSendingRun(status);
 
 // ─── The order of steps ──────────────────────────────────────────────────────
 
@@ -289,6 +354,8 @@ export type TaskFacts = {
   priority: TaskPriority;
   project: Named<Id<"projects">> | null;
   client: Named<Id<"clients">> | null;
+  /** The name of the client's main contact. */
+  contact: string | null;
   assignees: Named<Id<"users">>[];
   labels: Named<Id<"labels">>[];
   dueDate: string | null;
@@ -355,7 +422,7 @@ export function checkCondition(condition: Condition, facts: TaskFacts): Checked 
       };
     case "dueWithin": {
       const left = facts.dueDate === null ? null : daysBetween(facts.today, facts.dueDate);
-      return { ok: left !== null && left >= 0 && left <= condition.days, text: facts.dueDate === null ? "It has no due date" : `It is due on ${facts.dueDate}` };
+      return { ok: left !== null && left >= 0 && left <= condition.days, text: facts.dueDate === null ? "It has no due date" : `It is due on ${formatShortDate(facts.dueDate)}` };
     }
     case "unchanged":
       return { ok: facts.unchanged === true, text: facts.unchanged === true ? "Nothing has changed since it started" : "Something has changed since it started" };
@@ -376,18 +443,19 @@ export const plural = (n: number, word: string): string => `${n} ${word}${n === 
 /** `{{title}}`, or `{{client|no client}}` with the words for when it is empty. */
 export const TEXT_FIELD = /\{\{\s*([A-Za-z0-9.]+)\s*(?:\|([^}]*))?\}\}/g;
 
-const TASK_FIELDS: Record<string, (facts: TaskFacts) => string> = {
-  title: (f) => f.title,
-  key: (f) => f.key,
-  link: (f) => f.link,
-  status: (f) => f.status.name,
-  priority: (f) => PRIORITY_LABELS[f.priority],
-  project: (f) => f.project?.name ?? "",
-  client: (f) => f.client?.name ?? "",
-  assignee: (f) => f.assignees.map((a) => a.name).join(", "),
-  due: (f) => (f.dueDate ? formatShortDate(f.dueDate) : ""),
-  daysLate: (f) => String(f.daysLate),
-  daysInStatus: (f) => String(f.daysInStatus),
+const TASK_FIELDS: Record<string, { label: string; read: (facts: TaskFacts) => string }> = {
+  title: { label: "Task title", read: (f) => f.title },
+  key: { label: "Task number", read: (f) => f.key },
+  link: { label: "Link to the task", read: (f) => f.link },
+  status: { label: "Status", read: (f) => f.status.name },
+  priority: { label: "Priority", read: (f) => PRIORITY_LABELS[f.priority] },
+  project: { label: "Project", read: (f) => f.project?.name ?? "" },
+  client: { label: "Client", read: (f) => f.client?.name ?? "" },
+  contact: { label: "Client contact", read: (f) => f.contact ?? "" },
+  assignee: { label: "Assignee", read: (f) => f.assignees.map((a) => a.name).join(", ") },
+  due: { label: "Due date", read: (f) => (f.dueDate ? formatShortDate(f.dueDate) : "") },
+  daysLate: { label: "Days late", read: (f) => String(f.daysLate) },
+  daysInStatus: { label: "Days in this status", read: (f) => String(f.daysInStatus) },
 };
 export const TASK_FIELD_KEYS: readonly string[] = Object.keys(TASK_FIELDS);
 
@@ -397,8 +465,21 @@ export const STEP_OUTPUTS: Partial<Record<StepType, Record<string, string>>> = {
 };
 export const outputKey = (stepId: string, name: string): string => `step.${stepId}.${name}`;
 
+/** What a person calls a field; null for one that nothing gives a value to. */
+export function fieldLabel(key: string, steps: readonly Step[]): string | null {
+  if (Object.hasOwn(TASK_FIELDS, key)) return TASK_FIELDS[key].label;
+  const [, stepId, name] = key.split(".");
+  const step = findStep(steps, stepId ?? null);
+  return (step && name && STEP_OUTPUTS[step.type]?.[name]) || null;
+}
+
+/** The fields that lead into the app, where a client cannot go. */
+export function appLinksIn(text: string): string[] {
+  return [...text.matchAll(TEXT_FIELD)].map((m) => m[1]).filter((key) => key === "link" || key.endsWith(".link"));
+}
+
 const fieldValue = (key: string, facts: TaskFacts, outputs: readonly Output[]): string =>
-  (Object.hasOwn(TASK_FIELDS, key) ? TASK_FIELDS[key](facts) : outputs.find((o) => o.key === key)?.value) ?? "";
+  (Object.hasOwn(TASK_FIELDS, key) ? TASK_FIELDS[key].read(facts) : outputs.find((o) => o.key === key)?.value) ?? "";
 
 /** Fills a text in one pass, so a title that looks like a field stays what it is. */
 export function fillText(text: string, facts: TaskFacts, outputs: readonly Output[]): string {

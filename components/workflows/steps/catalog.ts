@@ -1,12 +1,14 @@
 import type { StepKind } from "@/components/workflows/kinds"
+import { email } from "@/components/workflows/steps/email"
 import { ifElse, onlyIf, stop, wait } from "@/components/workflows/steps/logic"
 import { comment, inbox } from "@/components/workflows/steps/messages"
+import { slack } from "@/components/workflows/steps/slack"
 import { changeTask, createTask, today } from "@/components/workflows/steps/work"
 import type { Step, StepType } from "@/convex/workflows/model"
 import type { Slot } from "@/lib/workflows/steps"
 
 /** Every kind of step, in the order the picker shows them. */
-const STEP_KINDS: { [T in StepType]: StepKind<T> } = { inbox, comment, createTask, changeTask, today, onlyIf, if: ifElse, wait, stop }
+const STEP_KINDS: { [T in StepType]: StepKind<T> } = { email, slack, inbox, comment, createTask, changeTask, today, onlyIf, if: ifElse, wait, stop }
 
 export const STEP_TYPES = Object.keys(STEP_KINDS) as StepType[]
 

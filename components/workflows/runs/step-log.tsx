@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 import { CheckIcon, TriangleAlertIcon, XIcon } from "lucide-react"
+import { MessageText } from "@/components/workflows/message-text"
 import { StepMark } from "@/components/workflows/runs/step-mark"
 import type { StepStatus } from "@/components/workflows/runs/step-status"
 import type { Checked } from "@/convex/workflows/model"
@@ -11,6 +12,8 @@ export type LoggedStep = {
   label: string
   status: StepStatus
   summary: string
+  /** Of an email. */
+  subject?: string | null
   /** What it wrote or sent. */
   text?: string | null
   /** What each condition found. */
@@ -24,7 +27,7 @@ export type LoggedStep = {
 export function StepLog({ steps }: { steps: readonly LoggedStep[] }) {
   return (
     <ol className="flex flex-col">
-      {steps.map(({ key, label, status, summary, text, checks = [], warnings = [], at }, i) => (
+      {steps.map(({ key, label, status, summary, subject, text, checks = [], warnings = [], at }, i) => (
         <li key={key} className="relative flex gap-2.5 pb-5 last:pb-0">
           {i < steps.length - 1 ? <span aria-hidden="true" className="absolute top-6 bottom-1 left-2.5 w-px bg-connector" /> : null}
           <StepMark status={status} />
@@ -47,7 +50,7 @@ export function StepLog({ steps }: { steps: readonly LoggedStep[] }) {
                 ))}
               </ul>
             ) : null}
-            {text ? <p className="rounded-lg bg-muted-subtle px-3 py-2 break-words whitespace-pre-wrap">{text}</p> : null}
+            {text ? <MessageText subject={subject} text={text} /> : null}
             {warnings.map((warning) => (
               <p key={warning} className="flex items-start gap-1.5 text-warning">
                 <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />

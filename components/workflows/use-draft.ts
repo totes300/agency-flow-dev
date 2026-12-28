@@ -26,7 +26,8 @@ export function useDraft(workflow: Workflow) {
     }
     const leave = async () => {
       const { name } = session.getState().history.present
-      if ((await session.flush()) === null) toast.error(`Your last changes to “${name}” were not saved.`)
+      await session.flush()
+      if (session.getState().save.status !== "saved") toast.error(`Your last changes to “${name}” were not saved.`)
     }
     // First in line, so that Convex sees the save and asks before the page closes.
     window.addEventListener("beforeunload", flush, { capture: true })

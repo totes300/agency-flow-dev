@@ -33,6 +33,10 @@ function noteOf(run: RunDetail, { enabled, live }: Workflow, hasChanges: boolean
       return "It is running now."
     case "paused":
       return "Paused, because the workflow is off. It goes on when you turn it on again."
+    case "asking":
+    case "sending":
+      if (!enabled) return "The workflow is off, so nothing more is sent until you turn it on again."
+      return run.status === "asking" ? "An email of this step is sent only after an OK. The run goes on after that." : "Its messages are on their way. It goes on when they have left."
     case "waiting":
       if (!enabled) return "The workflow is off, so it stops after this wait until you turn it on again."
       return run.wakeAt ? `It goes on ${formatFullTimestamp(run.wakeAt)}.` : "It is waiting."

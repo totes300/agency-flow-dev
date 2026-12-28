@@ -5,7 +5,8 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { createNotifications } from "../notifications";
 import type { ActivityVia } from "../tasks/model";
 import { TRIGGERS_OF_ACTIVITY } from "./hook";
-import { baselineValidator, CHAIN_MAX, checkConditions, checkedValidator, findStep, firstStep, inTargets, isOpenRun, outputValidator, stepAfter, stepOfBranch, WORKFLOWS_PER_ORG_MAX, type Trigger } from "./model";
+import { baselineValidator, CHAIN_MAX, checkConditions, checkedValidator, findStep, firstStep, inTargets, isOpenRun, isSendingRun, messageTo, outputValidator, stepAfter, stepOfBranch, WORKFLOWS_PER_ORG_MAX, type Step, type Trigger } from "./model";
+import { dropUnsent, isUnsent, messagesOf } from "./messages";
 import { performStep, planStep } from "./steps";
 import { baselineOf, isAdminOf, orgDay, ownerAuth, taskFacts, type Day } from "./subject";
 
@@ -154,14 +155,15 @@ export const startFromActivity = internalMutation({
 // ─── Moving ──────────────────────────────────────────────────────────────────
 
 type Run = Doc<"workflowRuns">;
-type StepRow = Pick<Doc<"workflowRunSteps">, "stepId" | "type" | "status" | "summary" | "text" | "checks">;
+type StepRow = Pick<Doc<"workflowRunSteps">, "stepId" | "type" | "status" | "summary" | "subject" | "text" | "checks">;
 
 async function logStep(ctx: MutationCtx, run: Run, row: StepRow): Promise<void> {
   await ctx.db.insert("workflowRunSteps", { orgId: run.orgId, runId: run._id, at: Date.now(), ...row });
 }
 
-/** Closes a run. A failed one keeps its step, to go on from there. */
+/** Closes a run. A failed one keeps its step, to go on from there. What it did not send yet stays unsent. */
 export async function finishRun(ctx: MutationCtx, run: Run, status: "done" | "ended" | "stopped" | "failed", note?: string): Promise<void> {
+  await dropUnsent(ctx, run);
   await ctx.db.patch(run._id, {
     status,
     open: false,
@@ -181,8 +183,8 @@ async function moveOn(ctx: MutationCtx, run: Run, stepId: string | null, wakeAt?
   await ctx.scheduler.runAt(wakeAt ?? Date.now(), internal.workflows.engine.advance, { runId: run._id, seq });
 }
 
-/** Whoever can mend it hears that a run got stuck: the owner, or every admin when the owner is none any more. One unread note per workflow. */
-async function tellStuck(ctx: MutationCtx, workflow: Doc<"workflows">, task: Doc<"tasks">, reason: string): Promise<void> {
+/** Whoever can help hears that a run got stuck or waits for an OK: the owner, or every admin when the owner is none any more. One unread note of a kind per workflow. */
+async function tellAdmin(ctx: MutationCtx, workflow: Doc<"workflows">, task: Doc<"tasks">, type: "workflow_failed" | "workflow_ask", previewText: string): Promise<void> {
   const owner = await ctx.db.get(workflow.ownerId);
   let recipients: Id<"users">[] = [workflow.ownerId];
   if (!(await isAdminOf(ctx, workflow.orgId, owner))) {
@@ -199,8 +201,8 @@ async function tellStuck(ctx: MutationCtx, workflow: Doc<"workflows">, task: Doc
       .withIndex("by_recipient_org_state", (q) => q.eq("recipientId", recipientId).eq("orgId", workflow.orgId).eq("inboxState", "unread"))
       .order("desc")
       .take(UNREAD_SCAN);
-    if (unread.some((n) => n.type === "workflow_failed" && n.workflowId === workflow._id)) continue;
-    events.push({ recipientId, type: "workflow_failed", previewText: reason });
+    if (unread.some((n) => n.type === type && n.workflowId === workflow._id)) continue;
+    events.push({ recipientId, type, previewText });
   }
   await createNotifications(ctx, {
     orgId: workflow.orgId,
@@ -211,8 +213,20 @@ async function tellStuck(ctx: MutationCtx, workflow: Doc<"workflows">, task: Doc
   });
 }
 
+async function getStuck(ctx: MutationCtx, run: Run, step: Step, { workflow, task, reason }: { workflow: Doc<"workflows">; task: Doc<"tasks">; reason: string }): Promise<void> {
+  await logStep(ctx, run, { stepId: step.id, type: step.type, status: "failed", summary: reason });
+  await finishRun(ctx, run, "failed");
+  await tellAdmin(ctx, workflow, task, "workflow_failed", reason);
+}
+
+const endWithoutTask = (ctx: MutationCtx, run: Run, task: Doc<"tasks"> | null): Promise<void> =>
+  finishRun(ctx, run, "ended", task ? "The task was archived." : "The task was deleted.");
+
 const performedValidator = v.object({
+  /** "send": it wrote messages, and is done when they left. */
+  type: v.union(v.literal("send"), v.literal("skip"), v.literal("other")),
   summary: v.string(),
+  subject: v.optional(v.string()),
   text: v.optional(v.string()),
   checks: v.optional(v.array(checkedValidator)),
   /** Which way a condition went. */
@@ -238,11 +252,13 @@ export const perform = internalMutation({
     const now = Date.now();
     const day = await orgDay(ctx, run.orgId, now);
     const facts = await taskFacts(ctx, task, day, run.baseline);
-    const scope = { task, facts, outputs: run.outputs, ownerId: workflow.ownerId, now, timezone: day.timezone };
+    const scope = { steps: version.definition.steps, task, facts, outputs: run.outputs, ownerId: workflow.ownerId, now, timezone: day.timezone };
     const plan = await planStep(ctx, step, scope);
-    const effect = await performStep(ctx, plan, scope, { auth, stepId: step.id, baseline: run.baseline });
+    const effect = await performStep(ctx, plan, scope, { auth, run, stepId: step.id });
     return {
+      type: plan.type === "send" || plan.type === "skip" ? plan.type : "other",
       summary: plan.summary,
+      subject: plan.subject,
       text: plan.text,
       checks: plan.checks,
       ok: "ok" in plan ? plan.ok : undefined,
@@ -269,11 +285,6 @@ export const advance = internalMutation({
       await ctx.db.patch(runId, { status: "paused", seq: seq + 1, wakeAt: undefined });
       return null;
     }
-    const task = await ctx.db.get(run.taskId);
-    if (!task || task.archivedAt) {
-      await finishRun(ctx, run, "ended", task ? "The task was archived." : "The task was deleted.");
-      return null;
-    }
     const { steps } = version.definition;
     const step = findStep(steps, run.nextStepId);
     if (!step) {
@@ -281,6 +292,11 @@ export const advance = internalMutation({
       return null;
     }
 
+    const task = await ctx.db.get(run.taskId);
+    if (!task || task.archivedAt) {
+      await endWithoutTask(ctx, run, task);
+      return null;
+    }
     let done: Performed;
     try {
       done = await ctx.runMutation(internal.workflows.engine.perform, { runId });
@@ -288,15 +304,18 @@ export const advance = internalMutation({
       const readable = error instanceof ConvexError && typeof error.data === "string";
       if (!readable) console.error(`[workflow] run ${runId} step ${step.id} failed`, error);
       const reason = readable ? (error.data as string) : NOT_READABLE;
-      await logStep(ctx, run, { stepId: step.id, type: step.type, status: "failed", summary: reason });
-      await finishRun(ctx, run, "failed");
-      await tellStuck(ctx, workflow, task, reason);
+      await getStuck(ctx, run, step, { workflow, task, reason });
+      return null;
+    }
+    if (done.type === "send") {
+      await ctx.db.patch(runId, { status: "sending", seq: seq + 1, wakeAt: undefined });
+      await ctx.scheduler.runAfter(0, internal.workflows.engine.settle, { runId, stepId: step.id });
       return null;
     }
 
     const { summary, text, checks, ok, wakeAt, outputs, baseline } = done;
     const ends = step.type === "onlyIf" && !ok;
-    await logStep(ctx, run, { stepId: step.id, type: step.type, status: wakeAt !== undefined ? "waiting" : ends ? "ended" : "ok", summary, text, checks });
+    await logStep(ctx, run, { stepId: step.id, type: step.type, status: done.type === "skip" ? "skipped" : wakeAt !== undefined ? "waiting" : ends ? "ended" : "ok", summary, text, checks });
     if (outputs || baseline) {
       await ctx.db.patch(runId, { ...(outputs ? { outputs: [...run.outputs, ...outputs] } : {}), ...(baseline ? { baseline } : {}) });
     }
@@ -306,6 +325,60 @@ export const advance = internalMutation({
       const next = step.type === "if" ? stepOfBranch(steps, step, ok ? "yes" : "no") : stepAfter(steps, step);
       await moveOn(ctx, run, next?.id ?? null, wakeAt);
     }
+    return null;
+  },
+});
+
+/**
+ * After every change to a message of a step (messages.ts): the run goes on when
+ * all of them left or were skipped, and stops when one could not be sent. It
+ * reads what is so now, so it may come late or twice.
+ */
+export const settle = internalMutation({
+  args: { runId: v.id("workflowRuns"), stepId: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { runId, stepId }) => {
+    const run = await ctx.db.get(runId);
+    if (!run || !isSendingRun(run.status) || run.nextStepId !== stepId) return null;
+    const workflow = await ctx.db.get(run.workflowId);
+    const version = await ctx.db.get(run.versionId);
+    if (!workflow || workflow.deletedAt || !version) return null;
+    const task = await ctx.db.get(run.taskId);
+    if (!task || task.archivedAt) {
+      await endWithoutTask(ctx, run, task);
+      return null;
+    }
+    const messages = (await messagesOf(ctx, runId, stepId)).filter(({ status }) => status !== "dropped");
+    const asking = messages.find(({ status }) => status === "asking");
+    if (asking || messages.some(isUnsent)) {
+      const status = asking ? "asking" : "sending";
+      if (run.status === status) return null;
+      await ctx.db.patch(runId, { status });
+      if (asking?.content.kind === "email" && asking.turn === 0) await tellAdmin(ctx, workflow, task, "workflow_ask", `To ${messageTo(asking.content)}: ${asking.content.subject}`);
+      return null;
+    }
+
+    const { steps } = version.definition;
+    const step = findStep(steps, stepId)!;
+    const failed = messages.filter(({ status }) => status === "failed");
+    if (failed.length > 0) {
+      const reasons = [...new Set(failed.map(({ error }) => error))].join(" ");
+      await getStuck(ctx, run, step, { workflow, task, reason: failed.length < messages.length ? `Not sent to ${failed.map(({ content }) => messageTo(content)).join(", ")}. ${reasons}` : reasons });
+      return null;
+    }
+    const sent = messages.filter(({ status }) => status === "sent");
+    const skipped = messages.filter(({ status }) => status === "skipped").map(({ error }) => error);
+    const [first] = sent;
+    const approver = first?.approvedBy ? await ctx.db.get(first.approvedBy) : null;
+    const summary = [sent.length > 0 && `Sent to ${sent.map(({ content }) => messageTo(content)).join(", ")}${approver ? `, OK from ${approver.name}` : ""}`, ...skipped].filter(Boolean).join(". ");
+    await logStep(ctx, run, {
+      stepId,
+      type: step.type,
+      status: first ? "ok" : "skipped",
+      summary,
+      ...(first ? { text: first.content.text, ...(first.content.kind === "email" ? { subject: first.content.subject } : {}) } : {}),
+    });
+    await moveOn(ctx, run, stepAfter(steps, step)?.id ?? null);
     return null;
   },
 });
@@ -345,8 +418,9 @@ export const resumePaused = internalMutation({
   },
 });
 
-const PURGE_BATCH = 50;
+const PURGE_BATCH = 20;
 const STEPS_PER_RUN_READ = 200;
+const MESSAGES_PER_RUN_READ = 50;
 
 /** Deletes a removed workflow with its runs and versions, a batch at a time. */
 export const purge = internalMutation({
@@ -366,7 +440,12 @@ export const purge = internalMutation({
         .withIndex("by_runId_at", (q) => q.eq("runId", run._id))
         .take(STEPS_PER_RUN_READ);
       for (const row of rows) await ctx.db.delete(row._id);
-      if (rows.length < STEPS_PER_RUN_READ) await ctx.db.delete(run._id);
+      const messages = await ctx.db
+        .query("workflowMessages")
+        .withIndex("by_runId_stepId", (q) => q.eq("runId", run._id))
+        .take(MESSAGES_PER_RUN_READ);
+      for (const message of messages) await ctx.db.delete(message._id);
+      if (rows.length < STEPS_PER_RUN_READ && messages.length < MESSAGES_PER_RUN_READ) await ctx.db.delete(run._id);
     }
     if (runs.length > 0) {
       await again();

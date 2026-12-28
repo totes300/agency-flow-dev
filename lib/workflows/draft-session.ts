@@ -91,8 +91,12 @@ export function createDraftSession(first: ServerDraft, update: Update) {
     rename: (name: string) => apply(commit(state.history, { ...state.history.present, name }, "name")),
     undo: () => apply(undo(state.history)),
     redo: () => apply(redo(state.history)),
-    /** Saves what is waiting now. The revision the server has then, or null when that failed. */
-    flush: async (): Promise<number | null> => (state.save.status !== "conflict" && (await autosave.flush()) ? base.revision : null),
+    /** Saves what is on the screen now. Its revision, or null when that failed or somebody else's draft took its place. */
+    flush: async (): Promise<number | null> => {
+      const { definition } = state.history.present
+      if (state.save.status === "conflict" || !(await autosave.flush())) return null
+      return sameContent(definition, base.draft) ? base.revision : null
+    },
     /** Gives up the changes here for the draft of the server. */
     reload: takeServer,
     /** Forgets what is waiting: the workflow is being deleted. */

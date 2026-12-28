@@ -12,7 +12,10 @@ import {
 import {
   baselineValidator,
   checkedValidator,
+  connectionKindValidator,
   definitionValidator,
+  messageContentValidator,
+  messageStatusValidator,
   outputValidator,
   runStatusValidator,
   triggerTypeValidator,
@@ -605,6 +608,8 @@ export default defineSchema({
     taxId: v.optional(v.string()),
     logoStorageId: v.optional(v.id("_storage")),
     notes: v.optional(v.string()),
+    /** Workflows send this client nothing (docs/prd-workflows.md M6). */
+    noAutomaticEmail: v.optional(v.boolean()),
     archivedAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -1123,6 +1128,8 @@ export default defineSchema({
       // From a workflow: its message, or that one of its runs got stuck.
       v.literal("workflow"),
       v.literal("workflow_failed"),
+      // An email of a workflow waits for an OK.
+      v.literal("workflow_ask"),
     ),
     runId: v.optional(v.id("coworkerRuns")),
     // Set when a workflow wrote the row; the name as it was then.
@@ -1581,7 +1588,7 @@ export default defineSchema({
     /** The workflows whose changes led here, oldest first. None of them starts again. */
     chain: v.array(v.id("workflows")),
     status: runStatusValidator,
-    /** Running, waiting or paused: a second run of this record does not start. */
+    /** Not finished yet: a second run of this record does not start. */
     open: v.boolean(),
     /** The step that comes next; on a failed run, the one that failed. Null = none left. */
     nextStepId: v.union(v.string(), v.null()),
@@ -1608,13 +1615,82 @@ export default defineSchema({
     runId: v.id("workflowRuns"),
     stepId: v.string(),
     type: v.string(),
-    status: v.union(v.literal("ok"), v.literal("waiting"), v.literal("ended"), v.literal("failed")),
+    status: v.union(v.literal("ok"), v.literal("waiting"), v.literal("ended"), v.literal("failed"), v.literal("skipped")),
     /** What happened, for people. */
     summary: v.string(),
     /** The text it sent. */
     text: v.optional(v.string()),
+    /** Of an email. */
+    subject: v.optional(v.string()),
     /** What each condition found. */
     checks: v.optional(v.array(checkedValidator)),
     at: v.number(),
   }).index("by_runId_at", ["runId", "at"]),
+
+  // The outbox (workflows/messages.ts): one row per message and place it goes
+  // to. The row's id is the key that keeps a retry from sending twice.
+  workflowMessages: defineTable({
+    orgId: v.string(),
+    workflowId: v.id("workflows"),
+    runId: v.id("workflowRuns"),
+    stepId: v.string(),
+    /** Set when it goes to a client, who may get no automatic email. */
+    clientId: v.optional(v.id("clients")),
+    content: messageContentValidator,
+    /** As the workflow wrote it, before somebody changed its words. */
+    original: messageContentValidator,
+    status: messageStatusValidator,
+    /** Goes up with every change of its words, so nobody sends or overwrites words they have not seen. */
+    revision: v.number(),
+    /** Goes up each time it is queued or called off, so a call for an earlier state does nothing. */
+    turn: v.number(),
+    tries: v.number(),
+    queuedAt: v.number(),
+    sendAt: v.optional(v.number()),
+    sentAt: v.optional(v.number()),
+    approvedBy: v.optional(v.id("users")),
+    /** Why it failed or was skipped. */
+    error: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_runId_stepId", ["runId", "stepId"])
+    .index("by_workflowId_status", ["workflowId", "status"])
+    .index("by_orgId_status", ["orgId", "status"]),
+
+  // ─── Connections (convex/connections.ts) — an org's Slack and email account ─
+  connections: defineTable({
+    orgId: v.string(),
+    kind: connectionKindValidator,
+    /** The Slack token or Resend key, encrypted (lib/secretCrypto.ts). */
+    ciphertext: v.string(),
+    mask: v.optional(v.string()),
+    /** The Slack workspace's name, or the address emails come from. */
+    account: v.string(),
+    fromName: v.optional(v.string()),
+    replyTo: v.optional(v.string()),
+    /** Whether Resend knew the sender's domain; missing when the key may not say. */
+    isVerified: v.optional(v.boolean()),
+    /** Why it stopped working; gone when it is connected again. */
+    problem: v.optional(v.string()),
+    connectedBy: v.id("users"),
+    connectedAt: v.number(),
+  }).index("by_orgId_kind", ["orgId", "kind"]),
+
+  // When the next message of an org may leave; apart from the connection, which
+  // people watch and this changes with every message.
+  connectionPaces: defineTable({
+    orgId: v.string(),
+    kind: connectionKindValidator,
+    nextAt: v.number(),
+  }).index("by_orgId_kind", ["orgId", "kind"]),
+
+  // An admin on the way to Slack and back; one row, used once.
+  connectionStates: defineTable({
+    orgId: v.string(),
+    userId: v.id("users"),
+    stateHash: v.string(),
+    expiresAt: v.number(),
+  })
+    .index("by_stateHash", ["stateHash"])
+    .index("by_userId", ["userId"]),
 });

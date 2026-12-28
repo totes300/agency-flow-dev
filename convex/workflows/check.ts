@@ -1,14 +1,20 @@
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
 import type { TableNames } from "../_generated/dataModel";
-import { PRIORITY_VALUES, TASK_CATEGORIES } from "../tasks/model";
+import { categoryOfStatus, PRIORITY_VALUES, TASK_CATEGORIES } from "../tasks/model";
+import { connectionProblem } from "../connections";
 import { membersOf } from "./subject";
 import {
+  appLinksIn,
+  dailyTargets,
   DAYS_MAX,
+  inTargets,
+  isClientRecipient,
   isDaily,
   isDayCount,
   isUnreachable,
   unknownFields,
+  WORKFLOWS_PER_ORG_MAX,
   type ChoiceField,
   type Conditions,
   type Definition,
@@ -148,6 +154,22 @@ export async function stepProblem(ctx: Ctx, orgId: string, steps: readonly Step[
       return await recipientProblem(ctx, orgId, step.to);
     case "comment":
       return textProblem(step.text, "Write the comment", steps, step);
+    case "email": {
+      if (!step.to) return "Choose who it is for";
+      const toClient = isClientRecipient(step.to);
+      if (toClient && [step.subject, step.text].some((text) => appLinksIn(text).length > 0)) return "A client cannot open a link to a task";
+      return (
+        (toClient ? null : await recipientProblem(ctx, orgId, step.to as Recipient)) ??
+        textProblem(step.subject, "Write the subject", steps, step) ??
+        textProblem(step.text, "Write the email", steps, step)
+      );
+    }
+    case "slack":
+      if (step.to?.kind !== "channel") {
+        const problem = await recipientProblem(ctx, orgId, step.to);
+        if (problem) return problem;
+      }
+      return textProblem(step.text, "Write the message", steps, step);
     case "onlyIf":
     case "if":
       return await conditionsProblem(ctx, orgId, step.conditions, "step");
@@ -160,14 +182,47 @@ export async function stepProblem(ctx: Ctx, orgId: string, steps: readonly Step[
   }
 }
 
+/** What a draft still needs; a test does not ask for the connection, it sends nothing. */
 export async function problemsOf(ctx: Ctx, orgId: string, { trigger, steps }: Definition): Promise<Problem[]> {
   const problems: Problem[] = [];
   const problem = await triggerProblem(ctx, orgId, trigger);
   if (problem) problems.push({ at: "trigger", message: problem });
   if (steps.length === 0) problems.push({ at: "steps", message: "Add a step" });
   for (const step of steps) {
-    const message = await stepProblem(ctx, orgId, steps, step);
+    const message = (await stepProblem(ctx, orgId, steps, step)) ?? (step.type === "slack" || step.type === "email" ? await connectionProblem(ctx, orgId, step.type) : null);
     if (message) problems.push({ at: { stepId: step.id }, message });
   }
   return problems;
+}
+
+const emailsClient = ({ steps }: Definition): boolean => steps.some((step) => step.type === "email" && step.to !== null && isClientRecipient(step.to));
+
+/** Whether one event can start both. Their conditions may still keep them apart. */
+async function canStartTogether(ctx: Ctx, orgId: string, a: Trigger, b: Trigger): Promise<boolean> {
+  if (a.type === "task.priority" && b.type === "task.priority") return a.to.some((priority) => b.to.includes(priority));
+  const [x, y] = [a, b].map((trigger) => (trigger.type === "task.status" ? trigger.to : isDaily(trigger) ? dailyTargets(trigger) : []));
+  if (a.type !== b.type) return false;
+  if (a.type === "task.created") return true;
+  const statuses = await ctx.db
+    .query("statuses")
+    .withIndex("by_orgId", (q) => q.eq("orgId", orgId))
+    .collect();
+  return statuses.some((status) => [x, y].every((targets) => inTargets(targets, status._id, categoryOfStatus(status))));
+}
+
+/** The live workflows that would write to the client about the same event (M5). */
+export async function sameClientEmails(ctx: Ctx, workflow: Doc<"workflows">): Promise<string[]> {
+  const { trigger } = workflow.draft;
+  if (!trigger || !emailsClient(workflow.draft)) return [];
+  const others = await ctx.db
+    .query("workflows")
+    .withIndex("by_orgId_enabled_triggerType", (q) => q.eq("orgId", workflow.orgId).eq("enabled", true).eq("triggerType", trigger.type))
+    .take(WORKFLOWS_PER_ORG_MAX);
+  const names: string[] = [];
+  for (const other of others) {
+    if (other._id === workflow._id || !other.liveVersionId) continue;
+    const live = (await ctx.db.get(other.liveVersionId))?.definition;
+    if (live?.trigger && emailsClient(live) && (await canStartTogether(ctx, workflow.orgId, trigger, live.trigger))) names.push(other.name);
+  }
+  return names;
 }

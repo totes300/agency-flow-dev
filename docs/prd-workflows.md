@@ -38,13 +38,15 @@ rules and order; the code is `convex/workflows.ts` (what the app calls) and
 
 For messages (slice 3):
 
-- **M1** A message leaves only from the outbox, with one idempotency key per run and step, so a retry never sends twice.
-- **M2** A run goes on only after the message left. A missing or revoked connection is a failed step, never "Done".
+- **M1** A message leaves only from the outbox (`workflowMessages`), one row per message and place. An email carries the row's id as its idempotency key, so a retry never sends twice. Slack has no such key: when it does not answer, the step fails and says the message may have arrived.
+- **M2** A run goes on only after every message of the step left or was skipped. A missing or revoked connection is a failed step, never "Done".
 - **M3** A client email needs an address and no empty field without words of its own for that case; otherwise the run stops.
 - **M4** Turning off or deleting a workflow says how many emails wait for an OK. None of them can be sent after that; turning it on again brings them back.
 - **M5** Two live workflows that email the client on the same event: publishing the second one warns.
-- **M6** A client can be excluded from every automatic email.
-- **M7** Slack channels shared with another company are marked before a message is sent there.
+- **M6** A client can be excluded from every automatic email. The step is skipped, says so, and the run goes on.
+- **M7** Slack channels shared with another company are marked, and choosing one needs a second yes. One that got shared later is refused when the message leaves.
+- **M9** Nobody sends or overwrites words they have not seen: an email is approved and edited by its revision. A yes can be taken back for ten seconds.
+- **M10** A client gets no link into the app.
 - **M8** Tokens are stored encrypted (`lib/secretCrypto.ts`) and never returned.
 
 ## Order

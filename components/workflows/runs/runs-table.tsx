@@ -32,7 +32,7 @@ export function RunsTable<R extends Run>({
           <TableRow>
             <TableHead>For</TableHead>
             {workflowOf ? <TableHead className="w-1/4 max-md:hidden">Workflow</TableHead> : null}
-            <TableHead className="w-32">Result</TableHead>
+            <TableHead className="w-40">Result</TableHead>
             <TableHead className="w-44 max-md:hidden">Started</TableHead>
           </TableRow>
         </TableHeader>

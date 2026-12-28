@@ -5,7 +5,7 @@ import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/s
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireAdmin, validateStringLength, type AuthContext } from "./lib/auth";
 import { getDateInTimezone } from "./lib/timer";
-import { problemsOf } from "./workflows/check";
+import { problemsOf, sameClientEmails } from "./workflows/check";
 import { holds, tasksIn } from "./workflows/daily";
 import { finishRun, retryFailed } from "./workflows/engine";
 import {
@@ -20,6 +20,7 @@ import {
   runStatusValidator,
   sameContent,
   structureProblem,
+  SUBJECT_MAX,
   TEXT_MAX,
   VALUES_MAX,
   WORKFLOWS_PER_ORG_MAX,
@@ -39,6 +40,7 @@ import { testRun } from "./workflows/testRun";
 /** Tasks looked at for "how many match now"; when there are more, the count shows a "+". */
 const MATCH_SCAN = 500;
 const RUN_STEPS_MAX = 200;
+const RUN_MESSAGES_MAX = 100;
 
 async function ownWorkflow(ctx: QueryCtx | MutationCtx, auth: AuthContext, id: Id<"workflows">): Promise<Doc<"workflows">> {
   const workflow = await ctx.db.get(id);
@@ -80,7 +82,9 @@ function assertStorable(definition: Definition): void {
   }
   for (const step of steps) {
     if (step.type === "if" || step.type === "onlyIf") assertConditionsFit(step.conditions);
-    if (step.type === "inbox" || step.type === "comment") validateStringLength(step.text, TEXT_MAX, "The text of a step");
+    if (step.type === "email") validateStringLength(step.subject, SUBJECT_MAX, "The subject of an email");
+    if (step.type === "slack" && step.to?.kind === "channel") validateStringLength(step.to.id + step.to.name, NAME_MAX, "The channel");
+    if (step.type === "inbox" || step.type === "comment" || step.type === "email" || step.type === "slack") validateStringLength(step.text, TEXT_MAX, "The text of a step");
     if (step.type === "createTask") validateStringLength(step.title, TEXT_MAX, "The title of a new task");
   }
 }
@@ -176,6 +180,15 @@ export const matchesNow = query({
   },
 });
 
+/** Before it goes live: the live workflows that email the client about the same thing. */
+export const emailOverlaps = query({
+  args: { id: v.id("workflows") },
+  handler: async (ctx, { id }) => {
+    const auth = await requireAdmin(ctx);
+    return await sameClientEmails(ctx, await ownWorkflow(ctx, auth, id));
+  },
+});
+
 /** What the draft would do with a real task. Nothing is written or sent. `now` is the caller's clock, for the dates it shows. */
 export const test = query({
   args: { id: v.id("workflows"), taskId: v.id("tasks"), now: v.number() },
@@ -241,11 +254,19 @@ export const getRun = query({
       .query("workflowRunSteps")
       .withIndex("by_runId_at", (q) => q.eq("runId", runId))
       .take(RUN_STEPS_MAX);
+    const messages = await ctx.db
+      .query("workflowMessages")
+      .withIndex("by_runId_stepId", (q) => q.eq("runId", runId))
+      .take(RUN_MESSAGES_MAX);
     return {
       ...runRow(run),
       workflowName: workflow.name,
       version: version?.number ?? null,
-      steps: steps.map(({ stepId, type, status, summary, text, checks, at }) => ({ stepId, type, status, summary, text: text ?? null, checks: checks ?? [], at })),
+      steps: steps.map(({ stepId, type, status, summary, subject, text, checks, at }) => ({ stepId, type, status, summary, subject: subject ?? null, text: text ?? null, checks: checks ?? [], at })),
+      /** What its current step still has to send, or could not. */
+      messages: messages
+        .filter((message) => message.stepId === run.nextStepId && message.status !== "dropped")
+        .map(({ _id, stepId, content, status, sendAt, error }) => ({ _id, stepId, content, status, sendAt: sendAt ?? null, error: error ?? null })),
     };
   },
 });
@@ -346,10 +367,16 @@ export const publish = mutation({
     if (includeExisting && isDaily(draft.trigger!)) {
       await ctx.scheduler.runAfter(0, internal.workflows.daily.checkWorkflow, { workflowId: id, target: 0, cursor: null });
     }
-    if (!workflow.enabled) await ctx.scheduler.runAfter(0, internal.workflows.engine.resumePaused, { workflowId: id });
+    if (!workflow.enabled) await resume(ctx, id);
     return null;
   },
 });
+
+/** On again: paused runs and held messages go on. */
+async function resume(ctx: MutationCtx, workflowId: Id<"workflows">): Promise<void> {
+  await ctx.scheduler.runAfter(0, internal.workflows.engine.resumePaused, { workflowId });
+  await ctx.scheduler.runAfter(0, internal.workflows.messages.resumeHeld, { workflowId });
+}
 
 /** Off: nothing starts, and open runs stop before their next step until it is on again. */
 export const setEnabled = mutation({
@@ -367,7 +394,7 @@ export const setEnabled = mutation({
     if (!live) throw new ConvexError("Publish the workflow first.");
     await assertReady(ctx, auth.orgId, live.definition);
     await ctx.db.patch(id, { enabled, onlyAfter: (await orgDay(ctx, auth.orgId, now)).today, updatedAt: now });
-    await ctx.scheduler.runAfter(0, internal.workflows.engine.resumePaused, { workflowId: id });
+    await resume(ctx, id);
     return null;
   },
 });
@@ -402,7 +429,7 @@ export const stopRun = mutation({
     const auth = await requireAdmin(ctx);
     const { run } = await ownRun(ctx, auth, runId);
     if (!isOpenRun(run.status) && run.status !== "failed") throw new ConvexError("This run has already ended.");
-    await finishRun(ctx, run, "stopped", `${auth.user.name} ${run.status === "failed" ? "closed" : "stopped"} it.`);
+    await finishRun(ctx, run, "stopped", `${auth.user.name} ${run.status === "failed" ? "dismissed" : "stopped"} it.`);
     return null;
   },
 });

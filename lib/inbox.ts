@@ -26,6 +26,7 @@ export type NotificationType =
   | "agent_failed"
   | "workflow"
   | "workflow_failed"
+  | "workflow_ask"
 
 /** Grouping class: the three comment-family types collapse into "comment". */
 export type TypeClass = "comment" | "assigned" | "mention_description" | "agent" | "workflow"
@@ -46,6 +47,7 @@ export function typeClass(type: NotificationType): TypeClass {
       return "agent"
     case "workflow":
     case "workflow_failed":
+    case "workflow_ask":
       return "workflow"
   }
 }
@@ -208,7 +210,14 @@ export function groupVerb<R extends InboxRowBase>(group: InboxGroup<R>): string 
           return "did not respond on"
       }
     case "workflow":
-      return group.latest.type === "workflow_failed" ? "got stuck on" : "has a message about"
+      switch (group.latest.type) {
+        case "workflow_failed":
+          return "got stuck on"
+        case "workflow_ask":
+          return "has an email for your OK about"
+        default:
+          return "has a message about"
+      }
     case "comment":
       switch (group.latest.type) {
         case "mention_comment":

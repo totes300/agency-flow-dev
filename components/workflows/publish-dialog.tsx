@@ -1,12 +1,13 @@
 "use client"
 
-import { useId, useState, type ReactNode } from "react"
+import { useEffect, useId, useState, type ReactNode } from "react"
 import { useMutation } from "convex/react"
-import { ClockIcon, HistoryIcon, type LucideIcon } from "lucide-react"
+import { ClockIcon, HistoryIcon, TriangleAlertIcon, type LucideIcon } from "lucide-react"
 import { toast } from "sonner"
 import { api } from "@/convex/_generated/api"
 import { triggerKind } from "@/components/workflows/triggers/catalog"
 import type { Workflow } from "@/components/workflows/use-draft"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
 import { FormModal, FormModalBody, FormModalDescription, FormModalFooter, FormModalHeader, FormModalTitle } from "@/components/ui/form-modal"
@@ -16,12 +17,16 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { isDaily, NAME_MAX, plural, type Trigger } from "@/convex/workflows/model"
 import { useOptionalQuery } from "@/lib/hooks/use-optional-query"
 import { toastError } from "@/lib/toast-helpers"
+import { joinWords } from "@/lib/workflows/conditions"
 import { NEW_WORKFLOW_NAME } from "@/lib/workflows/templates"
 
-type Props = { workflow: Workflow; trigger: Trigger; words: string; name: string; onRename: (name: string) => void; flush: () => Promise<number | null>; onClose: () => void }
+/** What the person saw when they pressed Publish: that goes live, or nothing. `saved` is its revision, null when it could not be saved. */
+export type ToPublish = { trigger: Trigger; words: string; saved: Promise<number | null> }
+
+type Props = { workflow: Workflow; toPublish: ToPublish; name: string; onRename: (name: string) => void; flush: () => Promise<number | null>; onClose: () => void }
 
 /** The last look before a draft goes live. Mounted while it is open. */
-export function PublishDialog({ workflow, trigger, words, name, onRename, flush, onClose }: Props) {
+export function PublishDialog({ workflow, toPublish: { trigger, words, saved }, name, onRename, flush, onClose }: Props) {
   const publish = useMutation(api.workflows.publish)
   const nameId = useId()
   // One clock and one question for as long as it is open.
@@ -29,12 +34,15 @@ export function PublishDialog({ workflow, trigger, words, name, onRename, flush,
   const [asksName] = useState(name === NEW_WORKFLOW_NAME)
   const [includeExisting, setIncludeExisting] = useState(false)
   const [isPublishing, setIsPublishing] = useState(false)
+  const revision = useSettled(saved)
+  const isReplaced = typeof revision === "number" && workflow.revision > revision
 
   const submit = async () => {
+    if (typeof revision !== "number") return
     setIsPublishing(true)
     try {
-      const revision = await flush()
-      if (revision === null) throw new Error("Your last changes could not be saved, so nothing was published. Try again.")
+      // Its name, when it was given here.
+      await flush()
       await publish({ id: workflow._id, revision, includeExisting })
       toast.success(`“${name}” is live`)
       onClose()
@@ -57,6 +65,15 @@ export function PublishDialog({ workflow, trigger, words, name, onRename, flush,
           <FormModalDescription className="leading-relaxed break-words">{words}</FormModalDescription>
         </FormModalHeader>
         <FormModalBody>
+          {isReplaced || revision === null ? (
+            <Alert variant="warning">
+              <TriangleAlertIcon />
+              <AlertDescription>
+                {isReplaced ? "Somebody changed this workflow while this was open, so it is not what you read here any more. Look at it before you publish." : "Your last changes are not saved, so there is nothing to publish yet."}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          <EmailOverlaps workflow={workflow} />
           {asksName ? (
             <Field>
               <FieldLabel htmlFor={nameId}>Name</FieldLabel>
@@ -71,14 +88,42 @@ export function PublishDialog({ workflow, trigger, words, name, onRename, flush,
         </FormModalBody>
         <FormModalFooter>
           <Button variant="outline" type="button" disabled={isPublishing} onClick={onClose}>
-            Not yet
+            {isReplaced ? "Look at it" : "Not yet"}
           </Button>
-          <Button type="submit" disabled={isPublishing || !name.trim()}>
+          <Button type="submit" disabled={isPublishing || typeof revision !== "number" || isReplaced || !name.trim()}>
             {workflow.live ? "Publish" : "Turn it on"}
           </Button>
         </FormModalFooter>
       </form>
     </FormModal>
+  )
+}
+
+/** What a promise gave; undefined until then. */
+function useSettled<T>(promise: Promise<T>): T | undefined {
+  const [value, setValue] = useState<T>()
+  useEffect(() => {
+    let isCurrent = true
+    void promise.then((next) => {
+      if (isCurrent) setValue(() => next)
+    })
+    return () => {
+      isCurrent = false
+    }
+  }, [promise])
+  return value
+}
+
+function EmailOverlaps({ workflow }: { workflow: Workflow }) {
+  const { data: others = [] } = useOptionalQuery(api.workflows.emailOverlaps, { id: workflow._id })
+  if (others.length === 0) return null
+  return (
+    <Alert variant="warning">
+      <TriangleAlertIcon />
+      <AlertDescription>
+        {joinWords(others.map((name) => `“${name}”`), "and")} already {others.length === 1 ? "emails" : "email"} the client when this happens. They may get more than one email about it.
+      </AlertDescription>
+    </Alert>
   )
 }
 

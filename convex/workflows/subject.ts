@@ -32,7 +32,8 @@ export const baselineOf = (task: Doc<"tasks">): Baseline => ({
   dueDate: task.dueDate,
 });
 
-const isUnchanged = (task: Doc<"tasks">, before: Baseline): boolean =>
+/** Nobody moved the task or its due date since. */
+export const isUnchanged = (task: Doc<"tasks">, before: Baseline): boolean =>
   task.statusId === before.statusId &&
   // A task from before the field may get it while the run waits; nobody moved it then.
   (before.statusChangedAt === undefined || task.statusChangedAt === before.statusChangedAt) &&
@@ -56,6 +57,7 @@ export async function taskFacts(ctx: Ctx, task: Doc<"tasks">, { today, timezone 
     priority: task.priority,
     project: project && { id: project._id, name: project.name },
     client: client && { id: client._id, name: client.name },
+    contact: client ? ((await mainContact(ctx, client))?.name ?? null) : null,
     assignees: (await membersOf(ctx, orgId, task.assigneeIds)).map((user) => ({ id: user._id, name: user.name })),
     labels: labels.map((label) => ({ id: label._id, name: label.name })),
     dueDate: task.dueDate ?? null,
@@ -64,6 +66,17 @@ export async function taskFacts(ctx: Ctx, task: Doc<"tasks">, { today, timezone 
     today,
     unchanged: baseline ? isUnchanged(task, baseline) : null,
   };
+}
+
+const CONTACTS_READ = 50;
+
+/** The primary contact of a client, or its first one. */
+export async function mainContact(ctx: Ctx, client: Doc<"clients">): Promise<Doc<"clientContacts"> | null> {
+  const contacts = await ctx.db
+    .query("clientContacts")
+    .withIndex("by_clientId", (q) => q.eq("clientId", client._id))
+    .take(CONTACTS_READ);
+  return contacts.find((contact) => contact.isPrimary) ?? contacts[0] ?? null;
 }
 
 /** The users who are members of the org now, in the order given. */

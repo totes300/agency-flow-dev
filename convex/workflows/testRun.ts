@@ -33,8 +33,10 @@ import { baselineOf, orgDay, taskFacts } from "./subject";
 
 export type TestedStep = {
   stepId: string;
-  status: "ok" | "waiting" | "ended" | "failed" | "unfinished";
+  status: "ok" | "waiting" | "ended" | "failed" | "skipped" | "unfinished";
   summary: string;
+  /** Of an email. */
+  subject?: string;
   text?: string;
   checks?: Checked[];
   /** Fields that were empty and left a hole in its text. */
@@ -51,7 +53,7 @@ export async function testRun(ctx: QueryCtx, workflow: Doc<"workflows">, taskId:
   const { today, timezone } = await orgDay(ctx, task.orgId, now);
   const facts = await taskFacts(ctx, task, { today, timezone }, baselineOf(task));
   const start = trigger && startOf(trigger, task, facts, timezone);
-  return { start, steps: await stepsOf(ctx, steps, { task, facts, ownerId: workflow.ownerId, now, timezone }) };
+  return { start, steps: await stepsOf(ctx, { steps, task, facts, ownerId: workflow.ownerId, now, timezone }) };
 }
 
 /** Whether the task fits the trigger now. That it is moved or created is what a test takes as given. */
@@ -83,7 +85,8 @@ async function afterPlan(ctx: QueryCtx, task: Doc<"tasks">, plan: StepPlan): Pro
   };
 }
 
-async function stepsOf(ctx: QueryCtx, steps: readonly Step[], start: Omit<StepScope, "outputs">): Promise<TestedStep[]> {
+async function stepsOf(ctx: QueryCtx, start: Omit<StepScope, "outputs">): Promise<TestedStep[]> {
+  const { steps } = start;
   let on = start;
   const outputs: Output[] = [];
   const tested: TestedStep[] = [];
@@ -106,7 +109,7 @@ async function stepsOf(ctx: QueryCtx, steps: readonly Step[], start: Omit<StepSc
       return tested;
     }
     const ends = plan.type === "onlyIf" && !plan.ok;
-    tested.push({ stepId, status: plan.type === "wait" ? "waiting" : ends ? "ended" : "ok", summary: plan.summary, text: plan.text, checks: plan.checks, empty: plan.empty });
+    tested.push({ stepId, status: plan.type === "skip" ? "skipped" : plan.type === "wait" ? "waiting" : ends ? "ended" : "ok", summary: plan.summary, subject: plan.subject, text: plan.text, checks: plan.checks, empty: plan.empty });
     if (ends || plan.type === "stop") return tested;
     // The new task does not exist: its title is known, its number is not.
     for (const [name, label] of Object.entries(STEP_OUTPUTS[step.type] ?? {})) {

@@ -10,9 +10,11 @@ import { loadTaskForWrite, userCanReadTask } from "../tasks/access";
 import { PRIORITY_LABELS } from "../tasks/model";
 import { offTodayReason, putOnTodayForAuth } from "../tasks/todayWrites";
 import { postTask, updateTask, type TaskPatch } from "../tasks/write";
+import { formatShortDate } from "../../lib/format";
 import { cutText } from "../../lib/plain-line";
-import { baselineOf, isAdminOf, recipientsOf, taskLink } from "./subject";
-import { checkConditions, emptyFields, fillText, outputKey, plural, type Baseline, type Checked, type Output, type Recipient, type Step, type TaskFacts } from "./model";
+import { post } from "./messages";
+import { baselineOf, isAdminOf, mainContact, recipientsOf, taskLink } from "./subject";
+import { checkConditions, emptyFields, fieldLabel, fillText, isClientRecipient, isEmailAddress, messageTo, outputKey, plural, SUBJECT_MAX, type Baseline, type Checked, type EmailRecipient, type MessageContent, type Output, type Recipient, type Step, type TaskFacts } from "./model";
 
 /**
  * The steps themselves. `planStep` reads and decides: who, what text, which way.
@@ -27,6 +29,8 @@ const TASK_TITLE_MAX = 500;
 const INBOX_TEXT_MAX = 500;
 
 export type StepScope = {
+  /** Of the version it runs in. */
+  steps: readonly Step[];
   task: Doc<"tasks">;
   facts: TaskFacts;
   outputs: readonly Output[];
@@ -38,12 +42,15 @@ export type StepScope = {
 type StepOf<T extends Step["type"]> = Extract<Step, { type: T }>;
 type People = Doc<"users">[];
 
-export type StepPlan = { summary: string; text?: string; checks?: Checked[]; /** Fields that left a hole in its text. */ empty?: string[] } & (
+export type StepPlan = { summary: string; subject?: string; text?: string; checks?: Checked[]; /** Fields that left a hole in its text. */ empty?: string[] } & (
   | { type: "inbox"; to: People; text: string }
   | { type: "createTask"; title: string; assignees: People; today: People; dueDate: string | null; sameProject: boolean }
   | { type: "changeTask"; patch: TaskPatch }
   | { type: "today"; to: People }
   | { type: "comment"; text: string }
+  | { type: "send"; contents: MessageContent[]; ask: boolean; clientId?: Id<"clients"> }
+  /** It writes to nobody, and the run goes on. */
+  | { type: "skip" }
   | { type: "onlyIf" | "if"; ok: boolean; checks: Checked[] }
   | { type: "wait"; wakeAt: number }
   | { type: "stop" }
@@ -85,6 +92,52 @@ async function changeOf(ctx: QueryCtx | MutationCtx, { change }: StepOf<"changeT
   }
 }
 
+type Address = { name: string; email: string };
+
+function addressesOf(people: People): Address[] {
+  return people.map(({ name, email }) => {
+    if (!email) throw new ConvexError(`${name} has no email address.`);
+    return { name, email };
+  });
+}
+
+async function clientAddress(ctx: QueryCtx | MutationCtx, client: Doc<"clients">, kind: Extract<EmailRecipient, { kind: `client${string}` }>["kind"]): Promise<Address> {
+  const contact = kind === "clientContact" ? await mainContact(ctx, client) : null;
+  const email = (kind === "clientContact" ? contact?.email : client.billingEmail)?.trim() ?? "";
+  if (!isEmailAddress(email)) throw new ConvexError(`${client.name} has no ${kind === "clientContact" ? "contact with an email address" : "billing email address"}. Add one on the client's page.`);
+  return { name: contact?.name ?? client.name, email };
+}
+
+const oneLine = (text: string): string => cutText(text.replace(/\s+/g, " ").trim(), SUBJECT_MAX);
+
+async function planEmail(ctx: QueryCtx | MutationCtx, step: StepOf<"email">, scope: StepScope): Promise<StepPlan> {
+  const { task, facts, outputs, steps } = scope;
+  const recipient = chosen(step.to, "Nobody is chosen.");
+  const subject = oneLine(fillText(step.subject, facts, outputs));
+  const text = fillText(step.text, facts, outputs).trim();
+  if (!subject || !text) throw new ConvexError(`The ${subject ? "text" : "subject"} of the email is empty.`);
+  const empty = [...new Set([...emptyFields(step.subject, facts, outputs), ...emptyFields(step.text, facts, outputs)])];
+  const plan = (to: Address[]) => ({ type: "send" as const, subject, text, contents: to.map((address) => ({ kind: "email" as const, to: address, subject, text })), summary: `To ${to.map(({ name, email }) => `${name} (${email})`).join(", ")}` });
+  if (!isClientRecipient(recipient)) return { ...plan(addressesOf(await peopleFor(ctx, recipient, scope))), empty, ask: false };
+
+  const client = task.clientId ? await ctx.db.get(task.clientId) : null;
+  if (!client || client.orgId !== task.orgId) throw new ConvexError(`${task.identifier} has no client.`);
+  if (client.noAutomaticEmail) return { type: "skip", summary: `${client.name} gets no automatic email` };
+  // Nobody outside the team reads a text with a hole in it.
+  if (empty.length > 0) throw new ConvexError(`The email would have an empty place: ${empty.map((key) => fieldLabel(key, steps) ?? key).join(", ")}. Add words for when it is empty.`);
+  return { ...plan([await clientAddress(ctx, client, recipient.kind)]), ask: step.ask, clientId: client._id };
+}
+
+async function planSlack(ctx: QueryCtx | MutationCtx, step: StepOf<"slack">, scope: StepScope): Promise<StepPlan> {
+  const { facts, outputs } = scope;
+  const to = chosen(step.to, "Nobody is chosen.");
+  const text = fillText(step.text, facts, outputs).trim();
+  if (!text) throw new ConvexError("The message is empty.");
+  const targets = to.kind === "channel" ? [to] : addressesOf(await peopleFor(ctx, to, scope)).map((address) => ({ kind: "member" as const, ...address }));
+  const contents = targets.map((target) => ({ kind: "slack" as const, to: target, text }));
+  return { type: "send", contents, ask: false, text, empty: emptyFields(step.text, facts, outputs), summary: `To ${contents.map(messageTo).join(", ")}` };
+}
+
 const HOUR_MS = 3_600_000;
 
 export async function planStep(ctx: QueryCtx | MutationCtx, step: Step, scope: StepScope): Promise<StepPlan> {
@@ -109,7 +162,7 @@ export async function planStep(ctx: QueryCtx | MutationCtx, step: Step, scope: S
       }
       const today = step.onToday ? assignees.filter((user) => !user.isAgent) : [];
       const dueDate = step.dueInDays === null ? null : addDaysToDateString(facts.today, step.dueInDays);
-      const parts = [assignees.length > 0 ? `for ${namesOf(assignees)}` : "for nobody yet", dueDate && `due ${dueDate}`, today.length > 0 && "on Today"];
+      const parts = [assignees.length > 0 ? `for ${namesOf(assignees)}` : "for nobody yet", dueDate && `due ${formatShortDate(dueDate)}`, today.length > 0 && "on Today"];
       return { type: "createTask", empty: emptyFields(step.title, facts, outputs), title, assignees, today, dueDate, sameProject: step.sameProject, summary: `“${title}” ${parts.filter(Boolean).join(", ")}` };
     }
     case "changeTask":
@@ -125,6 +178,10 @@ export async function planStep(ctx: QueryCtx | MutationCtx, step: Step, scope: S
       if (!text) throw new ConvexError("The comment is empty.");
       return { type: "comment", text, empty: emptyFields(step.text, facts, outputs), summary: `On ${task.identifier}` };
     }
+    case "email":
+      return await planEmail(ctx, step, scope);
+    case "slack":
+      return await planSlack(ctx, step, scope);
     case "onlyIf": {
       const { ok, checks } = checkConditions(step.conditions, facts);
       return { type: "onlyIf", ok, checks, summary: ok ? "True, it goes on" : "Not true, it ends here" };
@@ -156,7 +213,7 @@ const commentDoc = (text: string) => ({
 });
 
 export type StepEffect = { outputs?: Output[]; baseline?: Baseline };
-type Via = { auth: AuthContext; stepId: string; baseline: Baseline };
+type Via = { auth: AuthContext; run: Doc<"workflowRuns">; stepId: string };
 
 /** Writes what `planStep` decided. Conditions, waits and stops write nothing. */
 export async function performStep(ctx: MutationCtx, plan: StepPlan, { task, facts }: StepScope, by: Via): Promise<StepEffect> {
@@ -187,7 +244,7 @@ export async function performStep(ctx: MutationCtx, plan: StepPlan, { task, fact
       // Its own change is not one somebody made: "nothing has changed" goes on from here.
       if (plan.patch.statusId === undefined) return {};
       const { statusId, statusChangedAt } = baselineOf((await ctx.db.get(task._id))!);
-      return facts.unchanged ? { baseline: { ...by.baseline, statusId, statusChangedAt } } : {};
+      return facts.unchanged ? { baseline: { ...by.run.baseline, statusId, statusChangedAt } } : {};
     }
     case "today":
       for (const user of plan.to) await putOn(ctx, auth, task, facts.today, user);
@@ -195,6 +252,10 @@ export async function performStep(ctx: MutationCtx, plan: StepPlan, { task, fact
     case "comment":
       await postComment(ctx, await loadTaskForWrite(ctx, task._id, auth), { content: commentDoc(plan.text) });
       return {};
+    case "send":
+      await post(ctx, by.run, by.stepId, plan);
+      return {};
+    case "skip":
     case "onlyIf":
     case "if":
     case "wait":

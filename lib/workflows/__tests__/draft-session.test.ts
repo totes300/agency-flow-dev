@@ -112,6 +112,18 @@ describe("two tabs", () => {
     expect(shown(a).definition).toEqual(withSteps("a", "b"))
   })
 
+  it("a draft that was replaced right after its save has no revision to publish", async () => {
+    const first: ServerDraft = { name: "Late task", draft: withSteps(), revision: 0 }
+    const tab = createDraftSession(first, async () => {
+      // Saved, but another tab saved on top of it before this answer is here.
+      tab.receive({ ...first, draft: withSteps("z"), revision: 2 })
+      return { revision: 1 }
+    })
+    tab.change(withSteps("a"))
+    expect(await tab.flush()).toBeNull()
+    expect(shown(tab).definition).toEqual(withSteps("z"))
+  })
+
   it("a conflict keeps what is on the screen, stops saving and ends with a reload", async () => {
     const server = fakeServer()
     const [a, b] = [server.open(), server.open()]

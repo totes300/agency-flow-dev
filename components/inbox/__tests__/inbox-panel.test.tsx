@@ -179,4 +179,11 @@ describe("Workflows", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Late task has a message about Call back/ }))
     expect(server.push.mock.calls.map(([href]) => href)).toEqual(["/workflows/w1?view=runs", "/tasks?detail=t2"])
   })
+
+  it("opens the emails that wait for an OK", () => {
+    server.rows = [row({ type: "workflow_ask", workflowId: "w1", actorId: "adam", actorName: "Client hears", actorIsAgent: false })]
+    show()
+    fireEvent.click(screen.getByRole("button", { name: /^Client hears has an email for your OK about Write the page/ }))
+    expect(server.push).toHaveBeenCalledWith("/workflows?tab=asking")
+  })
 })

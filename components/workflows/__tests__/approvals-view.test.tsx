@@ -1,0 +1,143 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { ConvexError } from "convex/values"
+import { getFunctionName, type FunctionReference } from "convex/server"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { ApprovalsView } from "@/components/workflows/approvals/approvals-view"
+import type { Approval } from "@/lib/workflows/approvals"
+
+const server = vi.hoisted(() => ({ results: [] as unknown[], status: "Exhausted", calls: vi.fn() }))
+const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }))
+vi.mock("convex/react", () => ({
+  usePaginatedQuery: () => ({ results: server.results, status: server.status, loadMore: vi.fn() }),
+  useMutation: (reference: FunctionReference<"mutation">) => async (args: unknown) => server.calls(getFunctionName(reference).split(":")[1], args),
+}))
+vi.mock("sonner", () => ({ toast }))
+
+const HOUR = 3_600_000
+const email = (id: string, over: Partial<Approval> = {}) =>
+  ({
+    _id: id,
+    content: { kind: "email", to: { name: `Anna ${id}`, email: `${id}@example.com` }, subject: `Done ${id}`, text: "Hi Anna,\nit is done." },
+    revision: 0,
+    createdAt: Date.now() - HOUR,
+    runId: "r1",
+    workflowId: "w1",
+    workflowName: "Client hears",
+    isOff: false,
+    record: { key: "ARLO-1", title: "Landing page" },
+    isStale: false,
+    ...over,
+  }) as Approval
+const card = (id: string) => within(screen.getByRole("article", { name: new RegExp(`Anna ${id}`) }))
+const press = (within: Pick<ReturnType<typeof card>, "getByRole">, name: string) => fireEvent.click(within.getByRole("button", { name }))
+
+beforeEach(() => {
+  server.results = [email("a"), email("b"), email("c")]
+  server.status = "Exhausted"
+  server.calls.mockReset().mockResolvedValue(null)
+  toast.mockReset()
+  toast.success.mockReset()
+  toast.error.mockReset()
+})
+afterEach(cleanup)
+
+describe("ApprovalsView", () => {
+  it("sends one, and takes it back with Undo", async () => {
+    render(<ApprovalsView />)
+    press(card("b"), "Send")
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Sent in 10 seconds", expect.anything()))
+    expect(server.calls).toHaveBeenLastCalledWith("approve", { emails: [{ id: "b", revision: 0 }] })
+    toast.success.mock.calls[0][1].action.onClick()
+    await waitFor(() => expect(server.calls).toHaveBeenLastCalledWith("undo", { ids: ["b"] }))
+  })
+
+  it("sends several at once, and shows why when they are refused", async () => {
+    server.calls.mockRejectedValue(new ConvexError("Somebody already decided about this email."))
+    render(<ApprovalsView />)
+    fireEvent.click(screen.getByRole("checkbox", { name: /a@example/ }))
+    fireEvent.click(screen.getByRole("checkbox", { name: /c@example/ }))
+    press(screen, "Send 2")
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Somebody already decided about this email."))
+    expect(server.calls).toHaveBeenCalledWith("approve", { emails: [{ id: "a", revision: 0 }, { id: "c", revision: 0 }] })
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it("asks before it skips, because that cannot be undone", async () => {
+    render(<ApprovalsView />)
+    press(card("a"), "Skip")
+    expect(server.calls).not.toHaveBeenCalled()
+    press(within(screen.getByRole("alertdialog")), "Skip")
+    await waitFor(() => expect(server.calls).toHaveBeenCalledWith("skip", { ids: ["a"] }))
+  })
+
+  it("does not send one with the others while its words are being changed", async () => {
+    render(<ApprovalsView />)
+    press(card("a"), "Edit")
+    fireEvent.click(screen.getByRole("checkbox", { name: "Choose all" }))
+    expect(screen.getByRole("button", { name: "Send 2" })).toBeTruthy()
+    fireEvent.change(card("a").getByLabelText("Subject"), { target: { value: "Ready" } })
+    press(card("a"), "Save")
+    await waitFor(() => expect(card("a").queryByLabelText("Subject")).toBeNull())
+    expect(server.calls).toHaveBeenCalledWith("edit", { id: "a", revision: 0, subject: "Ready", text: "Hi Anna,\nit is done." })
+  })
+
+  it("unticks one whose words change, so nobody sends what they have not read", async () => {
+    const { rerender } = render(<ApprovalsView />)
+    fireEvent.click(screen.getByRole("checkbox", { name: "Choose all" }))
+    server.results = [email("a", { revision: 1 }), email("b"), email("c")]
+    rerender(<ApprovalsView />)
+    expect(screen.getByRole("checkbox", { name: /a@example/ }).getAttribute("aria-checked")).toBe("false")
+    press(screen, "Send 2")
+    await waitFor(() => expect(server.calls).toHaveBeenCalledWith("approve", { emails: [{ id: "b", revision: 0 }, { id: "c", revision: 0 }] }))
+  })
+
+  it("says so when somebody else changes the email that is being changed, and saves nothing over it", () => {
+    const { rerender } = render(<ApprovalsView />)
+    press(card("a"), "Edit")
+    fireEvent.change(card("a").getByLabelText("Subject"), { target: { value: "Mine" } })
+    server.results = [email("a", { revision: 1, content: { ...email("a").content, subject: "Theirs" } }), email("b"), email("c")]
+    rerender(<ApprovalsView />)
+    expect(card("a").getByLabelText<HTMLInputElement>("Subject").value).toBe("Mine")
+    expect(card("a").getByRole("alert").textContent).toContain("Somebody else changed this email")
+    expect(card("a").getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true)
+    press(card("a"), "Show the new words")
+    expect(card("a").getByText("Theirs")).toBeTruthy()
+  })
+
+  it("lets another one be changed when the one being changed is gone", () => {
+    const { rerender } = render(<ApprovalsView />)
+    press(card("a"), "Edit")
+    expect(card("b").getByRole<HTMLButtonElement>("button", { name: "Edit" }).disabled).toBe(true)
+    server.results = [email("b"), email("c")]
+    rerender(<ApprovalsView />)
+    expect(card("b").getByRole<HTMLButtonElement>("button", { name: "Edit" }).disabled).toBe(false)
+  })
+
+  it("marks one that waits a day, one whose task changed, and one that cannot be sent", () => {
+    server.results = [email("a", { createdAt: Date.now() - 25 * HOUR }), email("b", { isStale: true }), email("c", { isOff: true })]
+    render(<ApprovalsView />)
+    expect(card("a").getByText("Waits long")).toBeTruthy()
+    expect(card("b").queryByText("Waits long")).toBeNull()
+    expect(card("b").getByText("The task has changed since this was written.")).toBeTruthy()
+    expect(card("c").getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(true)
+    expect(card("c").getByRole<HTMLButtonElement>("button", { name: "Skip" }).disabled).toBe(false)
+  })
+
+  it("does not send more than the server takes at once", () => {
+    server.results = Array.from({ length: 51 }, (_, i) => email(`m${i}`))
+    render(<ApprovalsView />)
+    fireEvent.click(screen.getByRole("checkbox", { name: "Choose all" }))
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Send 51" }).disabled).toBe(true)
+    expect(screen.getByText("Choose at most 50 at once.")).toBeTruthy()
+  })
+
+  it("is empty only when there is no next page", () => {
+    server.results = []
+    server.status = "CanLoadMore"
+    const { rerender } = render(<ApprovalsView />)
+    expect(screen.getByRole("button", { name: "Load more" })).toBeTruthy()
+    server.status = "Exhausted"
+    rerender(<ApprovalsView />)
+    expect(screen.getByText("Nothing waits for your OK")).toBeTruthy()
+  })
+})

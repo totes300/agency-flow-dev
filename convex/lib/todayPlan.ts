@@ -93,7 +93,7 @@ function compareKeys(a: string, b: string): number {
   return a === b ? 0 : a < b ? -1 : 1;
 }
 
-/** `_creationTime` breaks ties within one mutation. */
+/** `_creationTime` breaks ties within one mutation: a mark put on again is a new row (`addMark`). */
 function byAge(a: TodayPiece, b: TodayPiece): number {
   return a.createdAt - b.createdAt || (a._creationTime ?? 0) - (b._creationTime ?? 0);
 }

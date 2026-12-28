@@ -297,7 +297,13 @@ describe("delivery", () => {
       await updateTask(ctx, await loadTaskForWrite(ctx, step, f.adminAuth), { parentTaskId: other });
     });
     await runAll(t);
-    const payloads = sent.map((s) => JSON.parse(s.body));
+    // Events are queued in order, but each is its own action that signs and posts
+    // on its own, so they can arrive in any order: read them as they were queued.
+    const queued = await deliveries(t);
+    const posts = new Map(sent.map((s) => [s.headers["X-AgencyFlow-Delivery"], s]));
+    expect(sent).toHaveLength(3);
+    expect([...posts.keys()].sort()).toEqual(queued.map((row) => row._id as string).sort());
+    const payloads = queued.map((row) => JSON.parse(posts.get(row._id)!.body));
     expect(payloads.map((p) => [p.event, p.task.ref, p.task.parent])).toEqual([
       ["parent_changed", await key(step), await key(other)],
       ["subtask_moved", f.identifier, undefined],

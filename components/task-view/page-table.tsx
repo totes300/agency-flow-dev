@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, type CSSProperties } from "react"
+import { useCallback, useState, type CSSProperties } from "react"
 import { FileIcon, HouseIcon } from "lucide-react"
 import type { FunctionReturnType } from "convex/server"
 import type { api } from "@/convex/_generated/api"
@@ -23,9 +23,9 @@ export type PageTableData = NonNullable<FunctionReturnType<typeof api.sitemap.pa
 type Job = PageTableData["jobs"][number]
 type PageId = Id<"sitemapPages">
 
-/** Tracks and the widths they add up to. Beside an open task the cells shrink to icon and faces. */
-const FULL = { columns: "minmax(180px,260px) repeat(4,minmax(136px,168px)) 56px", minWidth: 780, maxWidth: 988 }
-const BESIDE = { columns: "minmax(120px,1fr) repeat(4,minmax(64px,96px))", minWidth: 376, maxWidth: undefined }
+/** Tracks and the widths they add up to. Without room for `full`, as beside an open task, the cells shrink to icon and faces. */
+const full = (jobs: number) => ({ columns: `minmax(180px,260px) repeat(${jobs},minmax(136px,168px)) 56px`, minWidth: 236 + jobs * 136, maxWidth: 316 + jobs * 168 })
+const compact = (jobs: number) => ({ columns: `minmax(120px,1fr) repeat(${jobs},minmax(52px,96px))`, minWidth: 120 + jobs * 52, maxWidth: undefined })
 
 const ROW_CLASS = "grid [grid-template-columns:var(--page-cols)]"
 /** Stays put while the jobs scroll sideways under it. */
@@ -47,7 +47,7 @@ export function PageTable({
   pages,
   removed,
   rowOf,
-  beside,
+  beside: besideTask,
   focusedId,
   openId,
   onOpen,
@@ -67,7 +67,15 @@ export function PageTable({
   /** Makes the task of an empty cell; absent for those who may not. */
   onCreate?: (pageId: PageId, job: string) => Promise<void>
 }) {
-  const { columns, minWidth, maxWidth } = beside ? BESIDE : FULL
+  const [room, setRoom] = useState<number | null>(null)
+  const beside = besideTask || (room !== null && room < full(jobs.length).minWidth)
+  const { columns, minWidth, maxWidth } = (beside ? compact : full)(jobs.length)
+  // Reports once before the first paint, then with every new width.
+  const measure = useCallback((el: HTMLDivElement) => {
+    const observer = new ResizeObserver(() => setRoom(el.clientWidth))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
   const headClass = cn("flex h-9 items-center text-xs text-muted-foreground", beside ? "px-2.5" : "px-3")
 
   const renderRow = (row: PageTaskRow, line?: PageLine) => {
@@ -102,36 +110,38 @@ export function PageTable({
   }
 
   return (
-    <div className="surface-float max-h-full overflow-auto overscroll-x-contain rounded-xl" style={{ maxWidth }}>
-      <div role="table" aria-label="Tasks by page" style={{ "--page-cols": columns, minWidth } as CSSProperties}>
-        <div role="row" className={cn(ROW_CLASS, "sticky top-0 z-2 bg-background")}>
-          <div role="columnheader" className={cn(headClass, PAGE_COLUMN_CLASS)}>
-            Page
-          </div>
-          {jobs.map((job) => (
-            <div key={job.key} role="columnheader" className={headClass}>
-              <span className="truncate">{job.name}</span>
+    <div ref={measure} className="flex max-h-full min-w-0 flex-col">
+      <div className="surface-float min-h-0 overflow-auto overscroll-x-contain rounded-xl" style={{ maxWidth }}>
+        <div role="table" aria-label="Tasks by page" style={{ "--page-cols": columns, minWidth } as CSSProperties}>
+          <div role="row" className={cn(ROW_CLASS, "sticky top-0 z-2 bg-background")}>
+            <div role="columnheader" className={cn(headClass, PAGE_COLUMN_CLASS)}>
+              Page
             </div>
-          ))}
-          {beside ? null : (
-            <div role="columnheader" className={cn(headClass, "justify-end")}>
-              Done
-            </div>
-          )}
-        </div>
-        {pages.map((line) => renderRow(line.row, line))}
-        {removed.length > 0 ? (
-          <>
-            <div role="row" className="border-t border-border-subtle p-1">
-              <div role="cell" aria-colspan={jobs.length + (beside ? 1 : 2)} className={GROUP_BAR_CLASS}>
-                <span className="sticky left-2.5 flex min-w-0 items-center gap-2">
-                  <GroupHeaderContent label="Not in the sitemap" count={removed.length} />
-                </span>
+            {jobs.map((job) => (
+              <div key={job.key} role="columnheader" className={headClass}>
+                <span className="truncate">{job.name}</span>
               </div>
-            </div>
-            {removed.map((row) => renderRow(row))}
-          </>
-        ) : null}
+            ))}
+            {beside ? null : (
+              <div role="columnheader" className={cn(headClass, "justify-end")}>
+                Done
+              </div>
+            )}
+          </div>
+          {pages.map((line) => renderRow(line.row, line))}
+          {removed.length > 0 ? (
+            <>
+              <div role="row" className="border-t border-border-subtle p-1">
+                <div role="cell" aria-colspan={jobs.length + (beside ? 1 : 2)} className={GROUP_BAR_CLASS}>
+                  <span className="sticky left-2.5 flex min-w-0 items-center gap-2">
+                    <GroupHeaderContent label="Not in the sitemap" count={removed.length} />
+                  </span>
+                </div>
+              </div>
+              {removed.map((row) => renderRow(row))}
+            </>
+          ) : null}
+        </div>
       </div>
     </div>
   )
@@ -278,7 +288,7 @@ function TaskCell({
 
 export function PageTableSkeleton({ rows = 6 }: { rows?: number }) {
   return (
-    <div className="surface-float overflow-hidden rounded-xl" style={{ maxWidth: FULL.maxWidth }} aria-hidden="true">
+    <div className="surface-float overflow-hidden rounded-xl" style={{ maxWidth: full(4).maxWidth }} aria-hidden="true">
       <div className="h-9" />
       {Array.from({ length: rows }).map((_, i) => (
         <div key={i} className="flex h-11 items-center gap-8 border-t border-border-subtle pr-3 pl-10">

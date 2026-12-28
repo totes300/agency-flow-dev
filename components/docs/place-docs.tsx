@@ -64,7 +64,7 @@ export function PlaceDocs({
 }
 
 /** The brief of a client or a project, or the way to start it. `after` goes under a brief that is there. */
-export function Brief({ where, noBrief, after }: { where: Pick<DocWhere, "place">; noBrief: { title: string; description: string }; after?: ReactNode }) {
+export function Brief({ where, noBrief, after, readOnly = false }: { where: Pick<DocWhere, "place">; noBrief: { title: string; description: string }; after?: ReactNode; readOnly?: boolean }) {
   const briefId = useQuery(api.docs.pages.brief, { place: where.place })
   const doc = useQuery(api.docs.pages.get, briefId ? { docId: briefId } : "skip")
   const ensureBrief = useMutation(api.docs.pages.ensureBrief)
@@ -76,9 +76,11 @@ export function Brief({ where, noBrief, after }: { where: Pick<DocWhere, "place"
         title={noBrief.title}
         description={noBrief.description}
         action={
-          <Button variant="outline" onClick={() => void ensureBrief({ place: where.place }).catch((e) => toastError(e, "The brief could not be started"))}>
-            Write the brief
-          </Button>
+          readOnly ? undefined : (
+            <Button variant="outline" onClick={() => void ensureBrief({ place: where.place }).catch((e) => toastError(e, "The brief could not be started"))}>
+              Write the brief
+            </Button>
+          )
         }
       />
     )

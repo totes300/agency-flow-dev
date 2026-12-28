@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { mutation, query } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { getAuthContext } from "../lib/auth";
-import { pageTaskTable, pageTasks, rememberedJobs, sitemapProject, sitemapView } from "./read";
+import { hasPageTasks, pageTaskTable, rememberedJobs, sitemapProject, sitemapView } from "./read";
 import * as write from "./write";
 
 /** The Sitemap tab and "By page" of a project (docs/prd-project-start.md). Access and rules: read.ts and write.ts. */
@@ -25,7 +25,7 @@ export const hasTasks = query({
   handler: async (ctx, { projectId }): Promise<boolean> => {
     const auth = await getAuthContext(ctx);
     const project = await sitemapProject(ctx, auth, projectId);
-    return project !== null && (await pageTasks(ctx, auth.orgId, projectId)).length > 0;
+    return project !== null && (await hasPageTasks(ctx, auth.orgId, projectId));
   },
 });
 

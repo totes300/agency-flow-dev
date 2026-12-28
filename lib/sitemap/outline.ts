@@ -8,7 +8,7 @@ export type OutlinePage = { ref: string | null; name: string; level: number; sec
 
 export class OutlineError extends Error {}
 
-const HEADING = /^(#{1,6})\s+(.*?)(?:\s*\{#([^{}\s]*)\})?\s*#*\s*$/;
+const HEADING = /^(#{1,6})\s+(.*?)(?:\s*\{#([^{}\s]*)\})?(?:\s+#+)?\s*$/;
 const BULLET = /^\s*[-*+]\s+(.*)$/;
 
 export function writeOutline(pages: readonly OutlinePage[]): string {

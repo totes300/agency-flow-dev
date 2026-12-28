@@ -25,6 +25,9 @@ export const SITEMAP_NAME_MAX = 120;
 /** Tasks made in one call (MCP_BATCH_MAX): the caller asks again while some remain. */
 export const PAGE_TASKS_BATCH = 25;
 
+/** Playbook text in all page tasks of a site together. A query reads 16 MiB; the tasks' own fields and other projects need room too. */
+export const PAGE_TASKS_CHARS_MAX = 4_000_000;
+
 type TreePage = { _id: Id<"sitemapPages">; parentPageId?: Id<"sitemapPages">; sortKey: string; _creationTime: number };
 
 export function compareSiblings(a: Pick<TreePage, "sortKey" | "_creationTime">, b: Pick<TreePage, "sortKey" | "_creationTime">): number {

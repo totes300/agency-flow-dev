@@ -1,6 +1,7 @@
 "use client"
 
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
+import { Accessibility } from "@dnd-kit/dom"
 import { DragDropProvider, DragOverlay } from "@dnd-kit/react"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { Dragged, Editing, SitemapEditor } from "@/components/sitemap/page-card"
@@ -16,6 +17,7 @@ import { cn } from "@/lib/utils"
 /** The sitemap on its dotted canvas (docs/prd-project-start.md §5). */
 export function SitemapCanvas({ projectId, pages, readOnly }: { projectId: Id<"projects">; pages: SitemapPage[]; readOnly: boolean }) {
   const narrow = useIsMobile()
+  const keysId = useId()
   const canvas = useRef<HTMLDivElement>(null)
   const latest = useLatest(pages)
   const [editing, setEditing] = useState<Editing | null>(null)
@@ -37,6 +39,7 @@ export function SitemapCanvas({ projectId, pages, readOnly }: { projectId: Id<"p
               setEditing(null)
               if (node) focusNode(node)
             },
+            step: (pageId, by) => placeBeside(latest.current, pageId, by),
             moveTargets: (pageId) => latest.current.map((page) => ({ page, allowed: canGoUnder(latest.current, pageId, page._id) && !isParentOf(latest.current, page._id, pageId) })),
           },
     [actions, focusNode, latest, readOnly],
@@ -53,6 +56,8 @@ export function SitemapCanvas({ projectId, pages, readOnly }: { projectId: Id<"p
     const by = event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : 0
     const walk = (selector: string) => [...(canvas.current?.querySelectorAll<HTMLElement>(selector) ?? [])]
     if (event.key === "Delete" || event.key === "Backspace") {
+      // Held down it would go on to the names before it.
+      if (event.repeat) return event.preventDefault()
       const names = walk("[data-node]")
       const before = names[names.indexOf(event.target as HTMLElement) - 1]?.dataset.node
       event.preventDefault()
@@ -83,12 +88,18 @@ export function SitemapCanvas({ projectId, pages, readOnly }: { projectId: Id<"p
 
   if (!home) return null
   return (
-    <DragDropProvider sensors={SITEMAP_DRAG_SENSORS} {...handlers}>
+    <DragDropProvider
+      sensors={SITEMAP_DRAG_SENSORS}
+      // Its words are about a space bar that picks up; here the keys below move things.
+      plugins={(defaults) => defaults.filter((plugin) => plugin !== Accessibility)}
+      {...handlers}
+    >
       <div className="relative min-h-0 flex-1">
         <div
           ref={canvas}
           role="group"
           aria-label="Sitemap"
+          aria-describedby={!readOnly ? keysId : undefined}
           className={cn("canvas-dots absolute inset-0 overflow-auto", !narrow && "cursor-grab data-panning:cursor-grabbing data-panning:select-none")}
           onPointerDown={pan}
           onKeyDown={onKeyDown}
@@ -99,6 +110,9 @@ export function SitemapCanvas({ projectId, pages, readOnly }: { projectId: Id<"p
             </div>
           </div>
         </div>
+        <p id={keysId} hidden>
+          Enter renames, the arrow keys go from name to name, Alt with an arrow key moves a page or section, Delete deletes it.
+        </p>
         {overflows ? (
           <Button variant="outline" size="sm" className="absolute right-5 bottom-5" title={fitted ? "Back to full size" : "Show the whole sitemap"} onClick={toggleFit}>
             {fitted ? "100%" : "Fit"}

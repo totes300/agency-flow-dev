@@ -34,16 +34,16 @@ function Setup(props: Props) {
   const jobs = useQuery(api.sitemap.pages.jobs, {})
   const playbooks = useQuery(api.playbooks.list, {})
   const people = useQuery(api.workspaceRefs.get, {})
-  const startPlaybooks = useMutation(api.playbooks.start)
-  const [failed, setFailed] = useState(false)
+  const startPlaybooks = useMutation(api.playbooks.startFirst)
+  const [asked, setAsked] = useState(false)
 
   // The first ones ever: they come filled in for each job.
   const unstarted = playbooks === null
   useEffect(() => {
-    if (unstarted) startPlaybooks({}).catch(() => setFailed(true))
+    if (unstarted) void startPlaybooks({}).catch(() => {}).then(() => setAsked(true))
   }, [unstarted, startPlaybooks])
 
-  const ready = jobs && people && (playbooks || failed)
+  const ready = jobs && people && (playbooks || asked)
   return ready ? <JobsForm {...props} remembered={jobs} playbooks={playbooks?.playbooks ?? []} members={people.members} /> : <Waiting {...props} />
 }
 
@@ -80,6 +80,8 @@ function JobsForm({
       closed.current = true
     }
   }, [])
+
+  const agents = members.filter((member) => member.isAgent && setups.some((job) => job.assigneeId === member._id)).map((member) => member.name)
 
   const set = (key: string, change: Partial<JobSetup>) => setSetups((now) => now.map((job) => (job.key === key ? { ...job, ...change } : job)))
   const submit = async () => {
@@ -154,6 +156,9 @@ function JobsForm({
             )
           })}
         </div>
+        {agents.length > 0 ? (
+          <p className="text-xs text-muted-foreground">An agent always works with a person: you will be on the tasks of {new Intl.ListFormat("en").format(agents)} too.</p>
+        ) : null}
         {error ? <FieldError>{error}</FieldError> : null}
       </FormModalBody>
       <FormModalFooter>

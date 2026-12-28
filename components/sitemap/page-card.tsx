@@ -2,10 +2,10 @@
 
 import { memo, type ReactNode } from "react"
 import { useDraggable } from "@dnd-kit/react"
-import { ArrowDownIcon, ArrowUpIcon, CopyIcon, CornerDownRightIcon, FileIcon, HouseIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react"
+import { ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CopyIcon, CornerDownRightIcon, FileIcon, HouseIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react"
 import { MoreNavIcon, PlusNavIcon } from "@/components/icons/nav-icons"
 import { NameField } from "@/components/sitemap/name-field"
-import { canHaveChildren, type PageId, type SitemapPage } from "@/components/sitemap/sitemap-tree"
+import { canHaveChildren, type PagePlace, type PageId, type SitemapPage } from "@/components/sitemap/sitemap-tree"
 import { isNew, type SitemapActions } from "@/components/sitemap/use-sitemap-actions"
 import { Button } from "@/components/ui/button"
 import {
@@ -37,6 +37,8 @@ export type SitemapEditor = {
   close: (node: string | null) => void
   /** Pages this one can go under, with their depth. */
   moveTargets: (pageId: PageId) => { page: SitemapPage; allowed: boolean }[]
+  /** Where one place up or down among its siblings is; null at the end. */
+  step: (pageId: PageId, by: 1 | -1) => PagePlace | null
 }
 
 /** The key of a name on the canvas, for focus and the arrow keys. */
@@ -82,7 +84,7 @@ function PageCardView({ page, editor, editing, drop, dragged, inRow }: Props) {
         ) : (
           <>
             <NodeName node={key} name={page.name} drag={editor && page.level > 0 ? { pageId: page._id } : null} onEdit={editor ? () => editor.edit({ pageId: page._id }) : undefined} />
-            {editor ? <PageMenu page={page} editor={editor} /> : null}
+            {editor ? <PageMenu page={page} editor={editor} inRow={inRow} /> : null}
           </>
         )}
       </div>
@@ -211,7 +213,7 @@ function NodeMenu({ name, className, children }: { name: string; className: stri
   )
 }
 
-function PageMenu({ page, editor }: { page: SitemapPage; editor: SitemapEditor }) {
+function PageMenu({ page, editor, inRow }: { page: SitemapPage; editor: SitemapEditor; inRow: boolean }) {
   const home = page.level === 0
   return (
     <NodeMenu name={page.name} className="group-hover/head:opacity-100">
@@ -225,6 +227,8 @@ function PageMenu({ page, editor }: { page: SitemapPage; editor: SitemapEditor }
       </DropdownMenuItem>
       {home ? null : (
         <>
+          <MoveStep page={page} editor={editor} by={-1} inRow={inRow} />
+          <MoveStep page={page} editor={editor} by={1} inRow={inRow} />
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>
               <CornerDownRightIcon className="text-current" />
@@ -246,6 +250,18 @@ function PageMenu({ page, editor }: { page: SitemapPage; editor: SitemapEditor }
         </>
       )}
     </NodeMenu>
+  )
+}
+
+/** One place among its siblings: they stand beside it on the first level, under it below. Mounted with the open menu only. */
+function MoveStep({ page, editor, by, inRow }: { page: SitemapPage; editor: SitemapEditor; by: 1 | -1; inRow: boolean }) {
+  const place = editor.step(page._id, by)
+  const Icon = inRow ? (by < 0 ? ArrowLeftIcon : ArrowRightIcon) : by < 0 ? ArrowUpIcon : ArrowDownIcon
+  return (
+    <DropdownMenuItem disabled={!place} onSelect={() => place && editor.actions.movePage(page._id, place)}>
+      <Icon />
+      Move {inRow ? (by < 0 ? "left" : "right") : by < 0 ? "up" : "down"}
+    </DropdownMenuItem>
   )
 }
 

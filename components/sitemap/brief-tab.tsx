@@ -19,6 +19,7 @@ export function BriefTab({ projectId, archived, onSitemap }: { projectId: Id<"pr
         <Brief
           where={{ place: { kind: "project", projectId } }}
           noBrief={{ title: "No brief yet", description: "What the client does, the goals, the audience and what must be on the site. The sitemap is drawn from it." }}
+          readOnly={archived}
           after={sitemap === null && !archived ? <NextStep projectId={projectId} onSitemap={onSitemap} /> : null}
         />
       </div>

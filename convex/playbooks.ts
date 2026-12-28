@@ -4,7 +4,7 @@ import type { Id } from "./_generated/dataModel";
 import { getAuthContext } from "./lib/auth";
 import { docReader } from "./docs/access";
 import { findPlaybooks, liveChildren, setSummary as summarize } from "./docs/write";
-import { createPlaybookTask, startPlaybooks } from "./sitemap/write";
+import { createPlaybookTask, startFirstPlaybooks, startPlaybooks } from "./sitemap/write";
 
 /** Playbooks in Docs (docs/prd-project-start.md): pages right inside "Playbooks" under Company. */
 
@@ -36,9 +36,19 @@ export const list = query({
   },
 });
 
+/** Opens Playbooks: made, or brought back from the archive, when it is not there. */
 export const start = mutation({
   args: {},
   handler: async (ctx): Promise<Id<"docs">> => await startPlaybooks(ctx, await getAuthContext(ctx)),
+});
+
+/** For Create tasks: the first ones, but none for a workspace that put them away. */
+export const startFirst = mutation({
+  args: {},
+  handler: async (ctx): Promise<null> => {
+    await startFirstPlaybooks(ctx, await getAuthContext(ctx));
+    return null;
+  },
 });
 
 export const setSummary = mutation({

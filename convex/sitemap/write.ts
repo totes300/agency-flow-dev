@@ -10,6 +10,7 @@ import { createTask } from "../tasks/write";
 import { OutlineError, readOutline, type OutlinePage } from "../../lib/sitemap/outline";
 import {
   PAGE_TASKS_BATCH,
+  PAGE_TASKS_CHARS_MAX,
   SITEMAP_KINDS,
   SITEMAP_LEVELS_MAX,
   SITEMAP_NAME_MAX,
@@ -301,6 +302,7 @@ export async function saveOutline(ctx: MutationCtx, auth: AuthContext, input: { 
   const sitemap = existing ?? (await insertSitemap(ctx, auth, input.projectId));
   const pages = existing ? await livePages(ctx, auth.orgId, input.projectId) : [];
   const matched = matchPages(ctx, outline, pages);
+  if (existing && isSame(outline, matched, pages)) return { version: existing.version, pages: pages.length, added: [], removed: [] };
 
   // Every sibling gets a fresh key by its place, so the order is the one written.
   const parents = outline.map((page, i) => outline.slice(0, i).findLastIndex((above) => above.level === page.level - 1));
@@ -335,6 +337,18 @@ export async function saveOutline(ctx: MutationCtx, auth: AuthContext, input: { 
     added,
     removed: removed.map((page) => ({ name: page.name, tasks: links.filter((row) => row.pageId === page._id).length })),
   };
+}
+
+/** Nothing to save, so nobody else's version goes stale. */
+function isSame(outline: readonly OutlinePage[], matched: readonly (Page | undefined)[], pages: readonly Page[]): boolean {
+  const now = inTreeOrder(pages);
+  return (
+    outline.length === now.length &&
+    now.every(({ page, level }, i) => {
+      const line = outline[i];
+      return matched[i] === page && level === line.level && page.name === line.name && page.sections.length === line.sections.length && page.sections.every((s, n) => s.name === line.sections[n]);
+    })
+  );
 }
 
 function parsed(markdown: string): OutlinePage[] {
@@ -376,11 +390,19 @@ function matchPages(ctx: MutationCtx, outline: readonly OutlinePage[], pages: re
 
 // ─── Playbooks and tasks ─────────────────────────────────────────────────────
 
+const jobsRow = (ctx: MutationCtx, orgId: string, kind: SitemapKind) =>
+  ctx.db.query("sitemapJobs").withIndex("by_orgId_kind", (q) => q.eq("orgId", orgId).eq("kind", kind)).unique();
+
+/** Only in a workspace that never had playbooks: whoever archived them does not get them back. */
+export async function startFirstPlaybooks(ctx: MutationCtx, auth: AuthContext): Promise<void> {
+  if (!(await jobsRow(ctx, auth.orgId, "website"))) await startPlaybooks(ctx, auth);
+}
+
 /** The Playbooks page, made on first use; its first playbooks become the ones the jobs start with. */
 export async function startPlaybooks(ctx: MutationCtx, auth: AuthContext): Promise<Id<"docs">> {
   const { docId, starters } = await ensurePlaybooks(ctx, auth);
   if (starters.length > 0) {
-    const row = await ctx.db.query("sitemapJobs").withIndex("by_orgId_kind", (q) => q.eq("orgId", auth.orgId).eq("kind", "website")).unique();
+    const row = await jobsRow(ctx, auth.orgId, "website");
     const starterOf = (key: string) => starters.find(({ job }) => job === key)?.docId;
     if (!row) {
       await ctx.db.insert("sitemapJobs", { orgId: auth.orgId, kind: "website", jobs: starters.map(({ job, docId: playbookId }) => ({ key: job, playbookId })) });
@@ -404,7 +426,7 @@ async function chooseJobs(ctx: MutationCtx, auth: AuthContext, kind: SitemapKind
   }
   await validateAssignees(ctx, auth.orgId, [...new Set(chosen.flatMap((job) => job.assigneeId ?? []))]);
   const next = (await rememberedJobs(ctx, auth, kind)).map((job) => chosen.findLast(({ key }) => key === job.key) ?? job);
-  const row = await ctx.db.query("sitemapJobs").withIndex("by_orgId_kind", (q) => q.eq("orgId", auth.orgId).eq("kind", kind)).unique();
+  const row = await jobsRow(ctx, auth.orgId, kind);
   if (row) await ctx.db.patch(row._id, { jobs: next });
   else await ctx.db.insert("sitemapJobs", { orgId: auth.orgId, kind, jobs: next });
   return next;
@@ -418,6 +440,29 @@ export type CreatePageTasksInput = {
   only?: { pageId: PageId; job: string };
 };
 
+type JobText = { playbook: Doc<"docs">; blocks: Awaited<ReturnType<typeof playbookBlocks>> };
+
+/**
+ * What each job's playbook puts in a task. Every page gets a copy, and lists read
+ * whole tasks: more than a query can read would keep them from ever opening.
+ */
+async function jobTexts(ctx: MutationCtx, auth: AuthContext, setups: readonly JobSetup[], pages: number): Promise<Map<string, JobText>> {
+  const texts = new Map<string, JobText>();
+  const sizes: { title: string; size: number }[] = [];
+  for (const { key, playbookId } of setups) {
+    const playbook = playbookId ? await usablePlaybook(ctx, auth, playbookId) : null;
+    if (!playbook) continue;
+    const blocks = await playbookBlocks(ctx, auth, playbook);
+    texts.set(key, { playbook, blocks });
+    sizes.push({ title: playbook.title || "Untitled", size: JSON.stringify(blocks).length });
+  }
+  if (sizes.reduce((sum, { size }) => sum + size, 0) * pages > PAGE_TASKS_CHARS_MAX) {
+    const longest = sizes.reduce((a, b) => (b.size > a.size ? b : a));
+    throw new ConvexError(`The playbooks are too long to copy into the tasks of ${pages} pages. Shorten “${longest.title}”, the longest one, or choose no playbook for its job. No task was made.`);
+  }
+  return texts;
+}
+
 /**
  * Makes the tasks that pages do not have yet, at most PAGE_TASKS_BATCH a call:
  * `remaining` says whether to call again. Ordinary tasks in the workspace's To
@@ -427,7 +472,7 @@ export async function createPageTasks(ctx: MutationCtx, auth: AuthContext, input
   const { sitemap, pages } = await loadSitemap(ctx, auth, input.projectId);
   assertAdmin(auth, "Only admins can create the tasks of a sitemap.");
   if (input.only) pageIn(pages, input.only.pageId);
-  await startPlaybooks(ctx, auth);
+  await startFirstPlaybooks(ctx, auth);
   const setups = input.jobs ? await chooseJobs(ctx, auth, sitemap.kind, input.jobs) : await rememberedJobs(ctx, auth, sitemap.kind);
 
   const made = new Set((await pageTasks(ctx, auth.orgId, input.projectId)).map((row) => cellKey(row.pageId, row.job)));
@@ -438,17 +483,16 @@ export async function createPageTasks(ctx: MutationCtx, auth: AuthContext, input
       .map((job) => ({ page, job, setup: setups.find(({ key }) => key === job.key)! })),
   );
 
-  const texts = new Map<string, Awaited<ReturnType<typeof playbookBlocks>>>();
+  const texts = missing.length > 0 ? await jobTexts(ctx, auth, setups, pages.length) : new Map<string, JobText>();
   const created: Id<"tasks">[] = [];
   for (const { page, job, setup } of missing.slice(0, PAGE_TASKS_BATCH)) {
-    const playbook = setup.playbookId ? await usablePlaybook(ctx, auth, setup.playbookId) : null;
-    if (playbook && !texts.has(job.key)) texts.set(job.key, await playbookBlocks(ctx, auth, playbook));
+    const text = texts.get(job.key);
     const taskId = await createTask(
       ctx,
       auth,
       {
         title: `${page.name} · ${job.name}`,
-        description: descriptionOf([...sectionBlocks(page.sections.map((s) => s.name)), ...(texts.get(job.key) ?? [])]),
+        description: descriptionOf([...sectionBlocks(page.sections.map((s) => s.name)), ...(text?.blocks ?? [])]),
         projectId: input.projectId,
         assigneeIds: setup.assigneeId ? [setup.assigneeId] : [],
         defaultCategories: ["unstarted", "backlog"],
@@ -456,7 +500,7 @@ export async function createPageTasks(ctx: MutationCtx, auth: AuthContext, input
       { notify: false },
     );
     await ctx.db.insert("sitemapTasks", { orgId: auth.orgId, projectId: input.projectId, pageId: page._id, job: job.key, taskId });
-    if (playbook) await linkTask(ctx, auth, playbook._id, taskId);
+    if (text) await linkTask(ctx, auth, text.playbook._id, taskId);
     created.push(taskId);
   }
   return { created, remaining: missing.length - created.length };

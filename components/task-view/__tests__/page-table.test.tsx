@@ -9,6 +9,20 @@ import type { TaskRowModel } from "@/components/task-view/row-model"
 
 afterEach(cleanup)
 
+/** How wide the place of the table is. */
+let room = 1200
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    constructor(private report: () => void) {}
+    observe(el: Element) {
+      Object.defineProperty(el, "clientWidth", { value: room, configurable: true })
+      this.report()
+    }
+    disconnect() {}
+  },
+)
+
 const JOBS = ["Wireframe", "Copy", "Design", "Web"].map((name) => ({ key: name.toLowerCase(), name }))
 const pid = (s: string) => s as Id<"sitemapPages">
 const tid = (s: string) => s as Id<"tasks">
@@ -134,5 +148,13 @@ describe("PageTable", () => {
     expect(screen.queryByRole("columnheader", { name: "Done" })).toBeNull()
     expect(screen.queryByText("In progress")).toBeNull()
     expect(screen.getByRole("button", { name: "home, Design, In progress, Anna" })).toBeTruthy()
+  })
+
+  it("does the same where there is no room, and has a column for every job", () => {
+    room = 600
+    table()
+    room = 1200
+    expect(screen.queryByRole("columnheader", { name: "Done" })).toBeNull()
+    expect(screen.getByRole("table").style.getPropertyValue("--page-cols")).toContain(`repeat(${JOBS.length},`)
   })
 })

@@ -43,6 +43,14 @@ export async function pageTasks(ctx: Ctx, orgId: string, projectId: Id<"projects
     .take(LINKS_MAX);
 }
 
+export async function hasPageTasks(ctx: Ctx, orgId: string, projectId: Id<"projects">): Promise<boolean> {
+  const first = await ctx.db
+    .query("sitemapTasks")
+    .withIndex("by_orgId_projectId", (q) => q.eq("orgId", orgId).eq("projectId", projectId))
+    .first();
+  return first !== null;
+}
+
 export const cellKey = (pageId: Id<"sitemapPages">, job: string) => `${pageId}:${job}`;
 
 /** The sitemap as its tab shows it, pages in tree order. Null: the project has none yet. */

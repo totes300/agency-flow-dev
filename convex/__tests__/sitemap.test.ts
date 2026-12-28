@@ -193,6 +193,9 @@ describe("the whole sitemap as Markdown", () => {
     expect(result).toMatchObject({ version: before.version + 1, pages: 3, added: ["Team"], removed: [{ name: "Blog", tasks: 4 }] });
     expect(await names(w)).toEqual(["Home", "  Company", "    Team"]);
     expect(await sectionsOf(w, about)).toEqual(["Hero"]);
+    // The same again changes nothing, so whoever read it can still save. Signs in a name stay.
+    expect(await save(w, "# Home\n## Company\n- Hero\n### Team", result.version)).toMatchObject({ version: result.version, added: [], removed: [] });
+    expect((await save(w, "# Home\n## Company ##\n- Hero\n### Team\n## C#", result.version)).added).toEqual(["C#"]);
   });
 
   it("refuses a stale or missing version, unknown refs and broken outlines, changing nothing", async () => {
@@ -210,6 +213,21 @@ describe("the whole sitemap as Markdown", () => {
 });
 
 describe("tasks of the pages", () => {
+  it("refuses playbooks too long for so many pages, before making any", async () => {
+    const w = await world();
+    await asAdmin(w).mutation(api.playbooks.start, {});
+    const { playbooks } = (await asAdmin(w).query(api.playbooks.list, {}))!;
+    const long = JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "x".repeat(90_000) }] }] });
+    await w.t.run(async (ctx) => {
+      const body = (await ctx.db.query("docBodies").collect()).find((row) => row.docId === playbooks[1]._id)!;
+      await ctx.db.patch(body._id, { content: long });
+      for (let i = 0; i < 50; i++) await ctx.db.insert("sitemapPages", { orgId: ORG_ID, projectId: w.projectId, parentPageId: w.home, name: `P${i}`, sections: [], sortKey: `a${i}`, createdAt: 1, updatedAt: 1 });
+    });
+    await expect(asAdmin(w).mutation(pagesApi.createTasks, { projectId: w.projectId })).rejects.toThrow("Shorten “Page copy”");
+    expect(await count(w, "sitemapTasks")).toBe(0);
+    expect((await asAdmin(w).mutation(pagesApi.createTasks, { projectId: w.projectId, jobs: [{ key: "copy" }] })).created).toHaveLength(PAGE_TASKS_BATCH);
+  });
+
   it("makes four ordinary tasks a page with the sections and the playbook's open boxes, and tells nobody", async () => {
     const w = await world();
     await asAdmin(w).mutation(pagesApi.addSection, { pageId: w.home, name: "Hero" });
@@ -341,18 +359,17 @@ describe("playbooks", () => {
     expect((await w.t.run((ctx) => ctx.db.query("docTasks").collect())).map((r) => [r.docId, r.taskId])).toEqual([[playbooks[0]._id, taskId]]);
   });
 
-  it("started again after the page went, the jobs get the new ones, but not where none was chosen", async () => {
+  it("put away stay away until somebody opens them, and come back as they were", async () => {
     const w = await world();
     const root = await asAdmin(w).mutation(api.playbooks.start, {});
     const before = await asAdmin(w).query(pagesApi.jobs, {});
-    await asAdmin(w).mutation(pagesApi.createTasks, { projectId: w.projectId, only: { pageId: w.home, job: "web" }, jobs: [{ key: "web" }, { ...before[1], assigneeId: w.memberId }] });
     await asAdmin(w).mutation(api.docs.pages.archive, { docId: root });
+    await asAdmin(w).mutation(api.playbooks.startFirst, {});
+    await asAdmin(w).mutation(pagesApi.createTasks, { projectId: w.projectId });
+    expect(await asAdmin(w).query(api.playbooks.list, {})).toBeNull();
     expect((await asAdmin(w).query(pagesApi.jobs, {})).every((job) => !job.playbookId)).toBe(true);
-    await asAdmin(w).mutation(api.playbooks.start, {});
-    const after = await asAdmin(w).query(pagesApi.jobs, {});
-    expect(after.map((job) => Boolean(job.playbookId))).toEqual([true, true, true, false]);
-    expect(after[1].playbookId).not.toBe(before[1].playbookId);
-    expect(after[1].assigneeId).toBe(w.memberId);
+    expect(await asAdmin(w).mutation(api.playbooks.start, {})).toBe(root);
+    expect(await asAdmin(w).query(pagesApi.jobs, {})).toEqual(before);
   });
 
   it("only what is on the shelf, only into live projects of the workspace", async () => {

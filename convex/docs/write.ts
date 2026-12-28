@@ -663,15 +663,19 @@ export async function findPlaybooks(ctx: QueryCtx | MutationCtx, orgId: string):
 /**
  * The page that holds the playbooks (docs/prd-project-start.md), made on first use
  * with one for each job of a website. `starters`: those, by job, when it was made now.
+ * An archived one comes back with what was in it.
  */
 export async function ensurePlaybooks(ctx: MutationCtx, auth: AuthContext): Promise<{ docId: Id<"docs">; starters: { job: string; docId: Id<"docs"> }[] }> {
   const page = await findPlaybooks(ctx, auth.orgId);
   if (page) return { docId: page._id, starters: [] };
-  const old = await ctx.db
+  const archived = await ctx.db
     .query("docs")
     .withIndex("by_orgId_rootKey_systemKey", (q) => q.eq("orgId", auth.orgId).eq("rootKey", "company").eq("systemKey", "playbooks"))
     .first();
-  if (old) await ctx.db.patch(old._id, { systemKey: undefined });
+  if (archived) {
+    await restoreDoc(ctx, auth, archived._id);
+    return { docId: archived._id, starters: [] };
+  }
   const place: DocPlace = { kind: "company" };
   const docId = await insertDoc(ctx, auth, { place, title: "Playbooks", systemKey: "playbooks" });
   const starters = [];

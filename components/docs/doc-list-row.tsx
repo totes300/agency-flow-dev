@@ -36,8 +36,8 @@ export function DocListRow({
         <span className="block truncate text-sm font-medium text-foreground">{name}</span>
         {note ? <span className="block truncate">{note}</span> : null}
       </span>
-      {detail ? <span className={cn("hidden shrink-0 truncate md:block", note === undefined ? "w-64" : "w-24 text-right")}>{detail}</span> : null}
-      {date ? <span className="w-14 shrink-0 text-right whitespace-nowrap tabular-nums">{date}</span> : null}
+      {detail ? <span className={cn("hidden shrink-0 truncate", note === undefined ? "w-64 md:block" : "w-24 text-right lg:block")}>{detail}</span> : null}
+      {date ? <span className={cn("w-14 shrink-0 text-right whitespace-nowrap tabular-nums", note !== undefined && "max-md:hidden")}>{date}</span> : null}
     </Link>
   )
   if (action === undefined) return link

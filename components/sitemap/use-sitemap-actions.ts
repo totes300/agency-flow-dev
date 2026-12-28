@@ -21,6 +21,11 @@ import { useLatest } from "@/lib/hooks/use-latest"
 import { toastError } from "@/lib/toast-helpers"
 import { plural } from "@/components/task-view/use-set-status"
 
+/** A page or section shown before the server answered: it has no id to act on yet, so its card waits. */
+const NEW = "new:"
+export const isNew = (id: string) => id.startsWith(NEW)
+const newId = () => NEW + crypto.randomUUID()
+
 const NOT_SAVED = "The sitemap could not be changed"
 
 /** Every change to the sitemap: on screen at once, taken back when the server refuses it. The functions stay the same. */
@@ -40,16 +45,18 @@ export function useSitemapActions(projectId: Id<"projects">, pages: readonly Sit
   return useMemo(() => {
     const edit = (store: OptimisticLocalStore, change: (pages: SitemapPage[]) => SitemapPage[]) => {
       const view = store.getQuery(api.sitemap.pages.get, { projectId })
-      if (view) store.setQuery(api.sitemap.pages.get, { projectId }, { ...view, pages: change(view.pages) })
+      if (view && view !== "closed") store.setQuery(api.sitemap.pages.get, { projectId }, { ...view, pages: change(view.pages) })
     }
     const run = (saving: Promise<unknown>) => void saving.catch((error) => toastError(error, NOT_SAVED))
     const find = (pageId: PageId) => latest.current.find((page) => page._id === pageId)
 
     return {
-      addPage: (parentPageId: PageId, name: string) =>
+      addPage: (parentPageId: PageId, name: string) => {
+        const _id = newId() as PageId
         run(
-          add.withOptimisticUpdate((store, args) => edit(store, (all) => withPageAdded(all, args.parentPageId, { _id: crypto.randomUUID() as PageId, name: args.name })))({ parentPageId, name }),
-        ),
+          add.withOptimisticUpdate((store, args) => edit(store, (all) => withPageAdded(all, args.parentPageId, { _id, name: args.name })))({ parentPageId, name }),
+        )
+      },
       renamePage: (pageId: PageId, name: string) =>
         run(rename.withOptimisticUpdate((store, args) => edit(store, (all) => withPage(all, args.pageId, () => ({ name: args.name }))))({ pageId, name })),
       movePage: (pageId: PageId, place: PagePlace) =>
@@ -69,14 +76,16 @@ export function useSitemapActions(projectId: Id<"projects">, pages: readonly Sit
           }),
         ))
       },
-      addSection: (pageId: PageId, name: string, index?: number) =>
+      addSection: (pageId: PageId, name: string, index?: number) => {
+        const id = newId()
         run(
           addSection.withOptimisticUpdate((store, args) =>
             edit(store, (all) =>
-              withPage(all, args.pageId, ({ sections }) => ({ sections: sections.toSpliced(args.index ?? sections.length, 0, { id: crypto.randomUUID(), name: args.name }) })),
+              withPage(all, args.pageId, ({ sections }) => ({ sections: sections.toSpliced(args.index ?? sections.length, 0, { id, name: args.name }) })),
             ),
           )({ pageId, name, index }),
-        ),
+        )
+      },
       renameSection: (pageId: PageId, sectionId: string, name: string) =>
         run(
           renameSection.withOptimisticUpdate((store, args) =>

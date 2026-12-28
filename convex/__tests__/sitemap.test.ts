@@ -12,6 +12,7 @@ import type { AuthContext } from "../lib/auth";
 import { deleteProjectRows } from "../lib/projectDelete";
 import schema from "../schema";
 import { PAGE_TASKS_BATCH, SITEMAP_LEVELS_MAX, SITEMAP_PAGES_MAX } from "../sitemap/model";
+import type { SitemapView } from "../sitemap/read";
 import { createPageTasks, saveOutline } from "../sitemap/write";
 import { writeOutline } from "../../lib/sitemap/outline";
 import { ORG_ID, addProject, asAdmin, asMember, billingWorld, type BillingWorld } from "./helpers/billingWorld";
@@ -30,7 +31,7 @@ async function world() {
 }
 type World = Awaited<ReturnType<typeof world>>;
 
-const view = async (w: BillingWorld, projectId: Id<"projects">) => (await asAdmin(w).query(pagesApi.get, { projectId }))!;
+const view = async (w: BillingWorld, projectId: Id<"projects">) => (await asAdmin(w).query(pagesApi.get, { projectId })) as SitemapView;
 const names = async (w: World) => (await view(w, w.projectId)).pages.map((p) => `${"  ".repeat(p.level)}${p.name}`);
 const add = (w: World, name: string, parentPageId: PageId = w.home) => asAdmin(w).mutation(pagesApi.add, { parentPageId, name });
 const sectionsOf = async (w: World, id: PageId) => (await view(w, w.projectId)).pages.find((p) => p._id === id)!.sections.map((s) => s.name);
@@ -64,7 +65,7 @@ describe("who may open a sitemap", () => {
       const userId = await ctx.db.insert("users", { name: "X", externalId: "x", createdAt: 1, updatedAt: 1 });
       await ctx.db.insert("orgMembers", { orgId: "org_else", clerkUserId: "x", userId, role: "admin", joinedAt: 1 });
     });
-    expect(await stranger.query(pagesApi.get, { projectId: w.projectId })).toBeNull();
+    expect(await stranger.query(pagesApi.get, { projectId: w.projectId })).toBe("closed");
     expect(await stranger.query(pagesApi.byPage, { projectId: w.projectId })).toBeNull();
     await expect(stranger.mutation(pagesApi.start, { projectId: w.projectId })).rejects.toThrow("Project not found");
     await expect(stranger.mutation(pagesApi.rename, { pageId: w.home, name: "Mine" })).rejects.toThrow("not in the sitemap");
@@ -72,7 +73,7 @@ describe("who may open a sitemap", () => {
 
     const { projectId: closed } = await addProject(w, { teamMembers: [] });
     await asAdmin(w).mutation(pagesApi.start, { projectId: closed });
-    expect(await asMember(w).query(pagesApi.get, { projectId: closed })).toBeNull();
+    expect(await asMember(w).query(pagesApi.get, { projectId: closed })).toBe("closed");
     await expect(asMember(w).mutation(pagesApi.start, { projectId: closed })).rejects.toThrow("Project not found");
   });
 
@@ -169,6 +170,13 @@ describe("the tree", () => {
     await admin.mutation(pagesApi.addSection, { pageId: w.home, name: "CTA" });
     await admin.mutation(pagesApi.addSection, { pageId: w.home, name: "Top", index: 0 });
     expect(await sectionsOf(w, w.home)).toEqual(["Top", "CTA"]);
+
+    // One change is one version, also between two pages; a name for a section that went is refused.
+    const { version } = await view(w, w.projectId);
+    await admin.mutation(pagesApi.moveSection, { pageId: about, sectionId: team, toPageId: w.home, index: 9 });
+    expect([await sectionsOf(w, w.home), await sectionsOf(w, about)]).toEqual([["Top", "CTA", "Team"], []]);
+    expect((await view(w, w.projectId)).version).toBe(version + 1);
+    await expect(admin.mutation(pagesApi.renameSection, { pageId: w.home, sectionId: hero, name: "x" })).rejects.toThrow("not on the page any more");
   });
 });
 
@@ -243,6 +251,17 @@ describe("tasks of the pages", () => {
     await asAdmin(w).mutation(api.tasks.remove, { id: copy });
     expect((await table(w)).rows[0].cells.map((c) => c.state)).toEqual(["none", "none", "task", "none"]);
     expect((await only("web")).created).toHaveLength(1);
+  });
+
+  it("a page task that goes along with its parent leaves its cell", async () => {
+    const w = await world();
+    const { projectId } = w;
+    const [design] = (await asAdmin(w).mutation(pagesApi.createTasks, { projectId, only: { pageId: w.home, job: "design" } })).created;
+    const parent = await asAdmin(w).mutation(api.tasks.create, { title: "Parent", projectId });
+    await w.t.run((ctx) => ctx.db.patch(design, { parentTaskId: parent }));
+    const { projectId: other } = await addProject(w, {});
+    await asAdmin(w).mutation(api.tasks.update, { id: parent, projectId: other });
+    expect((await table(w)).rows.flatMap((row) => row.cells.map((c) => c.state))).not.toContain("task");
   });
 
   it("a deleted page's tasks stay, last and marked", async () => {
@@ -320,6 +339,20 @@ describe("playbooks", () => {
     expect(words(task!.description)).toContain("[ ]");
     expect(await count(w, "notifications")).toBe(notes + 1);
     expect((await w.t.run((ctx) => ctx.db.query("docTasks").collect())).map((r) => [r.docId, r.taskId])).toEqual([[playbooks[0]._id, taskId]]);
+  });
+
+  it("started again after the page went, the jobs get the new ones, but not where none was chosen", async () => {
+    const w = await world();
+    const root = await asAdmin(w).mutation(api.playbooks.start, {});
+    const before = await asAdmin(w).query(pagesApi.jobs, {});
+    await asAdmin(w).mutation(pagesApi.createTasks, { projectId: w.projectId, only: { pageId: w.home, job: "web" }, jobs: [{ key: "web" }, { ...before[1], assigneeId: w.memberId }] });
+    await asAdmin(w).mutation(api.docs.pages.archive, { docId: root });
+    expect((await asAdmin(w).query(pagesApi.jobs, {})).every((job) => !job.playbookId)).toBe(true);
+    await asAdmin(w).mutation(api.playbooks.start, {});
+    const after = await asAdmin(w).query(pagesApi.jobs, {});
+    expect(after.map((job) => Boolean(job.playbookId))).toEqual([true, true, true, false]);
+    expect(after[1].playbookId).not.toBe(before[1].playbookId);
+    expect(after[1].assigneeId).toBe(w.memberId);
   });
 
   it("only what is on the shelf, only into live projects of the workspace", async () => {

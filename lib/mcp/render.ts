@@ -1624,7 +1624,7 @@ export function renderSaveSitemap(data: SaveSitemapData, ctx: RenderContext): st
       ? [
           `- Tasks created: ${tasks.created.length}, nobody was notified`,
           ...tasks.created.map((t) => `  - [${t.identifier}](${taskLink(ctx.appOrigin, t.identifier)}) · ${oneLine(t.title)}`),
-          `- Remaining: ${tasks.remaining}${tasks.remaining > 0 ? '. Call again with {"createTasks": true} and a new idempotencyKey while remaining is above 0' : ""}`,
+          `- Remaining: ${tasks.remaining}${tasks.remaining > 0 ? '. Call again with {"createTasks": true}, the same jobs and a new idempotencyKey while remaining is above 0' : ""}`,
         ]
       : []),
   ].join("\n");

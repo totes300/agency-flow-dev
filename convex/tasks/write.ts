@@ -427,8 +427,8 @@ async function moveToProject(
   now: number,
 ): Promise<void> {
   const scope = numberScopeFor(project?._id);
-  await dropPageTask(ctx, task._id);
   for (const t of [task, ...(await childrenOf(ctx, task))]) {
+    await dropPageTask(ctx, t._id);
     const { number, identifier } = await allocateNumber(ctx, task.orgId, scope);
     await ctx.db.patch(t._id, {
       projectId: project?._id,

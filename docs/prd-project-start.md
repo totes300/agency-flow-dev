@@ -15,7 +15,9 @@ Status: approved by the owner 2026-12-28 (`docs/mockups/project-start-v5.html`,
 
 **The app never starts an agent.** An agent draws the sitemap or takes a task only
 when a person asks it from outside, over MCP. Nothing here wakes one: tasks made
-from the sitemap notify nobody, tasks made from a playbook notify people only.
+from the sitemap notify nobody, tasks made in the app from a playbook notify people
+only. Giving an agent one task over MCP with `save_tasks` is asking it from outside,
+so that wakes it as always.
 
 ## 2. Decisions
 

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useId, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import { useMutation, useQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 import { api } from "@/convex/_generated/api"
@@ -17,7 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { UserAvatar } from "@/components/user-avatar"
 import { docLabel } from "@/lib/docs/places"
-import { extractErrorMessage } from "@/lib/toast-helpers"
+import { extractErrorMessage, toastError } from "@/lib/toast-helpers"
 
 type Props = { projectId: Id<"projects">; sitemap: SitemapView; onClose: () => void; onCreated: () => void }
 
@@ -72,6 +72,14 @@ function JobsForm({
   // As it was on opening: the list shrinks while the tasks are made.
   const [total, setTotal] = useState(() => taskState(sitemap.pages, sitemap.jobs.length).missingTasks)
   const pending = made !== null
+  // Closed while the tasks are made: no more after the present ones, and nobody is taken to Tasks.
+  const closed = useRef(false)
+  useEffect(() => {
+    closed.current = false
+    return () => {
+      closed.current = true
+    }
+  }, [])
 
   const set = (key: string, change: Partial<JobSetup>) => setSetups((now) => now.map((job) => (job.key === key ? { ...job, ...change } : job)))
   const submit = async () => {
@@ -80,9 +88,10 @@ function JobsForm({
     setMade(0)
     setError(null)
     try {
-      await createAllPageTasks((jobs) => createTasks({ projectId, jobs }), setups, setMade)
-      onCreated()
+      await createAllPageTasks((jobs) => createTasks({ projectId, jobs }), setups, setMade, () => closed.current)
+      if (!closed.current) onCreated()
     } catch (err) {
+      if (closed.current) return toastError(err, "Not every task could be created")
       setError(extractErrorMessage(err, "Not every task could be created. Press Create to go on."))
       setMade(null)
     }

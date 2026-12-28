@@ -22,6 +22,9 @@ export function SitemapTab({ projectId, archived, onShowTasks }: { projectId: Id
   const sitemap = useQuery(api.sitemap.pages.get, { projectId })
   const start = useStartSitemap(projectId)
   if (sitemap === undefined) return <SitemapSkeleton />
+  if (sitemap === "closed") {
+    return <EmptyState className="min-h-80" icon={NetworkIcon} title="Only the project's team can see its sitemap" description="An admin can add you to the team in the project's settings." />
+  }
   if (sitemap === null) {
     return (
       <EmptyState

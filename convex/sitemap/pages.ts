@@ -9,13 +9,13 @@ import * as write from "./write";
 
 const jobSetup = v.object({ key: v.string(), playbookId: v.optional(v.id("docs")), assigneeId: v.optional(v.id("users")) });
 
-/** Null: no sitemap yet, or no such project for the caller. */
+/** Null: no sitemap yet. "closed": no such project, or not for the caller. */
 export const get = query({
   args: { projectId: v.id("projects") },
   handler: async (ctx, { projectId }) => {
     const auth = await getAuthContext(ctx);
     const project = await sitemapProject(ctx, auth, projectId);
-    return project ? await sitemapView(ctx, auth, project) : null;
+    return project ? await sitemapView(ctx, auth, project) : ("closed" as const);
   },
 });
 

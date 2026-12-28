@@ -45,6 +45,8 @@ function dropAt(pages: readonly SitemapPage[], dragged: Dragged, x: number, y: n
   return { pageId: target._id, show: { index: slot }, index: from >= 0 && slot > from ? slot - 1 : slot }
 }
 
+const pointerAt = (event: Event | undefined) => (event instanceof PointerEvent ? { x: event.clientX, y: event.clientY } : null)
+
 /** What is dragged and where it would land, worked out from the cards under the pointer. */
 export function useSitemapDrag(pages: readonly SitemapPage[], actions: SitemapActions, inRow: (page: SitemapPage) => boolean) {
   const [dragged, setDragged] = useState<Dragged | null>(null)
@@ -54,16 +56,13 @@ export function useSitemapDrag(pages: readonly SitemapPage[], actions: SitemapAc
   const handlers = useMemo<Pick<ComponentProps<typeof DragDropProvider>, "onDragStart" | "onDragMove" | "onDragEnd">>(
     () => ({
       onDragStart: ({ operation }) => setDragged((operation.source?.data as Dragged | undefined) ?? null),
-      onDragMove: ({ operation }) => {
+      onDragMove: ({ operation, to, nativeEvent }) => {
         const source = operation.source?.data as Dragged | undefined
         if (!source) return
-        // The move is reported before the position of the operation changes.
-        requestAnimationFrame(() => {
-          if (!operation.source) return
-          const { x, y } = operation.position.current
-          const next = dropAt(latest.current.pages, source, x, y, latest.current.inRow)
-          setDrop((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next))
-        })
+        // The operation still has the position from before this move.
+        const { x, y } = pointerAt(nativeEvent) ?? to ?? operation.position.current
+        const next = dropAt(latest.current.pages, source, x, y, latest.current.inRow)
+        setDrop((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next))
       },
       onDragEnd: ({ operation, canceled, nativeEvent }) => {
         const source = operation.source?.data as Dragged | undefined
@@ -71,7 +70,7 @@ export function useSitemapDrag(pages: readonly SitemapPage[], actions: SitemapAc
         setDrop(null)
         if (canceled || !source) return
         // Where it was let go: a quick throw ends before its last move is reported.
-        const { x, y } = nativeEvent instanceof PointerEvent ? { x: nativeEvent.clientX, y: nativeEvent.clientY } : operation.position.current
+        const { x, y } = pointerAt(nativeEvent) ?? operation.position.current
         const drop = dropAt(latest.current.pages, source, x, y, latest.current.inRow)
         if (!drop) return
         if (drop.page) actions.movePage(source.pageId, drop.page)

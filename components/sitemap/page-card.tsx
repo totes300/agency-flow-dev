@@ -6,7 +6,7 @@ import { ArrowDownIcon, ArrowUpIcon, CopyIcon, CornerDownRightIcon, FileIcon, Ho
 import { MoreNavIcon, PlusNavIcon } from "@/components/icons/nav-icons"
 import { NameField } from "@/components/sitemap/name-field"
 import { canHaveChildren, type PageId, type SitemapPage } from "@/components/sitemap/sitemap-tree"
-import type { SitemapActions } from "@/components/sitemap/use-sitemap-actions"
+import { isNew, type SitemapActions } from "@/components/sitemap/use-sitemap-actions"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -73,7 +73,7 @@ function PageCardView({ page, editor, editing, drop, dragged, inRow }: Props) {
   const side = drop && "side" in drop ? drop.side : null
   const index = drop && "index" in drop ? drop.index : null
   return (
-    <div data-page={page._id} className={cn(CARD_CLASS, "transition-opacity", side === "into" && "bg-primary/10 ring-2 ring-primary", dragged === "page" && "opacity-40")}>
+    <div data-page={page._id} inert={isNew(page._id)} className={cn(CARD_CLASS, "transition-opacity", side === "into" && "bg-primary/10 ring-2 ring-primary", dragged === "page" && "opacity-40")}>
       {side === "before" || side === "after" ? <PageDropLine inRow={inRow} side={side} /> : null}
       <div className={cn(HEAD_CLASS, editing === "name" && FIELD_CLASS)}>
         {page.level === 0 ? <HouseIcon className="size-3.5 shrink-0 text-muted-foreground" /> : <FileIcon className="size-3.5 shrink-0 text-muted-foreground" />}
@@ -156,7 +156,7 @@ function SectionRow({
     )
   }
   return (
-    <li data-section className={cn(SECTION_CLASS, faded && "opacity-40")}>
+    <li data-section inert={isNew(section.id)} className={cn(SECTION_CLASS, faded && "opacity-40")}>
       {line ? <span className={cn("absolute inset-x-0 h-0.5 rounded-full bg-primary", line === "above" ? "-top-0.75" : "-bottom-0.75")} /> : null}
       <NodeName node={key} name={section.name} drag={editor ? { pageId: page._id, sectionId: section.id } : null} onEdit={editor ? () => editor.edit({ pageId: page._id, sectionId: section.id }) : undefined} />
       {editor ? (
@@ -251,7 +251,7 @@ function PageMenu({ page, editor }: { page: SitemapPage; editor: SitemapEditor }
 
 /** Mounted with the open submenu only, so the list is worked out when it is needed. */
 function MoveTargets({ page, editor }: { page: SitemapPage; editor: SitemapEditor }) {
-  return editor.moveTargets(page._id).map(({ page: target, allowed }) => (
+  return editor.moveTargets(page._id).filter((target) => !isNew(target.page._id)).map(({ page: target, allowed }) => (
     <DropdownMenuItem key={target._id} disabled={!allowed} onSelect={() => editor.actions.movePage(page._id, { parentPageId: target._id })}>
       <span className="truncate" style={{ paddingLeft: target.level * 12 }}>
         {target.name}

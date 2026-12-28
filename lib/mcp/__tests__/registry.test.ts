@@ -620,7 +620,7 @@ describe("write tools", () => {
         "- Removed: Blog (its 1 task stays)",
         "- Tasks created: 1, nobody was notified",
         "  - [ARLO-9](https://localhost:3001/tasks/ARLO-9) · Jobs · Copy",
-        '- Remaining: 2. Call again with {"createTasks": true} and a new idempotencyKey while remaining is above 0',
+        '- Remaining: 2. Call again with {"createTasks": true}, the same jobs and a new idempotencyKey while remaining is above 0',
       ].join("\n"),
     );
     expect((await tool("save_sitemap").execute({ ...input, project: "https://evil.test/projects/x" }, ctx)).text).toMatch(/^Error: project: /);

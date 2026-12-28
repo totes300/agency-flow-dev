@@ -228,7 +228,7 @@ export default function ProjectDetailPage() {
         </TabsContent>
 
         <TabsContent value="sitemap" className="m-0 min-w-0 data-[state=active]:flex">
-          {effectiveTab === "sitemap" && <SitemapTab projectId={projectId} archived={project.archivedAt !== undefined} onShowTasks={() => setTab("tasks")} />}
+          {effectiveTab === "sitemap" && <SitemapTab projectId={projectId} archived={project.archivedAt !== undefined} onShowTasks={() => navigate(new URLSearchParams({ tab: "tasks" }))} />}
         </TabsContent>
 
         {/* The project's tasks: the task-view preset `surface: "project"`

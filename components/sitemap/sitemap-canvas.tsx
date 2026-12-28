@@ -124,6 +124,8 @@ function Lifted({ dragged, pages }: { dragged: Dragged; pages: SitemapPage[] }) 
 /** Holding the empty canvas moves it. A finger scrolls it anyway. */
 function pan(event: PointerEvent<HTMLDivElement>) {
   const el = event.currentTarget
+  // A menu's events arrive here too, from outside the canvas.
+  if (!el.contains(event.target as Node)) return
   if (event.button !== 0 || event.pointerType === "touch" || (event.target as HTMLElement).closest("[data-page], button, input")) return
   const box = el.getBoundingClientRect()
   // Not on the scrollbars.

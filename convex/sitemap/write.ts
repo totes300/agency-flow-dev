@@ -227,11 +227,17 @@ export async function restorePage(ctx: MutationCtx, auth: AuthContext, pageId: P
 
 // ─── Sections ────────────────────────────────────────────────────────────────
 
+function assertSections(sections: readonly Section[]): void {
+  if (sections.length > SITEMAP_SECTIONS_MAX) throw new ConvexError(`A page has at most ${SITEMAP_SECTIONS_MAX} sections.`);
+}
+
+const SECTION_GONE = "This section is not on the page any more.";
+
 /** Changes by id, so two people on one card do not undo each other. */
 async function editSections(ctx: MutationCtx, auth: AuthContext, pageId: PageId, edit: (sections: Section[]) => Section[]): Promise<void> {
   const { sitemap, page } = await loadWithPage(ctx, auth, pageId);
   const sections = edit([...page.sections]);
-  if (sections.length > SITEMAP_SECTIONS_MAX) throw new ConvexError(`A page has at most ${SITEMAP_SECTIONS_MAX} sections.`);
+  assertSections(sections);
   await patchPage(ctx, pageId, { sections });
   await changed(ctx, auth, sitemap);
 }
@@ -245,7 +251,10 @@ export async function addSection(ctx: MutationCtx, auth: AuthContext, input: { p
 
 export async function renameSection(ctx: MutationCtx, auth: AuthContext, input: { pageId: PageId; sectionId: string; name: string }): Promise<void> {
   const name = cleanName(input.name, "section");
-  await editSections(ctx, auth, input.pageId, (sections) => sections.map((s) => (s.id === input.sectionId ? { ...s, name } : s)));
+  await editSections(ctx, auth, input.pageId, (sections) => {
+    if (!sections.some((s) => s.id === input.sectionId)) throw new ConvexError(SECTION_GONE);
+    return sections.map((s) => (s.id === input.sectionId ? { ...s, name } : s));
+  });
 }
 
 export async function deleteSection(ctx: MutationCtx, auth: AuthContext, input: { pageId: PageId; sectionId: string }): Promise<void> {
@@ -254,12 +263,16 @@ export async function deleteSection(ctx: MutationCtx, auth: AuthContext, input: 
 
 /** To `index` of a page: its place there once it is taken from where it was. */
 export async function moveSection(ctx: MutationCtx, auth: AuthContext, input: { pageId: PageId; sectionId: string; toPageId: PageId; index: number }): Promise<void> {
-  const { pages, page } = await loadWithPage(ctx, auth, input.pageId);
+  const { sitemap, pages, page } = await loadWithPage(ctx, auth, input.pageId);
   const section = page.sections.find((s) => s.id === input.sectionId);
-  if (!section) throw new ConvexError("This section is not on the page any more.");
-  pageIn(pages, input.toPageId);
-  await deleteSection(ctx, auth, input);
-  await editSections(ctx, auth, input.toPageId, (sections) => sections.toSpliced(Math.max(input.index, 0), 0, section));
+  if (!section) throw new ConvexError(SECTION_GONE);
+  const target = pageIn(pages, input.toPageId);
+  const left = page.sections.filter((s) => s !== section);
+  const sections = (target._id === page._id ? left : target.sections).toSpliced(Math.max(input.index, 0), 0, section);
+  assertSections(sections);
+  if (target._id !== page._id) await patchPage(ctx, page._id, { sections: left });
+  await patchPage(ctx, target._id, { sections });
+  await changed(ctx, auth, sitemap);
 }
 
 // ─── The whole sitemap at once (MCP) ─────────────────────────────────────────
@@ -368,8 +381,15 @@ export async function startPlaybooks(ctx: MutationCtx, auth: AuthContext): Promi
   const { docId, starters } = await ensurePlaybooks(ctx, auth);
   if (starters.length > 0) {
     const row = await ctx.db.query("sitemapJobs").withIndex("by_orgId_kind", (q) => q.eq("orgId", auth.orgId).eq("kind", "website")).unique();
+    const starterOf = (key: string) => starters.find(({ job }) => job === key)?.docId;
     if (!row) {
       await ctx.db.insert("sitemapJobs", { orgId: auth.orgId, kind: "website", jobs: starters.map(({ job, docId: playbookId }) => ({ key: job, playbookId })) });
+    } else {
+      // The page was started again: a job whose playbook went with the old one gets the new one.
+      const jobs = await Promise.all(
+        row.jobs.map(async (job) => (job.playbookId && !(await usablePlaybook(ctx, auth, job.playbookId)) ? { ...job, playbookId: starterOf(job.key) } : job)),
+      );
+      await ctx.db.patch(row._id, { jobs });
     }
   }
   return docId;

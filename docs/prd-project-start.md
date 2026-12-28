@@ -43,10 +43,11 @@ so that wakes it as always.
 Limits: 200 pages, 60 sections a page, 6 levels, names 120 characters. 25 tasks a
 call; the caller repeats until `remaining` is 0.
 
-Every page task holds a copy of its playbook, and a list reads whole tasks, so the
-playbook text times the number of pages may not pass 4 million characters: Create
-tasks then refuses before making any and names the longest playbook. Several very
-large sites in one workspace can still add up; the lasting fix is to keep task
+Every page task holds its page's sections and a copy of its playbook, and a list reads
+whole tasks. Together these texts may not pass 4 MB for one site: Create tasks then
+refuses before making any and says what to shorten. Known limit: this is per project,
+while the workspace's Tasks list reads across projects, so several sites near the limit
+can still pass the 16 MiB a query may read. The lasting fix is to keep task
 descriptions in a table of their own.
 
 The first playbooks are made once. A workspace that archived its Playbooks page does

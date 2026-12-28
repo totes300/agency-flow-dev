@@ -81,8 +81,6 @@ function JobsForm({
     }
   }, [])
 
-  const agents = members.filter((member) => member.isAgent && setups.some((job) => job.assigneeId === member._id)).map((member) => member.name)
-
   const set = (key: string, change: Partial<JobSetup>) => setSetups((now) => now.map((job) => (job.key === key ? { ...job, ...change } : job)))
   const submit = async () => {
     if (pending) return
@@ -156,9 +154,6 @@ function JobsForm({
             )
           })}
         </div>
-        {agents.length > 0 ? (
-          <p className="text-xs text-muted-foreground">An agent always works with a person: you will be on the tasks of {new Intl.ListFormat("en").format(agents)} too.</p>
-        ) : null}
         {error ? <FieldError>{error}</FieldError> : null}
       </FormModalBody>
       <FormModalFooter>

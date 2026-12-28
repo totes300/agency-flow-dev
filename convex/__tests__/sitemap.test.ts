@@ -11,7 +11,7 @@ import type { Id } from "../_generated/dataModel";
 import type { AuthContext } from "../lib/auth";
 import { deleteProjectRows } from "../lib/projectDelete";
 import schema from "../schema";
-import { PAGE_TASKS_BATCH, SITEMAP_LEVELS_MAX, SITEMAP_PAGES_MAX } from "../sitemap/model";
+import { PAGE_TASKS_BATCH, PAGE_TASKS_BYTES_MAX, SITEMAP_LEVELS_MAX, SITEMAP_PAGES_MAX } from "../sitemap/model";
 import type { SitemapView } from "../sitemap/read";
 import { createPageTasks, saveOutline } from "../sitemap/write";
 import { writeOutline } from "../../lib/sitemap/outline";
@@ -22,8 +22,9 @@ const modules = import.meta.glob("../**/*.*s");
 const pagesApi = api.sitemap.pages;
 type PageId = Id<"sitemapPages">;
 
-async function world() {
-  const w = await billingWorld(convexTest(schema, modules));
+/** `limits`: a query or mutation that reads or writes more than Convex allows fails. */
+async function world(limits = false) {
+  const w = await billingWorld(convexTest({ schema, modules, transactionLimits: limits }));
   const { projectId } = await addProject(w, { teamMembers: [w.memberId] });
   await asAdmin(w).mutation(pagesApi.start, { projectId });
   const home = (await view(w, projectId)).pages[0]._id;
@@ -213,6 +214,33 @@ describe("the whole sitemap as Markdown", () => {
 });
 
 describe("tasks of the pages", () => {
+  it("still opens every list with 200 pages just under the limit", async () => {
+    const w = await world(true);
+    const auth = await adminAuth(w);
+    const pages = Array.from({ length: SITEMAP_PAGES_MAX - 1 }, (_, i) => `## Page ${i}\n- Hero\n- Text\n- Call to action`);
+    await w.t.run((ctx) => saveOutline(ctx, auth, { projectId: w.projectId, markdown: ["# Home", ...pages].join("\n"), expectedVersion: 1 }));
+    await asAdmin(w).mutation(api.playbooks.start, {});
+    const { playbooks } = (await asAdmin(w).query(api.playbooks.list, {}))!;
+    const write = (letters: number) =>
+      w.t.run(async (ctx) => {
+        const content = JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "x".repeat(letters) }] }] });
+        for (const { _id } of playbooks) await ctx.db.patch((await ctx.db.query("docBodies").collect()).find((row) => row.docId === _id)!._id, { content });
+      });
+    const perTask = PAGE_TASKS_BYTES_MAX / SITEMAP_PAGES_MAX / playbooks.length;
+    await write(Math.floor(perTask));
+    await expect(asAdmin(w).mutation(pagesApi.createTasks, { projectId: w.projectId })).rejects.toThrow("too long");
+    await write(Math.floor(perTask) - 600);
+    while ((await asAdmin(w).mutation(pagesApi.createTasks, { projectId: w.projectId })).remaining > 0);
+
+    const text = await w.t.run(async (ctx) => (await ctx.db.query("tasks").collect()).reduce((sum, task) => sum + (task.description?.length ?? 0), 0));
+    expect(text).toBeGreaterThan(PAGE_TASKS_BYTES_MAX * 0.9);
+    expect((await table(w)).rows).toHaveLength(SITEMAP_PAGES_MAX);
+    expect((await table(w, asMember(w))).rows).toHaveLength(SITEMAP_PAGES_MAX);
+    const today = "2026-12-28";
+    expect((await asAdmin(w).query(api.tasks.queries.listView, { surface: "project", viewKey: "all", projectId: w.projectId, today })).rows.length).toBeGreaterThan(0);
+    expect((await asAdmin(w).query(api.tasks.queries.listView, { surface: "tasks", viewKey: "backlog", today })).rows.length).toBeGreaterThan(0);
+  }, 60_000);
+
   it("refuses playbooks too long for so many pages, before making any", async () => {
     const w = await world();
     await asAdmin(w).mutation(api.playbooks.start, {});

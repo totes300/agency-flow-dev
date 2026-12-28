@@ -10,7 +10,7 @@ import { createTask } from "../tasks/write";
 import { OutlineError, readOutline, type OutlinePage } from "../../lib/sitemap/outline";
 import {
   PAGE_TASKS_BATCH,
-  PAGE_TASKS_CHARS_MAX,
+  PAGE_TASKS_BYTES_MAX,
   SITEMAP_KINDS,
   SITEMAP_LEVELS_MAX,
   SITEMAP_NAME_MAX,
@@ -442,11 +442,13 @@ export type CreatePageTasksInput = {
 
 type JobText = { playbook: Doc<"docs">; blocks: Awaited<ReturnType<typeof playbookBlocks>> };
 
+const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+
 /**
  * What each job's playbook puts in a task. Every page gets a copy, and lists read
  * whole tasks: more than a query can read would keep them from ever opening.
  */
-async function jobTexts(ctx: MutationCtx, auth: AuthContext, setups: readonly JobSetup[], pages: number): Promise<Map<string, JobText>> {
+async function jobTexts(ctx: MutationCtx, auth: AuthContext, setups: readonly JobSetup[], pages: readonly Page[]): Promise<Map<string, JobText>> {
   const texts = new Map<string, JobText>();
   const sizes: { title: string; size: number }[] = [];
   for (const { key, playbookId } of setups) {
@@ -454,11 +456,14 @@ async function jobTexts(ctx: MutationCtx, auth: AuthContext, setups: readonly Jo
     if (!playbook) continue;
     const blocks = await playbookBlocks(ctx, auth, playbook);
     texts.set(key, { playbook, blocks });
-    sizes.push({ title: playbook.title || "Untitled", size: JSON.stringify(blocks).length });
+    sizes.push({ title: playbook.title || "Untitled", size: bytes(blocks) });
   }
-  if (sizes.reduce((sum, { size }) => sum + size, 0) * pages > PAGE_TASKS_CHARS_MAX) {
+  const playbooks = sizes.reduce((sum, { size }) => sum + size, 0) * pages.length;
+  const sections = pages.reduce((sum, page) => sum + bytes(sectionBlocks(page.sections.map((s) => s.name))), 0) * setups.length;
+  if (playbooks + sections > PAGE_TASKS_BYTES_MAX) {
+    if (sections > playbooks) throw new ConvexError(`The pages have too many sections to copy into the tasks of ${pages.length} pages. Take some off first. No task was made.`);
     const longest = sizes.reduce((a, b) => (b.size > a.size ? b : a));
-    throw new ConvexError(`The playbooks are too long to copy into the tasks of ${pages} pages. Shorten “${longest.title}”, the longest one, or choose no playbook for its job. No task was made.`);
+    throw new ConvexError(`The playbooks are too long to copy into the tasks of ${pages.length} pages. Shorten “${longest.title}”, the longest one, or choose no playbook for its job. No task was made.`);
   }
   return texts;
 }
@@ -483,7 +488,7 @@ export async function createPageTasks(ctx: MutationCtx, auth: AuthContext, input
       .map((job) => ({ page, job, setup: setups.find(({ key }) => key === job.key)! })),
   );
 
-  const texts = missing.length > 0 ? await jobTexts(ctx, auth, setups, pages.length) : new Map<string, JobText>();
+  const texts = missing.length > 0 ? await jobTexts(ctx, auth, setups, pages) : new Map<string, JobText>();
   const created: Id<"tasks">[] = [];
   for (const { page, job, setup } of missing.slice(0, PAGE_TASKS_BATCH)) {
     const text = texts.get(job.key);

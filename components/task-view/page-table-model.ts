@@ -2,7 +2,7 @@ import type { Id } from "@/convex/_generated/dataModel"
 import type { PageTaskRow } from "@/convex/sitemap/read"
 import type { TaskCategory } from "@/convex/tasks/model"
 
-/** Rows of the project's "By page" view (docs/prd-project-start.md §5): folding, tree lines, counts and who does a job. Pure. */
+/** Rows of the project's "By page" view (docs/prd-project-start.md §5): folding, tree lines and counts. Pure. */
 
 type PageId = Id<"sitemapPages">
 type TaskId = Id<"tasks">
@@ -57,32 +57,4 @@ export function pageProgress(row: PageTaskRow, categoryOf: (taskId: TaskId) => T
     done: categories.filter((category) => category === "completed").length,
     total: categories.filter((category) => category !== "canceled").length,
   }
-}
-
-type Assignee = { _id: Id<"users"> }
-
-export const samePeople = (a: readonly Assignee[], b: readonly Assignee[]) => a.length === b.length && a.every(({ _id }) => b.some((other) => other._id === _id))
-
-/** Who does each job on most of its pages, for the column's header. A job without such people is not in the map. */
-export function usualPeople<T extends Assignee>(rows: readonly PageTaskRow[], assigneesOf: (taskId: TaskId) => readonly T[]): Map<string, readonly T[]> {
-  const byJob = new Map<string, (readonly T[])[]>()
-  for (const { cells } of rows) {
-    for (const cell of cells) {
-      if (cell.state !== "task") continue
-      const teams = byJob.get(cell.job) ?? []
-      teams.push(assigneesOf(cell.task._id))
-      byJob.set(cell.job, teams)
-    }
-  }
-  const usual = new Map<string, readonly T[]>()
-  for (const [job, teams] of byJob) {
-    const counts = new Map<string, number>()
-    for (const team of teams) {
-      const key = team.map(({ _id }) => _id).sort().join()
-      const count = (counts.get(key) ?? 0) + 1
-      counts.set(key, count)
-      if (team.length > 0 && count > teams.length / 2) usual.set(job, team)
-    }
-  }
-  return usual
 }

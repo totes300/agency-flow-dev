@@ -349,7 +349,7 @@ function table(){const ps=all(),tight=!!sel&&!isNarrow()
  const cells=(p,g='')=>JOBS.map((j,c)=>{const x=p.t?p.t[c]:'-',on=!!sel&&sel[0]===p.id&&sel[1]===c
   return `<div class="cell ${g}">${x==='-'?`<button class="new" data-new="${p.id},${c}" aria-label="Create ${esc(p.name)} · ${j.n}" title="Create ${esc(p.name)} · ${j.n}">${g?'':I.plus}</button>`
   :`<button data-cell="${p.id},${c}" aria-pressed="${on}" title="${esc(p.name)} · ${j.n}: ${NAME[x]}">${I[x]}<span class="st cut">${NAME[x]}</span>${avs(p.w?p.w[c]:JOBS[c].who)}</button>`}</div>`}).join('')
- const done=(p,g='')=>{const t=[...(p.t||'')].filter(x=>x!=='-'&&x!=='c');return `<div class="dn num ${g}">${t.length?t.filter(x=>x==='d').length+'/'+t.length:''}</div>`}
+ const done=(p,g='')=>{const t=[...(p.t||'----')].filter(x=>x!=='c');return `<div class="dn num ${g}">${t.filter(x=>x==='d').length}/${t.length}</div>`}
  const hid=p=>{for(let a=p.par;a;a=a.par)if(closed.has(a.id))return true;return false}
  const lastKid=p=>p.par.kids.at(-1)===p
  const lead=p=>{if(p.lv<2)return '';let r='';const x=l=>39.25+(l-2)*20
@@ -487,7 +487,7 @@ document.addEventListener('click',e=>{const q=a=>e.target.closest(`[data-${a}]`)
  else if(b=q('book')){const j=JOBS[b.dataset.book];if(was!==b)menu(b,[...BOOKS.map((t,i)=>({t,on:j.book===i,f:()=>j.book=i})),null,{t:'No playbook',on:j.book==null,f:()=>j.book=null}]);return}
  else if(b=q('who')){const j=JOBS[b.dataset.who];if(was!==b)menu(b,[...Object.keys(WHO).map(t=>({t,ic:av(t),on:j.who===t,f:()=>j.who=t})),null,{t:'No one',on:!j.who,f:()=>j.who=null}]);return}
  else if(b=q('make')){b.disabled=true;b.textContent='Creating…';setTimeout(()=>{if(!dlg)return;all().filter(p=>!p.t).forEach(p=>{p.t='tttt';p.w=JOBS.map(j=>j.who);p.b=JOBS.map(j=>j.book)});dlg=false;view='tasks';sel=null;draw()},500);return}
- else if(b=q('new')){const [id,c]=b.dataset.new.split(','),p=byId(id);if(!p)return;const t=[...(p.t||'----')];t[c]='t';p.t=t.join('');sel=[id,+c]}
+ else if(b=q('new')){const [id,c]=b.dataset.new.split(','),p=byId(id);if(!p)return;const t=[...(p.t||'----')];t[c]='t';p.t=t.join('')}
  else if(b=q('cell')){const [id,c]=b.dataset.cell.split(',');sel=[id,+c]}
  else if(b=q('tog')){const id=b.dataset.tog;closed.has(id)?closed.delete(id):closed.add(id)}
  else if(q('close'))sel=null

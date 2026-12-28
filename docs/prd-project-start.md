@@ -57,17 +57,18 @@ only `tasks/write.ts` tasks.
 **Brief tab.** `DocArticle inPlace`, or the empty state with its start button. No longer repeated on the Docs tab.
 
 **Sitemap tab.**
-- Bar above the canvas: "8 pages" and the action for its state (create all, create the missing ones, or "Show tasks").
+- Bar above the canvas: "8 pages", who changed it last, and the action for its state (create all, create the missing ones, or "Show tasks").
 - Home on top, its children in a row, deeper levels stacked under their parent on an elbow line, so 40 pages stay readable. Opens at 100% with Home centred; pan by scrolling or dragging the canvas; one Fit / 100% button when the tree overflows.
 - Names are edited in place. A new page or section opens as an empty field and disappears if left empty; Enter in a section opens the next one.
 - Card menu: Rename, Add page under, Move to…, Duplicate, Delete. Home has no Move, Duplicate, Delete. Section menu: Rename, Move up, Move down, Delete.
 - Drag: sections within and between cards; pages among siblings or onto a card to go under it. A blue line or tint shows where it lands. On touch the menu does it.
+- Keyboard on a name: arrows walk, Enter edits, Delete deletes, Alt + arrows move it among its siblings.
 - Below `md` the same cards form one indented column.
 - Loading: skeleton cards. No sitemap: `EmptyState` with **Start the sitemap**. Archived project: no editing controls.
 
 **Create dialog.** One line per job: name, playbook, person. Says how many tasks and that nobody is notified. After it, By page opens.
 
-**By page** (first view of the project's Tasks tab once page tasks exist). Row = page, column = job, cell = status and assignees, last column = done of the four (canceled ones do not count). Pages under a second-level page hang on an elbow line and fold. Clicking a cell opens the task in the docked panel. An empty cell offers to create that one task. Beside an open panel cells shrink to icon and faces.
+**By page** (first view of the project's Tasks tab once page tasks exist). Row = page, column = job, cell = status and assignees, last column = done of the four jobs (canceled ones do not count, ones without a task do). Pages under a second-level page hang on an elbow line and fold. Clicking a cell opens the task in the docked panel. An empty cell creates that one task, without opening it. Beside an open panel cells shrink to icon and faces.
 
 **Playbooks** (Docs, Company). The list: name, when to use it, last change, **New task**. The page: an ordinary page with the "when" line under the title and **New task** in the header. The first visit makes the area with four starters for the website jobs; they are ordinary pages.
 

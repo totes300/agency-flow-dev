@@ -19,6 +19,8 @@ import { ProjectBillingTab } from "@/components/projects/billing/project-billing
 import { ProjectTime } from "@/components/projects/project-time"
 import { LibraryProvider } from "@/components/docs/library-provider"
 import { PlaceDocs } from "@/components/docs/place-docs"
+import { BriefTab } from "@/components/sitemap/brief-tab"
+import { SitemapTab } from "@/components/sitemap/sitemap-tab"
 import { TaskDetailDrawer } from "@/components/task-detail/task-detail-drawer"
 import { TaskView } from "@/components/task-view/task-view"
 import { TaskTableSkeleton } from "@/components/task-view/task-view-skeleton"
@@ -30,7 +32,7 @@ import { selectPeriod } from "@/lib/billing/period-selection"
 import { useIsAdmin } from "@/lib/hooks/use-is-admin"
 import { useBreadcrumbTitle } from "@/lib/hooks/use-breadcrumb-title"
 
-const TABS = ["overview", "tasks", "docs", "time", "billing", "settings"] as const
+const TABS = ["overview", "brief", "sitemap", "tasks", "docs", "time", "billing", "settings"] as const
 type Tab = (typeof TABS)[number]
 
 /** Params the period header replaced (`?period=`, §7.1): redirected once, then dropped. */
@@ -163,6 +165,8 @@ export default function ProjectDetailPage() {
           <TabsScroller value={effectiveTab} className="flex-1">
             <TabsList variant="pill" aria-label="Project sections">
               <TabsTrigger value="overview">Overview</TabsTrigger>
+              <TabsTrigger value="brief">Brief</TabsTrigger>
+              <TabsTrigger value="sitemap">Sitemap</TabsTrigger>
               <TabsTrigger value="tasks">Tasks</TabsTrigger>
               <TabsTrigger value="docs">Docs</TabsTrigger>
               {isBillable && <TabsTrigger value="time">Time</TabsTrigger>}
@@ -219,6 +223,14 @@ export default function ProjectDetailPage() {
           )}
         </TabsContent>
 
+        <TabsContent value="brief" className="m-0 min-w-0 data-[state=active]:flex">
+          {effectiveTab === "brief" && <BriefTab projectId={projectId} archived={project.archivedAt !== undefined} onSitemap={() => setTab("sitemap")} />}
+        </TabsContent>
+
+        <TabsContent value="sitemap" className="m-0 min-w-0 data-[state=active]:flex">
+          {effectiveTab === "sitemap" && <SitemapTab projectId={projectId} archived={project.archivedAt !== undefined} onShowTasks={() => setTab("tasks")} />}
+        </TabsContent>
+
         {/* The project's tasks: the task-view preset `surface: "project"`
             (views, display options, filters as on /tasks; no Client column). */}
         <TabsContent value="tasks" className="m-0 min-w-0 md:px-3">
@@ -234,14 +246,11 @@ export default function ProjectDetailPage() {
           )}
         </TabsContent>
 
-        {/* The brief, and the project's branch of the library (docs/prd-docs.md §3). */}
+        {/* The project's branch of the library; its brief has its own tab. */}
         <TabsContent value="docs" className="m-0 min-w-0 data-[state=active]:flex">
           {effectiveTab === "docs" && (
             <LibraryProvider>
-              <PlaceDocs
-                where={{ place: { kind: "project", projectId }, client: { _id: project.clientId, name: project.clientName }, project }}
-                noBrief={{ title: "No brief yet", description: "Your agent writes it after the first call, or you start it." }}
-              />
+              <PlaceDocs where={{ place: { kind: "project", projectId }, client: { _id: project.clientId, name: project.clientName }, project }} />
             </LibraryProvider>
           )}
         </TabsContent>

@@ -1,5 +1,6 @@
 import { v, type Infer } from "convex/values";
 import type { Id } from "../_generated/dataModel";
+import { formatShortDate } from "../../lib/format";
 import { taskCategoryValidator, taskPriorityValidator, PRIORITY_LABELS, type TaskCategory, type TaskPriority } from "../tasks/model";
 
 /**
@@ -18,6 +19,8 @@ export const CONDITIONS_MAX = 20;
 export const VALUES_MAX = 50;
 export const TEXT_MAX = 5000;
 export const DAYS_MAX = 365;
+/** Characters of a definition: every workflow of an org has to fit in one read. */
+export const DEFINITION_MAX = 32_000;
 /** Workflows that may start one another in a row; the same one never starts twice in a chain. */
 export const CHAIN_MAX = 5;
 
@@ -86,6 +89,8 @@ const triggerBase = {
 export const triggerValidator = v.union(
   v.object({ type: v.literal("task.status"), to: v.array(statusTargetValidator), ...triggerBase }),
   v.object({ type: v.literal("task.created"), ...triggerBase }),
+  /** It gets one of these priorities, or is made with it. */
+  v.object({ type: v.literal("task.priority"), to: v.array(taskPriorityValidator), ...triggerBase }),
   /** `in` empty = any planned or started status. */
   v.object({ type: v.literal("task.stays"), in: v.array(statusTargetValidator), days: v.number(), ...triggerBase }),
   v.object({ type: v.literal("task.late"), days: v.number(), ...triggerBase }),
@@ -95,6 +100,7 @@ export type TriggerType = Trigger["type"];
 export const triggerTypeValidator = v.union(
   v.literal("task.status"),
   v.literal("task.created"),
+  v.literal("task.priority"),
   v.literal("task.stays"),
   v.literal("task.late"),
 );
@@ -200,6 +206,8 @@ export type Output = Infer<typeof outputValidator>;
 export const checkedValidator = v.object({ ok: v.boolean(), text: v.string() });
 export type Checked = Infer<typeof checkedValidator>;
 
+export const isOpenRun = (status: RunStatus): boolean => status === "running" || status === "waiting" || status === "paused";
+
 // ─── The order of steps ──────────────────────────────────────────────────────
 
 const STEP_ID = /^[A-Za-z0-9]{1,32}$/;
@@ -286,6 +294,7 @@ export type TaskFacts = {
   dueDate: string | null;
   /** 0 when it is not late, has no due date or is closed. */
   daysLate: number;
+  daysInStatus: number;
   /** The org's calendar day. */
   today: string;
   /** Null outside a run (the trigger's own conditions). */
@@ -376,28 +385,36 @@ const TASK_FIELDS: Record<string, (facts: TaskFacts) => string> = {
   project: (f) => f.project?.name ?? "",
   client: (f) => f.client?.name ?? "",
   assignee: (f) => f.assignees.map((a) => a.name).join(", "),
-  due: (f) => f.dueDate ?? "",
+  due: (f) => (f.dueDate ? formatShortDate(f.dueDate) : ""),
   daysLate: (f) => String(f.daysLate),
+  daysInStatus: (f) => String(f.daysInStatus),
 };
 export const TASK_FIELD_KEYS: readonly string[] = Object.keys(TASK_FIELDS);
 
-/** What each kind of step leaves behind. */
-export const STEP_OUTPUTS: Partial<Record<StepType, readonly string[]>> = { createTask: ["title", "key", "link"] };
+/** What each kind of step leaves behind, and what a person calls it. */
+export const STEP_OUTPUTS: Partial<Record<StepType, Record<string, string>>> = {
+  createTask: { title: "New task title", key: "New task number", link: "Link to the new task" },
+};
 export const outputKey = (stepId: string, name: string): string => `step.${stepId}.${name}`;
+
+const fieldValue = (key: string, facts: TaskFacts, outputs: readonly Output[]): string =>
+  (Object.hasOwn(TASK_FIELDS, key) ? TASK_FIELDS[key](facts) : outputs.find((o) => o.key === key)?.value) ?? "";
 
 /** Fills a text in one pass, so a title that looks like a field stays what it is. */
 export function fillText(text: string, facts: TaskFacts, outputs: readonly Output[]): string {
-  return text.replace(TEXT_FIELD, (_, key: string, fallback: string | undefined) => {
-    const value = Object.hasOwn(TASK_FIELDS, key) ? TASK_FIELDS[key](facts) : outputs.find((o) => o.key === key)?.value;
-    return value || fallback || "";
-  });
+  return text.replace(TEXT_FIELD, (_, key: string, fallback: string | undefined) => fieldValue(key, facts, outputs) || fallback || "");
+}
+
+/** The fields that leave a hole in a text: empty here, with no words for that case. */
+export function emptyFields(text: string, facts: TaskFacts, outputs: readonly Output[]): string[] {
+  return [...text.matchAll(TEXT_FIELD)].filter(([, key, fallback]) => !fallback?.trim() && !fieldValue(key, facts, outputs)).map(([, key]) => key);
 }
 
 /** The fields of a text that would have no value at `step`. */
 export function unknownFields(text: string, steps: readonly Step[], step: Step): string[] {
   const known = new Set(TASK_FIELD_KEYS);
   for (const before of stepsBefore(steps, step)) {
-    for (const name of STEP_OUTPUTS[before.type] ?? []) known.add(outputKey(before.id, name));
+    for (const name of Object.keys(STEP_OUTPUTS[before.type] ?? {})) known.add(outputKey(before.id, name));
   }
   return [...text.matchAll(TEXT_FIELD)].map((m) => m[1]).filter((key) => !known.has(key));
 }

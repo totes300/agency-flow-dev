@@ -178,10 +178,12 @@ export async function postComment(
     .query("comments")
     .withIndex("by_task", (q) => q.eq("taskId", taskId))
     .take(200);
-  const participantIds = [...new Set(priorComments.map((c) => c.userId))];
+  // What a workflow wrote in its owner's name does not make them a participant.
+  const isWorkflow = auth.via?.kind === "workflow";
+  const participantIds = [...new Set(priorComments.flatMap((c) => (c.via?.kind === "workflow" ? [] : [c.userId])))];
 
   const recipients = computeCommentRecipients({
-    actorId: userId,
+    actorId: isWorkflow ? null : userId,
     assigneeIds: task.assigneeIds,
     mentionIds: extractMentionIds(content),
     participantIds,
@@ -192,6 +194,7 @@ export async function postComment(
     await createNotifications(ctx, {
       orgId,
       actorId: userId,
+      via: auth.via,
       task,
       events: recipients.map((r) => ({
         recipientId: r.userId,

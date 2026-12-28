@@ -42,6 +42,7 @@ const facts: TaskFacts = {
   labels: [],
   dueDate: "2026-07-01",
   daysLate: 3,
+  daysInStatus: 2,
   today: "2026-07-04",
   unchanged: true,
 };
@@ -119,7 +120,7 @@ describe("conditions", () => {
 describe("text fields", () => {
   it("fills task fields, step outputs and the words for an empty one", () => {
     const text = "{{key}} for {{client|no client}}: {{step.a.key}} {{due}}{{nope}}";
-    expect(fillText(text, facts, [{ key: "step.a.key", value: "ARLO-2" }])).toBe("ARLO-1 for no client: ARLO-2 2026-07-01");
+    expect(fillText(text, facts, [{ key: "step.a.key", value: "ARLO-2" }])).toBe("ARLO-1 for no client: ARLO-2 Jul 1");
   });
 
   it("does not fill a field that a title brings along", () => {

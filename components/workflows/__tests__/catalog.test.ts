@@ -31,6 +31,11 @@ describe("trigger catalog", () => {
     expect(triggerKind(type).summary(trigger, names)).not.toBe("")
   })
 
+  it("names the priorities a task may get", () => {
+    const trigger: Trigger = { type: "task.priority", to: [1, 2], scope: { join: "all", items: [] }, subtasks: false, repeat: { mode: "every" } }
+    expect(triggerKind("task.priority").summary(trigger, names)).toBe("A task’s priority becomes Urgent or High")
+  })
+
   it("keeps the conditions and the sub-tasks when the trigger changes, not the repeat", () => {
     const before: Trigger = {
       type: "task.late",

@@ -107,10 +107,16 @@ const setStatus = (name: string): Loose<Step> => ({ type: "changeTask", change: 
 
 async function live(definition: Definition, options: { name?: string; includeExisting?: boolean } = {}): Promise<Id<"workflows">> {
   const id = await as(t, "admin").mutation(api.workflows.create, { name: options.name ?? "Flow", draft: definition });
-  await as(t, "admin").mutation(api.workflows.publish, { id, includeExisting: options.includeExisting });
-  await settle();
+  await publish(id, options.includeExisting);
   return id;
 }
+const revisionOf = (id: Id<"workflows">) => t.run(async (ctx) => (await ctx.db.get(id))!.revision);
+const publish = async (id: Id<"workflows">, includeExisting?: boolean) => {
+  await as(t, "admin").mutation(api.workflows.publish, { id, revision: await revisionOf(id), includeExisting });
+  await settle();
+};
+const redraft = async (id: Id<"workflows">, definition: Definition) =>
+  await as(t, "admin").mutation(api.workflows.update, { id, draft: { definition, revision: await revisionOf(id) } });
 
 const newTask = async (fields: Partial<Parameters<typeof createTask>[2]> = {}) => {
   const id = await t.run((ctx) => createTask(ctx, f.auth, { title: "Logo v2", projectId: f.project, assigneeIds: [f.users.alice], ...fields }, { notify: false }));
@@ -148,9 +154,8 @@ describe("W1 tenant and access", () => {
     await expect(other.query(api.workflows.matchesNow, { id, now })).rejects.toThrow("Workflow not found");
     await expect(other.query(api.workflows.listRuns, { id, paginationOpts })).rejects.toThrow("Workflow not found");
     await expect(other.query(api.workflows.getRun, { runId: run._id })).rejects.toThrow("Run not found");
-    for (const fn of [api.workflows.publish, api.workflows.remove, api.workflows.discardDraft]) {
-      await expect(other.mutation(fn, { id })).rejects.toThrow("Workflow not found");
-    }
+    await expect(other.mutation(api.workflows.publish, { id, revision: 0 })).rejects.toThrow("Workflow not found");
+    await expect(other.mutation(api.workflows.remove, { id })).rejects.toThrow("Workflow not found");
     await expect(other.mutation(api.workflows.update, { id, name: "Mine" })).rejects.toThrow("Workflow not found");
     await expect(other.mutation(api.workflows.setEnabled, { id, enabled: false })).rejects.toThrow("Workflow not found");
     await expect(other.mutation(api.workflows.retryRun, { runId: run._id })).rejects.toThrow("Run not found");
@@ -162,7 +167,7 @@ describe("W1 tenant and access", () => {
     await expect(alice.query(api.workflows.list, {})).rejects.toThrow();
     await expect(alice.query(api.workflows.get, { id })).rejects.toThrow();
     await expect(alice.mutation(api.workflows.create, { name: "x" })).rejects.toThrow();
-    await expect(alice.mutation(api.workflows.publish, { id })).rejects.toThrow();
+    await expect(alice.mutation(api.workflows.publish, { id, revision: 0 })).rejects.toThrow();
     await expect(t.query(api.workflows.list, {})).rejects.toThrow();
   });
 
@@ -199,6 +204,7 @@ describe("W2 one run per event", () => {
     await pass(DAY);
     expect(await statusesOf(id)).toEqual(["done"]);
     await t.mutation(internal.workflows.engine.onActivity, { activityId: activity._id });
+    await settle();
     expect(await runsOf(id)).toHaveLength(1);
     await move(taskId, "In progress");
     await move(taskId, "Done");
@@ -265,10 +271,10 @@ describe("W4 versions", () => {
     const id = await live({ trigger: toDone, steps: steps(wait(1), comment("old")) });
     const first = await newTask();
     await move(first, "Done");
-    await as(t, "admin").mutation(api.workflows.update, { id, draft: { trigger: toDone, steps: steps(wait(1), comment("new")) } });
+    await redraft(id, { trigger: toDone, steps: steps(wait(1), comment("new")) });
     const second = await newTask();
     await move(second, "Done");
-    await as(t, "admin").mutation(api.workflows.publish, { id });
+    await publish(id);
     const third = await newTask();
     await move(third, "Done");
     await pass(DAY);
@@ -284,11 +290,11 @@ describe("W4 versions", () => {
     await move(await newTask({ assigneeIds: [] }), "Done");
     const [run] = await runsOf(id);
     const admin = as(t, "admin");
-    await admin.mutation(api.workflows.update, { id, draft: { trigger: toDone, steps: steps({ ...inbox(), id: "x1" }) } });
-    await admin.mutation(api.workflows.publish, { id });
+    await redraft(id, { trigger: toDone, steps: steps({ ...inbox(), id: "x1" }) });
+    await publish(id);
     await expect(admin.mutation(api.workflows.retryRun, { runId: run._id })).rejects.toThrow("not in the live version");
-    await admin.mutation(api.workflows.update, { id, draft: { trigger: toDone, steps: steps(step("owner")) } });
-    await admin.mutation(api.workflows.publish, { id });
+    await redraft(id, { trigger: toDone, steps: steps(step("owner")) });
+    await publish(id);
     await admin.mutation(api.workflows.retryRun, { runId: run._id });
     await settle();
     expect(await statusesOf(id)).toEqual(["done"]);
@@ -297,9 +303,9 @@ describe("W4 versions", () => {
   it("does not publish what is not finished, and an unusable shape is never saved", async () => {
     const admin = as(t, "admin");
     const id = await admin.mutation(api.workflows.create, { name: " Draft " });
-    await expect(admin.mutation(api.workflows.publish, { id })).rejects.toThrow("Choose what starts it");
+    await expect(publish(id)).rejects.toThrow("Choose what starts it");
     await expect(admin.mutation(api.workflows.setEnabled, { id, enabled: true })).rejects.toThrow("Publish the workflow first");
-    await expect(admin.mutation(api.workflows.update, { id, draft: { trigger: null, steps: steps({ ...comment("x"), parentId: "nope", branch: "yes" }) } })).rejects.toThrow("branch");
+    await expect(redraft(id, { trigger: null, steps: steps({ ...comment("x"), parentId: "nope", branch: "yes" }) })).rejects.toThrow("branch");
     for (const days of [0, -2, 1.5]) await expect(live({ trigger: late(days), steps: steps(inbox()) })).rejects.toThrow("whole number");
     await expect(live({ trigger: toDone, steps: steps(comment("{{step.s9.link}}")) })).rejects.toThrow("has no value here");
   });
@@ -334,9 +340,69 @@ describe("W5 no circles", () => {
     const taskId = await newTask({ statusId: f.status.Inbox });
     await move(taskId, "Next up");
     const counts = await Promise.all(ids.map(async (id) => (await runsOf(id)).length));
-    expect(counts.filter((n) => n === 1).length).toBeLessThanOrEqual(6);
-    const chains = (await all("workflowRuns")).map((r) => r.chain.length);
-    expect(Math.max(...chains)).toBe(5);
+    expect(counts).toEqual([1, 1, 1, 1, 1, 0]);
+  });
+});
+
+describe("W5 no circles in the morning check", () => {
+  it("does not start on the tasks it made itself, nor a day later", async () => {
+    const id = await live({
+      trigger: { type: "task.stays", in: [], days: 1, ...base, repeat: { mode: "afterDays", days: 1 } },
+      steps: steps({ type: "createTask", title: "Chase {{title}}", assignee: null, dueInDays: 0, sameProject: true, onToday: false }),
+    });
+    await newTask({ statusId: f.status["In progress"] });
+    for (const day of ["03", "04", "05", "06"]) await morning(`2026-07-${day}`);
+    expect(await all("tasks")).toHaveLength(5);
+    expect(new Set((await runsOf(id)).map((r) => r.taskTitle))).toEqual(new Set(["Logo v2"]));
+  });
+
+  it("two of them do not move a task to and fro for ever", async () => {
+    const stays = (name: string): Trigger => ({ type: "task.stays", in: [{ kind: "status", statusId: f.status[name] }], days: 1, ...base });
+    await live({ trigger: stays("In progress"), steps: steps(setStatus("Stuck")) }, { name: "To stuck" });
+    await live({ trigger: stays("Stuck"), steps: steps(setStatus("In progress")) }, { name: "Back" });
+    await newTask({ statusId: f.status["In progress"] });
+    for (const day of ["03", "04", "05", "06", "07"]) await morning(`2026-07-${day}`);
+    expect(await all("workflowRuns")).toHaveLength(2);
+  });
+});
+
+describe("a draft somebody else changed", () => {
+  it("is neither saved over nor published", async () => {
+    const id = await live({ trigger: toDone, steps: steps(comment("one")) });
+    const [first, second] = [as(t, "admin"), as(t, "second")];
+    const { revision } = await first.query(api.workflows.get, { id });
+    const mine = { trigger: toDone, steps: steps(comment("mine")) };
+    expect(await second.mutation(api.workflows.update, { id, draft: { definition: mine, revision } })).toEqual({ revision: revision + 1 });
+    await expect(first.mutation(api.workflows.update, { id, draft: { definition: mine, revision } })).rejects.toThrow("changed somewhere else");
+    await expect(first.mutation(api.workflows.publish, { id, revision })).rejects.toThrow("changed somewhere else");
+    // A name is no draft.
+    expect(await first.mutation(api.workflows.update, { id, name: "Other" })).toEqual({ revision: revision + 1 });
+    expect((await first.query(api.workflows.get, { id })).draft).toEqual(mine);
+  });
+
+  it("is refused when it is too long for the list to be read", async () => {
+    const id = await live({ trigger: toDone, steps: steps(comment("one")) });
+    await expect(redraft(id, { trigger: toDone, steps: steps(...Array.from({ length: 10 }, () => comment("x".repeat(4000)))) })).rejects.toThrow("too long");
+  });
+});
+
+describe("many workflows on one event", () => {
+  it("all start", async () => {
+    for (let i = 0; i < 120; i++) await live({ trigger: toDone, steps: steps({ type: "stop" }) }, { name: `Flow ${i}` });
+    await move(await newTask(), "Done");
+    expect(await all("workflowRuns")).toHaveLength(120);
+  }, 30_000);
+});
+
+describe("priority", () => {
+  it("starts when a task gets it or is made with it, not for another one", async () => {
+    const id = await live({ trigger: { type: "task.priority", to: [1], ...base }, steps: steps(inbox("{{priority}}")) });
+    await newTask({ priority: 1 });
+    const later = await newTask();
+    await change(later, { priority: 3 });
+    expect(await runsOf(id)).toHaveLength(1);
+    await change(later, { priority: 1 });
+    expect(await statusesOf(id)).toEqual(["done", "done"]);
   });
 });
 
@@ -483,8 +549,9 @@ describe("W9 the write never waits", () => {
     expect((await t.run((ctx) => ctx.db.get(taskId)))!.statusCategory).toBe("completed");
   });
 
-  it("schedules nothing when no live workflow listens", async () => {
-    await live({ trigger: created, steps: steps(inbox()) });
+  it("schedules nothing when no workflow is live", async () => {
+    const id = await live({ trigger: toDone, steps: steps(inbox()) });
+    await as(t, "admin").mutation(api.workflows.setEnabled, { id, enabled: false });
     const taskId = await newTask();
     const count = () => t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).filter((j) => j.name.includes("onActivity")).length);
     const before = await count();
@@ -539,6 +606,55 @@ describe("a test says whether the task would start it", () => {
     await move(taskId, "Done");
     const id = await as(t, "admin").mutation(api.workflows.create, { name: "x", draft: { trigger: toDone, steps: steps({ type: "today", to: { kind: "owner" } }) } });
     expect((await as(t, "admin").query(api.workflows.test, { id, taskId, now: Date.now() })).steps).toMatchObject([{ status: "failed", summary: "Closed tasks cannot be on Today" }]);
+  });
+});
+
+describe("a test follows the changes of its own steps", () => {
+  it("status, assignee and priority", async () => {
+    const taskId = await newTask({ assigneeIds: [], priority: 0 });
+    const draft: Definition = {
+      trigger: toDone,
+      steps: steps(
+        { type: "changeTask", change: { field: "assignee", userId: f.users.alice } },
+        { type: "changeTask", change: { field: "priority", priority: 1 } },
+        { type: "inbox", to: { kind: "assignees" }, text: "{{priority}} {{due}}" },
+        { type: "onlyIf", conditions: { join: "all", items: [{ kind: "choice", field: "priority", op: "in", values: ["1"] }] } },
+      ),
+    };
+    const id = await as(t, "admin").mutation(api.workflows.create, { name: "x", draft });
+    const { steps: tested } = await as(t, "admin").query(api.workflows.test, { id, taskId, now: Date.now() });
+    expect(tested.map((s) => s.status)).toEqual(["ok", "ok", "ok", "ok"]);
+    expect(tested[2]).toMatchObject({ text: "Urgent", empty: ["due"] });
+  });
+
+  it("says that somebody cannot open the task, as the run would", async () => {
+    const taskId = await newTask({ assigneeIds: [] });
+    const id = await live({ trigger: toDone, steps: steps({ type: "inbox", to: { kind: "user", userId: f.users.alice }, text: "Hi" }) });
+    const { steps: tested } = await as(t, "admin").query(api.workflows.test, { id, taskId, now: Date.now() });
+    expect(tested).toMatchObject([{ status: "failed", summary: expect.stringContaining("cannot open") }]);
+    await move(taskId, "Done");
+    expect(await statusesOf(id)).toEqual(["failed"]);
+  });
+});
+
+describe("the owner did not do it by hand", () => {
+  it("hears of an assignment and a comment, and their timer runs on", async () => {
+    const review: Trigger = { ...toDone, to: [{ kind: "status", statusId: f.status["Client review"] }] };
+    const id = await live({ trigger: review, steps: steps({ type: "changeTask", change: { field: "assignee", userId: f.users.admin } }, comment("See https://flow.test/x."), setStatus("Done")) }, { name: "Hand over" });
+    const taskId = await newTask();
+    await t.run((ctx) => ctx.db.patch(f.users.admin, { timerTaskId: taskId, timerStartedAt: Date.now() - 3_600_000, timerStatus: "running" as const }));
+    await move(taskId, "Client review");
+    expect(await statusesOf(id)).toEqual(["done"]);
+    expect(await inboxOf("admin", "assigned")).toMatchObject([{ workflowName: "Hand over" }]);
+    expect(await inboxOf("admin", "comment")).toMatchObject([{ workflowName: "Hand over" }]);
+    expect((await t.run((ctx) => ctx.db.get(f.users.admin)))!.timerTaskId).toBe(taskId);
+    expect(await t.run((ctx) => ctx.db.query("timeEntries").collect())).toEqual([]);
+    const [written] = await all("comments");
+    expect(written.content.content[0].content).toEqual([
+      { type: "text", text: "See " },
+      { type: "text", text: "https://flow.test/x", marks: [{ type: "link", attrs: { href: "https://flow.test/x" } }] },
+      { type: "text", text: "." },
+    ]);
   });
 });
 
@@ -631,6 +747,23 @@ describe("steps", () => {
     await move(moved, "In progress");
     await pass(DAY);
     expect((await runsOf(id)).map((r) => [r.taskId, r.status])).toEqual([[quiet, "done"], [moved, "ended"]]);
+  });
+
+  it("a wait of days ends at the same time of day, also across a clock change", async () => {
+    vi.setSystemTime(Date.parse("2026-10-24T22:30:00Z")); // 25 October, 00:30 in Budapest; the clocks go back that night
+    const id = await live({ trigger: toDone, steps: steps(wait(1), comment("x")) });
+    await move(await newTask(), "Done");
+    expect(new Date((await runsOf(id))[0].wakeAt!).toISOString().slice(0, 16)).toBe("2026-10-25T23:30");
+  });
+
+  it("an empty message is not sent, and a failed run can be closed", async () => {
+    const id = await live({ trigger: toDone, steps: steps(inbox("{{due}}")) });
+    await move(await newTask(), "Done");
+    const [run] = await runsOf(id);
+    expect(run.status).toBe("failed");
+    expect(await inboxOf("admin", "workflow")).toHaveLength(0);
+    await as(t, "admin").mutation(api.workflows.stopRun, { runId: run._id });
+    expect(await statusesOf(id)).toEqual(["stopped"]);
   });
 
   it("ends when the task is gone or archived", async () => {

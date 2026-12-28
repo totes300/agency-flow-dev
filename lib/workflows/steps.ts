@@ -100,7 +100,7 @@ export function duplicateStep(steps: readonly Step[], id: string, createId: () =
 /** The text of a step with the fields of copied steps pointing at the copies. */
 function withFieldsOf(step: Step, block: readonly Step[], ids: ReadonlyMap<string, string>): Step {
   const pairs = block.flatMap((source) =>
-    (STEP_OUTPUTS[source.type] ?? []).map((name) => [outputKey(source.id, name), outputKey(ids.get(source.id)!, name)] as const),
+    Object.keys(STEP_OUTPUTS[source.type] ?? {}).map((name) => [outputKey(source.id, name), outputKey(ids.get(source.id)!, name)] as const),
   )
   const follow = (text: string) => pairs.reduce((result, [from, to]) => result.replaceAll(from, to), text)
   if ("text" in step) return { ...step, text: follow(step.text) }

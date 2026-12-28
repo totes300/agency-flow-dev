@@ -18,7 +18,7 @@ import { useOptionalQuery } from "@/lib/hooks/use-optional-query"
 import { toastError } from "@/lib/toast-helpers"
 import { NEW_WORKFLOW_NAME } from "@/lib/workflows/templates"
 
-type Props = { workflow: Workflow; trigger: Trigger; words: string; name: string; onRename: (name: string) => void; flush: () => Promise<boolean>; onClose: () => void }
+type Props = { workflow: Workflow; trigger: Trigger; words: string; name: string; onRename: (name: string) => void; flush: () => Promise<number | null>; onClose: () => void }
 
 /** The last look before a draft goes live. Mounted while it is open. */
 export function PublishDialog({ workflow, trigger, words, name, onRename, flush, onClose }: Props) {
@@ -33,8 +33,9 @@ export function PublishDialog({ workflow, trigger, words, name, onRename, flush,
   const submit = async () => {
     setIsPublishing(true)
     try {
-      if (!(await flush())) throw new Error("Your last changes could not be saved, so nothing was published. Try again.")
-      await publish({ id: workflow._id, includeExisting })
+      const revision = await flush()
+      if (revision === null) throw new Error("Your last changes could not be saved, so nothing was published. Try again.")
+      await publish({ id: workflow._id, revision, includeExisting })
       toast.success(`“${name}” is live`)
       onClose()
     } catch (error) {

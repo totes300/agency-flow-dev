@@ -11,8 +11,6 @@ const RUN_STATUSES: Record<RunStatus, { label: string; tone: "neutral" | "info" 
   failed: { label: "Failed", tone: "destructive" },
 }
 
-export const isOpenRun = (status: RunStatus): boolean => status === "running" || status === "waiting" || status === "paused"
-
 export function RunStatusLabel({ status }: { status: RunStatus }) {
   const { label, tone } = RUN_STATUSES[status]
   return (

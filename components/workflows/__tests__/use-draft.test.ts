@@ -14,6 +14,7 @@ const workflow: Workflow = {
   enabled: false,
   owner: { id: "u1" as Id<"users">, name: "Ada", imageUrl: null },
   draft: EMPTY_DEFINITION,
+  revision: 4,
   problems: [],
   hasChanges: true,
   live: null,
@@ -21,17 +22,19 @@ const workflow: Workflow = {
 const withStop: Definition = { trigger: null, steps: [{ id: "a", parentId: null, branch: null, type: "stop" }] }
 
 beforeEach(() => {
-  save.mockReset().mockResolvedValue(null)
+  save.mockReset().mockResolvedValue({ revision: 5 })
   toastError.mockReset()
 })
 
 describe("useDraft", () => {
-  it("keeps what is on the screen when the server pushes something else", () => {
+  it("keeps an unsaved change when the server pushes another draft, and takes the draft when there is none", () => {
     const { result, rerender } = renderHook((props: Workflow) => useDraft(props), { initialProps: workflow })
+    const theirs: Definition = { trigger: null, steps: [{ id: "b", parentId: null, branch: null, type: "stop" }] }
+    rerender({ ...workflow, draft: theirs, revision: 5 })
+    expect(result.current.definition).toEqual(theirs)
     act(() => result.current.change(withStop))
-    rerender({ ...workflow, name: "Another name", draft: EMPTY_DEFINITION })
+    rerender({ ...workflow, draft: EMPTY_DEFINITION, revision: 6 })
     expect(result.current.definition).toBe(withStop)
-    expect(result.current.name).toBe("Late task")
   })
 
   it("saves what is left when the page is left", () => {
@@ -39,7 +42,7 @@ describe("useDraft", () => {
     act(() => result.current.change(withStop))
     expect(save).not.toHaveBeenCalled()
     unmount()
-    expect(save).toHaveBeenCalledWith({ id: "w1", name: "Late task", draft: withStop })
+    expect(save).toHaveBeenCalledWith({ id: "w1", draft: { definition: withStop, revision: 4 } })
   })
 
   it("says so when that save fails", async () => {
@@ -48,21 +51,5 @@ describe("useDraft", () => {
     act(() => result.current.change(withStop))
     unmount()
     await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith("Your last changes to “Late task” were not saved."))
-  })
-
-  it("never saves an empty name", async () => {
-    const { result } = renderHook(() => useDraft(workflow))
-    act(() => result.current.rename(" "))
-    await act(() => result.current.flush())
-    expect(save).toHaveBeenCalledWith({ id: "w1", name: undefined, draft: EMPTY_DEFINITION })
-  })
-
-  it("undoes and saves that too", async () => {
-    const { result } = renderHook(() => useDraft(workflow))
-    act(() => result.current.change(withStop))
-    act(() => result.current.undo?.())
-    expect(result.current.definition).toBe(EMPTY_DEFINITION)
-    await act(() => result.current.flush())
-    expect(save).toHaveBeenLastCalledWith({ id: "w1", name: "Late task", draft: EMPTY_DEFINITION })
   })
 })

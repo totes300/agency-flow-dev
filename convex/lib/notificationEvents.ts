@@ -36,10 +36,10 @@ export function safeParseDoc(json: string | undefined | null): unknown {
 /**
  * Compute the recipient set for a new comment. Exactly one row per recipient,
  * priority: mention_comment > comment_reply > comment. The actor is never a
- * recipient of their own action.
+ * recipient of their own action; null when nobody did it by hand (a workflow).
  */
 export function computeCommentRecipients(args: {
-  actorId: string;
+  actorId: string | null;
   assigneeIds: string[];
   mentionIds: string[];
   /** Authors of prior comments on the task (deduped) — commenting subscribes you. */

@@ -10,6 +10,7 @@ import { EmptyState } from "@/components/empty-state"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { findStep, plural } from "@/convex/workflows/model"
 import { extractErrorMessage } from "@/lib/toast-helpers"
+import { emptyWarnings } from "@/lib/workflows/text"
 
 /** Whether the task would start it, as the first line of the log. */
 const startLog = (start: ReturnType<typeof useTest>["start"]): LoggedStep[] =>
@@ -41,9 +42,9 @@ export function TestPanel({ test, problemCount, onClose }: { test: ReturnType<ty
                 <StepLog
                   steps={[
                     ...startLog(test.start),
-                    ...test.steps.map(({ stepId, ...result }) => {
+                    ...test.steps.map(({ stepId, empty = [], ...result }) => {
                       const step = findStep(steps, stepId)
-                      return { ...result, key: stepId, label: step ? stepLabel(step.type) : "Deleted step" }
+                      return { ...result, key: stepId, label: step ? stepLabel(step.type) : "Deleted step", warnings: emptyWarnings(empty, steps) }
                     }),
                   ]}
                 />

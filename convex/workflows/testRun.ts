@@ -3,6 +3,7 @@ import type { QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { stepProblem } from "./check";
 import { getDateInTimezone } from "../lib/timer";
+import { categoryOfStatus } from "../tasks/model";
 import { holds } from "./daily";
 import {
   checkConditions,
@@ -21,8 +22,8 @@ import {
   type TaskFacts,
   type Trigger,
 } from "./model";
-import { planStep, type StepScope } from "./steps";
-import { baselineOf, orgTimezone, orgToday, taskFacts } from "./subject";
+import { planStep, type StepPlan, type StepScope } from "./steps";
+import { baselineOf, orgDay, taskFacts } from "./subject";
 
 /**
  * A test of a draft on a real task: what each step would do, in the order a run
@@ -36,6 +37,8 @@ export type TestedStep = {
   summary: string;
   text?: string;
   checks?: Checked[];
+  /** Fields that were empty and left a hole in its text. */
+  empty?: string[];
 };
 
 /** `start` is null while there is no trigger. */
@@ -45,9 +48,10 @@ export async function testRun(ctx: QueryCtx, workflow: Doc<"workflows">, taskId:
   const task = await ctx.db.get(taskId);
   if (!task || task.orgId !== workflow.orgId) throw new ConvexError("Task not found");
   const { trigger, steps } = workflow.draft;
-  const facts = await taskFacts(ctx, task, await orgToday(ctx, task.orgId, now), baselineOf(task));
-  const start = trigger && startOf(trigger, task, facts, await orgTimezone(ctx, task.orgId));
-  return { start, steps: await stepsOf(ctx, steps, { task, facts, ownerId: workflow.ownerId }) };
+  const { today, timezone } = await orgDay(ctx, task.orgId, now);
+  const facts = await taskFacts(ctx, task, { today, timezone }, baselineOf(task));
+  const start = trigger && startOf(trigger, task, facts, timezone);
+  return { start, steps: await stepsOf(ctx, steps, { task, facts, ownerId: workflow.ownerId, now, timezone }) };
 }
 
 /** Whether the task fits the trigger now. That it is moved or created is what a test takes as given. */
@@ -65,7 +69,22 @@ function startOf(trigger: Trigger, task: Doc<"tasks">, facts: TaskFacts, timezon
   return { ok: scope.ok && checks.every((check) => check.ok), checks: [...checks, ...scope.checks] };
 }
 
-async function stepsOf(ctx: QueryCtx, steps: readonly Step[], on: Omit<StepScope, "outputs">): Promise<TestedStep[]> {
+/** The task as a step would leave it, for the steps after it. */
+async function afterPlan(ctx: QueryCtx, task: Doc<"tasks">, plan: StepPlan): Promise<Doc<"tasks">> {
+  if (plan.type === "today") return { ...task, assigneeIds: [...new Set([...task.assigneeIds, ...plan.to.map(({ _id }) => _id)])] };
+  if (plan.type !== "changeTask") return task;
+  const { statusId, priority, assigneeIds } = plan.patch;
+  const status = statusId && (await ctx.db.get(statusId));
+  return {
+    ...task,
+    ...(status ? { statusId: status._id, statusCategory: categoryOfStatus(status) } : {}),
+    priority: priority ?? task.priority,
+    assigneeIds: assigneeIds ? [...assigneeIds] : task.assigneeIds,
+  };
+}
+
+async function stepsOf(ctx: QueryCtx, steps: readonly Step[], start: Omit<StepScope, "outputs">): Promise<TestedStep[]> {
+  let on = start;
   const outputs: Output[] = [];
   const tested: TestedStep[] = [];
 
@@ -87,12 +106,14 @@ async function stepsOf(ctx: QueryCtx, steps: readonly Step[], on: Omit<StepScope
       return tested;
     }
     const ends = plan.type === "onlyIf" && !plan.ok;
-    tested.push({ stepId, status: plan.type === "wait" ? "waiting" : ends ? "ended" : "ok", summary: plan.summary, text: plan.text, checks: plan.checks });
+    tested.push({ stepId, status: plan.type === "wait" ? "waiting" : ends ? "ended" : "ok", summary: plan.summary, text: plan.text, checks: plan.checks, empty: plan.empty });
     if (ends || plan.type === "stop") return tested;
     // The new task does not exist: its title is known, its number is not.
-    for (const name of STEP_OUTPUTS[step.type] ?? []) {
-      outputs.push({ key: outputKey(stepId, name), value: plan.type === "createTask" && name === "title" ? plan.title : `[new task ${name}]` });
+    for (const [name, label] of Object.entries(STEP_OUTPUTS[step.type] ?? {})) {
+      outputs.push({ key: outputKey(stepId, name), value: plan.type === "createTask" && name === "title" ? plan.title : `[${label}]` });
     }
+    const task = await afterPlan(ctx, on.task, plan);
+    if (task !== on.task) on = { ...on, task, facts: await taskFacts(ctx, task, { today: on.facts.today, timezone: on.timezone }, baselineOf(task)) };
     step = plan.type === "if" ? stepOfBranch(steps, step, plan.ok ? "yes" : "no") : stepAfter(steps, step);
   }
   return tested;

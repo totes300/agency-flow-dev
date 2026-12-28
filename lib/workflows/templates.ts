@@ -37,7 +37,7 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
       trigger: { type: "task.stays", in: reviewTargets(statuses), days: 2, scope: all(HAS_ASSIGNEE), subtasks: false, repeat: { mode: "every" } },
       steps: inARow(
         { type: "today", to: { kind: "assignees" } },
-        { type: "inbox", to: { kind: "assignees" }, text: "{{key}} {{title}} has been in {{status}} for 2 days. I put it on your Today list." },
+        { type: "inbox", to: { kind: "assignees" }, text: "{{key}} {{title}} has been in {{status}} for {{daysInStatus}} days. I put it on your Today list." },
       ),
     }),
   },
@@ -47,8 +47,9 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
     description: "You hear at once, and the task lands on the assignee’s Today.",
     make: () => ({
       trigger: {
-        type: "task.created",
-        scope: all({ kind: "choice", field: "priority", op: "in", values: [String(PRIORITY.urgent)] }),
+        type: "task.priority",
+        to: [PRIORITY.urgent],
+        scope: all(),
         subtasks: false,
         repeat: { mode: "every" },
       },

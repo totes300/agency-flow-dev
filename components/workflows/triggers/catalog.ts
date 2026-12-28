@@ -1,5 +1,5 @@
 import type { TriggerKind } from "@/components/workflows/kinds"
-import { created, statusChanges } from "@/components/workflows/triggers/changes"
+import { created, getsPriority, statusChanges } from "@/components/workflows/triggers/changes"
 import { late, stays } from "@/components/workflows/triggers/daily"
 import type { Trigger, TriggerType } from "@/convex/workflows/model"
 
@@ -7,6 +7,7 @@ import type { Trigger, TriggerType } from "@/convex/workflows/model"
 const TRIGGER_KINDS: { [T in TriggerType]: TriggerKind<T> } = {
   "task.status": statusChanges,
   "task.created": created,
+  "task.priority": getsPriority,
   "task.stays": stays,
   "task.late": late,
 }

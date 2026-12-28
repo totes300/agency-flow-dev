@@ -16,8 +16,12 @@ export async function orgTimezone(ctx: Ctx, orgId: string): Promise<string> {
   return timezone && isTimezone(timezone) ? timezone : ORG_TIMEZONE_FALLBACK;
 }
 
-export async function orgToday(ctx: Ctx, orgId: string, now: number): Promise<string> {
-  return getDateInTimezone(now, await orgTimezone(ctx, orgId));
+/** The org's calendar day at a moment, and the timezone it was read in. */
+export type Day = { today: string; timezone: string };
+
+export async function orgDay(ctx: Ctx, orgId: string, now: number): Promise<Day> {
+  const timezone = await orgTimezone(ctx, orgId);
+  return { today: getDateInTimezone(now, timezone), timezone };
 }
 
 export const taskLink = (identifier: string): string => `${appOrigin() ?? ""}/tasks/${encodeURIComponent(identifier)}`;
@@ -35,7 +39,7 @@ const isUnchanged = (task: Doc<"tasks">, before: Baseline): boolean =>
   task.dueDate === before.dueDate;
 
 /** The task's facts; `baseline` only inside a run. Joined rows of another org count as missing. */
-export async function taskFacts(ctx: Ctx, task: Doc<"tasks">, today: string, baseline?: Baseline): Promise<TaskFacts> {
+export async function taskFacts(ctx: Ctx, task: Doc<"tasks">, { today, timezone }: Day, baseline?: Baseline): Promise<TaskFacts> {
   const { orgId } = task;
   const own = <T extends { orgId: string }>(row: T | null): T | null => (row && row.orgId === orgId ? row : null);
   const status = own(await ctx.db.get(task.statusId));
@@ -56,6 +60,7 @@ export async function taskFacts(ctx: Ctx, task: Doc<"tasks">, today: string, bas
     labels: labels.map((label) => ({ id: label._id, name: label.name })),
     dueDate: task.dueDate ?? null,
     daysLate: isLate ? Math.max(0, daysBetween(task.dueDate!, today)) : 0,
+    daysInStatus: Math.max(0, daysBetween(getDateInTimezone(task.statusChangedAt ?? task.createdAt, timezone), today)),
     today,
     unchanged: baseline ? isUnchanged(task, baseline) : null,
   };

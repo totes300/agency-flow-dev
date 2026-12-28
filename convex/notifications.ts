@@ -6,6 +6,7 @@ import { getAuthContext, type AuthContext } from "./lib/auth";
 import { docReader, type DocSubject } from "./docs/access";
 import { threadRule } from "./docs/threads";
 import { filterReadableTasks, loadTaskForRead, userCanReadTask } from "./tasks/access";
+import type { ActivityVia } from "./tasks/model";
 import { getUserState, setTaskMuted } from "./tasks/userState";
 
 export type NotificationType =
@@ -36,15 +37,18 @@ const DROP_BATCH = 2000;
  *
  * Takes the task or page itself (not just the id): every call site has already
  * loaded and access-validated it, so no extra read. Answers with the people
- * who were notified. `workflow`: it writes in its owner's name (`actorId`), who
- * hears about it like anybody else; the row shows the workflow's name.
+ * who were notified. People do not hear about what they did themselves. What a
+ * workflow does in its owner's name (`via`) they did not do: the owner hears
+ * about it like anybody else, and the row shows the workflow's name.
  */
 export async function createNotifications(
   ctx: MutationCtx,
   args: {
     orgId: string;
     actorId: Id<"users">;
-    workflow?: { id: Id<"workflows">; name: string };
+    via?: ActivityVia;
+    /** A workflow itself, when it is not one of its runs that writes. */
+    workflow?: Pick<Doc<"workflows">, "_id" | "name"> | null;
     events: Array<{
       recipientId: string; // unvalidated
       type: NotificationType;
@@ -56,7 +60,9 @@ export async function createNotifications(
     | { task?: undefined; page: { doc: Doc<"docs">; threadId: Id<"docThreads">; commentId: Id<"docComments"> } }
   )
 ): Promise<Id<"users">[]> {
-  const { orgId, actorId, task, page, workflow } = args;
+  const { orgId, actorId, task, page, via } = args;
+  const run = via?.kind === "workflow" ? await ctx.db.get(via.runId) : null;
+  const workflow = args.workflow ?? (run && (await ctx.db.get(run.workflowId)));
   const notified: Id<"users">[] = [];
   // Read here: a reply has just reopened its thread.
   const thread = page ? await ctx.db.get(page.threadId) : null;
@@ -124,7 +130,7 @@ export async function createNotifications(
         recipientId,
         actorId,
         type: event.type,
-        ...(workflow ? { workflowId: workflow.id, workflowName: workflow.name } : {}),
+        ...(workflow ? { workflowId: workflow._id, workflowName: workflow.name } : {}),
         ...(task
           ? { taskId: task._id, commentId: event.commentId }
           : { docId: page.doc._id, docThreadId: page.threadId, docCommentId: page.commentId }),

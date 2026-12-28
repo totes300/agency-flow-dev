@@ -7,13 +7,15 @@ import { requireAdmin, validateStringLength, type AuthContext } from "./lib/auth
 import { getDateInTimezone } from "./lib/timer";
 import { problemsOf } from "./workflows/check";
 import { holds, tasksIn } from "./workflows/daily";
-import { finishRun, isOpenRun, retryFailed } from "./workflows/engine";
+import { finishRun, retryFailed } from "./workflows/engine";
 import {
   CONDITIONS_MAX,
   dailyTargets,
+  DEFINITION_MAX,
   definitionValidator,
   EMPTY_DEFINITION,
   isDaily,
+  isOpenRun,
   NAME_MAX,
   runStatusValidator,
   sameContent,
@@ -24,7 +26,7 @@ import {
   type Conditions,
   type Definition,
 } from "./workflows/model";
-import { isAdminOf, orgTimezone, orgToday } from "./workflows/subject";
+import { isAdminOf, orgDay, orgTimezone } from "./workflows/subject";
 import { testRun } from "./workflows/testRun";
 
 /**
@@ -34,7 +36,7 @@ import { testRun } from "./workflows/testRun";
  * `workflows/engine.ts`.
  */
 
-/** Tasks counted per status for "how many match now"; more shows as "500+". */
+/** Tasks looked at for "how many match now"; when there are more, the count shows a "+". */
 const MATCH_SCAN = 500;
 const RUN_STEPS_MAX = 200;
 
@@ -66,13 +68,15 @@ function assertConditionsFit({ items }: Conditions): void {
 }
 
 /** A draft may be half done, but it always has a shape the engine can walk, and a size that fits a document. */
-function assertStorable({ trigger, steps }: Definition): void {
+function assertStorable(definition: Definition): void {
+  const { trigger, steps } = definition;
+  if (JSON.stringify(definition).length > DEFINITION_MAX) throw new ConvexError("This workflow is too long. Shorten its texts or split it in two.");
   const problem = structureProblem(steps);
   if (problem) throw new ConvexError(problem);
   if (trigger) {
     assertConditionsFit(trigger.scope);
-    const targets = trigger.type === "task.status" ? trigger.to : trigger.type === "task.stays" ? trigger.in : [];
-    if (targets.length > VALUES_MAX) throw new ConvexError(`Use at most ${VALUES_MAX} statuses.`);
+    const targets = trigger.type === "task.status" || trigger.type === "task.priority" ? trigger.to : trigger.type === "task.stays" ? trigger.in : [];
+    if (targets.length > VALUES_MAX) throw new ConvexError(`Use at most ${VALUES_MAX} of them in the trigger.`);
   }
   for (const step of steps) {
     if (step.type === "if" || step.type === "onlyIf") assertConditionsFit(step.conditions);
@@ -136,6 +140,7 @@ export const get = query({
       enabled: workflow.enabled,
       owner: await person(ctx, workflow.ownerId),
       draft: workflow.draft,
+      revision: workflow.revision,
       problems: await problemsOf(ctx, auth.orgId, workflow.draft),
       hasChanges: !live || !sameContent(live.definition, workflow.draft),
       live: live && { number: live.number, definition: live.definition, publishedAt: live.publishedAt, publishedBy: await person(ctx, live.publishedBy) },
@@ -157,16 +162,17 @@ export const matchesNow = query({
     const timezone = await orgTimezone(ctx, auth.orgId);
     const today = getDateInTimezone(now, timezone);
     const found = new Set<Id<"tasks">>();
-    let isCapped = false;
+    let left = MATCH_SCAN;
     for (const target of dailyTargets(trigger)) {
-      const tasks = await tasksIn(ctx, auth.orgId, target).take(MATCH_SCAN);
-      isCapped ||= tasks.length === MATCH_SCAN;
+      if (left === 0) break;
+      const tasks = await tasksIn(ctx, auth.orgId, target).take(left);
+      left -= tasks.length;
       for (const task of tasks) {
         if (task.archivedAt || (task.parentTaskId && !trigger.subtasks)) continue;
         if (holds(trigger, task, task.statusChangedAt ?? task.createdAt, today, timezone)) found.add(task._id);
       }
     }
-    return { count: found.size, isCapped };
+    return { count: found.size, isCapped: left === 0 };
   },
 });
 
@@ -262,6 +268,7 @@ export const create = mutation({
       name: cleanName(name),
       ownerId: auth.userId,
       draft,
+      revision: 0,
       enabled: false,
       createdBy: auth.userId,
       createdAt: now,
@@ -270,12 +277,23 @@ export const create = mutation({
   },
 });
 
-/** Its name and owner count at once; the draft only when published. */
+/** A draft is saved whole, so it is refused when it is not the one the caller was looking at. */
+function assertRevision(workflow: Doc<"workflows">, revision: number): void {
+  if (workflow.revision !== revision) throw new ConvexError("This workflow was changed somewhere else. Reload the page to see it.");
+}
+
+/** Its name and owner count at once; the draft only when published. Answers with the draft's revision. */
 export const update = mutation({
-  args: { id: v.id("workflows"), name: v.optional(v.string()), ownerId: v.optional(v.id("users")), draft: v.optional(definitionValidator) },
+  args: {
+    id: v.id("workflows"),
+    name: v.optional(v.string()),
+    ownerId: v.optional(v.id("users")),
+    /** `revision`: the one this draft was made from. */
+    draft: v.optional(v.object({ definition: definitionValidator, revision: v.number() })),
+  },
   handler: async (ctx, { id, name, ownerId, draft }) => {
     const auth = await requireAdmin(ctx);
-    await ownWorkflow(ctx, auth, id);
+    const workflow = await ownWorkflow(ctx, auth, id);
     const patch: Partial<Doc<"workflows">> = { updatedAt: Date.now() };
     if (name !== undefined) patch.name = cleanName(name);
     if (ownerId !== undefined) {
@@ -283,23 +301,13 @@ export const update = mutation({
       patch.ownerId = ownerId;
     }
     if (draft !== undefined) {
-      assertStorable(draft);
-      patch.draft = draft;
+      assertRevision(workflow, draft.revision);
+      assertStorable(draft.definition);
+      patch.draft = draft.definition;
+      patch.revision = workflow.revision + 1;
     }
     await ctx.db.patch(id, patch);
-    return null;
-  },
-});
-
-/** The draft becomes what is live again. */
-export const discardDraft = mutation({
-  args: { id: v.id("workflows") },
-  handler: async (ctx, { id }) => {
-    const auth = await requireAdmin(ctx);
-    const live = await liveVersion(ctx, await ownWorkflow(ctx, auth, id));
-    if (!live) throw new ConvexError("This workflow was never published.");
-    await ctx.db.patch(id, { draft: live.definition, updatedAt: Date.now() });
-    return null;
+    return { revision: patch.revision ?? workflow.revision };
   },
 });
 
@@ -315,10 +323,11 @@ async function assertReady(ctx: MutationCtx, orgId: string, definition: Definiti
  * the same trigger keeps the day it started counting.
  */
 export const publish = mutation({
-  args: { id: v.id("workflows"), includeExisting: v.optional(v.boolean()) },
-  handler: async (ctx, { id, includeExisting }) => {
+  args: { id: v.id("workflows"), revision: v.number(), includeExisting: v.optional(v.boolean()) },
+  handler: async (ctx, { id, revision, includeExisting }) => {
     const auth = await requireAdmin(ctx);
     const workflow = await ownWorkflow(ctx, auth, id);
+    assertRevision(workflow, revision);
     const { draft } = workflow;
     await assertReady(ctx, auth.orgId, draft);
     const live = await liveVersion(ctx, workflow);
@@ -332,7 +341,7 @@ export const publish = mutation({
       publishedAt: now,
     });
     const goesOn = workflow.enabled && live !== null && sameContent(live.definition.trigger, draft.trigger);
-    const onlyAfter = includeExisting ? undefined : goesOn ? workflow.onlyAfter : await orgToday(ctx, auth.orgId, now);
+    const onlyAfter = includeExisting ? undefined : goesOn ? workflow.onlyAfter : (await orgDay(ctx, auth.orgId, now)).today;
     await ctx.db.patch(id, { liveVersionId: versionId, triggerType: draft.trigger!.type, enabled: true, onlyAfter, updatedAt: now });
     if (includeExisting && isDaily(draft.trigger!)) {
       await ctx.scheduler.runAfter(0, internal.workflows.daily.checkWorkflow, { workflowId: id, target: 0, cursor: null });
@@ -357,7 +366,7 @@ export const setEnabled = mutation({
     const live = await liveVersion(ctx, workflow);
     if (!live) throw new ConvexError("Publish the workflow first.");
     await assertReady(ctx, auth.orgId, live.definition);
-    await ctx.db.patch(id, { enabled, onlyAfter: await orgToday(ctx, auth.orgId, now), updatedAt: now });
+    await ctx.db.patch(id, { enabled, onlyAfter: (await orgDay(ctx, auth.orgId, now)).today, updatedAt: now });
     await ctx.scheduler.runAfter(0, internal.workflows.engine.resumePaused, { workflowId: id });
     return null;
   },
@@ -386,13 +395,14 @@ export const retryRun = mutation({
   },
 });
 
+/** Ends an open run, or closes one that got stuck for good. */
 export const stopRun = mutation({
   args: { runId: v.id("workflowRuns") },
   handler: async (ctx, { runId }) => {
     const auth = await requireAdmin(ctx);
     const { run } = await ownRun(ctx, auth, runId);
-    if (!isOpenRun(run.status)) throw new ConvexError("This run has already ended.");
-    await finishRun(ctx, run, "stopped", `${auth.user.name} stopped it.`);
+    if (!isOpenRun(run.status) && run.status !== "failed") throw new ConvexError("This run has already ended.");
+    await finishRun(ctx, run, "stopped", `${auth.user.name} ${run.status === "failed" ? "closed" : "stopped"} it.`);
     return null;
   },
 });

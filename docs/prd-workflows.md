@@ -25,13 +25,15 @@ rules and order; the code is `convex/workflows.ts` (what the app calls) and
 - **W2 One run per event.** An event starts a workflow at most once, and a record with an open run gets no second one.
 - **W3 All or nothing.** A step's writes roll back together when it fails. The run stops there and the owner hears; when the owner is no longer an admin, every admin does.
 - **W4 Versions.** Editing changes the draft. New runs use the published version, open runs end on the one they started with. A failed run goes on in the live version from the step it stopped at.
-- **W5 No circles.** A change made by a workflow never starts a workflow that is already in its chain; a chain has at most 5.
+- **W5 No circles.** A change made by a workflow never starts a workflow that is already in its chain, not the next morning either; a chain has at most 5 workflows.
 - **W6 Off means off.** Turning a workflow off starts nothing and stops open runs before their next step. They go on when it is on again.
 - **W7 Only new ones.** "Stays" and "late" start only for records that get there after the workflow went live, unless the publisher chooses all.
 - **W8 Days are calendar days** in the org's timezone, checked at 8 AM. A missed morning is caught up.
 - **W9 The write never waits.** `logActivity` does one indexed read and schedules; a workflow cannot slow or fail the write that started it.
 - **W10 A test writes nothing.** It runs in a query. Unfinished steps are passed over and say so.
 - **W11 Statuses by id or category,** never by name. Sub-tasks start nothing unless asked for.
+- **W13 Nobody overwrites unseen work.** A draft is saved and published by its revision; one that changed elsewhere is refused.
+- **W14 Not by hand.** The owner hears about what a workflow did in their name, and their timer does not stop.
 - **W12 Owner's rights now.** The owner's role is read again on every step.
 
 For messages (slice 3):
@@ -58,4 +60,5 @@ Each slice: tests, an independent review, and a try in the real app before the n
 ## Known limits
 
 - A due date moved into the past after a workflow went live counts from that past date, so "only new ones" may leave it out.
-- Notifications of an ordinary assignment or comment made by a workflow show the owner's name; the activity shows the workflow.
+- Runs and their steps are kept until their workflow is deleted; "only the first time" reads them.
+- A test takes the task as nobody else changes it, and does not check that it was moved or created.

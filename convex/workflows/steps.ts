@@ -3,15 +3,16 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { postComment } from "../comments";
 import type { AuthContext } from "../lib/auth";
+import { addLocalDays } from "../lib/timer";
 import { addDaysToDateString } from "../lib/todayPlan";
 import { createNotifications } from "../notifications";
-import { loadTaskForWrite } from "../tasks/access";
+import { loadTaskForWrite, userCanReadTask } from "../tasks/access";
 import { PRIORITY_LABELS } from "../tasks/model";
 import { offTodayReason, putOnTodayForAuth } from "../tasks/todayWrites";
 import { postTask, updateTask, type TaskPatch } from "../tasks/write";
 import { cutText } from "../../lib/plain-line";
-import { baselineOf, recipientsOf, taskLink } from "./subject";
-import { checkConditions, fillText, outputKey, plural, type Baseline, type Checked, type Output, type Recipient, type Step, type TaskFacts } from "./model";
+import { baselineOf, isAdminOf, recipientsOf, taskLink } from "./subject";
+import { checkConditions, emptyFields, fillText, outputKey, plural, type Baseline, type Checked, type Output, type Recipient, type Step, type TaskFacts } from "./model";
 
 /**
  * The steps themselves. `planStep` reads and decides: who, what text, which way.
@@ -30,19 +31,21 @@ export type StepScope = {
   facts: TaskFacts;
   outputs: readonly Output[];
   ownerId: Id<"users">;
+  now: number;
+  timezone: string;
 };
 
 type StepOf<T extends Step["type"]> = Extract<Step, { type: T }>;
 type People = Doc<"users">[];
 
-export type StepPlan = { summary: string; text?: string; checks?: Checked[] } & (
+export type StepPlan = { summary: string; text?: string; checks?: Checked[]; /** Fields that left a hole in its text. */ empty?: string[] } & (
   | { type: "inbox"; to: People; text: string }
   | { type: "createTask"; title: string; assignees: People; today: People; dueDate: string | null; sameProject: boolean }
   | { type: "changeTask"; patch: TaskPatch }
   | { type: "today"; to: People }
   | { type: "comment"; text: string }
   | { type: "onlyIf" | "if"; ok: boolean; checks: Checked[] }
-  | { type: "wait"; ms: number }
+  | { type: "wait"; wakeAt: number }
   | { type: "stop" }
 );
 
@@ -52,6 +55,10 @@ function chosen<T>(value: T | null, problem: string): T {
   if (value === null) throw new ConvexError(problem);
   return value;
 }
+
+/** In a test the assignee may be one the step before would have added. */
+const canOpen = async (ctx: QueryCtx | MutationCtx, task: Doc<"tasks">, user: Doc<"users">): Promise<boolean> =>
+  task.assigneeIds.includes(user._id) || (await userCanReadTask(ctx, task, { userId: user._id, isAdmin: await isAdminOf(ctx, task.orgId, user) }));
 
 /** The people a message or a Today list is for. Agents have neither. */
 async function peopleFor(ctx: QueryCtx | MutationCtx, to: Recipient | null, { task, ownerId }: StepScope): Promise<People> {
@@ -86,7 +93,12 @@ export async function planStep(ctx: QueryCtx | MutationCtx, step: Step, scope: S
   switch (step.type) {
     case "inbox": {
       const to = await peopleFor(ctx, step.to, scope);
-      return { type: "inbox", to, text: fill(step.text), summary: `To ${namesOf(to)}` };
+      const text = fill(step.text);
+      if (!text) throw new ConvexError("The message is empty.");
+      const blind = [];
+      for (const user of to) if (!(await canOpen(ctx, task, user))) blind.push(user);
+      if (blind.length > 0) throw new ConvexError(`${namesOf(blind)} cannot open ${task.identifier}, so the message cannot reach them. Assign them first.`);
+      return { type: "inbox", to, text, empty: emptyFields(step.text, facts, outputs), summary: `To ${namesOf(to)}` };
     }
     case "createTask": {
       const title = cutText(fill(step.title), TASK_TITLE_MAX);
@@ -98,7 +110,7 @@ export async function planStep(ctx: QueryCtx | MutationCtx, step: Step, scope: S
       const today = step.onToday ? assignees.filter((user) => !user.isAgent) : [];
       const dueDate = step.dueInDays === null ? null : addDaysToDateString(facts.today, step.dueInDays);
       const parts = [assignees.length > 0 ? `for ${namesOf(assignees)}` : "for nobody yet", dueDate && `due ${dueDate}`, today.length > 0 && "on Today"];
-      return { type: "createTask", title, assignees, today, dueDate, sameProject: step.sameProject, summary: `“${title}” ${parts.filter(Boolean).join(", ")}` };
+      return { type: "createTask", empty: emptyFields(step.title, facts, outputs), title, assignees, today, dueDate, sameProject: step.sameProject, summary: `“${title}” ${parts.filter(Boolean).join(", ")}` };
     }
     case "changeTask":
       return { type: "changeTask", ...(await changeOf(ctx, step, scope)) };
@@ -111,7 +123,7 @@ export async function planStep(ctx: QueryCtx | MutationCtx, step: Step, scope: S
     case "comment": {
       const text = fill(step.text);
       if (!text) throw new ConvexError("The comment is empty.");
-      return { type: "comment", text, summary: `On ${task.identifier}` };
+      return { type: "comment", text, empty: emptyFields(step.text, facts, outputs), summary: `On ${task.identifier}` };
     }
     case "onlyIf": {
       const { ok, checks } = checkConditions(step.conditions, facts);
@@ -122,31 +134,39 @@ export async function planStep(ctx: QueryCtx | MutationCtx, step: Step, scope: S
       return { type: "if", ok, checks, summary: ok ? "Took “Yes”" : "Took “Otherwise”" };
     }
     case "wait":
-      return { type: "wait", ms: step.amount * (step.unit === "days" ? 24 : 1) * HOUR_MS, summary: `Waits ${plural(step.amount, step.unit.slice(0, -1))}` };
+      return { type: "wait", wakeAt: step.unit === "days" ? addLocalDays(scope.now, step.amount, scope.timezone) : scope.now + step.amount * HOUR_MS, summary: `Waits ${plural(step.amount, step.unit.slice(0, -1))}` };
     case "stop":
       return { type: "stop", summary: "This way ends here" };
   }
 }
 
-/** Plain text as the comment editor stores it, one paragraph per line. */
+const LINK = /(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)\]])/;
+
+/** Plain text as the comment editor stores it: one paragraph per line, addresses as links. */
 const commentDoc = (text: string) => ({
   type: "doc",
-  content: text.split("\n").map((line) => (line ? { type: "paragraph", content: [{ type: "text", text: line }] } : { type: "paragraph" })),
+  content: text.split("\n").map((line) => ({
+    type: "paragraph",
+    // With one group, `split` puts every address at an odd place.
+    content: line
+      .split(LINK)
+      .map((part, i) => ({ type: "text", text: part, ...(i % 2 === 1 ? { marks: [{ type: "link", attrs: { href: part } }] } : {}) }))
+      .filter((node) => node.text !== ""),
+  })),
 });
 
 export type StepEffect = { outputs?: Output[]; baseline?: Baseline };
-type Via = { auth: AuthContext; workflow: Doc<"workflows">; stepId: string; baseline: Baseline };
+type Via = { auth: AuthContext; stepId: string; baseline: Baseline };
 
 /** Writes what `planStep` decided. Conditions, waits and stops write nothing. */
 export async function performStep(ctx: MutationCtx, plan: StepPlan, { task, facts }: StepScope, by: Via): Promise<StepEffect> {
-  const { auth, workflow } = by;
-  const notify = { orgId: auth.orgId, actorId: auth.userId, workflow: { id: workflow._id, name: workflow.name } };
+  const { auth } = by;
   switch (plan.type) {
     case "inbox": {
       const previewText = cutText(plan.text, INBOX_TEXT_MAX);
-      const told = await createNotifications(ctx, { ...notify, task, events: plan.to.map(({ _id }) => ({ recipientId: _id, type: "workflow", previewText })) });
-      const missed = plan.to.filter(({ _id }) => !told.includes(_id));
-      if (missed.length > 0) throw new ConvexError(`${namesOf(missed)} cannot open ${task.identifier}, so the message cannot reach them. Assign them first.`);
+      const events = plan.to.map(({ _id }) => ({ recipientId: _id, type: "workflow" as const, previewText }));
+      const told = await createNotifications(ctx, { orgId: auth.orgId, actorId: auth.userId, via: auth.via, task, events });
+      if (told.length < events.length) throw new Error("An Inbox message was not written");
       return {};
     }
     case "createTask": {
@@ -158,10 +178,6 @@ export async function performStep(ctx: MutationCtx, plan: StepPlan, { task, fact
         defaultCategories: ["unstarted", "backlog"],
       });
       const created = (await ctx.db.get(taskId))!;
-      // `postTask` tells everybody but the one it writes as, who has not made this task.
-      if (created.assigneeIds.includes(auth.userId)) {
-        await createNotifications(ctx, { ...notify, task: created, events: [{ recipientId: auth.userId, type: "assigned", previewText: created.title }] });
-      }
       for (const user of plan.today) await putOn(ctx, auth, created, facts.today, user);
       const values = { title: created.title, key: created.identifier, link: taskLink(created.identifier) };
       return { outputs: Object.entries(values).map(([name, value]) => ({ key: outputKey(by.stepId, name), value })) };

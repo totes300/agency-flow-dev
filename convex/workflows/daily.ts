@@ -4,8 +4,8 @@ import { internalMutation, type MutationCtx, type QueryCtx } from "../_generated
 import type { Doc } from "../_generated/dataModel";
 import { getDateInTimezone, getHourInTimezone, isTimezone, ORG_TIMEZONE_FALLBACK } from "../lib/timer";
 import { ensureStatusChangedAt } from "../tasks/write";
-import { enroll, inScope, lastRunOf } from "./engine";
-import { dailyEventKey, dailyMatch, dailyTargets, daysBetween, firstStep, isDaily, type DailyTrigger, type StatusTarget } from "./model";
+import { chainOf, enroll, inScope, lastRunOf, mayFollow } from "./engine";
+import { dailyEventKey, dailyMatch, dailyTargets, daysBetween, firstStep, isDaily, WORKFLOWS_PER_ORG_MAX, type DailyTrigger, type StatusTarget } from "./model";
 import { orgTimezone } from "./subject";
 
 /**
@@ -19,9 +19,9 @@ import { orgTimezone } from "./subject";
 
 const LOCAL_HOUR = 8;
 const ORGS_PER_PAGE = 100;
-const TASKS_PER_PAGE = 50;
+const TASKS_PER_PAGE = 25;
+const ORIGIN_SCAN = 200;
 const DAILY_TYPES = ["task.stays", "task.late"] as const;
-const WORKFLOWS_MAX = 200;
 
 export const run = internalMutation({
   args: { cursor: v.optional(v.string()) },
@@ -46,7 +46,7 @@ export const checkOrg = internalMutation({
       const workflows = await ctx.db
         .query("workflows")
         .withIndex("by_orgId_enabled_triggerType", (q) => q.eq("orgId", orgId).eq("enabled", true).eq("triggerType", type))
-        .take(WORKFLOWS_MAX);
+        .take(WORKFLOWS_PER_ORG_MAX);
       for (const { _id } of workflows) await ctx.scheduler.runAfter(0, internal.workflows.daily.checkWorkflow, { workflowId: _id, target: 0, cursor: null });
     }
     return null;
@@ -63,6 +63,21 @@ export function tasksIn(ctx: QueryCtx | MutationCtx, orgId: string, target: Stat
 /** Whether the trigger holds for the task today, from what it takes no write to know. */
 export function holds(trigger: DailyTrigger, task: Doc<"tasks">, statusChangedAt: number, today: string, timezone: string) {
   return dailyMatch(trigger, { statusSince: getDateInTimezone(statusChangedAt, timezone), statusChangedAt, dueDate: task.dueDate }, today);
+}
+
+/**
+ * What put the task where the trigger found it: the last move or due date, or
+ * its creation. When a workflow did that, it is in the chain, and does not
+ * start on its own work every morning.
+ */
+async function originOf(ctx: MutationCtx, trigger: DailyTrigger, task: Doc<"tasks">): Promise<Doc<"activityLog"> | undefined> {
+  const change = trigger.type === "task.stays" ? "status_changed" : "due_date_changed";
+  const rows = await ctx.db
+    .query("activityLog")
+    .withIndex("by_task", (q) => q.eq("taskId", task._id))
+    .order("desc")
+    .take(ORIGIN_SCAN);
+  return rows.find((row) => row.type === change) ?? rows.find((row) => row.type === "task_created");
 }
 
 /** One page of one status of one workflow; it schedules the page or the status after it. */
@@ -87,13 +102,17 @@ export const checkWorkflow = internalMutation({
       if (!match) continue;
       // It held already on the day the workflow went live.
       if (workflow.onlyAfter && daysBetween(workflow.onlyAfter, today) <= match.daysPast) continue;
-      if (!(await inScope(ctx, trigger, task, today))) continue;
+      if (!(await inScope(ctx, trigger, task, { today, timezone }))) continue;
       const last = await lastRunOf(ctx, workflowId, task._id);
       const lastStart = last && { eventKey: last.eventKey, day: getDateInTimezone(last.startedAt, timezone) };
       const eventKey = dailyEventKey(trigger.repeat, match.episode, lastStart, today);
       if (!eventKey) continue;
-      const current = task.statusChangedAt === undefined ? (await ctx.db.get(task._id))! : task;
-      await enroll(ctx, { workflow, versionId: version._id, firstStepId: firstStep(version.definition.steps)?.id ?? null, task: current, eventKey, chain: [] });
+      const chain = await chainOf(ctx, (await originOf(ctx, trigger, task))?.via);
+      if (!mayFollow(chain, workflowId)) continue;
+      // "Nothing has changed" compares with it.
+      await ensureStatusChangedAt(ctx, task);
+      const current = (await ctx.db.get(task._id))!;
+      await enroll(ctx, { workflow, versionId: version._id, firstStepId: firstStep(version.definition.steps)?.id ?? null, task: current, eventKey, chain });
     }
     const next = page.isDone ? { target: target + 1, cursor: null } : { target, cursor: page.continueCursor };
     if (next.target < targets.length) await ctx.scheduler.runAfter(0, internal.workflows.daily.checkWorkflow, { workflowId, ...next });

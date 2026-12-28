@@ -5,11 +5,10 @@ import { useMutation } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 import { toast } from "sonner"
 import { api } from "@/convex/_generated/api"
-import { isOpenRun } from "@/components/workflows/runs/run-status"
 import type { Workflow } from "@/components/workflows/use-draft"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { Button } from "@/components/ui/button"
-import { findStep } from "@/convex/workflows/model"
+import { findStep, isOpenRun } from "@/convex/workflows/model"
 import { formatFullTimestamp } from "@/lib/format"
 import { toastError } from "@/lib/toast-helpers"
 
@@ -28,7 +27,7 @@ export function RunActions({ run, workflow, hasChanges, onFixStep }: { run: RunD
   )
 }
 
-function noteOf(run: RunDetail, { enabled, live, owner }: Workflow, hasChanges: boolean): string | null {
+function noteOf(run: RunDetail, { enabled, live }: Workflow, hasChanges: boolean): string | null {
   switch (run.status) {
     case "running":
       return "It is running now."
@@ -38,7 +37,7 @@ function noteOf(run: RunDetail, { enabled, live, owner }: Workflow, hasChanges: 
       if (!enabled) return "The workflow is off, so it stops after this wait until you turn it on again."
       return run.wakeAt ? `It goes on ${formatFullTimestamp(run.wakeAt)}.` : "It is waiting."
     case "failed": {
-      const told = `${owner.name} got a notification.`
+      const told = "It got stuck at the last step below."
       if (!enabled) return `${told} Turn the workflow on to try again.`
       if (hasChanges) return `${told} You have changes that are not live. Publish them first, or it tries again the way it was.`
       if (live && run.version !== null && live.number > run.version) return `${told} Version ${live.number} is live now. Trying again uses that one, from the step that failed.`
@@ -81,18 +80,19 @@ function StopButton({ run }: { run: RunDetail }) {
 
 function FailedButtons({ run, workflow, onFixStep }: { run: RunDetail; workflow: Workflow; onFixStep: (stepId: string) => void }) {
   const retry = useMutation(api.workflows.retryRun)
-  const [isRetrying, setIsRetrying] = useState(false)
+  const stop = useMutation(api.workflows.stopRun)
+  const [isBusy, setIsBusy] = useState(false)
   const failed = run.steps.findLast((step) => step.status === "failed")
   const canFix = failed && findStep(workflow.draft.steps, failed.stepId)
-  const tryAgain = async () => {
-    setIsRetrying(true)
+  const act = async (send: typeof retry | typeof stop, done: string, problem: string) => {
+    setIsBusy(true)
     try {
-      await retry({ runId: run._id })
-      toast("Trying again")
+      await send({ runId: run._id })
+      toast(done)
     } catch (error) {
-      toastError(error, "Could not try again")
+      toastError(error, problem)
     } finally {
-      setIsRetrying(false)
+      setIsBusy(false)
     }
   }
   return (
@@ -102,8 +102,11 @@ function FailedButtons({ run, workflow, onFixStep }: { run: RunDetail; workflow:
           Fix the step
         </Button>
       ) : null}
-      <Button size="sm" disabled={!workflow.enabled || isRetrying} onClick={() => void tryAgain()}>
+      <Button size="sm" disabled={!workflow.enabled || isBusy} onClick={() => void act(retry, "Trying again", "Could not try again")}>
         Try again
+      </Button>
+      <Button variant="quiet" size="sm" title="Close this run for good" disabled={isBusy} onClick={() => void act(stop, "The run is closed", "Could not close the run")}>
+        Dismiss
       </Button>
     </div>
   )

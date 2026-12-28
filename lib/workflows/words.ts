@@ -1,5 +1,5 @@
 import type { Definition, Recipient, StatusTarget, Step, Trigger } from "@/convex/workflows/model"
-import { CATEGORY_LABELS, PRIORITY_LABELS } from "@/convex/tasks/model"
+import { CATEGORY_LABELS, PRIORITY_LABELS, type TaskPriority } from "@/convex/tasks/model"
 import { conditionsWords, joinWords } from "@/lib/workflows/conditions"
 import type { Names } from "@/lib/workflows/names"
 import { isDeadEnd, MAIN_WAY, stepsOfWay, type Way } from "@/lib/workflows/steps"
@@ -22,6 +22,9 @@ export const targetsWords = (targets: readonly StatusTarget[], names: Names): st
     targets.map((target) => (target.kind === "status" ? `“${names.status(target.statusId)}”` : `any ${CATEGORY_LABELS[target.category].toLowerCase()} status`)),
     "or",
   )
+
+/** “Urgent or High” */
+export const prioritiesWords = (priorities: readonly TaskPriority[]): string => joinWords(priorities.map((priority) => PRIORITY_LABELS[priority]), "or")
 
 type Change = Extract<Step, { type: "changeTask" }>["change"]
 

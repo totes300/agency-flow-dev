@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { fillText, TASK_FIELD_KEYS, unknownFields, type Step, type TaskFacts } from "@/convex/workflows/model"
-import { docToText, fieldLabel, fieldOptions, fieldToken, parseText, textToDoc } from "@/lib/workflows/text"
+import { docToText, emptyWarnings, fieldLabel, fieldOptions, fieldToken, parseText, textToDoc } from "@/lib/workflows/text"
 
 const task: Step = { id: "t1", parentId: null, branch: null, type: "createTask", title: "", assignee: null, dueInDays: null, sameProject: true, onToday: false }
 const note: Step = { id: "n1", parentId: null, branch: null, type: "comment", text: "" }
@@ -51,5 +51,11 @@ describe("names of fields", () => {
     expect(fieldLabel("step.t1.nothing", steps)).toBeNull()
     expect(fieldOptions(steps, note).made).toEqual([])
     expect(fieldOptions(steps, steps[2]).made[0].options.map((o) => o.key)).toEqual(["step.t1.title", "step.t1.key", "step.t1.link"])
+  })
+})
+
+describe("emptyWarnings", () => {
+  it("names each empty field once, in readable words", () => {
+    expect(emptyWarnings(["client", "client"], [])).toEqual(["Client is empty for this task. Add words for when it is empty."])
   })
 })

@@ -856,7 +856,7 @@ export async function postTask(
         events.push({ recipientId, type: "mention_description", previewText: preview });
       }
     }
-    if (events.length > 0) await createNotifications(ctx, { orgId, actorId: userId, task: created, events });
+    if (events.length > 0) await createNotifications(ctx, { orgId, actorId: userId, via: auth.via, task: created, events });
     wakes = await wakeForAssignment(ctx, auth, created, notified);
     // The words of a copy were written for the original.
     await trackMentions(ctx, auth, { taskId }, undefined, description, { typed: !options.duplicatedFrom, except: notified });
@@ -1338,7 +1338,8 @@ export async function updateTask(
     await todayOfAssignees(ctx, auth, task._id, { removed: removedAssignees, added: addedAssignees });
   }
 
-  const timer = closedNow ? await stopTimerOfClosedTask(ctx, auth, task._id) : null;
+  // A workflow closes it in its owner's name, not by their hand: their timer runs on.
+  const timer = closedNow && auth.via?.kind !== "workflow" ? await stopTimerOfClosedTask(ctx, auth, task._id) : null;
 
   // ── Notifications: new assignees + newly added description mentions ──
   const notifications: Parameters<typeof createNotifications>[1]["events"] = [];
@@ -1358,7 +1359,7 @@ export async function updateTask(
   if (notifications.length > 0) {
     // Re-read: the recipient access check must see the NEW assignee list.
     const updated = (await ctx.db.get(task._id))!;
-    await createNotifications(ctx, { orgId, actorId: userId, task: updated, events: notifications });
+    await createNotifications(ctx, { orgId, actorId: userId, via: auth.via, task: updated, events: notifications });
   }
   // First: an agent that finishes and hands the task over in one save has done its work, not lost it.
   if (statusChange) await statusMoved(ctx, auth, task, statusChange.name, closedNow);
@@ -1548,10 +1549,14 @@ export async function undoTaskCreation(ctx: MutationCtx, auth: AuthContext, task
     const added = (await childrenOf(ctx, task)).some((child) => !taskIds.includes(child._id));
     const file = await ctx.db.query("attachments").withIndex("by_task", (q) => q.eq("taskId", taskId)).first();
     const planned = await ctx.db.query("planSegments").withIndex("by_orgId_taskId", (q) => q.eq("orgId", auth.orgId).eq("taskId", taskId)).first();
-    // The maker may have set a date or a person already; anybody else's change, or written text, is work.
+    // The maker may have set a date or a person already; anybody else's change, or written text, is work. What a workflow did to it is not.
     const log = await ctx.db.query("activityLog").withIndex("by_task", (q) => q.eq("taskId", taskId)).take(UNDO_LOG_MAX + taskIds.length);
     // Each sub-task made with it wrote a row here.
-    const touched = task.hasDescription || log.filter((row) => row.type !== "subtask_created").length >= UNDO_LOG_MAX || log.some((row) => row.userId !== auth.userId || row.via !== undefined);
+    const byWorkflow = (row: Doc<"activityLog">) => row.via?.kind === "workflow";
+    const touched =
+      task.hasDescription ||
+      log.filter((row) => row.type !== "subtask_created" && !byWorkflow(row)).length >= UNDO_LOG_MAX ||
+      log.some((row) => !byWorkflow(row) && (row.userId !== auth.userId || row.via !== undefined));
     if (task.createdBy !== auth.userId || Date.now() - task.createdAt > UNDO_CREATION_MS || entry || runner || comment || file || planned || added || touched) {
       throw new ConvexError(`${task.identifier} is already in use. Archive it instead.`);
     }

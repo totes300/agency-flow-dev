@@ -1540,6 +1540,8 @@ export default defineSchema({
     /** Whose name and rights its steps use, and who hears when a run gets stuck. An admin. */
     ownerId: v.id("users"),
     draft: definitionValidator,
+    /** Goes up with every saved draft, so nobody saves over or publishes one they have not seen. */
+    revision: v.number(),
     /** The published version new runs use; missing until the first publish. */
     liveVersionId: v.optional(v.id("workflowVersions")),
     enabled: v.boolean(),

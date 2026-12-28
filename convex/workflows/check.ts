@@ -100,6 +100,7 @@ async function triggerProblem(ctx: Ctx, orgId: string, trigger: Trigger | null):
     const problem = await targetsProblem(ctx, orgId, trigger.to);
     if (problem) return problem;
   }
+  if (trigger.type === "task.priority" && trigger.to.length === 0) return "Choose a priority";
   if (trigger.type === "task.stays") {
     const problem = await targetsProblem(ctx, orgId, trigger.in);
     if (problem) return problem;

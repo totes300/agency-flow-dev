@@ -1,4 +1,4 @@
-import { findStep, outputKey, STEP_OUTPUTS, stepsBefore, TASK_FIELD_KEYS, TEXT_FIELD, type Step, type StepType } from "@/convex/workflows/model"
+import { findStep, outputKey, STEP_OUTPUTS, stepsBefore, TASK_FIELD_KEYS, TEXT_FIELD, type Step } from "@/convex/workflows/model"
 
 /**
  * Texts with fields as people see them. Stored: `{{title}}`, or
@@ -38,16 +38,13 @@ const TASK_FIELD_LABELS: Record<string, string> = {
   assignee: "Assignee",
   due: "Due date",
   daysLate: "Days late",
-}
-
-const OUTPUT_LABELS: Partial<Record<StepType, Record<string, string>>> = {
-  createTask: { title: "New task title", key: "New task number", link: "Link to the new task" },
+  daysInStatus: "Days in this status",
 }
 
 export type FieldOption = { key: string; label: string }
 
 const outputsOf = (step: Step): FieldOption[] =>
-  (STEP_OUTPUTS[step.type] ?? []).map((name) => ({ key: outputKey(step.id, name), label: OUTPUT_LABELS[step.type]?.[name] ?? name }))
+  Object.entries(STEP_OUTPUTS[step.type] ?? {}).map(([name, label]) => ({ key: outputKey(step.id, name), label }))
 
 /** Null for a field that nothing gives a value to. */
 export function fieldLabel(key: string, steps: readonly Step[]): string | null {
@@ -56,6 +53,10 @@ export function fieldLabel(key: string, steps: readonly Step[]): string | null {
   const step = findStep(steps, stepId ?? null)
   return (step && outputsOf(step).find((option) => option.key === key)?.label) ?? null
 }
+
+/** What a test says about the fields that left a hole in a text. */
+export const emptyWarnings = (keys: readonly string[], steps: readonly Step[]): string[] =>
+  [...new Set(keys)].map((key) => `${fieldLabel(key, steps) ?? "A field"} is empty for this task. Add words for when it is empty.`)
 
 /** What a text of `step` may use: the task, and what the steps before it made. */
 export function fieldOptions(steps: readonly Step[], step: Step): { task: FieldOption[]; made: { step: Step; options: FieldOption[] }[] } {

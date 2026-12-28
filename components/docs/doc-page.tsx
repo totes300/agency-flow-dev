@@ -24,6 +24,9 @@ import { HistoryDialog } from "@/components/docs/history/history-dialog"
 import { MeetingLayout } from "@/components/docs/meeting-layout"
 import { OutsideText, type CitedLine } from "@/components/docs/outside-text"
 import { ShortcutsDialog } from "@/components/docs/shortcuts-dialog"
+import { NewPlaybookTaskButton } from "@/components/playbooks/new-task-button"
+import { PlaybooksPage } from "@/components/playbooks/playbooks-page"
+import { WhenLine } from "@/components/playbooks/when-line"
 import { DocTasks, type PageTasks } from "@/components/docs/tasks/doc-tasks"
 import { useChildren } from "@/components/docs/use-children"
 import { DocPageSkeleton } from "@/components/docs/doc-page-skeleton"
@@ -79,6 +82,7 @@ export function DocPage({ docId }: { docId: string }) {
       />
     )
   }
+  if (doc.isPlaybooks && !doc.archived) return <PlaybooksPage docId={doc._id} />
   return <DocArticle key={doc._id} doc={doc} />
 }
 
@@ -145,7 +149,7 @@ function Article({
   useEffect(() => {
     if (!editor || early.current === null) return
     const now = document.activeElement
-    const elsewhere = now instanceof HTMLElement && now !== document.body && !(now instanceof HTMLTextAreaElement) ? now : null
+    const elsewhere = now instanceof HTMLElement && now !== document.body && !now.matches("textarea[aria-label=Title]") ? now : null
     focusStart(editor)
     early.current.split("\n").forEach((line, i) => {
       if (i > 0) editor.commands.splitBlock()
@@ -164,6 +168,7 @@ function Article({
   return (
     <article ref={ref} className={cn("mx-auto w-full max-w-3xl px-4 pt-6 md:px-6", inPlace ? "pb-10 md:pt-8 lg:pb-32" : "pb-32 md:pt-14")}>
       <HeaderActions>
+        {doc.playbook?.usable ? <NewPlaybookTaskButton playbook={doc} variant="default" /> : null}
         <DocMenu
           doc={doc}
           favorite={doc.favorite}
@@ -212,6 +217,7 @@ function Article({
       ) : (
         <DocTitle docId={doc._id} title={doc.title} autoFocus={isNew} onEnter={toText} catchKey={catchKey} onLeaveText={() => (early.current = null)} />
       )}
+      {doc.playbook ? <WhenLine docId={doc._id} summary={doc.playbook.summary} readOnly={doc.archived} /> : null}
       <div className="group/meta mt-2 -ml-2 flex flex-wrap items-center text-ui text-muted-foreground">
         {doc.place.kind === "private" ? (
           <>
@@ -246,7 +252,7 @@ function Article({
         {doc.locked ? (
           <span className="flex h-7 items-center gap-1.5 px-2">
             <LockNavIcon size={14} />
-            Admins only
+            {doc.playbook && !doc.archived ? "Admins only, so it cannot be copied into tasks" : "Admins only"}
           </span>
         ) : null}
         {tasks.total > 0 ? (
@@ -285,7 +291,7 @@ function Article({
           onEditorReady={onEditorReady}
           onEmptyChange={setEmpty}
         />
-        {empty && editor && !isBrief && !doc.isCalls && !doc.archived && !doc.hasSynced && inside?.length === 0 ? <MeetingLayout docId={doc._id} editor={editor} /> : null}
+        {empty && editor && !isBrief && !doc.isCalls && !doc.playbook && !doc.archived && !doc.hasSynced && inside?.length === 0 ? <MeetingLayout docId={doc._id} editor={editor} /> : null}
       </div>
       <OutsideText docId={doc._id} tasks={tasks} cited={line} />
       {inside && inside.length > 0 ? (

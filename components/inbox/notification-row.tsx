@@ -2,6 +2,7 @@
 
 import { Fragment } from "react"
 import { AgentMark } from "@/components/agents/runs"
+import { WorkflowsNavIcon } from "@/components/icons/nav-icons"
 import { UserAvatar } from "@/components/user-avatar"
 import { NotificationRowActions } from "@/components/inbox/notification-row-actions"
 import { Dot } from "@/components/ui/dot"
@@ -43,15 +44,21 @@ export function NotificationRow<R extends InboxRowBase>({
         )}
       >
         <AvatarGroup className="shrink-0 pt-0.5">
-          {shownActors.map((actor) => (
-            <UserAvatar
-              key={actor.actorId}
-              name={actor.actorName}
-              imageUrl={actor.actorImageUrl}
-              size="sm"
-              isAgent={actor.actorIsAgent}
-            />
-          ))}
+          {shownActors.map((actor) =>
+            actor.isWorkflow ? (
+              <span key={actor.actorId} className="grid size-6 shrink-0 place-items-center rounded-sm bg-muted text-muted-foreground">
+                <WorkflowsNavIcon size={14} />
+              </span>
+            ) : (
+              <UserAvatar
+                key={actor.actorId}
+                name={actor.actorName}
+                imageUrl={actor.actorImageUrl}
+                size="sm"
+                isAgent={actor.actorIsAgent}
+              />
+            ),
+          )}
           {extraActors > 0 && (
             <AvatarGroupCount>+{extraActors}</AvatarGroupCount>
           )}

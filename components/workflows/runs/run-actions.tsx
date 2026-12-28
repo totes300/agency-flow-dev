@@ -1,0 +1,110 @@
+"use client"
+
+import { useState } from "react"
+import { useMutation } from "convex/react"
+import type { FunctionReturnType } from "convex/server"
+import { toast } from "sonner"
+import { api } from "@/convex/_generated/api"
+import { isOpenRun } from "@/components/workflows/runs/run-status"
+import type { Workflow } from "@/components/workflows/use-draft"
+import { ConfirmDialog } from "@/components/confirm-dialog"
+import { Button } from "@/components/ui/button"
+import { findStep } from "@/convex/workflows/model"
+import { formatFullTimestamp } from "@/lib/format"
+import { toastError } from "@/lib/toast-helpers"
+
+type RunDetail = FunctionReturnType<typeof api.workflows.getRun>
+
+/** Where a run stands, and what to do about it. */
+export function RunActions({ run, workflow, hasChanges, onFixStep }: { run: RunDetail; workflow: Workflow; hasChanges: boolean; onFixStep: (stepId: string) => void }) {
+  const words = noteOf(run, workflow, hasChanges)
+  if (!words) return null
+  return (
+    <div className="flex flex-col gap-3 rounded-lg bg-muted-subtle p-3 text-ui">
+      <p className="break-words">{words}</p>
+      {isOpenRun(run.status) ? <StopButton run={run} /> : null}
+      {run.status === "failed" ? <FailedButtons run={run} workflow={workflow} onFixStep={onFixStep} /> : null}
+    </div>
+  )
+}
+
+function noteOf(run: RunDetail, { enabled, live, owner }: Workflow, hasChanges: boolean): string | null {
+  switch (run.status) {
+    case "running":
+      return "It is running now."
+    case "paused":
+      return "Paused, because the workflow is off. It goes on when you turn it on again."
+    case "waiting":
+      if (!enabled) return "The workflow is off, so it stops after this wait until you turn it on again."
+      return run.wakeAt ? `It goes on ${formatFullTimestamp(run.wakeAt)}.` : "It is waiting."
+    case "failed": {
+      const told = `${owner.name} got a notification.`
+      if (!enabled) return `${told} Turn the workflow on to try again.`
+      if (hasChanges) return `${told} You have changes that are not live. Publish them first, or it tries again the way it was.`
+      if (live && run.version !== null && live.number > run.version) return `${told} Version ${live.number} is live now. Trying again uses that one, from the step that failed.`
+      return `${told} Fix what went wrong, then try again. It goes on from the step that failed, and nothing is done twice.`
+    }
+    case "done":
+    case "ended":
+    case "stopped":
+      return run.note
+  }
+}
+
+function StopButton({ run }: { run: RunDetail }) {
+  const stop = useMutation(api.workflows.stopRun)
+  const [isAsking, setIsAsking] = useState(false)
+  const stopIt = async () => {
+    try {
+      await stop({ runId: run._id })
+    } catch (error) {
+      toastError(error, "Could not stop the run")
+    }
+  }
+  return (
+    <>
+      <Button variant="outline" size="sm" className="self-start" onClick={() => setIsAsking(true)}>
+        Stop this run
+      </Button>
+      <ConfirmDialog
+        open={isAsking}
+        onOpenChange={setIsAsking}
+        title={`Stop the run for ${run.record.key}?`}
+        description="The steps after this one do not happen, and it cannot go on later. What it already did stays."
+        confirmLabel="Stop it"
+        variant="destructive"
+        onConfirm={() => void stopIt()}
+      />
+    </>
+  )
+}
+
+function FailedButtons({ run, workflow, onFixStep }: { run: RunDetail; workflow: Workflow; onFixStep: (stepId: string) => void }) {
+  const retry = useMutation(api.workflows.retryRun)
+  const [isRetrying, setIsRetrying] = useState(false)
+  const failed = run.steps.findLast((step) => step.status === "failed")
+  const canFix = failed && findStep(workflow.draft.steps, failed.stepId)
+  const tryAgain = async () => {
+    setIsRetrying(true)
+    try {
+      await retry({ runId: run._id })
+      toast("Trying again")
+    } catch (error) {
+      toastError(error, "Could not try again")
+    } finally {
+      setIsRetrying(false)
+    }
+  }
+  return (
+    <div className="flex flex-wrap gap-2">
+      {canFix ? (
+        <Button variant="outline" size="sm" onClick={() => onFixStep(failed.stepId)}>
+          Fix the step
+        </Button>
+      ) : null}
+      <Button size="sm" disabled={!workflow.enabled || isRetrying} onClick={() => void tryAgain()}>
+        Try again
+      </Button>
+    </div>
+  )
+}

@@ -1,0 +1,22 @@
+import type { StepKind } from "@/components/workflows/kinds"
+import { ifElse, onlyIf, stop, wait } from "@/components/workflows/steps/logic"
+import { comment, inbox } from "@/components/workflows/steps/messages"
+import { changeTask, createTask, today } from "@/components/workflows/steps/work"
+import type { Step, StepType } from "@/convex/workflows/model"
+import type { Slot } from "@/lib/workflows/steps"
+
+/** Every kind of step, in the order the picker shows them. */
+const STEP_KINDS: { [T in StepType]: StepKind<T> } = { inbox, comment, createTask, changeTask, today, onlyIf, if: ifElse, wait, stop }
+
+export const STEP_TYPES = Object.keys(STEP_KINDS) as StepType[]
+
+export function stepKind<T extends StepType>(type: T): StepKind<T> {
+  return STEP_KINDS[type]
+}
+
+export const stepLabel = (type: StepType): string => stepKind(type).label
+
+/** Null for a kind that is gone, which an old run may still name. */
+export const knownStepType = (type: string): StepType | null => STEP_TYPES.find((known) => known === type) ?? null
+
+export const newStep = (type: StepType, id: string, { parentId, branch }: Slot): Step => ({ ...stepKind(type).start(), id, parentId, branch })

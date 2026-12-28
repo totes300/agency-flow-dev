@@ -77,6 +77,8 @@ export type InboxActor = {
   actorName: string
   actorImageUrl?: string | null
   actorIsAgent?: boolean
+  /** A workflow has an icon, not the face of its owner. */
+  isWorkflow: boolean
 }
 
 export type InboxGroup<R extends InboxRowBase> = {
@@ -178,6 +180,7 @@ export function groupInbox<R extends InboxRowBase>(
         actorName: row.actorName,
         actorImageUrl: row.actorImageUrl,
         actorIsAgent: row.actorIsAgent,
+        isWorkflow: Boolean(row.workflowId),
       })
     }
   }

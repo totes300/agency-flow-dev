@@ -11,6 +11,7 @@ import {
   SettingsNavIcon,
   TasksNavIcon,
   WorkdayNavIcon,
+  WorkflowsNavIcon,
 } from "@/components/icons/nav-icons"
 
 export type NavItem = {
@@ -78,6 +79,7 @@ export const navigation: NavGroup[] = [
   {
     label: "System",
     items: [
+      { title: "Workflows", url: "/workflows", icon: WorkflowsNavIcon, adminOnly: true },
       { title: "Settings", url: "/settings", icon: SettingsNavIcon, adminOnly: true },
     ],
   },

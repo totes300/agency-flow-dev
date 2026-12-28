@@ -54,7 +54,7 @@ describe("proxy.ts", () => {
     },
   );
 
-  it.each(["/clients", "/projects/abc", "/billing", "/invoices/INV-1", "/settings"])(
+  it.each(["/clients", "/projects/abc", "/billing", "/invoices/INV-1", "/workflows/abc", "/settings"])(
     "%s redirects members to /tasks and lets admins through",
     async (path) => {
       const member = await run(path, "org:member");

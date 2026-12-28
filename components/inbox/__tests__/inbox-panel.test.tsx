@@ -166,3 +166,17 @@ it("with only unread ones shown and none left, the rest is one press away", () =
   fireEvent.click(within(screen.getByText("Nothing unread").closest("[data-slot=empty]") as HTMLElement).getByRole("button", { name: "Show all" }))
   expect(screen.getByText("Write the page")).toBeTruthy()
 })
+
+describe("Workflows", () => {
+  it("shows an icon for a workflow, and opens the runs of one that got stuck", () => {
+    server.rows = [
+      row({ type: "workflow_failed", workflowId: "w1", actorId: "adam", actorName: "Late task", actorIsAgent: false }),
+      row({ _id: "n2", type: "workflow", workflowId: "w1", taskId: "t2", taskTitle: "Call back", actorId: "adam", actorName: "Late task", actorIsAgent: false }),
+    ]
+    show()
+    const stuck = screen.getByRole("button", { name: /^Late task got stuck on Write the page/ })
+    fireEvent.click(stuck)
+    fireEvent.click(screen.getByRole("button", { name: /^Late task has a message about Call back/ }))
+    expect(server.push.mock.calls.map(([href]) => href)).toEqual(["/workflows/w1?view=runs", "/tasks?detail=t2"])
+  })
+})

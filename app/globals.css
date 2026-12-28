@@ -34,6 +34,7 @@
   /* The one quieter step of a line and of a fill. Never write `border-border/40` or `bg-muted/60`. */
   --color-border-subtle: color-mix(in oklab, var(--border) 60%, transparent);
   --color-muted-subtle: color-mix(in oklab, var(--muted) 50%, transparent);
+  --color-connector: var(--connector);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -119,6 +120,8 @@
   --hue-pink: oklch(0.656 0.212 354.3);
   --hue-indigo: oklch(0.585 0.204 277.1);
   --border: oklch(0.922 0 0);
+  /* The lines and dots of a canvas (the sitemap). */
+  --connector: oklch(0.8 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.565 0.161 252.33);
   --radius: 0.625rem;
@@ -156,6 +159,7 @@
   --info: oklch(0.707 0.143 254.6);
   --today: oklch(0.828 0.189 84.429);
   --border: oklch(1 0 0 / 10%);
+  --connector: oklch(1 0 0 / 25%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.707 0.143 254.6);
   --sidebar: oklch(0.205 0 0);
@@ -256,6 +260,13 @@
   box-shadow:
     0 0 0 1px var(--border),
     0 1px 3px oklch(0 0 0 / 4%);
+}
+
+/* The dotted ground of a canvas; the dots move with what lies on it. */
+@utility canvas-dots {
+  background-image: radial-gradient(color-mix(in oklab, var(--connector) 60%, transparent) 1px, transparent 1px);
+  background-size: 20px 20px;
+  background-attachment: local;
 }
 
 /* A strip that scrolls without showing a bar (tabs on a phone). */

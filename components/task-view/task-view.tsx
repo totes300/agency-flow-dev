@@ -1,8 +1,9 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { ListTodoIcon, SearchXIcon } from "lucide-react"
-import { useSearchParams } from "next/navigation"
+import Link from "next/link"
+import { ListTodoIcon, NetworkIcon, SearchXIcon } from "lucide-react"
+import { usePathname, useSearchParams } from "next/navigation"
 import { useConvexAuth, useMutation, useQuery } from "convex/react"
 import { toast } from "sonner"
 import { api } from "@/convex/_generated/api"
@@ -48,7 +49,9 @@ import { SearchBox, type SearchBoxHandle } from "@/components/task-view/search-b
 import { TaskBoard } from "@/components/task-view/task-board"
 import { ViewDialog, type ViewDialogRequest } from "@/components/task-view/view-dialog"
 import { SYSTEM_VIEWS, isClosedCategory } from "@/convex/tasks/model"
-import { TODAY_VIEW_KEY, type ViewOption } from "@/components/task-view/view-state"
+import { BY_PAGE_VIEW_KEY, TODAY_VIEW_KEY, type ViewOption } from "@/components/task-view/view-state"
+import { PageTable, PageTableSkeleton } from "@/components/task-view/page-table"
+import { pageLines, pageTaskOrder } from "@/components/task-view/page-table-model"
 import { PropertyMenu, type PropertyMenuKind, type PropertyMenuRequest } from "@/components/task-view/property-menus"
 import {
   blockSortKey,
@@ -79,6 +82,7 @@ import {
   TASK_VIEW_EMBEDDED_PANEL_CLASS,
   TASK_VIEW_PANEL_CLASS,
   TaskTableSkeleton,
+  ViewTabsSkeleton,
 } from "@/components/task-view/task-view-skeleton"
 import { useCollapsedParents } from "@/components/task-view/use-collapsed-parents"
 import { undoLastStatusChange } from "@/components/task-view/use-set-status"
@@ -153,7 +157,8 @@ const PROJECT_CONTEXT_HIDDEN_FIELDS: ReadonlySet<FilterField> = new Set(["projec
  * container scoped to one project (`listView` reads
  * `by_orgId_projectId_statusCategory`), embedded in the project page: no
  * Client column, no project/client grouping or filters (U3), and new tasks
- * land in the project.
+ * land in the project. Once it has page tasks it opens on By page
+ * (`PageTable`, docs/prd-project-start.md §5), with its own data like Today.
  */
 export function TaskView({
   surface,
@@ -190,7 +195,7 @@ export function TaskView({
   const isAdmin = useIsAdmin() ?? false
   const searchParams = useSearchParams()
   const workList = workTitle !== undefined
-  const view = useViewState(surface, workList ? (workedIn ? WORK_IN_PERIOD_VIEW : WORK_ACTIVE_VIEW) : undefined)
+  const view = useViewState(surface, workList ? (workedIn ? WORK_IN_PERIOD_VIEW : WORK_ACTIVE_VIEW) : undefined, scopedProjectId)
   const viewActions = useViewActions(view)
   const { spec, draft } = view
   const viewKey = view.view.key
@@ -198,10 +203,14 @@ export function TaskView({
   const canManageViews = view.canManageWorkspace || isAdmin
   const today = useToday()
   const [timezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
-  /** Today is people's own lists, not a `listView` view: mine on My Tasks, everybody's for admins on Tasks. */
+  /**
+   * Not `listView` views: Today is people's own lists (mine on My Tasks, everybody's for admins on Tasks),
+   * By page is a project's sitemap with its tasks.
+   */
   const isPlan = view.view.plan === true
   const isToday = isPlan && surface === "myTasks"
-  const isTeamToday = isPlan && !isToday
+  const isTeamToday = isPlan && surface === "tasks"
+  const isByPage = isPlan && projectScoped
 
   // "Load more" for completed/canceled rows, per view.
   const [closedLimits, setClosedLimits] = useState<Record<string, number>>({})
@@ -226,6 +235,10 @@ export function TaskView({
   const result = useLastDefined(liveResult)
   const refs = useQuery(api.workspaceRefs.get, isAuthenticated ? {} : "skip")
   const team = useLastDefined(useQuery(api.tasks.today.teamToday, isAuthenticated && isTeamToday ? { today } : "skip"))
+  const pageTable = useQuery(
+    api.sitemap.pages.byPage,
+    isAuthenticated && isByPage && scopedProjectId ? { projectId: scopedProjectId } : "skip",
+  )
   // Who has each task on their Today (the star on lists and cards).
   // Optional: without it the star falls back to the row's own `inMyToday`.
   const { data: planned } = useOptionalQuery(api.tasks.today.plannedToday, isAuthenticated && !isToday ? { today } : "skip")
@@ -257,14 +270,19 @@ export function TaskView({
     () => (team && index ? buildRowModels(team.rows, team.perUser, index, team.parents) : []),
     [index, team],
   )
-  const allRows = isToday ? todayList.rows : isTeamToday ? teamRows : listRows
+  const pageTaskRows = useMemo(() => {
+    if (!pageTable || !index) return []
+    const tasks = pageTable.rows.flatMap((row) => row.cells.flatMap((cell) => (cell.state === "task" ? cell.task : [])))
+    return buildRowModels(tasks, {}, index)
+  }, [index, pageTable])
+  const allRows = isToday ? todayList.rows : isTeamToday ? teamRows : isByPage ? pageTaskRows : listRows
   const searched = useMemo(() => applySearch(allRows, view.search), [allRows, view.search])
   const rows = useMemo(() => applyChips(searched, draft.chips, me), [searched, draft.chips, me])
   const rowById = useMemo(() => new Map(allRows.map((r) => [r.task._id, r])), [allRows])
   // Before search and chips: a parent they hide still names its matching sub-tasks.
   const parentRefs = useMemo(
-    () => buildParentRefs(allRows, (isToday ? todayList.result : isTeamToday ? team : result)?.parents ?? []),
-    [allRows, isTeamToday, isToday, result, team, todayList.result],
+    () => buildParentRefs(allRows, (isToday ? todayList.result : isTeamToday ? team : isByPage ? null : result)?.parents ?? []),
+    [allRows, isByPage, isTeamToday, isToday, result, team, todayList.result],
   )
 
   const board = spec.layout === "board"
@@ -325,9 +343,18 @@ export function TaskView({
     () => [...new Set((team?.people ?? []).flatMap((p) => p.taskIds))].filter((id) => rowById.has(id)),
     [rowById, team],
   )
-  const orderedIds = isToday ? todayList.orderedIds : isTeamToday ? teamOrder : listOrder
-  /** What there is still to decide on: on Today the done tasks are only there to look at. */
-  const undecidedIds = isToday ? todayList.openIds : orderedIds
+  const { isCollapsed: isParentCollapsed, toggle: toggleParent } = collapsedParents
+  const pageRows = useMemo(
+    () => pageLines(pageTable?.rows ?? [], (pageId) => isParentCollapsed(BY_PAGE_VIEW_KEY, pageId)),
+    [isParentCollapsed, pageTable],
+  )
+  const pageOrder = useMemo(() => pageTaskOrder(pageRows), [pageRows])
+  const orderedIds = isToday ? todayList.orderedIds : isTeamToday ? teamOrder : isByPage ? pageOrder : listOrder
+  /** What there is still to decide on: on Today and By page the done tasks are only there to look at. */
+  const undecidedIds = useMemo(
+    () => (isToday ? todayList.openIds : isByPage ? pageOrder.filter((id) => !rowById.get(id)?.isClosed) : orderedIds),
+    [isByPage, isToday, orderedIds, pageOrder, rowById, todayList.openIds],
+  )
 
   // ─── Selection, focus, detail ───────────────────────────────────────────────
   const selection = useRowSelection(orderedIds)
@@ -595,6 +622,22 @@ export function TaskView({
     [createTask, defaultStatusId, isAdmin, refs?.me, scopedProjectId],
   )
 
+  const createPageTask = useMutation(api.sitemap.pages.createTasks)
+  const onCreatePageTask = useCallback(
+    async (pageId: Id<"sitemapPages">, job: string) => {
+      if (!scopedProjectId) return
+      try {
+        await createPageTask({ projectId: scopedProjectId, only: { pageId, job } })
+      } catch (err) {
+        toastError(err, "Failed to create the task")
+      }
+    },
+    [createPageTask, scopedProjectId],
+  )
+  const archivedProject = scopedProjectId !== undefined && index?.projectById.get(scopedProjectId)?.archived === true
+  const pathname = usePathname()
+  const sitemapHref = `${pathname}?tab=sitemap`
+
   // Time worked in a period: a new sub-task has none, so it would not show up where it was added.
   const canAddSubtasks = spec.showSubtasks && !workedIn
   const subtaskStatusFor = useCallback(
@@ -738,7 +781,7 @@ export function TaskView({
     onUndo: undoLastStatusChange,
   })
 
-  const loaded = (isTeamToday ? team : result) !== undefined && index !== null
+  const loaded = !view.pending && (isTeamToday ? team : isByPage ? pageTable : result) !== undefined && index !== null
   const narrowed = draft.chips.length > 0 || view.search !== ""
 
   return (
@@ -771,7 +814,7 @@ export function TaskView({
           </div>
         ) : (
         <div className="flex h-12 shrink-0 items-center gap-2 px-3">
-          <ViewTabs
+          {view.pending ? <ViewTabsSkeleton /> : <ViewTabs
             views={view.options}
             activeKey={viewKey}
             isAdmin={canManageViews}
@@ -802,9 +845,14 @@ export function TaskView({
               onMove: (target, afterKey) => void viewActions.move(target, afterKey),
               onResetDefault: (target) => void viewActions.resetDefaultForEveryone(target),
             }}
-          />
+          />}
           <span className="flex-1" />
-          {isPlan ? null : (
+          {isByPage ? (
+            <Button asChild variant="quiet" size="sm">
+              <Link href={sitemapHref} scroll={false}>{archivedProject ? "Open the sitemap" : "Edit the sitemap"}</Link>
+            </Button>
+          ) : null}
+          {isPlan || view.pending ? null : (
             <>
               <SearchBox ref={searchRef} value={view.search} onChange={view.setSearch} shortcut="/" />
               {facetCtx ? <FilterButton open={filterOpen} onOpenChange={setFilterOpen} ctx={facetCtx} /> : null}
@@ -849,9 +897,9 @@ export function TaskView({
           </Button>
         </div>
         )}
-        {facetCtx && !isPlan ? <FilterChips ctx={facetCtx} /> : null}
+        {facetCtx && !isPlan && !view.pending ? <FilterChips ctx={facetCtx} /> : null}
 
-        {(isTeamToday ? team : isToday ? null : result)?.truncated ? (
+        {(isTeamToday ? team : isPlan ? null : result)?.truncated ? (
           <p className="shrink-0 border-t border-border-subtle px-4 py-2 text-xs text-muted-foreground">
             Showing the first 1,000 {isTeamToday ? "tasks." : "open tasks. Refine with filters."}
           </p>
@@ -863,7 +911,7 @@ export function TaskView({
           className={cn("relative flex min-h-0 flex-1", panel.dock === "bottom" && "flex-col")}
         >
         <div className="flex min-h-0 min-w-0 flex-1">
-        <div ref={listRef} className={isToday ? TODAY_SCROLLER_CLASS : workList ? "min-w-0 flex-1 overflow-x-auto" : board && !isPlan ? "min-w-0 flex-1 overflow-auto" : "min-w-0 flex-1 overflow-auto pb-20"}>
+        <div ref={listRef} className={isToday ? TODAY_SCROLLER_CLASS : isByPage ? "min-w-0 flex-1 overflow-hidden px-3 pt-1 pb-3" : workList ? "min-w-0 flex-1 overflow-x-auto" : board && !isPlan ? "min-w-0 flex-1 overflow-auto" : "min-w-0 flex-1 overflow-auto pb-20"}>
           {isToday ? (
             <TodayPage notes={notesPage}>
               <TodayJournal
@@ -879,7 +927,34 @@ export function TaskView({
               />
             </TodayPage>
           ) : !loaded ? (
-            <TaskTableSkeleton />
+            isByPage ? <PageTableSkeleton /> : <TaskTableSkeleton />
+          ) : isByPage ? (
+            pageTable && pageTable.rows.length > 0 ? (
+              <PageTable
+                jobs={pageTable.jobs}
+                pages={pageRows.pages}
+                removed={pageRows.removed}
+                rowOf={(id) => rowById.get(id)}
+                beside={panelOpen && panel.dock === "right"}
+                focusedId={activeId}
+                openId={detailId}
+                onOpen={openTask}
+                onToggle={(pageId) => toggleParent(BY_PAGE_VIEW_KEY, pageId)}
+                onCreate={isAdmin && !archivedProject ? onCreatePageTask : undefined}
+              />
+            ) : (
+              <EmptyState
+                className="h-full"
+                icon={NetworkIcon}
+                title="No pages yet"
+                description="Draw the sitemap first. Its pages and their tasks show up here."
+                action={
+                  <Button asChild variant="outline" size="sm">
+                    <Link href={sitemapHref} scroll={false}>Open the sitemap</Link>
+                  </Button>
+                }
+              />
+            )
           ) : isTeamToday && team ? (
             <TeamToday
               people={team.people}

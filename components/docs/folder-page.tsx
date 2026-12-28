@@ -12,6 +12,7 @@ import { useLibrary } from "@/components/docs/library-provider"
 import { shortDate } from "@/lib/docs/dates"
 import { EmptyState } from "@/components/empty-state"
 import { PlusNavIcon, ProjectsNavIcon } from "@/components/icons/nav-icons"
+import { useStartPlaybooks } from "@/components/playbooks/use-start-playbooks"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useBreadcrumbTrail } from "@/lib/hooks/use-breadcrumb-title"
@@ -27,6 +28,8 @@ export function FolderPage({ place }: { place: PlaceInput }) {
   const clients = useQuery(api.docs.pages.places, inClients ? {} : "skip")
   const forAgents = useQuery(api.docs.pages.forAgents, place.kind === "company" && isAdmin ? {} : "skip")
   const startForAgents = useMutation(api.docs.pages.startForAgents)
+  const playbooks = useQuery(api.playbooks.list, place.kind === "company" ? {} : "skip")
+  const startPlaybooks = useStartPlaybooks()
   const router = useRouter()
   const addForAgents = async () => {
     try {
@@ -87,13 +90,19 @@ export function FolderPage({ place }: { place: PlaceInput }) {
           <DocListRow
             key={doc._id}
             href={docHref(doc._id)}
-            icon={<DocIcon source={doc.callSource} />}
+            icon={<DocIcon source={doc.callSource} playbooks={doc.isPlaybooks} />}
             name={docLabel(doc)}
             detail={doc.updatedBy.via ?? doc.updatedBy.name}
             date={shortDate(doc.callAt ?? doc.updatedAt)}
           />
         ))
       )}
+      {playbooks === null ? (
+        <Button variant="quiet" size="sm" className="mt-3" disabled={startPlaybooks.starting} onClick={startPlaybooks.open}>
+          <DocIcon playbooks />
+          Playbooks: how we do the jobs that repeat
+        </Button>
+      ) : null}
       {place.kind === "company" && isAdmin && forAgents === null ? (
         <Button variant="quiet" size="sm" className="mt-3" onClick={() => void addForAgents()}>
           <PlusNavIcon />

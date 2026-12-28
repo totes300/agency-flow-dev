@@ -40,6 +40,7 @@ import {
   type TaskField,
 } from "./access";
 import { stopTimerOfClosedTask, type ClosedTaskTimer } from "../timer";
+import { dropPageTask } from "../sitemap/links";
 import { onSubtaskChange } from "./derived";
 import { taskSearchText } from "../lib/searchText";
 import {
@@ -427,6 +428,7 @@ async function moveToProject(
 ): Promise<void> {
   const scope = numberScopeFor(project?._id);
   for (const t of [task, ...(await childrenOf(ctx, task))]) {
+    await dropPageTask(ctx, t._id);
     const { number, identifier } = await allocateNumber(ctx, task.orgId, scope);
     await ctx.db.patch(t._id, {
       projectId: project?._id,
@@ -702,6 +704,8 @@ export type CreateTaskOptions = {
   duplicatedFrom?: Doc<"tasks">;
   /** Default true: notify assignees and description mentions. */
   notify?: boolean;
+  /** False: people hear about the task, agents do not. They start when somebody asks them from outside. */
+  wakeAgents?: boolean;
 };
 
 /**
@@ -836,7 +840,8 @@ export async function postTask(
   if (options.notify !== false) {
     const created = (await ctx.db.get(taskId))!;
     // The parent's own people already work on it: a breakdown is not news to them.
-    const notified = inherited ? [] : assigneeIds;
+    const quiet = options.wakeAgents === false ? await agentsAmong(ctx, assigneeIds) : null;
+    const notified = inherited ? [] : quiet ? assigneeIds.filter((id) => !quiet.has(id)) : assigneeIds;
     const events: Parameters<typeof createNotifications>[1]["events"] = notified.map((recipientId) => ({
       recipientId,
       type: "assigned" as const,
@@ -1512,6 +1517,7 @@ export async function deleteTaskRecord(ctx: MutationCtx, task: Doc<"tasks">): Pr
     .take(EXTERNAL_REFS_PER_TASK_MAX * 10);
   for (const ref of externalRefs) await ctx.db.delete(ref._id);
   await endTaskRuns(ctx, task._id);
+  await dropPageTask(ctx, task._id);
   await ctx.db.delete(task._id);
 }
 

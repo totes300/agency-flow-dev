@@ -298,7 +298,9 @@ export default defineSchema({
     // The page's own lock; `scope` also counts the locks above it.
     adminsOnly: v.optional(v.boolean()),
     // Pages the app itself finds again, whatever they are renamed to.
-    systemKey: v.optional(v.union(v.literal("calls"), v.literal("for_agents"))),
+    systemKey: v.optional(v.union(v.literal("calls"), v.literal("for_agents"), v.literal("playbooks"))),
+    // One line on a playbook: when to use it.
+    summary: v.optional(v.string()),
     authorId: v.id("users"),
     sourceDocId: v.optional(v.id("docs")),
     // A call or an email this page is about.
@@ -443,6 +445,59 @@ export default defineSchema({
   })
     .index("by_orgId_userId", ["orgId", "userId"])
     .index("by_userId_docId", ["userId", "docId"]),
+
+  // ─── Project start (docs/prd-project-start.md) ─────────────────────────────
+  // Written only in convex/sitemap/.
+  sitemaps: defineTable({
+    orgId: v.string(),
+    projectId: v.id("projects"),
+    // Which jobs its pages get: SITEMAP_KINDS in convex/sitemap/model.ts.
+    kind: v.literal("website"),
+    // Jobs of its kind this project does without: no page gets their task.
+    skippedJobs: v.optional(v.array(v.string())),
+    // One more with every change, so an agent cannot write over what it has not read.
+    version: v.number(),
+    createdBy: v.id("users"),
+    updatedBy: v.id("users"),
+    via: v.optional(activityViaValidator),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_orgId_projectId", ["orgId", "projectId"]),
+
+  // Exactly one live page of a sitemap has no parent: Home.
+  sitemapPages: defineTable({
+    orgId: v.string(),
+    projectId: v.id("projects"),
+    parentPageId: v.optional(v.id("sitemapPages")),
+    name: v.string(),
+    sortKey: v.string(),
+    // At most SECTIONS_MAX, in order.
+    sections: v.array(v.object({ id: v.string(), name: v.string() })),
+    // Deleted. Its tasks stay and still name it; Undo brings it back.
+    archivedAt: v.optional(v.number()),
+    // The page whose deletion took this one along.
+    archivedWith: v.optional(v.id("sitemapPages")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_orgId_projectId_archivedAt", ["orgId", "projectId", "archivedAt"]),
+
+  // The ordinary task a page has for a job. Gone when the task is deleted or leaves the project.
+  sitemapTasks: defineTable({
+    orgId: v.string(),
+    projectId: v.id("projects"),
+    pageId: v.id("sitemapPages"),
+    job: v.string(),
+    taskId: v.id("tasks"),
+  })
+    .index("by_orgId_projectId", ["orgId", "projectId"])
+    .index("by_taskId", ["taskId"]),
+
+  // Who did which job last time, and from which playbook: what the next "Create tasks" starts with.
+  sitemapJobs: defineTable({
+    orgId: v.string(),
+    kind: v.literal("website"),
+    jobs: v.array(v.object({ key: v.string(), playbookId: v.optional(v.id("docs")), assigneeId: v.optional(v.id("users")) })),
+  }).index("by_orgId_kind", ["orgId", "kind"]),
 
   // ─── Comments on pages (docs/prd-docs.md §5) ──────────────────────────────
   // Written only by convex/docs/comments.ts; read only after docs/access.ts

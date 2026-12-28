@@ -53,6 +53,7 @@ const WORKSPACE: WorkspaceData = {
     { id: "k2" as Id<"clients">, name: "No Prefix Ltd", prefix: null, archived: false },
   ],
   agentPages: { rows: [{ id: "d1" as Id<"docs">, title: "How we write" }], more: false },
+  playbooks: { rows: [], more: false },
 };
 
 describe("renderMe", () => {

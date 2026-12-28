@@ -111,6 +111,9 @@ const OTHER_MEMBER_READS: [string, (m: World) => [AnyQuery, Record<string, unkno
   ["timeEntries.sumByProject", (m) => [api.timeEntries.sumByProject, { projectId: m.hourly.projectId }]],
   ["timeEntries.sumByTasks", (m) => [api.timeEntries.sumByTasks, { taskIds: [m.hourly.taskId] }]],
   ["workday.weekGrid", (m) => [api.workday.weekGrid, { startDate: m.today, endDate: m.today }]],
+  ["sitemap.pages.get", (m) => [api.sitemap.pages.get, { projectId: m.hourly.projectId }]],
+  ["sitemap.pages.byPage", (m) => [api.sitemap.pages.byPage, { projectId: m.hourly.projectId }]],
+  ["playbooks.list", () => [api.playbooks.list, {}]],
   ["tasks.getDetail", (m) => [api.tasks.queries.getDetail, { taskId: m.hourly.taskId }]],
 ];
 

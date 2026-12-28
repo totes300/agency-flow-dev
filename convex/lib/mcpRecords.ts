@@ -23,6 +23,7 @@ import { listTaskExternalRefs } from "./mcpExternalRefs";
 import { projectTermsForAuth } from "./mcpProjectTerms";
 import { placeContext, taskContext } from "./mcpDocContext";
 import { docCommentRecord, docRecord } from "./mcpDocs";
+import { sitemapRecord } from "./mcpSitemap";
 import { capText, mentionedUserIds, tiptapToMarkdown } from "../../lib/mcp/tiptap-markdown";
 import { loadContent } from "../attachmentContents";
 import { ATTACHMENT_TEXT_FETCH_MAX, contentMessage, pageStoredText } from "../../lib/attachments/contents";
@@ -496,9 +497,9 @@ async function projectTeam(ctx: QueryCtx, ids: readonly Id<"users">[] | undefine
 /**
  * The record for a resolved reference. Null only for a task that became
  * unreadable between resolution and load (treated as not found). `include`
- * names task sections, plus "transcript" for pages and "context" for projects
- * and clients; another record says when it was passed
- * (`includeIgnored`) instead of dropping it silently.
+ * names task sections, plus "transcript" for pages, "context" for projects
+ * and clients and "sitemap" for projects; another record says when it was passed
+ * (`includeIgnored`, `sitemapIgnored`) instead of dropping it silently.
  */
 export async function buildRecord(
   ctx: QueryCtx,
@@ -509,10 +510,12 @@ export async function buildRecord(
   file?: FileSelection,
 ) {
   const record = await recordFor(ctx, auth, resolved, include, clock, file);
-  if (!record || record.type === "task") return record;
+  if (!record) return null;
+  const noSitemap = include.has("sitemap") && record.type !== "project" ? { sitemapIgnored: true } : {};
+  if (record.type === "task") return { ...record, ...noSitemap };
   // Pages take "transcript", projects and clients "context"; the rest names task sections.
   const own = record.type === "doc" ? "transcript" : record.type === "project" || record.type === "client" ? "context" : null;
-  return { ...record, includeIgnored: [...include].some((i) => i !== own) };
+  return { ...record, includeIgnored: [...include].some((i) => i !== own && i !== "sitemap"), ...noSitemap };
 }
 
 async function recordFor(
@@ -578,6 +581,7 @@ async function recordFor(
         /** Billing type and terms: admins only (the Settings tab); null for members — no billing data. */
         terms: await projectTermsForAuth(ctx, auth, project._id),
         ...(include.has("context") ? { context: await placeContext(ctx, auth, { project }, clock.timezone) } : {}),
+        ...(include.has("sitemap") ? { sitemap: await sitemapRecord(ctx, auth, project) } : {}),
       };
     }
 

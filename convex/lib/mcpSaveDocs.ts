@@ -16,14 +16,17 @@ import {
   ensureBrief,
   ensureCallsPage,
   findBrief,
+  findPlaybooks,
   markdownContent,
   moveDoc,
   placeOf,
   renameDoc,
   saveOutside,
+  setSummary,
   type DocEdit,
   type OutsideInput,
 } from "../docs/write";
+import { startPlaybooks } from "../sitemap/write";
 import { EMPTY_DOC } from "../../lib/docs/schema";
 import { MARKDOWN_MAX_LENGTH, TRANSCRIPT_MAX_LENGTH } from "../../lib/mcp/limits";
 import { parseRef } from "../../lib/mcp/refs";
@@ -48,6 +51,8 @@ import { cutText } from "../../lib/plain-line";
  *   emails".
  * - `kind: "brief"` finds or makes the brief of a project or client. Its edits
  *   need a reason and a source (`editDoc` checks it).
+ * - `parent: "playbooks"` is the Playbooks page, made on first use. On a page
+ *   right inside it `summary` is the line that says when to use the playbook.
  *
  * Read budget per item: ref resolution ~5, the page with its steps, the tasks
  * and pages its text names, one read per member when it mentions people.
@@ -68,7 +73,7 @@ export type SaveDocItem = {
   externalRefs?: string[];
   /** `at`: a date or an ISO date-time. */
   call?: { source: string; at: string; people?: string };
-  /** The call's summary or the email's text, kept apart from the note. */
+  /** The call's summary or the email's text, kept apart from the note; on a playbook when to use it. */
   summary?: string;
   transcript?: string;
 };
@@ -127,11 +132,17 @@ async function placeFor(ctx: MutationCtx, auth: McpAuthContext, resolver: RefRes
   return place;
 }
 
+/** `parent`: a page, or "playbooks". */
+async function parentOf(ctx: MutationCtx, auth: McpAuthContext, resolver: RefResolver, ref: string): Promise<Doc<"docs">> {
+  if (ref.trim().toLowerCase() !== "playbooks") return await requireDoc(resolver, ref);
+  return (await ctx.db.get(await startPlaybooks(ctx, auth)))!;
+}
+
 /** Where a new page goes, or an existing one moves to; null when the item says nothing. */
 async function targetFor(ctx: MutationCtx, auth: McpAuthContext, resolver: RefResolver, item: SaveDocItem) {
   const place = await placeFor(ctx, auth, resolver, item);
   if (item.parent === undefined) return place && { place };
-  const parent = await requireDoc(resolver, item.parent);
+  const parent = await parentOf(ctx, auth, resolver, item.parent);
   if (place && rootKeyOf(place) !== parent.rootKey) {
     throw new ConvexError(`The page ${item.parent} is not in ${item.project ?? item.client ?? item.place}. Give only parent.`);
   }
@@ -186,6 +197,14 @@ async function outsideOf(ctx: MutationCtx, auth: McpAuthContext, item: SaveDocIt
   };
 }
 
+/** The call, summary, transcript and refs of a page that is where it belongs. */
+async function saveRest(ctx: MutationCtx, auth: McpAuthContext, docId: Id<"docs">, item: SaveDocItem, outside: OutsideInput): Promise<boolean> {
+  const playbooks = item.summary === undefined ? null : await findPlaybooks(ctx, auth.orgId);
+  if (!playbooks || (await ctx.db.get(docId))!.parentDocId !== playbooks._id) return await saveOutside(ctx, auth, docId, outside);
+  const said = await setSummary(ctx, auth, docId, item.summary!);
+  return (await saveOutside(ctx, auth, docId, { ...outside, synced: undefined })) || said;
+}
+
 /** Changes the text of an existing page; answers whether the page is at another version now. */
 async function changeText(ctx: MutationCtx, auth: McpAuthContext, resolver: RefResolver, docId: Id<"docs">, item: SaveDocItem, expectedVersion = item.expectedVersion) {
   if (TEXT_FIELDS.every((f) => item[f] === undefined)) return false;
@@ -228,7 +247,7 @@ async function saveItem(ctx: MutationCtx, auth: McpAuthContext, resolver: RefRes
       changed = true;
     }
     if (await changeText(ctx, auth, resolver, doc._id, item)) changed = true;
-    if (await saveOutside(ctx, auth, doc._id, outside)) changed = true;
+    if (await saveRest(ctx, auth, doc._id, item, outside)) changed = true;
     return await result(doc._id, changed ? "updated" : "unchanged");
   }
 
@@ -256,7 +275,7 @@ async function saveItem(ctx: MutationCtx, auth: McpAuthContext, resolver: RefRes
     if (item.title !== undefined && item.title.trim() !== doc.title) kept.push("title");
     const target = await targetFor(ctx, auth, resolver, item);
     if (target && (rootKeyOf(target.place) !== doc.rootKey || (target.parentDocId ?? doc.parentDocId) !== doc.parentDocId)) kept.push("place");
-    if (await saveOutside(ctx, auth, doc._id, outside)) changed = true;
+    if (await saveRest(ctx, auth, doc._id, item, outside)) changed = true;
     return await result(doc._id, changed ? "updated" : "unchanged", { matchedRef: ref, ...(kept.length > 0 ? { kept } : {}) });
   }
 
@@ -273,7 +292,7 @@ async function saveItem(ctx: MutationCtx, auth: McpAuthContext, resolver: RefRes
     content: item.markdown === undefined ? undefined : await contentOf(ctx, auth, item.markdown),
     call: outside.call,
   });
-  await saveOutside(ctx, auth, docId, outside);
+  await saveRest(ctx, auth, docId, item, outside);
   return await result(docId, "created");
 }
 

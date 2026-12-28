@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Playbooks mockup v1</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Geist+Mono:wght@400&display=swap">
+<style>
+/* Values copied from app/globals.css. The app is light only. */
+:root{color-scheme:light;
+ --background:oklch(0.982 0 0);--foreground:oklch(0.248 0.002 90);--card:#fff;
+ --primary:oklch(0.565 0.161 252.33);--muted:oklch(0.953 0 0);--muted-subtle:color-mix(in oklab,var(--muted) 50%,transparent);
+ --muted-fg:oklch(0.52 0.0084 80.71);--subtle-fg:oklch(0.65 0.008 80);--accent:oklch(0.93 0 0);
+ --destructive:oklch(0.577 0.245 27.325);--green:oklch(0.603 0.125 158.4);--purple:oklch(0.606 0.219 292.7);--orange:oklch(0.679 0.134 56.7);
+ --border:oklch(0.922 0 0);--border-subtle:color-mix(in oklab,var(--border) 60%,transparent);
+ --sidebar:oklch(0.953 0 0);--sidebar-accent:oklch(0.913 0 0);
+ --float:0 0 0 1px var(--border),0 1px 3px oklch(0 0 0/4%);--raised:0 0 0 1px var(--border),0 8px 24px oklch(0 0 0/10%)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;background:var(--sidebar);color:var(--foreground);font:13px/20px Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer;text-align:left}
+input{background:none;border:0;padding:0;width:100%}
+h1,h2,h3,p,ul{margin:0;padding:0;font:inherit;list-style:none}
+svg{flex:none;display:block}
+:focus{outline:none}
+button:focus-visible{box-shadow:0 0 0 2px color-mix(in oklab,var(--primary) 40%,transparent);border-radius:8px}
+[hidden]{display:none!important}
+.num{font-variant-numeric:tabular-nums}.mono{font-family:"Geist Mono",ui-monospace,monospace;font-size:12px}
+.sp{flex:1}.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mut{color:var(--muted-fg)}.med{font-weight:500}.sm{font-size:12px;line-height:16px}
+
+/* mockup strip, not part of the design */
+#ctl{flex:none;display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;padding:7px 14px;background:#23221f;color:#b9b6b1;font-size:12px}
+.seg{display:flex;gap:2px;padding:2px;border-radius:7px;background:#3a3835}
+.seg button{padding:0 9px;height:22px;border-radius:5px;color:#d8d6d2;white-space:nowrap}
+.seg button[aria-pressed=true]{background:#fff;color:#23221f}
+#ctl p{flex:1 1 260px;color:#d8d6d2}
+
+/* shell, unchanged */
+#app{flex:1;display:flex;min-height:0}
+#side{width:228px;flex:none;padding:12px 10px 12px 14px;display:flex;flex-direction:column}
+#side .org{display:flex;align-items:center;gap:9px;padding:4px 6px 10px;font-weight:600}
+#side .org i{width:28px;height:28px;border-radius:8px;background:#23221f}
+#side h2{margin:14px 0 4px;padding:0 8px;font-size:12px;color:var(--muted-fg)}
+#side .n{display:flex;align-items:center;height:30px;padding:0 8px;border-radius:8px}
+#side .n[aria-current]{background:var(--sidebar-accent);font-weight:500}
+#main{position:relative;flex:1;margin:8px 8px 8px 0;border-radius:14px;background:var(--background);box-shadow:0 0 0 1px var(--border);display:flex;flex-direction:column;overflow:hidden}
+#top{height:43px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px 0 20px;border-bottom:1px solid var(--border-subtle)}
+#split{flex:1;display:flex;min-height:0}
+#tree{width:240px;flex:none;overflow:auto;padding:8px 8px 40px;border-right:1px solid var(--border-subtle)}
+#tree h3{margin:14px 0 2px;padding:0 8px;font-size:12px;color:var(--muted-fg)}
+#tree button{display:flex;align-items:center;gap:8px;width:100%;height:28px;padding:0 8px;border-radius:8px;color:var(--muted-fg)}
+#tree button:hover{background:var(--muted)}
+#tree button[aria-current]{background:var(--accent);color:var(--foreground);font-weight:500}
+#tree .l2{padding-left:30px}
+#page{flex:1;overflow:auto}
+#task{width:440px;flex:none;margin:8px;border-radius:12px;background:var(--card);box-shadow:var(--float);overflow:auto;padding:16px 20px 30px}
+
+/* pieces of the design system */
+.ib{flex:none;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--muted-fg)}
+.ib:hover{background:var(--accent);color:var(--foreground)}
+.btn{flex:none;height:28px;padding:0 10px;border-radius:8px;font-weight:500;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;background:var(--card);box-shadow:inset 0 0 0 1px var(--border)}
+.btn:hover{background:var(--muted)}
+.btn.md{height:32px;padding:0 12px;border-radius:10px}
+.btn.pri{background:var(--primary);color:#fff;box-shadow:none}.btn.pri:hover{background:color-mix(in oklab,var(--primary) 90%,#000)}
+.q{height:28px;padding:0 7px;border-radius:8px;color:var(--muted-fg);display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.q:hover{background:var(--muted);color:var(--foreground)}
+.av{flex:none;width:20px;height:20px;border-radius:50%;display:inline-grid;place-items:center;font-size:10px;font-weight:600;color:#fff;background:var(--orange)}
+.av.bot{background:var(--purple)}
+
+/* Docs: folder page and document, as in components/docs */
+.col{max-width:768px;margin:0 auto;padding:48px 24px 80px}
+.col h1{padding:0 8px;font-size:24px;line-height:32px;font-weight:600;letter-spacing:-.02em}
+.sub{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:0 8px;margin:6px 0 20px;color:var(--muted-fg)}
+.row{display:flex;align-items:center;gap:12px;width:100%;height:44px;padding:0 8px;border-radius:10px;color:var(--muted-fg)}
+.row:hover{background:var(--muted)}
+.row .nm{flex:none;width:220px;font-size:14px;font-weight:500;color:var(--foreground)}
+.row .ds{flex:1}
+.row .dt{flex:none;width:52px;text-align:right}
+.row .go{opacity:0}.row:hover .go{opacity:1}.row:hover .dt{display:none}
+.when{padding:0 8px;margin:6px 0 4px;font-size:15px;line-height:24px;color:var(--muted-fg)}
+.doc{padding:0 8px;font-size:15px;line-height:26px}
+.doc h2{margin:26px 0 6px;font-size:18px;line-height:26px;font-weight:600}
+.doc p{margin:0 0 8px}
+.ck{display:flex;gap:10px;align-items:flex-start;width:100%;padding:3px 0;font-size:inherit;line-height:inherit}
+.ck i{flex:none;width:16px;height:16px;margin-top:5px;border-radius:5px;box-shadow:inset 0 0 0 1.5px var(--subtle-fg);display:grid;place-items:center}
+.ck[aria-checked=true] i{background:var(--primary);box-shadow:none}
+.ck[aria-checked=true] i::after{content:"";width:8px;height:4px;border:solid #fff;border-width:0 0 1.75px 1.75px;transform:translateY(-1px) rotate(-45deg)}
+.ck[aria-checked=true] span{color:var(--muted-fg);text-decoration:line-through}
+.mark{background:color-mix(in oklab,var(--purple) 14%,transparent);border-radius:3px;padding:1px 2px}
+
+/* task panel */
+#task h2{margin:10px 0 6px;font-size:20px;line-height:28px;font-weight:600;letter-spacing:-.01em}
+#task .props{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;color:var(--muted-fg);margin-bottom:6px}
+#task .props span{display:inline-flex;align-items:center;gap:6px}
+#task .from{display:inline-flex;align-items:center;gap:6px;height:24px;margin:2px 0 12px -6px;padding:0 6px;border-radius:6px;color:var(--muted-fg)}
+#task .from:hover{background:var(--muted);color:var(--foreground)}
+#task .doc{padding:0;font-size:14px;line-height:23px}
+#task .doc h2{font-size:14px;line-height:22px;margin:16px 0 4px}
+#task .ck i{margin-top:4px}
+.act{margin-top:22px;padding-top:14px;border-top:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:12px}
+.act .ev{display:flex;gap:8px;color:var(--muted-fg);font-size:12px}
+.cm{display:flex;gap:8px}
+.cm .b{flex:1;padding:8px 12px;border-radius:10px;background:var(--muted-subtle)}
+.cm .b p+p{margin-top:6px}
+
+/* dialog */
+#veil{position:absolute;inset:0;background:oklch(0 0 0/22%);display:grid;place-items:center;padding:16px}
+#dlg{width:460px;max-width:100%;border-radius:14px;background:var(--card);box-shadow:var(--raised);padding:20px}
+#dlg h2{font-size:18px;line-height:26px;font-weight:600}
+#dlg .d{color:var(--muted-fg);margin:2px 0 16px}
+#dlg label{display:block;font-size:12px;font-weight:500;margin:12px 0 5px}
+.fld{display:flex;align-items:center;gap:8px;width:100%;height:40px;padding:0 12px;border-radius:10px;background:var(--card);box-shadow:inset 0 0 0 1px var(--border);font-size:14px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#dlg .f{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+@media(max-width:1100px){#side{display:none}#main{margin:8px}}
+@media(max-width:820px){#tree{display:none}#split{flex-direction:column}#task{width:auto}.row .ds{display:none}.row .nm{flex:1}}
+</style>
+</head>
+<body>
+<div id="ctl"><span>Mockup</span><div class="seg" id="seg"></div><p id="note"></p></div>
+<div id="app">
+<aside id="side"><div class="org"><i></i>Konverted Web Agency</div>
+<div class="n">Inbox</div><div class="n">Search</div>
+<h2>Overview</h2><div class="n">Dashboard</div>
+<h2>Work</h2><div class="n">My Tasks</div><div class="n">Tasks</div><div class="n" aria-current="page">Docs</div>
+<h2>Manage</h2><div class="n">Clients</div><div class="n">Projects</div>
+<h2>Insights</h2><div class="n">Workday</div><div class="n">Planner</div>
+<h2>Finance</h2><div class="n">Billing</div><div class="n">My Time</div>
+</aside>
+<main id="main">
+<div id="top"></div>
+<div id="split">
+<nav id="tree"></nav>
+<div id="page"></div>
+<aside id="task" hidden></aside>
+</div>
+<div id="veil" hidden></div>
+</main></div>
+<script>
+const svg=(p,s=16)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`
+const I={doc:svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/>'),
+ book:svg('<path d="M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2Z"/><path d="M4 20a2 2 0 0 0 2 2h13"/><path d="m9 10 2 2 4-4"/>'),
+ plus:svg('<path d="M12 5v14M5 12h14"/>',15),clock:svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),search:svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
+ hist:svg('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>'),more:svg('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'),
+ chev:svg('<path d="m6 9 6 6 6-6"/>',14),cal:svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',15),
+ todo:'<svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="6" fill="none" stroke="var(--orange)" stroke-width="1.5"/><path d="M7 3.5a3.5 3.5 0 0 1 0 7Z" fill="var(--orange)"/></svg>'}
+const PB=[
+ ['Pre-handover review','Before a site goes to the client: links, forms, screens, speed, SEO basics.','Grok Bot','Dec 22'],
+ ['On-page SEO for one page','Title, headings, internal links and schema for a single page.','Adam','Dec 18'],
+ ['Webflow launch day','Domain, redirects, analytics and backup on the day a site goes live.','Csaba','Dec 9'],
+ ['Monthly retainer report','What was done, hours used and what comes next, for a retainer client.','Grok Bot','Dec 1'],
+ ['New client kickoff','Accesses, brief, first call and the first tasks of a new client.','Adam','Nov 14']]
+const STEPS=['Every page opens at 375, 768 and 1440 px, nothing scrolls sideways','Every link and button goes somewhere real, no “#”','Forms send, and the test message arrives at the client’s address','Page title and meta description are filled on every page','Every image has alt text, none is over 300 KB','Lighthouse mobile performance is 80 or more on the homepage','404 page, favicon and social image are set','Cookie banner works, analytics fires once per page']
+const ticked=new Set([0,1,2,3,5,6])
+const S={
+ list:{tab:'1 · Playbooks',note:'Docs → Company → Playbooks. Minden sor: név, egy mondat arról, mikor kell. Sorra állva megjelenik a „New task” gomb.'},
+ page:{tab:'2 · Egy playbook',note:'Sima Docs oldal, ugyanaz a szerkesztő. Egy plusz: a „mikor használd” sor a cím alatt és a New task gomb. A lila kiemelés azt mutatja, amit Grok Bot írt át (History-ból visszavonható).'},
+ make:{tab:'3 · Feladat belőle',note:'Három dolgot kérdez: melyik projekt, ki csinálja (ember vagy agent), mikorra. A Create task gomb működik.'},
+ task:{tab:'4 · A feladat',note:'A playbook szövege bemásolva a leírásba, pipálható lépésekkel. A feladat másolat: ha később átírod a playbookot, ez nem változik. A végén Grok Bot kommentben összefoglal.'}}
+let s='list'
+const $=id=>document.getElementById(id)
+const ck=(t,i,on)=>`<button class="ck" role="checkbox" aria-checked="${on}" data-ck="${i}"><i></i><span>${t}</span></button>`
+const body=live=>`<h2>Before you start</h2><p>You need the staging link and the approved Figma file. Both are in the project brief.</p>
+<h2>Checks</h2>${STEPS.map((t,i)=>ck(i===5&&!live?`<span class="mark">${t}</span>`:t,i,live&&ticked.has(i))).join('')}
+<h2>When you finish</h2><p>Write a comment on the task: what passed, what you fixed, and what needs a person.</p>`
+function draw(){
+ $('seg').innerHTML=Object.entries(S).map(([k,x])=>`<button data-s="${k}" aria-pressed="${k===s}">${x.tab}</button>`).join('')
+ $('note').textContent=S[s].note
+ const open=s!=='list'
+ $('top').innerHTML=`<span class="mut">Docs</span><span class="mut">›</span><span class="${open?'mut':''}">Playbooks</span>${open?'<span class="mut">›</span><span>Pre-handover review</span>':''}<span class="sp"></span>${open?`<button class="btn pri" data-s="make">${I.plus}New task</button><button class="ib" aria-label="History">${I.hist}</button><button class="ib" aria-label="Page menu">${I.more}</button>`:''}`
+ $('tree').innerHTML=`<button>${I.clock}Recent</button><button>${I.search}Search</button><button>${I.plus}New page</button>
+ <h3>Company</h3><button data-s="list" ${open?'':'aria-current="page"'}>${I.book}Playbooks</button>
+ ${PB.slice(0,3).map((p,i)=>`<button class="l2" ${i?'':'data-s="page"'} ${open&&!i?'aria-current="page"':''}><span class="cut">${p[0]}</span></button>`).join('')}
+ <button>${I.doc}How we work</button><button>${I.doc}For agents</button>
+ <h3>Clients</h3><button>${I.doc}Kairos</button><button>${I.doc}Arlo</button>
+ <h3>Private</h3><button>${I.doc}Ideas</button>`
+ $('page').innerHTML=open
+ ?`<div class="col"><h1>Pre-handover review</h1><p class="when">Before a site goes to the client: links, forms, screens, speed, SEO basics.</p>
+   <div class="sub"><span class="av bot">G</span>&nbsp;Grok Bot edited this on Dec 22<button class="q">Show changes</button></div><div class="doc">${body(false)}</div></div>`
+ :`<div class="col"><h1>Playbooks</h1><div class="sub"><span style="margin-right:4px">How we do the jobs that repeat. People and agents follow the same page.</span><button class="q">${I.plus}New playbook</button></div>
+   ${PB.map((p,i)=>`<button class="row" data-s="page">${I.book}<span class="nm cut">${p[0]}</span><span class="ds cut">${p[1]}</span><span class="dt num">${p[3]}</span><span class="btn go" data-s="make">${I.plus}New task</span></button>`).join('')}</div>`
+ $('veil').hidden=s!=='make'
+ $('veil').innerHTML=`<div id="dlg"><h2>New task from a playbook</h2><p class="d">The playbook is copied into the task. Later changes to the playbook do not touch it.</p>
+  <label>Playbook</label><div class="fld">${I.book}Pre-handover review</div>
+  <label>Project</label><button class="fld"><span class="mono mut">KAIROS</span>Kairos website<span class="sp"></span>${I.chev}</button>
+  <label>Title</label><div class="fld">Pre-handover review</div>
+  <div class="two"><div><label>Assignee</label><button class="fld"><span class="av bot">G</span>Grok Bot<span class="sp"></span>${I.chev}</button></div>
+  <div><label>Due</label><button class="fld">${I.cal}Dec 30<span class="sp"></span></button></div></div>
+  <div class="f"><button class="btn md" data-s="page">Cancel</button><button class="btn md pri" data-s="task">Create task</button></div></div>`
+ $('task').hidden=s!=='task'
+ const n=ticked.size
+ $('task').innerHTML=`<div style="display:flex;align-items:center;gap:8px"><span class="mono mut">KAIROS-75</span><span class="sp"></span><button class="ib" aria-label="Task menu">${I.more}</button></div>
+  <h2>Pre-handover review</h2>
+  <div class="props"><span>${I.todo}In progress</span><span><span class="av bot">G</span>Grok Bot</span><span>${I.cal}Dec 30</span><span class="num">${n}/${STEPS.length}</span></div>
+  <button class="from" data-s="page">${I.book}From the playbook Pre-handover review</button>
+  <div class="doc">${body(true)}</div>
+  <div class="act"><div class="ev"><span class="av">A</span>Adam made this task from a playbook · Dec 28</div>
+  <div class="cm"><span class="av bot">G</span><div class="b"><p class="med">Grok Bot <span class="mut sm" style="font-weight:400">· Dec 28, 2:14 pm</span></p>
+  <p>6 of 8 pass. I fixed two dead footer links and filled the meta description on 4 pages.</p>
+  <p>Needs a person: 3 team photos are 1.2 MB each and need a new export, and analytics fires twice on /contact.</p></div></div></div>`
+}
+document.addEventListener('click',e=>{
+ const c=e.target.closest('[data-ck]')
+ if(c&&s==='task'){const i=+c.dataset.ck;ticked.has(i)?ticked.delete(i):ticked.add(i);draw();return}
+ const b=e.target.closest('[data-s]');if(!b)return
+ s=b.dataset.s;draw()})
+draw()
+</script></body></html>

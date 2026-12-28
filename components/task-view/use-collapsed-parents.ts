@@ -7,7 +7,10 @@ const STORAGE_KEY = "task-list-collapsed-parents"
 /** Entries of deleted and closed tasks are never cleaned up one by one; the oldest drop out here. */
 const MAX_REMEMBERED = 300
 
-const keyOf = (groupKey: string, parentId: Id<"tasks">) => `${groupKey}:${parentId}`
+/** A task with sub-tasks, or a page with pages under it (By page). */
+type ParentId = Id<"tasks"> | Id<"sitemapPages">
+
+const keyOf = (groupKey: string, parentId: ParentId) => `${groupKey}:${parentId}`
 
 function readStored(): ReadonlySet<string> {
   try {
@@ -29,7 +32,7 @@ export function useCollapsedParents() {
     typeof window === "undefined" ? new Set() : readStored(),
   )
 
-  const set = useCallback((groupKey: string, parentId: Id<"tasks">, next: (was: boolean) => boolean) => {
+  const set = useCallback((groupKey: string, parentId: ParentId, next: (was: boolean) => boolean) => {
     setCollapsed((prev) => {
       const key = keyOf(groupKey, parentId)
       const was = prev.has(key)
@@ -45,8 +48,8 @@ export function useCollapsedParents() {
   }, [])
 
   return {
-    isCollapsed: useCallback((groupKey: string, parentId: Id<"tasks">) => collapsed.has(keyOf(groupKey, parentId)), [collapsed]),
-    toggle: useCallback((groupKey: string, parentId: Id<"tasks">) => set(groupKey, parentId, (was) => !was), [set]),
-    expand: useCallback((groupKey: string, parentId: Id<"tasks">) => set(groupKey, parentId, () => false), [set]),
+    isCollapsed: useCallback((groupKey: string, parentId: ParentId) => collapsed.has(keyOf(groupKey, parentId)), [collapsed]),
+    toggle: useCallback((groupKey: string, parentId: ParentId) => set(groupKey, parentId, (was) => !was), [set]),
+    expand: useCallback((groupKey: string, parentId: ParentId) => set(groupKey, parentId, () => false), [set]),
   }
 }

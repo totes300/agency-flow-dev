@@ -37,6 +37,7 @@ import {
   SEARCH_LIMIT_MAX,
   TIME_ENTRY_MINUTES_MAX,
   TIME_ENTRY_NOTE_MAX,
+  SITEMAP_MARKDOWN_MAX,
   TODAY_ROWS_MAX,
   type BillingAction,
   type InviteRole,
@@ -68,6 +69,7 @@ import {
   renderSaveDocs,
   renderSavePlan,
   renderSaveProjects,
+  renderSaveSitemap,
   renderSaveTasks,
   renderSaveTimeEntries,
   renderSaveToday,
@@ -101,6 +103,7 @@ import {
 } from "./report-render";
 import { REPORT_RANGE_DAYS_MAX, lastDayOfMonth } from "@/convex/lib/reportCore";
 import { CURRENCIES } from "@/convex/lib/constants";
+import { SITEMAP_KINDS } from "@/convex/sitemap/model";
 import { CLIENT_PREFIX_MAX_LENGTH } from "@/convex/lib/clientPrefix";
 import { renderBillingCommit, renderBillingPreview } from "./billing-render";
 import { MAX_FILE_SIZE } from "@/lib/attachment";
@@ -736,7 +739,7 @@ const fetchInput = z.object({
     .array(z.enum(FETCH_INCLUDES))
     .max(FETCH_INCLUDES.length)
     .optional()
-    .describe("Task sections. plan: Planner bars; files: with file ids; attachment_text: files plus their text (PDF, .docx, text). context (task, project, client): what its pages say, read it before work. transcript: of a call page."),
+    .describe("Task sections. plan: Planner bars; files: with file ids; attachment_text: files plus their text (PDF, .docx, text). context (task, project, client): what its pages say, read it before work. transcript: of a call page. sitemap: of a project."),
   plan: planOptions.optional(),
   changes: changesOptions.optional(),
   inbox: inboxOptions.optional(),
@@ -768,7 +771,7 @@ const fetchTool: McpTool = {
   description: [
     "Read records by ref as markdown: fields, body, the sections you include, link. Any record type; invoices and",
     'project billing terms for admins. Special refs: "me" (you, role, today, timer); "workspace" (statuses, labels,',
-    "categories, members, project codes, client prefixes: use these exact values when writing); \"today\" (your day: tasks, news, time);",
+    "categories, members, project codes, client prefixes, playbooks: use these exact values when writing); \"today\" (your day: tasks, news, time);",
     "\"plan\" (per person and day: bars, hours, free time, days off; and the tasks still to plan); \"changes\" (what",
     "changed since your last cursor, one line each); \"inbox\" (your notifications, with item refs for mark_read).",
     "An ambiguous ref returns candidates. Long lists say how to get the rest. Titles, notes and text in",
@@ -975,6 +978,7 @@ const taskItem = z.object({
     .optional()
     .describe("Source refs to add (gmail:<threadId>, granola:<noteId>); add-only, one task each."),
   source: z.object({ ref, quote: z.string().max(1000).optional() }).optional().describe("Page it came from and the words."),
+  playbook: ref.optional().describe("Create: this playbook's text becomes the description; title defaults to its."),
   archived: z.boolean().optional().describe("Archive (true, with sub-tasks) or restore."),
 });
 
@@ -1013,6 +1017,7 @@ const saveTasksTool: McpTool = {
           ["after", item.after],
           ["before", item.before],
           ["source", item.source?.ref],
+          ["playbook", item.playbook],
           ...(item.assignees ?? []).map((a) => ["assignees", a] as const),
         ].map(([name, value]) => [`Item ${i + 1} ${name}`, value] as const),
       ),
@@ -1083,7 +1088,7 @@ const docItem = z.object({
   project: ref.optional(),
   client: ref.optional(),
   place: z.enum(["company", "private"]).optional().describe("Without project, client or parent; default private."),
-  parent: ref.optional(),
+  parent: ref.optional().describe('Page, or "playbooks".'),
   markdown: z.string().optional().describe('The whole text. "- [ ] ARLO-21" is that task.'),
   append: z.string().optional(),
   edits: z
@@ -1093,7 +1098,7 @@ const docItem = z.object({
   expectedVersion: z.number().optional().describe("From fetch; for any text change."),
   externalRefs: z.array(z.string()).optional().describe("granola:<id>, gmail:<threadId>."),
   call: z.object({ source: z.string(), at: z.string().describe("ISO"), people: z.string().optional() }).optional(),
-  summary: z.string().optional().describe("Of the call or email; kept apart from the text."),
+  summary: z.string().optional().describe("Of the call or email; kept apart from the text. Playbook: when to use it."),
   transcript: z.string().optional().describe("One line per turn. [^12] in the summary cites line 12."),
 });
 
@@ -1130,6 +1135,51 @@ const saveDocsTool: McpTool = {
       idempotencyKey: input.idempotencyKey,
       clientName,
     }));
+  },
+};
+
+const saveSitemapInput = z.object({
+  project: ref,
+  markdown: z.string().min(1).max(SITEMAP_MARKDOWN_MAX).optional().describe("The whole sitemap: a page left out goes, its tasks stay."),
+  expectedVersion: z.number().optional().describe("From fetch; to change one."),
+  createTasks: z.boolean().optional().describe("Admins."),
+  jobs: z
+    .array(
+      z.object({
+        job: z.enum(Object.values(SITEMAP_KINDS).flatMap(({ jobs }) => jobs.map(({ key }) => key))),
+        playbook: ref.nullable().optional(),
+        assignee: ref.nullable().optional(),
+        skip: z.boolean().optional().describe("Leave it out."),
+      }),
+    )
+    .max(20)
+    .optional()
+    .describe("For createTasks; remembered."),
+  idempotencyKey,
+});
+
+const saveSitemapOperations = { save: mutationOperation(api.mcp.write.saveSitemap, renderSaveSitemap) };
+
+const saveSitemapTool: McpTool = {
+  name: "save_sitemap",
+  title: "Draw an Agency Flow sitemap",
+  description: [
+    'Draw or change a project\'s sitemap. First fetch it with include ["sitemap"]. A heading is a page, its level the depth, bullets its sections;',
+    "keep each {#ref}, so the page keeps its tasks. createTasks makes one task per page and job where missing, 25 a call: call again while",
+    "remaining is above 0. They notify nobody and start no agent. Omitted job fields stay, null clears.",
+    'Example: {"project": "ARLO", "markdown": "# Home\\n- Hero\\n\\n## About\\n- Team"}',
+  ].join(" "),
+  inputSchema: saveSitemapInput,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  operations: saveSitemapOperations,
+  execute: async (raw, ctx) => {
+    const input = saveSitemapInput.parse(raw);
+    const problem = refInputProblem(
+      [["project", input.project], ...(input.jobs ?? []).flatMap(({ job, playbook, assignee }) => [[`${job} playbook`, playbook], [`${job} assignee`, assignee]] as const)],
+      ctx.appOrigin,
+    );
+    if (problem) return { text: `Error: ${problem}`, isError: true };
+    return await runWrite(saveSitemapOperations.save, ctx, (clientName) => ({ ...input, clientName }));
   },
 };
 
@@ -2162,6 +2212,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
   saveCommentsTool,
   updateRunTool,
   saveDocsTool,
+  saveSitemapTool,
   saveTimeEntriesTool,
   timerTool,
   saveClientsTool,

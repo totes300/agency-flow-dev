@@ -65,9 +65,10 @@ async function toolsList(): Promise<{ raw: string; tools: ListedTool[] }> {
  * it to 33,000 on 2026-12-25 for pages, deals and agent runs (docs/prd-docs.md).
  * Planner v3 (docs/prd-planner-v3.md §6) added save_time_off, the plan read
  * and hours on bars: 35,000. save_today fitted under the same bound by
- * shortening what the tools repeat (key, refs, markdown).
+ * shortening what the tools repeat (key, refs, markdown). Project start
+ * (docs/prd-project-start.md §6) added save_sitemap and playbooks: 36,600.
  */
-const TOOLS_LIST_MAX_CHARS = 35_000;
+const TOOLS_LIST_MAX_CHARS = 36_600;
 
 describe("tools/list", () => {
   it("matches the committed snapshot", async () => {
@@ -77,7 +78,7 @@ describe("tools/list", () => {
 
   it("stays within its size budget", async () => {
     const { raw, tools } = await toolsList();
-    expect(tools).toHaveLength(22);
+    expect(tools).toHaveLength(23);
     expect(raw.length).toBeLessThanOrEqual(TOOLS_LIST_MAX_CHARS);
   });
 

@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation"
 import { useQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 import { api } from "@/convex/_generated/api"
+import type { Id } from "@/convex/_generated/dataModel"
 import type { DocRow, PlaceInput } from "@/convex/docs/pages"
 import { DocIcon } from "@/components/docs/doc-icon"
 import { DocMenu } from "@/components/docs/doc-menu"
@@ -22,6 +23,7 @@ import {
   ProjectsNavIcon,
   SearchNavIcon,
 } from "@/components/icons/nav-icons"
+import { useStartPlaybooks } from "@/components/playbooks/use-start-playbooks"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useChildren } from "@/components/docs/use-children"
@@ -37,6 +39,7 @@ const INDENT = 14
 function TreeRow({
   level,
   href,
+  onOpen,
   label,
   icon,
   open,
@@ -48,7 +51,9 @@ function TreeRow({
   ...drag
 }: {
   level: number
-  href: string
+  /** Without it the row is a button (`onOpen`): its page is not there yet. */
+  href?: string
+  onOpen?: () => void
   label: string
   icon: ReactNode
   /** Undefined when nothing can be inside. */
@@ -59,6 +64,13 @@ function TreeRow({
   drop?: Drop | null
   className?: string
 } & Pick<React.ComponentProps<"div">, "draggable" | "onDragStart" | "onDragEnd" | "onDragOver" | "onDragLeave" | "onDrop">) {
+  const target = "focus-ring flex h-full min-w-0 flex-1 items-center gap-2 rounded-md"
+  const inner = (
+    <>
+      {icon}
+      <span className="truncate">{label}</span>
+    </>
+  )
   return (
     <div
       {...drag}
@@ -81,10 +93,15 @@ function TreeRow({
       ) : (
         <span className="w-6 shrink-0" />
       )}
-      <Link href={href} title={label} draggable={false} aria-current={current ? "page" : undefined} className="focus-ring flex h-full min-w-0 flex-1 items-center gap-2 rounded-md">
-        {icon}
-        <span className="truncate">{label}</span>
-      </Link>
+      {href ? (
+        <Link href={href} title={label} draggable={false} aria-current={current ? "page" : undefined} className={target}>
+          {inner}
+        </Link>
+      ) : (
+        <button type="button" onClick={onOpen} className={target}>
+          {inner}
+        </button>
+      )}
       {trailing}
     </div>
   )
@@ -164,7 +181,7 @@ function DocNode({ doc, level, where, showDate }: { doc: DocRow; level: number; 
           </>
         }
       />
-      {open ? <Branch place={doc.place} parent={doc} level={level + 1} where={where} showDate={showDate} /> : null}
+      {open ? <Branch place={doc.place} parentId={doc._id} level={level + 1} where={where} showDate={showDate} /> : null}
     </li>
   )
 }
@@ -187,20 +204,22 @@ export function DocDate({ at, className }: { at: number; className?: string }) {
 /** The pages right inside a place or a page, each with its own branch. */
 export function Branch({
   place,
-  parent,
+  parentId,
   level = 0,
   where,
   showDate,
   empty,
 }: {
   place: PlaceInput
-  parent?: DocRow
+  parentId?: Id<"docs">
   level?: number
   where: Omit<DocWhere, "above">
   showDate?: boolean
   empty?: ReactNode
 }) {
-  const { rows, more, showMore } = useChildren(place, parent?._id)
+  const { rows: all, more, showMore } = useChildren(place, parentId)
+  // Playbooks have a row of their own.
+  const rows = all?.filter((doc) => !doc.isPlaybooks)
   if (!rows) return <Skeleton className="mx-2 my-1.5 h-4 w-2/3" />
   if (rows.length === 0) return empty ?? null
   return (
@@ -219,8 +238,8 @@ export function Branch({
   )
 }
 
-/** The end of a place takes a dragged page. */
-function useRootDrop(where: Omit<DocWhere, "above">, name: string) {
+/** The end of a place, or of a page in it, takes a dragged page. */
+function useRootDrop(where: Omit<DocWhere, "above">, name: string, parentDocId?: Id<"docs">) {
   const library = useLibrary()
   const [over, setOver] = useState(false)
   return {
@@ -234,7 +253,7 @@ function useRootDrop(where: Omit<DocWhere, "above">, name: string) {
     onDrop: (event: DragEvent) => {
       event.preventDefault()
       setOver(false)
-      if (library.dragged) void library.move(library.dragged, { place: where.place, name, readers: readersText(where) })
+      if (library.dragged) void library.move(library.dragged, { place: where.place, parentDocId, name, readers: readersText(where) })
       library.setDragged(null)
     },
   }
@@ -335,6 +354,41 @@ function ClientNode({ client }: { client: Client }) {
   )
 }
 
+/** Playbooks, always first under Company, also before anybody opened them. */
+function PlaybooksNode() {
+  const library = useLibrary()
+  const pathname = usePathname()
+  const shelf = useQuery(api.playbooks.list, {})
+  const { open: start, starting } = useStartPlaybooks()
+  const { drop, ...zone } = useRootDrop(COMPANY, "Playbooks", shelf?.docId)
+  const icon = <DocIcon playbooks />
+  if (shelf === undefined) return <Skeleton className="mx-2 my-1.5 h-4 w-2/3" />
+  if (shelf === null) return <TreeRow level={0} label="Playbooks" icon={icon} current={false} onOpen={() => !starting && start()} />
+  const { docId, playbooks } = shelf
+  const open = library.isOpen(docId) && playbooks.length > 0
+  return (
+    <>
+      <TreeRow
+        {...zone}
+        drop={drop}
+        level={0}
+        href={docHref(docId)}
+        label="Playbooks"
+        icon={icon}
+        open={open}
+        onToggle={playbooks.length > 0 ? () => library.toggle(docId) : undefined}
+        current={pathname === docHref(docId)}
+        trailing={
+          <RowButton label="New playbook" onClick={() => void library.createPage(COMPANY.place, docId)}>
+            <PlusNavIcon />
+          </RowButton>
+        }
+      />
+      {open ? <Branch place={COMPANY.place} parentId={docId} level={1} where={COMPANY} /> : null}
+    </>
+  )
+}
+
 const COMPANY = { place: { kind: "company" }, client: null, project: null } as const
 const PRIVATE = { place: { kind: "private" }, client: null, project: null } as const
 
@@ -390,6 +444,7 @@ export function LibraryTree({ onSearch }: { onSearch: () => void }) {
       ) : null}
 
       <Section title="Company" where={COMPANY} addLabel="New page for everyone">
+        <PlaybooksNode />
         <Branch place={COMPANY.place} where={COMPANY} empty={<Hint>Pages for the whole team.</Hint>} />
       </Section>
 

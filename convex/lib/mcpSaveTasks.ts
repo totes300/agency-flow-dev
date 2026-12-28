@@ -28,6 +28,7 @@ import {
 } from "../tasks/write";
 import { REF_CAP } from "../workspaceRefs";
 import { linkTask } from "../docs/write";
+import { descriptionOf, playbookBlocks, usablePlaybook } from "../docs/playbooks";
 import { lineBecomesTask } from "../docs/taskLines";
 import type { PriorityName } from "../../lib/mcp/limits";
 import { unrepresentableFormatting } from "../../lib/mcp/tiptap-markdown";
@@ -64,6 +65,9 @@ import { safeParseDoc as descriptionDoc } from "./notificationEvents";
  *   archived task is refused unless the item restores it.
  * - `source` names the page the task came from (docs/write.ts `linkTask`),
  *   which the caller must be able to read; it is only added.
+ * - `playbook` (new tasks only) copies that playbook's text into the
+ *   description, boxes open, and names it as a page the task came from. The
+ *   title defaults to the playbook's.
  * - `archived: true | false` archives / restores through the app's paths
  *   (members may archive what they can open, as in the app).
  * - Within an item a restore comes first, so a restored parent that starts
@@ -102,6 +106,8 @@ export type SaveTaskItem = {
   externalRefs?: string[];
   /** The page the task was made from, and the words. */
   source?: { ref: string; quote?: string };
+  /** The playbook a new task gets its description from. */
+  playbook?: string;
   archived?: boolean;
 };
 
@@ -187,6 +193,14 @@ async function requireLiveDoc(resolver: RefResolver, ref: string): Promise<Id<"d
   if (resolved.type !== "doc") throw new Error(`Expected a page, resolved a ${resolved.type}`);
   if (resolved.doc.archivedAt !== undefined) throw new ConvexError(`source: the page ${ref} is archived.`);
   return resolved.doc._id;
+}
+
+/** The playbook a new task is made from. */
+async function requirePlaybook(ctx: MutationCtx, auth: McpAuthContext, resolver: RefResolver, ref: string): Promise<Doc<"docs">> {
+  const resolved = await resolver.require(ref, "doc");
+  const playbook = resolved.type === "doc" ? await usablePlaybook(ctx, auth, resolved.doc._id) : null;
+  if (!playbook) throw new ConvexError(`${ref} is not a playbook everyone in the workspace can read. fetch("workspace") lists them.`);
+  return playbook;
 }
 
 /** The task names its page, and the checkbox it was made from becomes the task. False when it named the page already. */
@@ -373,6 +387,9 @@ async function saveItem(
     throw new ConvexError("Use after or before, not both.");
   }
   assertNoItemRef(item);
+  if (item.playbook !== undefined && item.description !== undefined) {
+    throw new ConvexError("Use playbook or description, not both: the playbook's text becomes the description.");
+  }
   const sourceDocId = item.source ? await requireLiveDoc(resolver, item.source.ref) : null;
   const externalRefs = normalizeExternalRefs(item.externalRefs ?? []);
 
@@ -394,6 +411,13 @@ async function saveItem(
       targetId = found.taskId;
       matchedRef = found.ref;
     }
+  }
+  if (item.playbook !== undefined && targetId !== null) {
+    throw new ConvexError(
+      matchedRef !== undefined
+        ? `playbook is for new tasks, and ${matchedRef} is already on ${keyOf((await ctx.db.get(targetId))!)}. Leave playbook out to update that task.`
+        : "playbook is for new tasks. Leave it out to update a task.",
+    );
   }
   const props = await resolveProperties(names, resolver, item, targetId ? (await ctx.db.get(targetId))?.description : undefined);
   const parent = typeof item.parent === "string" ? await requireParent(ctx, call, item.parent) : item.parent;
@@ -507,15 +531,17 @@ async function saveItem(
   if (item.archived === true) {
     throw new ConvexError("archived applies to existing tasks: create the task first, then archive it by ref.");
   }
-  if (item.title === undefined) {
+  const playbook = item.playbook !== undefined ? await requirePlaybook(ctx, auth, resolver, item.playbook) : null;
+  const title = item.title ?? (playbook ? playbook.title || "Untitled" : undefined);
+  if (title === undefined) {
     throw new ConvexError(
       "title is required to create a task. To update one, pass its ref (or an external ref it already has).",
     );
   }
   if (parent) await assertParentFits(ctx, auth, parent);
   const input: CreateTaskInput = {
-    title: item.title,
-    description: props.description,
+    title,
+    description: playbook ? descriptionOf(await playbookBlocks(ctx, auth, playbook)) : props.description,
     statusId: item.done ? (await defaultStatusFor(ctx, auth.orgId, ["completed"])).status._id : props.statusId,
     projectId: props.project?._id,
     parentTaskId: parent?._id,
@@ -532,6 +558,7 @@ async function saveItem(
   const created = (await ctx.db.get(taskId))!;
   await addExternalRefs(ctx, auth, created, externalRefs, now);
   if (sourceDocId) await linkSource(ctx, auth, sourceDocId, taskId, item);
+  if (playbook) await linkTask(ctx, auth, playbook._id, taskId);
   const order = await position(ctx, auth, resolver, created, item, true);
   if (parent) call.parents.add(parent._id);
   return {

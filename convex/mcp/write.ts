@@ -5,6 +5,7 @@ import { assertBatch, mcpActor, recordWrite, replayIdempotent, requestFingerprin
 import { saveTasks as saveTaskItems } from "../lib/mcpSaveTasks";
 import { saveComments as saveCommentItems } from "../lib/mcpSaveComments";
 import { saveDocs as saveDocItems } from "../lib/mcpSaveDocs";
+import { saveSitemap as saveSitemapChanges } from "../lib/mcpSitemap";
 import { deleteRecords } from "../lib/mcpDelete";
 import { saveTimeEntries as saveTimeEntryItems } from "../lib/mcpSaveTimeEntries";
 import { saveClients as saveClientItems } from "../lib/mcpSaveClients";
@@ -58,6 +59,7 @@ export const saveTasks = mutation({
         category: v.optional(v.union(v.string(), v.null())),
         externalRefs: v.optional(v.array(v.string())),
         source: v.optional(v.object({ ref: v.string(), quote: v.optional(v.string()) })),
+        playbook: v.optional(v.string()),
         archived: v.optional(v.boolean()),
       }),
     ),
@@ -145,6 +147,40 @@ export const saveDocs = mutation({
     assertBatch(args.items.length, "item");
     const result = await saveDocItems(ctx, auth, args.items);
     await recordWrite(ctx, auth, "save_docs", args.idempotencyKey, fingerprint, result, now);
+    return { ...result, replayed: false };
+  },
+});
+
+/** A project's sitemap and the tasks of its pages: convex/lib/mcpSitemap.ts. */
+export const saveSitemap = mutation({
+  args: {
+    project: v.string(),
+    markdown: v.optional(v.string()),
+    expectedVersion: v.optional(v.number()),
+    createTasks: v.optional(v.boolean()),
+    jobs: v.optional(
+      v.array(
+        v.object({
+          job: v.string(),
+          playbook: v.optional(v.union(v.string(), v.null())),
+          assignee: v.optional(v.union(v.string(), v.null())),
+          skip: v.optional(v.boolean()),
+        }),
+      ),
+    ),
+    idempotencyKey: v.optional(v.string()),
+    clientName: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const auth = mcpActor(await getMcpAuthContext(ctx), args.clientName);
+    const now = Date.now();
+    const { project, markdown, expectedVersion, createTasks, jobs } = args;
+    const request = { project, markdown, expectedVersion, createTasks, jobs };
+    const fingerprint = requestFingerprint("save_sitemap", request);
+    const replay = await replayIdempotent(ctx, auth, "save_sitemap", args.idempotencyKey, fingerprint, now);
+    if (replay) return { ...replay, replayed: true };
+    const result = await saveSitemapChanges(ctx, auth, request);
+    await recordWrite(ctx, auth, "save_sitemap", args.idempotencyKey, fingerprint, result, now);
     return { ...result, replayed: false };
   },
 });

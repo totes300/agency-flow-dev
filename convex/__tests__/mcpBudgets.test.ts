@@ -138,7 +138,8 @@ describe("MCP read budgets", () => {
     // one user get per member. 600 after = 25 × 24: the member term is gone,
     // replaced by one `by_timerTaskId` range per deleted task. Planner v3 adds
     // two per task, its sub-tasks and its bars, for the hours in the result.
-    expect(ranges).toBeLessThan(850);
+    // Project start adds one, the page of a sitemap it was made for.
+    expect(ranges).toBeLessThan(875);
   });
 
   it(`a member's task search over ${PARENTS} assigned parents with ${SUBTASKS_PER_PARENT} sub-tasks each re-checks no edge`, async () => {

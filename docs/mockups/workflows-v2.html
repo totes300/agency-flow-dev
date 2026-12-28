@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Workflows prototype v2</title>
+<meta name="claude:search" content="Clickable prototype of a workflow automation builder inside Agency Flow: a list of workflows, a template gallery, a top-down flow editor with triggers, conditions, waits and actions (email, Slack, inbox, tasks), a test on sample records, and a run history. Sample data. Comparable to the HubSpot, Zapier or Make builders.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Geist+Mono:wght@400&display=swap">
+<style>
+/* Values copied from app/globals.css. The app is light only. */
+:root{color-scheme:light;
+ --background:oklch(0.982 0 0);--foreground:oklch(0.248 0.002 90);--card:#fff;
+ --primary:oklch(0.565 0.161 252.33);--muted:oklch(0.953 0 0);--muted-subtle:color-mix(in oklab,var(--muted) 50%,transparent);
+ --muted-fg:oklch(0.52 0.0084 80.71);--subtle-fg:oklch(0.65 0.008 80);--accent:oklch(0.93 0 0);
+ --destructive:oklch(0.577 0.245 27.325);--success:oklch(0.517 0.174 142.495);--warning:oklch(0.555 0.13 62);
+ --gray:oklch(0.714 0.019 261.3);--blue:oklch(0.604 0.161 252.3);--orange:oklch(0.679 0.134 56.7);--green:oklch(0.603 0.125 158.4);--teal:oklch(0.704 0.123 182.5);--pink:oklch(0.656 0.212 354.3);
+ --border:oklch(0.922 0 0);--border-subtle:color-mix(in oklab,var(--border) 60%,transparent);--line:oklch(0.83 0 0);
+ --sidebar:oklch(0.953 0 0);--sidebar-accent:oklch(0.913 0 0);
+ --float:0 0 0 1px var(--border),0 1px 3px oklch(0 0 0/4%);--raised:0 0 0 1px var(--border),0 8px 24px oklch(0 0 0/10%)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;background:var(--sidebar);color:var(--foreground);font:13px/20px Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input,textarea,select{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer;text-align:left}
+h1,h2,h3,p,ul,dl,dd{margin:0;padding:0;font:inherit}
+svg{flex:none;display:block}
+:focus{outline:none}
+button:focus-visible,.in:focus-visible,.rt:focus-visible,tr:focus-visible{box-shadow:0 0 0 2px color-mix(in oklab,var(--primary) 45%,transparent)}
+[hidden]{display:none!important}
+.sp{flex:1}.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mut{color:var(--muted-fg)}.sm{font-size:12px;line-height:17px}.med{font-weight:500}.red{color:var(--destructive)}
+
+/* mockup strip, not part of the design */
+#ctl{flex:none;display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;padding:7px 14px;background:#23221f;color:#b9b6b1;font-size:12px}
+#ctl select{height:26px;max-width:330px;padding:0 8px;border:0;border-radius:7px;background:#3a3835;color:#fff}
+#ctl button{height:26px;padding:0 10px;border-radius:7px;background:#3a3835;color:#fff}
+#ctl .go{background:#fff;color:#23221f;font-weight:500}
+
+/* shell, unchanged */
+#app{flex:1;display:flex;min-height:0}
+#side{width:228px;flex:none;padding:12px 10px 12px 14px;display:flex;flex-direction:column}
+#side nav{flex:1;overflow:auto;scrollbar-width:none}
+#side .org{display:flex;align-items:center;gap:9px;padding:4px 6px 10px;font-weight:600}
+#side .org i{width:28px;height:28px;border-radius:8px;background:#23221f}
+#side h2{margin:14px 0 4px;padding:0 8px;font-size:12px;color:var(--muted-fg)}
+#side .n{display:flex;align-items:center;gap:9px;width:100%;height:30px;padding:0 8px;border-radius:8px}
+#side .n[aria-current]{background:var(--sidebar-accent);font-weight:500}
+#main{position:relative;flex:1;margin:8px 8px 8px 0;border-radius:14px;background:var(--background);box-shadow:0 0 0 1px var(--border);display:flex;flex-direction:column;overflow:hidden}
+.top{min-height:44px;flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;padding:7px 12px 7px 20px;border-bottom:1px solid var(--border-subtle)}
+.top .nm{border:0;background:none;font-weight:500;padding:2px 6px;margin-left:-6px;border-radius:6px;field-sizing:content;max-width:320px;min-width:90px}.top .nm:hover,.top .nm:focus{background:var(--muted)}
+.scroll{flex:1;overflow:auto}
+
+/* pieces of the design system */
+.ib{flex:none;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--muted-fg)}
+.ib:hover:not(:disabled){background:var(--accent);color:var(--foreground)}.ib:disabled{opacity:.35;cursor:default}
+.btn{flex:none;height:28px;padding:0 10px;border-radius:8px;font-weight:500;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;background:var(--card);box-shadow:inset 0 0 0 1px var(--border)}
+.btn:hover{background:var(--muted)}
+.btn.pri{background:var(--primary);color:#fff;box-shadow:none}.btn.pri:hover{background:color-mix(in oklab,var(--primary) 90%,#000)}
+.btn.gh{background:none;box-shadow:none;color:var(--muted-fg)}.btn.gh:hover{background:var(--muted);color:var(--foreground)}
+.btn:disabled{opacity:.5;cursor:default}
+.tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:1px}
+.tabs button{flex:none;height:26px;padding:0 11px;border-radius:13px;display:flex;align-items:center;gap:6px;color:var(--muted-fg);background:var(--card);box-shadow:inset 0 0 0 1px var(--border)}
+.tabs button[aria-selected=true]{background:var(--accent);color:var(--foreground);font-weight:500;box-shadow:none}
+.tabs i{font-style:normal;color:var(--muted-fg);font-weight:400}
+.tag{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:4px;font-size:12px;white-space:nowrap;background:color-mix(in oklab,var(--t,var(--gray)) 15%,transparent);color:color-mix(in oklab,var(--t,var(--gray)) 55%,var(--foreground))}
+.sw{flex:none;position:relative;width:30px;height:18px;border-radius:9px;background:oklch(0.85 0 0);transition:background-color .15s}
+.sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px oklch(0 0 0/20%);transition:transform .15s}
+.sw[aria-checked=true]{background:var(--primary)}.sw[aria-checked=true]::after{transform:translateX(12px)}.sw:disabled{opacity:.45;cursor:default}
+.ava{flex:none;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:9px;font-weight:600;background:color-mix(in oklab,var(--t) 20%,#fff);color:color-mix(in oklab,var(--t) 60%,var(--foreground))}
+.who{display:flex;align-items:center;gap:7px}
+.dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--t,var(--gray))}
+.ti{flex:none;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:color-mix(in oklab,var(--t,var(--gray)) 14%,transparent);color:color-mix(in oklab,var(--t,var(--gray)) 75%,var(--foreground))}
+.ti.w{background:var(--card);box-shadow:inset 0 0 0 1px var(--border)}
+
+/* lists */
+.bar{display:flex;align-items:center;gap:8px;padding:9px 12px 9px 10px;flex-wrap:wrap}
+table{border-collapse:separate;border-spacing:0;table-layout:fixed;width:100%}
+.tw{padding:0 10px 40px;overflow-x:auto}
+th{height:32px;padding:0 8px;font-weight:400;font-size:12px;color:var(--muted-fg);text-align:left;white-space:nowrap}
+td{height:44px;padding:0 8px;color:var(--muted-fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+td:first-child{border-radius:10px 0 0 10px}td:last-child{border-radius:0 10px 10px 0}
+tbody tr{cursor:pointer}tbody tr:hover td,tbody tr.on td{background:var(--muted)}
+td b{color:var(--foreground);font-weight:500}
+.ics{display:flex;gap:9px;align-items:center;color:var(--muted-fg)}
+.empty{display:flex;flex-direction:column;align-items:center;gap:10px;padding:70px 20px;color:var(--muted-fg);text-align:center}
+
+/* editor */
+.ed{flex:1;display:flex;min-height:0}
+.cvw{position:relative;flex:1;display:flex}
+#cv{flex:1;overflow:auto;background-image:radial-gradient(oklch(0.88 0 0) 1px,transparent 1px);background-size:20px 20px;cursor:grab}
+#cv:active{cursor:grabbing}
+.flow{display:flex;flex-direction:column;align-items:center;width:max-content;min-width:100%;padding:36px 40px 110px}
+.seq{display:flex;flex-direction:column;align-items:center}
+.lab{margin-bottom:6px;font-size:12px;color:var(--muted-fg)}
+.nd{position:relative;display:flex;align-items:flex-start;gap:10px;width:304px;padding:11px 12px;border-radius:12px;background:var(--card);box-shadow:var(--float);transition:box-shadow .12s,opacity .15s}
+.nd:hover{box-shadow:0 0 0 1px var(--line),0 2px 6px oklch(0 0 0/6%)}
+.nd[aria-pressed=true]{box-shadow:0 0 0 2px var(--primary)}
+.nd>span:nth-child(2){flex:1}.nd b,.nd small{display:block}.nd b{font-weight:500}
+.nd small{font-size:12px;line-height:17px;color:var(--muted-fg);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.nd .warn{color:var(--warning)}.nd.off{opacity:.42}
+.mk{flex:none;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;background:color-mix(in oklab,var(--t) 16%,transparent);color:var(--t)}
+.plus{position:relative;width:24px;height:46px;display:grid;place-items:center}
+.plus::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--line)}
+.plus.end::before{bottom:50%}
+.plus i{position:relative;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;background:var(--card);box-shadow:0 0 0 1px var(--line);color:var(--muted-fg);transition:transform .12s}
+.plus:hover i,.plus[aria-pressed=true] i,.plus.over i{background:var(--primary);color:#fff;box-shadow:none;transform:scale(1.12)}
+.split{display:grid;grid-auto-flow:column;grid-auto-columns:1fr}
+.br .tail{flex:1;width:1px;min-height:10px;background:var(--line)}.br .jn{position:absolute;bottom:0;height:1px;background:var(--line);left:0;right:0}.br:first-child .jn{left:50%}.br:last-child .jn{right:50%}
+.ln{width:1px;height:30px;background:var(--line)}
+.chg{position:absolute;right:10px;top:10px;width:7px;height:7px;border-radius:50%;background:var(--primary)}
+.nd small.of{-webkit-line-clamp:2;color:var(--foreground);margin-top:3px}
+.cr{display:flex;gap:6px;align-items:flex-start}.cr svg{margin-top:3px}
+.val{margin-left:auto;padding-left:14px;color:var(--subtle-fg);font-size:12px;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#menu h4{margin:7px 9px 3px;font:inherit;font-size:12px;color:var(--muted-fg)}
+.many{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:5px}.many button{height:26px;padding:0 9px;border-radius:7px;background:var(--card);box-shadow:inset 0 0 0 1px var(--border);color:var(--muted-fg)}.many button[aria-pressed=true]{color:var(--foreground);box-shadow:inset 0 0 0 1.5px var(--primary)}
+.facts{display:flex;flex-direction:column;gap:9px}.facts>div{display:flex;gap:9px}.facts svg{margin-top:2px;color:var(--muted-fg)}
+.url{padding:7px 10px;border-radius:10px;background:var(--muted-subtle);font:12px/18px "Geist Mono",monospace;overflow-wrap:anywhere}
+.pb[inert]{opacity:.75}
+.stem{width:1px;height:18px;background:var(--line)}
+.br{position:relative;display:flex;flex-direction:column;align-items:center;padding:0 14px}
+.br::before{content:"";position:absolute;top:0;height:1px;background:var(--line);left:0;right:0}
+.br:first-child::before{left:50%}.br:last-child::before{right:50%}
+.br>.tag{margin-top:14px;position:relative;background:var(--card);box-shadow:0 0 0 1px var(--line)}
+.br::after{content:"";position:absolute;top:0;left:50%;width:1px;height:14px;background:var(--line)}
+.dock{position:absolute;left:50%;bottom:14px;translate:-50% 0;display:flex;align-items:center;gap:2px;padding:4px;border-radius:12px;background:var(--card);box-shadow:var(--raised);white-space:nowrap}
+.dock hr{width:1px;height:18px;margin:0 4px;border:0;background:var(--border)}
+.dock .z{width:42px;text-align:center;font-size:12px;color:var(--muted-fg)}
+
+/* side panel */
+.pan{width:372px;flex:none;margin:8px 8px 8px 0;border-radius:14px;background:var(--card);box-shadow:var(--float);overflow:auto;overscroll-behavior:contain}
+.ph{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:10px;padding:12px 10px 10px 14px;background:var(--card)}
+.ph h2{font-size:14px;font-weight:600}.ph>div{flex:1}
+.pb{padding:4px 14px 24px;display:flex;flex-direction:column;gap:14px}
+.fl{display:flex;flex-direction:column;gap:5px}.fl>span:first-child,.lbl{font-size:12px;font-weight:500}
+.in{width:100%;height:34px;padding:0 10px;border:0;border-radius:10px;background:var(--card);box-shadow:inset 0 0 0 1px var(--border)}
+textarea.in{height:auto;min-height:58px;padding:7px 10px;resize:vertical;line-height:20px}
+select.in{appearance:none;padding-right:26px;text-overflow:ellipsis;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%23777' stroke-width='1.7' stroke-linecap='round'%3E%3Cpath d='m3.5 5.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E") no-repeat right 8px center}
+.rtw{border-radius:10px;box-shadow:inset 0 0 0 1px var(--border)}
+.rt{padding:7px 10px;min-height:34px;border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:22px}
+.rt.big{min-height:120px}.rt:empty::before{content:attr(data-ph);color:var(--subtle-fg)}
+.tok{cursor:pointer;display:inline-block;padding:0 6px;border-radius:5px;line-height:19px;font-size:12px;background:color-mix(in oklab,var(--blue) 14%,transparent);color:color-mix(in oklab,var(--blue) 65%,var(--foreground));user-select:all;white-space:nowrap}
+.rtw .q{margin:0 4px 4px}
+.q{height:24px;padding:0 7px;border-radius:6px;color:var(--muted-fg);display:inline-flex;align-items:center;gap:5px;font-size:12px}.q:hover{background:var(--muted);color:var(--foreground)}
+.row{display:flex;gap:8px;align-items:center}.row>.fl{flex:1}
+.tg{display:flex;align-items:flex-start;gap:10px}.tg>span{flex:1}.tg small{display:block;font-size:12px;line-height:17px;color:var(--muted-fg)}
+.cond{display:grid;grid-template-columns:minmax(0,1fr) 28px;gap:6px;padding:8px;border-radius:12px;background:var(--muted-subtle)}
+.cond .row{grid-column:1/-1}.cond .in{height:32px}
+.seg{display:flex;gap:2px;padding:2px;border-radius:9px;background:var(--muted);width:max-content}
+.seg button{height:24px;padding:0 10px;border-radius:7px;color:var(--muted-fg)}.seg button[aria-pressed=true]{background:var(--card);color:var(--foreground);box-shadow:var(--float)}
+.pk h3{margin:10px 0 2px;padding:0 8px;font-size:12px;color:var(--muted-fg)}
+.pk button{display:flex;align-items:center;gap:10px;width:100%;padding:7px 8px;border-radius:10px}.pk button:hover{background:var(--muted)}
+.pk .ti{flex:none!important}.pk b,.pk small{display:block}.pk b{font-weight:500}.pk small{font-size:12px;line-height:16px;color:var(--muted-fg)}.pk span{flex:1}
+.note{padding:9px 11px;border-radius:10px;background:var(--muted-subtle);font-size:12px;line-height:17px;color:var(--muted-fg)}
+.note.w{background:color-mix(in oklab,var(--warning) 9%,transparent);color:color-mix(in oklab,var(--warning) 60%,var(--foreground))}
+.sum{line-height:21px}
+.hr{height:1px;background:var(--border-subtle);margin:0}
+.fix{display:flex;align-items:center;gap:8px;width:100%;padding:7px 9px;border-radius:9px;color:color-mix(in oklab,var(--warning) 60%,var(--foreground))}.fix:hover{background:var(--muted)}
+
+/* results */
+.log{display:flex;flex-direction:column;gap:12px}
+.lg{display:grid;grid-template-columns:18px minmax(0,1fr);gap:2px 10px}.lg>div{grid-column:2}.lg p{color:var(--muted-fg);font-size:12px;line-height:17px;overflow-wrap:anywhere}
+.msg{margin-top:6px;border-radius:12px;box-shadow:var(--float);overflow:hidden;font-size:12px;line-height:18px;background:var(--card)}
+.msg header{padding:8px 11px;background:var(--muted-subtle);color:var(--muted-fg);border-bottom:1px solid var(--border-subtle)}.msg header b{color:var(--foreground);font-weight:500}
+.msg .bd{padding:10px 11px;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg .sl{display:flex;gap:9px;padding:10px 11px}.msg .sl i{flex:none;width:28px;height:28px;border-radius:7px;background:#23221f;color:#fff;display:grid;place-items:center;font:600 10px/1 Inter}.msg .sl div{white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* over the page */
+.ov{position:fixed;inset:0;z-index:40;display:grid;place-items:center;padding:16px;background:oklch(0 0 0/40%)}
+.dlg{width:min(940px,100%);max-height:min(760px,100%);display:flex;flex-direction:column;border-radius:14px;background:var(--card);box-shadow:var(--raised);overflow:hidden}
+.dlg.s{width:min(520px,100%)}
+.dlg>header{display:flex;align-items:center;gap:10px;padding:14px 12px 10px 20px}.dlg>header div{flex:1}.dlg h2{font-size:14px;font-weight:600}
+.dlg .in2{overflow:auto;padding:6px 20px 22px}
+.gal h3{margin:16px 0 8px;font-weight:600}.gal h3:first-child{margin-top:4px}
+.gal>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(256px,1fr));gap:10px}
+.tp{display:flex;flex-direction:column;gap:6px;padding:12px 13px;border-radius:12px;box-shadow:var(--float)}.tp:hover{background:var(--muted-subtle)}
+.tp b{font-weight:500}.tp p{font-size:12px;line-height:17px;color:var(--muted-fg)}.tp .ics{margin-bottom:2px;min-height:20px}
+.cx{display:flex;align-items:center;gap:12px;padding:12px 0}.cx+.cx{border-top:1px solid var(--border-subtle)}.cx>div{flex:1}.cx small{display:block;font-size:12px;line-height:17px;color:var(--muted-fg)}
+#menu{position:fixed;z-index:60;min-width:200px;max-width:min(340px,calc(100vw - 16px));max-height:330px;overflow:auto;padding:5px;border-radius:12px;background:var(--card);box-shadow:var(--raised)}
+#menu button{display:flex;align-items:center;gap:9px;width:100%;height:30px;padding:0 9px;border-radius:6px}#menu button:hover{background:var(--muted)}#menu button:disabled{opacity:.45;cursor:default}
+#toast{position:fixed;left:50%;bottom:76px;translate:-50% 0;z-index:70;display:flex;align-items:center;gap:12px;max-width:calc(100vw - 24px);min-height:40px;padding:8px 14px;border-radius:12px;background:var(--card);box-shadow:var(--raised)}
+#toast button{font-weight:500;color:var(--primary);white-space:nowrap}
+.dr{position:fixed;z-index:45;right:16px;top:58px;bottom:16px;width:min(420px,calc(100vw - 32px));display:flex;flex-direction:column;border-radius:14px;background:var(--card);box-shadow:var(--raised);overflow:auto}
+@media (max-width:1180px){#side{display:none}#main{margin-left:8px}.pan{width:336px}}
+@media (max-width:820px){#main{margin:0;border-radius:0}.ed{flex-direction:column}.cvw{flex:1 1 50%;min-height:0}.pan{width:auto;margin:0;border-radius:14px 14px 0 0;flex:1 1 50%;box-shadow:var(--raised)}.tw table{min-width:760px}.top{padding-left:12px}.in,.rt,.top .nm{font-size:16px}.dock{bottom:8px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.nd small em{font-style:normal;color:var(--foreground);background:var(--muted);border-radius:4px;padding:0 3px}
+</style>
+</head>
+<body>
+<div id="ctl"><label for="ev">Játszd le:</label><select id="ev"></select><button class="go" data-a="play">Megtörténik</button><button data-a="outbox">Mi ment ki</button><span class="sp"></span><span>Prototípus, kitalált adatokkal. Semmit nem küld el.</span><button data-a="reset">Alaphelyzet</button></div>
+<div id="app"><div id="side"><div class="org"><i></i><span class="cut">Konverted Web Agency</span></div><nav id="nav" aria-label="Main"></nav></div><main id="main"></main></div>
+<div id="over"></div><div id="menu" hidden role="menu"></div><div id="toast" hidden role="status"></div>
+<script>
+{
+const ICONS={"inbox":"<polyline points=\"22 12 16 12 14 15 10 15 8 12 2 12\"/><path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\"/>","search":"<path d=\"m21 21-4.34-4.34\"/><circle cx=\"11\" cy=\"11\" r=\"8\"/>","dash":"<rect width=\"7\" height=\"9\" x=\"3\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"5\" x=\"14\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"9\" x=\"14\" y=\"12\" rx=\"1\"/><rect width=\"7\" height=\"5\" x=\"3\" y=\"16\" rx=\"1\"/>","target":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><circle cx=\"12\" cy=\"12\" r=\"1\"/>","task":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"m9 12 2 2 4-4\"/>","plusq":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M8 12h8\"/><path d=\"M12 8v8\"/>","doc":"<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"/><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/><path d=\"M10 9H8\"/><path d=\"M16 13H8\"/><path d=\"M16 17H8\"/>","users":"<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><path d=\"M16 3.128a4 4 0 0 1 0 7.744\"/><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/>","box":"<path d=\"M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z\"/><path d=\"m3.3 7 8.7 5 8.7-5\"/><path d=\"M12 22V12\"/>","clock":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 6v6l4 2\"/>","cal":"<path d=\"M8 2v4\"/><path d=\"M16 2v4\"/><rect width=\"18\" height=\"18\" x=\"3\" y=\"4\" rx=\"2\"/><path d=\"M3 10h18\"/>","bill":"<path d=\"M12 17V7\"/><path d=\"M16 8h-6a2 2 0 0 0 0 4h4a2 2 0 0 1 0 4H8\"/><path d=\"M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z\"/>","timer":"<line x1=\"10\" x2=\"14\" y1=\"2\" y2=\"2\"/><line x1=\"12\" x2=\"15\" y1=\"14\" y2=\"11\"/><circle cx=\"12\" cy=\"14\" r=\"8\"/>","flow":"<rect width=\"8\" height=\"8\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M7 11v4a2 2 0 0 0 2 2h4\"/><rect width=\"8\" height=\"8\" x=\"13\" y=\"13\" rx=\"2\"/>","gear":"<path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>","glass":"<path d=\"M5 22h14\"/><path d=\"M5 2h14\"/><path d=\"M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22\"/><path d=\"M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2\"/>","deal":"<path d=\"m11 17 2 2a1 1 0 1 0 3-3\"/><path d=\"m14 14 2.5 2.5a1 1 0 1 0 3-3l-3.88-3.88a3 3 0 0 0-4.24 0l-.88.88a1 1 0 1 1-3-3l2.81-2.81a5.79 5.79 0 0 1 7.06-.87l.47.28a2 2 0 0 0 1.42.25L21 4\"/><path d=\"m21 3 1 11h-2\"/><path d=\"M3 3 2 14l6.5 6.5a1 1 0 1 0 3-3\"/><path d=\"M3 4h8\"/>","gauge":"<path d=\"m12 14 4-4\"/><path d=\"M3.34 19a10 10 0 1 1 17.32 0\"/>","mail":"<path d=\"m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7\"/><rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\"/>","pen":"<path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\"/><path d=\"m15 5 4 4\"/>","star":"<path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\"/>","chat":"<path d=\"M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z\"/>","bot":"<path d=\"M12 8V4H8\"/><rect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\"/><path d=\"M2 14h2\"/><path d=\"M20 14h2\"/><path d=\"M15 13v2\"/><path d=\"M9 13v2\"/>","filter":"<path d=\"M2 5h20\"/><path d=\"M6 12h12\"/><path d=\"M9 19h6\"/>","split":"<path d=\"M16 3h5v5\"/><path d=\"M8 3H3v5\"/><path d=\"M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3\"/><path d=\"m15 9 6-6\"/>","hook":"<path d=\"M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2\"/><path d=\"m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06\"/><path d=\"m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8\"/>","plus":"<path d=\"M5 12h14\"/><path d=\"M12 5v14\"/>","minus":"<path d=\"M5 12h14\"/>","x":"<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>","check":"<path d=\"M20 6 9 17l-5-5\"/>","pause":"<rect x=\"14\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\"/><rect x=\"5\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\"/>","dots":"<circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"19\" cy=\"12\" r=\"1\"/><circle cx=\"5\" cy=\"12\" r=\"1\"/>","undo":"<path d=\"M9 14 4 9l5-5\"/><path d=\"M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11\"/>","redo":"<path d=\"m15 14 5-5-5-5\"/><path d=\"M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13\"/>","flask":"<path d=\"M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2\"/><path d=\"M6.453 15h11.094\"/><path d=\"M8.5 2h7\"/>","copy":"<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\"/><path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\"/>","trash":"<path d=\"M10 11v6\"/><path d=\"M14 11v6\"/><path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\"/><path d=\"M3 6h18\"/><path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\"/>","alert":"<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"/><path d=\"M12 9v4\"/><path d=\"M12 17h.01\"/>","zap":"<path d=\"M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z\"/>","plug":"<path d=\"M12 22v-5\"/><path d=\"M15 8V2\"/><path d=\"M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z\"/><path d=\"M9 8V2\"/>","history":"<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/><path d=\"M12 7v5l4 2\"/>","stop":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><rect x=\"9\" y=\"9\" width=\"6\" height=\"6\" rx=\"1\"/>"};
+const SLACK='<path fill="#E01E5A" d="M5 15.2a2.1 2.1 0 1 1-2.1-2.1H5zm1 0a2.1 2.1 0 1 1 4.2 0v5.2a2.1 2.1 0 1 1-4.2 0z"/><path fill="#36C5F0" d="M8.1 6.8a2.1 2.1 0 1 1 2.1-2.1v2.1zm0 1a2.1 2.1 0 1 1 0 4.2H2.9a2.1 2.1 0 1 1 0-4.2z"/><path fill="#2EB67D" d="M16.6 9.9a2.1 2.1 0 1 1 2.1 2.1h-2.1zm-1.1 0a2.1 2.1 0 1 1-4.2 0V4.7a2.1 2.1 0 1 1 4.2 0z"/><path fill="#ECB22E" d="M13.4 18.3a2.1 2.1 0 1 1-2.1 2.1v-2.1zm0-1.1a2.1 2.1 0 1 1 0-4.2h5.2a2.1 2.1 0 1 1 0 4.2z"/>';
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ic=(k,s=16)=>k==='slack'?`<svg width="${s}" height="${s}" viewBox="0 0 22 23" aria-hidden="true">${SLACK}</svg>`:`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k]}</svg>`;
+const uid=()=>'s'+Math.random().toString(36).slice(2,8),clone=o=>JSON.parse(JSON.stringify(o));
+
+/* ── sample data ── */
+const P={adam:['Adam Toth','AT','blue'],dora:['Dóra Kiss','DK','pink'],marci:['Marci Varga','MV','teal']};
+const CL={'Halden Studio':['Anna Berg','anna@halden.example','accounts@halden.example'],'Fernway Goods':['Tom Reed','tom@fernway.example','billing@fernway.example'],'Orchard Dental':['Lena Fox','lena@orchard.example','office@orchard.example'],'Lumen Yoga':['Kira Holm','kira@lumen.example','kira@lumen.example']};
+const ST=['Backlog','To do','In progress','In review','Waiting for client','Done'],DS=['Talking','Writing','Sent','Won','Lost'],PR=['Urgent','High','Medium','Low','No priority'];
+const PJ=['Booking app','Website care','Webshop','Clinic website','Internal'];
+const CH=['#team','#sales','#billing','#halden-shared'],ARCH=['#finance'];
+const people=Object.values(P).map(p=>p[0]),cls=Object.keys(CL);
+/* what a trigger is about, and which of its fields a text or a condition may use */
+const F={
+ task:{title:['Task title'],key:['Task number'],status:['Status',ST],priority:['Priority',PR],project:['Project',PJ],client:['Client',cls],assignee:['Assignee',people],due:['Due date',1],late:['Days late',0],contact:['Contact first name'],link:['Link to the task']},
+ hook:{name:['Name'],email:['Email address'],message:['Message'],budget:['Budget',0]},
+ deal:{title:['Deal name'],client:['Client',cls],stage:['Stage',DS],owner:['Deal owner',people],value:['Value',0],days:['Days in this stage',0],next:['Next step'],contact:['Contact first name'],link:['Link to the deal']},
+ invoice:{number:['Invoice number'],client:['Client',cls],project:['Project',PJ],amount:['Amount',0],due:['Due date',1],late:['Days late',0],contact:['Contact first name'],link:['Link to the invoice']},
+ retainer:{project:['Project',PJ],client:['Client',cls],used:['Hours used'],included:['Hours included'],pct:['Percent used',0],contact:['Contact first name'],link:['Link to the project']},
+ person:{name:['Name',people],logged:['Time logged'],missing:['Time missing'],link:['Link to My Time']},
+ client:{client:['Client',cls],contact:['Contact first name'],done:['Tasks finished this week'],doneN:['Number of finished tasks',0],next:['Tasks coming next'],link:['Link to the client']},
+ week:{week:['Week'],doneN:['Tasks finished',0],lateN:['Tasks late',0],hours:['Hours logged'],unpaid:['Unpaid invoices']}};
+const task=(key,title,client,project,assignee,o)=>({obj:'task',id:key,label:`${key} ${title}`,key,title,client,project,assignee,priority:'Medium',due:'Dec 22',late:0,inSt:0,link:'flow.konverted.io/tasks/'+key,...o});
+const R=[
+ task('HALB-14','Checkout screens','Halden Studio','Booking app','Dóra Kiss',{status:'Done',priority:'High'}),
+ task('KONV-12','Tidy the invoice template','','Internal','Adam Toth',{status:'Done'}),
+ task('FERN-8','Product photos for the shop','Fernway Goods','Webshop','Marci Varga',{status:'Waiting for client',inSt:4}),
+ task('HALC-31','Update the footer links','Halden Studio','Website care','Adam Toth',{status:'In review',inSt:3}),
+ task('ORCH-3','Contact form does not send','Orchard Dental','Clinic website','Marci Varga',{status:'To do',priority:'Urgent',isNew:1}),
+ task('FERN-5','Write the delivery page','Fernway Goods','Webshop','Dóra Kiss',{status:'In progress',late:2,due:'Dec 20'}),
+ task('HALB-9','Opening hours on every page','Halden Studio','Booking app','Marci Varga',{status:'Done'}),
+ task('HALB-15','Text for a declined card','Halden Studio','Booking app','Dóra Kiss',{status:'Done',sub:1}),
+ {obj:'deal',id:'D4',label:'Booking plugin, Halden Studio',title:'Booking plugin',client:'Halden Studio',stage:'Writing',owner:'Marci Varga',value:5200,days:5,nextLate:2,next:'Send the price',link:'flow.konverted.io/deals/halden'},
+ {obj:'hook',id:'H1',label:'Nora Lind, website form',name:'Nora Lind',email:'nora@lind.example',message:'We need a new site for our bakery by March.',budget:8000},
+ {obj:'person',id:'P3',label:'Adam Toth, 4h 30m',name:'Adam Toth',logged:'4h 30m',hrs:4.5,missing:'3h 30m',link:'flow.konverted.io/my-time'},
+ {obj:'deal',id:'D1',label:'Rebrand and website, Lumen Yoga',title:'Rebrand and website',client:'Lumen Yoga',stage:'Talking',owner:'Dóra Kiss',value:14000,days:4,next:'Send two dates for a call',link:'flow.konverted.io/deals/lumen'},
+ {obj:'deal',id:'D2',label:'Webshop care plan, Fernway Goods',title:'Webshop care plan',client:'Fernway Goods',stage:'Sent',owner:'Adam Toth',value:9600,days:6,next:'Follow up',link:'flow.konverted.io/deals/fernway'},
+ {obj:'deal',id:'D3',label:'Clinic website, Orchard Dental',title:'Clinic website',client:'Orchard Dental',stage:'Won',owner:'Dóra Kiss',value:11500,days:0,next:'Kickoff',link:'flow.konverted.io/deals/orchard'},
+ {obj:'invoice',id:'INV-041',label:'INV-041, Halden Studio',number:'INV-041',client:'Halden Studio',project:'Booking app',amount:6000,due:'Dec 15',late:7,link:'flow.konverted.io/invoices/INV-041'},
+ {obj:'invoice',id:'INV-038',label:'INV-038, Fernway Goods',number:'INV-038',client:'Fernway Goods',project:'Webshop',amount:2400,due:'Dec 28',late:0,paid:1,link:'flow.konverted.io/invoices/INV-038'},
+ {obj:'retainer',id:'HALC',label:'Website care, Halden Studio',project:'Website care',client:'Halden Studio',used:'17h 30m',included:'20h',pct:88,link:'flow.konverted.io/projects/HALC'},
+ {obj:'person',id:'P1',label:'Marci Varga, 3h 15m today',name:'Marci Varga',logged:'3h 15m',hrs:3.25,missing:'4h 45m',link:'flow.konverted.io/my-time'},
+ {obj:'person',id:'P2',label:'Dóra Kiss, 7h 40m today',name:'Dóra Kiss',logged:'7h 40m',hrs:7.7,missing:'20m',link:'flow.konverted.io/my-time'},
+ {obj:'client',id:'C1',label:'Halden Studio',client:'Halden Studio',doneN:3,done:'• Checkout screens\n• Opening hours on every page\n• Faster image loading',next:'• Payment terms text\n• Final testing of the booking app',link:'flow.konverted.io/clients/halden'},
+ {obj:'client',id:'C2',label:'Fernway Goods',client:'Fernway Goods',doneN:0,done:'',next:'• Delivery page',link:'flow.konverted.io/clients/fernway'},
+ {obj:'client',id:'C3',label:'Orchard Dental (new)',client:'Orchard Dental',isNew:1,doneN:0,done:'',next:'',link:'flow.konverted.io/clients/orchard'},
+ {obj:'week',id:'W52',label:'This week',week:'Dec 21 to 25',doneN:19,lateN:4,hours:'86h 20m',unpaid:'$6,000'}];
+R.forEach(r=>{if(r.client&&CL[r.client])r.contact=CL[r.client][0].split(' ')[0]});
+const rec=id=>R.find(r=>r.id===id);
+
+/* ── the catalog: everything the builder knows comes from these two lists ── */
+const ANYD='Any open stage',ANYT='Any open status';
+const pl=(n,w)=>`${n} ${w}${+n===1?'':'s'}`;
+const T={
+ 'task.status':{g:'Tasks',obj:'task',i:'task',n:'Task changes status',h:'It moves to Done, In review or any other',f:[['to','Moves to','sel',ST]],d:{to:'Done'},s:c=>`A task moves to ${c.to}`,m:(c,r)=>r.status===c.to&&!r.inSt},
+ 'task.created':{g:'Tasks',obj:'task',i:'plusq',n:'Task is created',h:'By anybody, also by an agent',f:[],d:{},s:()=>'A task is created',one:1,m:(c,r)=>r.isNew},
+ 'task.stays':{g:'Tasks',obj:'task',i:'glass',n:'Task stays in a status',h:'Nobody has moved it for some days',f:[['st','Status','sel',[ANYT,...ST]],['days','For more than (days)','num']],d:{st:'In review',days:2},s:c=>`A task stays in ${c.st===ANYT?'one status':'“'+c.st+'”'} for more than ${pl(c.days,'day')}`,m:(c,r)=>(c.st===ANYT?!['Backlog','Done'].includes(r.status):r.status===c.st)&&r.inSt>c.days,day:1},
+ 'task.late':{g:'Tasks',obj:'task',i:'cal',n:'Task is late',h:'Its due date has passed and it is still open',f:[['days','Late by at least (days)','num']],d:{days:1},s:c=>`A task is ${pl(c.days,'day')} late`,m:(c,r)=>r.late>=c.days,day:1},
+ 'deal.stays':{g:'Deals',obj:'deal',i:'glass',n:'Deal stays in a stage',h:'It has not moved for some days',f:[['st','Stage','sel',[ANYD,...DS]],['days','For more than (days)','num']],d:{st:ANYD,days:3},s:c=>`A deal stays in ${c.st===ANYD?'one stage':c.st} for more than ${pl(c.days,'day')}`,m:(c,r)=>(c.st===ANYD?!['Won','Lost'].includes(r.stage):r.stage===c.st)&&r.days>c.days,day:1,soon:1},
+ 'deal.next':{g:'Deals',obj:'deal',i:'cal',n:'Deal’s next step is late or missing',h:'Nobody did what was planned next',f:[['days','Late by at least (days)','num']],d:{days:1},s:c=>`A deal’s next step is ${pl(c.days,'day')} late or missing`,m:(c,r)=>!r.next||r.nextLate>=c.days,day:1,soon:1},
+ 'deal.stage':{g:'Deals',obj:'deal',i:'deal',n:'Deal changes stage',h:'It moves to Sent, Won or any other',f:[['to','Moves to','sel',DS]],d:{to:'Won'},s:c=>`A deal moves to ${c.to}`,m:(c,r)=>r.stage===c.to&&!r.days,soon:1},
+ 'invoice.late':{g:'Money',obj:'invoice',i:'bill',n:'Invoice is late',h:'Past its due date and not paid',f:[['days','Late by at least (days)','num']],d:{days:3},s:c=>`An invoice is ${pl(c.days,'day')} late`,m:(c,r)=>!r.paid&&r.late>=c.days,day:1},
+ 'invoice.paid':{g:'Money',obj:'invoice',i:'bill',n:'Invoice is paid',h:'Somebody marks it paid',f:[],d:{},s:()=>'An invoice is paid',one:1,m:(c,r)=>r.paid},
+ 'retainer.used':{g:'Money',obj:'retainer',i:'gauge',n:'Retainer hours run low',h:'A share of the monthly hours is used',f:[['pct','Used at least (%)','num']],d:{pct:80},s:c=>`A retainer has used ${c.pct}% of its hours`,m:(c,r)=>r.pct>=c.pct},
+ 'client.created':{g:'Clients and people',obj:'client',i:'users',n:'Client is added',h:'A new client is created',f:[],d:{},s:()=>'A client is added',one:1,m:(c,r)=>r.isNew},
+ 'person.hours':{g:'Clients and people',obj:'person',i:'clock',n:'Workday ends with time missing',h:'Skips weekends, holidays and time off',f:[['hrs','Less than (hours) logged','num'],['at','Checked at','sel',['16:00','17:00','18:00','19:00']]],d:{hrs:6,at:'17:00'},s:c=>`Somebody logs less than ${pl(c.hrs,'hour')} on a workday`,m:(c,r)=>r.hrs<c.hrs,at:c=>`Every workday at ${c.at}`},
+ 'hook.in':{g:'Other systems',obj:'hook',i:'hook',n:'Something arrives from outside',h:'A website form, Zapier, Make or any other system',f:[],d:{},s:()=>'Something arrives from outside',m:()=>true},
+ 'time':{g:'On a schedule',obj:c=>({'Once for the whole team':'week','Once for each client':'client'}[c.each]),i:'cal',n:'At a set time',h:'Every day, week or month',f:[['every','Repeats','sel',['Every workday','Every Monday','Every Friday','First day of the month']],['at','At','sel',['08:00','09:00','16:00','17:00']],['each','Runs','sel',['Once for the whole team','Once for each client']]],d:{every:'Every Friday',at:'16:00',each:'Once for each client'},s:c=>`${c.every} at ${c.at}, ${c.each.toLowerCase()}`,m:(c,r)=>!r.isNew,at:c=>`${c.every} at ${c.at}`}};
+const objOf=t=>t?(typeof T[t.type].obj==='function'?T[t.type].obj(t.cfg):T[t.type].obj):null;
+const how=t=>T[t.type].at?T[t.type].at(t.cfg):T[t.type].day?'Checked every morning at 8:00':'Runs as soon as it happens';
+const team=o=>[...({task:[['assignee','Whoever is assigned']],deal:[['owner','The deal owner']],person:[['name','That person']]}[o]||[]),...Object.values(P).map(p=>[p[0],p[0]])];
+const ext=o=>o==='hook'?[['email','The address in the request']]:['task','deal','invoice','retainer','client'].includes(o)?[['contact','Client’s main contact'],['billing','Client’s billing email']]:[];
+const isExt=v=>v==='contact'||v==='billing'||v==='email';
+const nameOf=(v,o)=>([...ext(o),...team(o)].find(x=>x[0]===v)||[0,v||'?'])[1];
+const TK=/\{\{(\w+)(?:\|([^}]*))?\}\}/g,OUT={task:{title:'Title of the new task',link:'Link to the new task'},agent:{answer:'The agent’s answer'}};
+const fn=(o,k)=>{if(F[o]?.[k])return F[o][k][0];const m=k.match(/^o_([a-z0-9]+)_(\w+)$/),s=m&&find(m[1])?.s;return s?OUT[s.type]?.[m[2]]:null};
+const plain=(s,o)=>String(s||'').replace(TK,(_,k)=>'\u0001'+(fn(o,k)||'Missing field')+'\u0002').replace(/[^\S\u0001\u0002]+/g,' ');
+const rich=t=>esc(t).replace(/\u0001/g,'<em>').replace(/\u0002/g,'</em>');
+const lat=s=>s.replace(/^(Today|Yesterday)/,lo);
+const lo=s=>people.includes(s)?s:s[0].toLowerCase()+s.slice(1);
+const one=(x,o)=>x.f==='still'?'nothing has changed since':x.f==='client'&&['set','unset'].includes(x.op)?(x.op==='set'?'it has a client':'it has no client'):x.f?`${lo(F[o]?.[x.f]?.[0]||x.f)} ${({is:'is',not:'is not',in:'is one of',gt:'is more than',lt:'is less than',has:'contains',set:'is filled in',unset:'is empty',soon:'is in the next',past:'passed more than'})[x.op]} ${['set','unset'].includes(x.op)?'':x.op==='in'?String(x.v).split('|').filter(Boolean).join(', ')||'…':x.v===''?'…':x.v}${x.op==='soon'?' days':x.op==='past'?' days ago':''}`.trim():'…';
+const cs=(c,o)=>(c.conds||[]).map(x=>one(x,o)).join(c.join==='any'?' or ':' and ');
+const S={
+ email:{g:'Messages',i:'mail',w:1,n:'Send an email',h:'To a client or to the team',d:{to:'',subj:'',body:'',ask:true},s:(c,o)=>c.to?`To ${lo(nameOf(c.to,o))}: ${plain(c.subj,o)||'no subject'}`:'Choose who gets it',p:(c,o)=>`email ${lo(nameOf(c.to,o))}`,k:c=>!c.to?'Choose who gets the email':!c.subj?'Write a subject':!c.body?'Write the email':''},
+ slack:{g:'Messages',i:'slack',w:1,n:'Send a Slack message',h:'To a channel or one person',d:{to:'',text:''},s:(c,o)=>!c.to?'Choose where it goes':`${c.to[0]==='#'?c.to:'To '+lo(nameOf(c.to,o))}: ${plain(c.text,o)||'no text yet'}`,p:(c,o)=>c.to[0]==='#'?`post in ${c.to}`:`message ${lo(nameOf(c.to,o))} in Slack`,k:c=>!c.to?'Choose where the Slack message goes':ARCH.includes(c.to)?`${c.to} was archived in Slack. Choose another channel`:!c.text?'Write the Slack message':''},
+ inbox:{g:'Messages',i:'inbox',w:1,n:'Notify in the Inbox',h:'The Inbox in Agency Flow',d:{to:'',text:''},s:(c,o)=>c.to?`${nameOf(c.to,o)}: ${plain(c.text,o)}`:'Choose who gets it',p:(c,o)=>`notify ${lo(nameOf(c.to,o))}`,k:c=>!c.to?'Choose who to notify':!c.text?'Write the notification':''},
+ task:{g:'Work',i:'task',n:'Create a task',h:'With a person and a due date',d:{title:'',who:'',due:'Same day',today:false},s:(c,o)=>`${plain(c.title,o)||'No title yet'}${c.who?`, for ${lo(nameOf(c.who,o))}`:''}`,p:c=>'create a task',k:c=>!c.title?'Give the task a title':''},
+ set:{g:'Work',i:'pen',only:'task',n:'Change the task',h:'Status, priority or assignee',d:{f:'Status',v:'In progress'},s:c=>`${c.f} becomes ${c.v}`,p:c=>`set ${lo(c.f)} to ${c.v}`,k:()=>''},
+ today:{g:'Work',i:'star',only:'task',n:'Put it on Today',h:'On the My Tasks list of one person',d:{who:'assignee'},s:(c,o)=>`On My Tasks of ${lo(nameOf(c.who,o))}`,p:(c,o)=>`put it on Today of ${lo(nameOf(c.who,o))}`,k:()=>''},
+ comment:{g:'Work',i:'chat',only:'task',n:'Comment on the task',h:'Everybody on the task sees it',d:{text:''},s:(c,o)=>plain(c.text,o)||'No text yet',p:()=>'comment on the task',k:c=>!c.text?'Write the comment':''},
+ agent:{g:'Work',i:'bot',n:'Ask an agent',h:'Wakes Grok Bot with your request',d:{text:'',wait:false},s:(c,o)=>`Grok Bot: ${plain(c.text,o)||'no request yet'}`,p:()=>'ask Grok Bot',k:c=>!c.text?'Write what the agent should do':''},
+ only:{g:'Logic',i:'filter',t:'orange',n:'Continue only if',h:'Stops here when it is not true',d:{join:'all',conds:[{f:'',op:'is',v:''}]},s:(c,o)=>cs(c,o),p:(c,o)=>`continue only if ${cs(c,o)}`,k:c=>ck(c)},
+ if:{g:'Logic',i:'split',t:'orange',n:'If / otherwise',h:'Takes one of two ways',d:{join:'all',conds:[{f:'',op:'is',v:''}]},s:(c,o)=>cs(c,o),p:(c,o)=>`if ${cs(c,o)}`,k:c=>ck(c)},
+ stop:{g:'Logic',i:'stop',t:'orange',br:1,n:'Stop here',h:'This way ends, the other one goes on',d:{},s:()=>'Nothing more happens this way',p:()=>'stop',k:()=>''},
+ wait:{g:'Logic',i:'timer',t:'orange',n:'Wait',h:'Then carries on with the next step',d:{n:2,u:'days'},s:c=>`For ${c.n} ${c.u}`,p:c=>`wait ${c.n} ${c.u}`,k:c=>+c.n>0?'':'Set how long to wait'},
+ hook:{g:'Other systems',i:'hook',n:'Send a webhook',h:'The record as JSON, signed',d:{url:''},s:c=>c.url||'No address yet',p:()=>'send a webhook',k:c=>/^https:\/\/\S+\.\S+/.test(c.url)?'':'Add an https address'}};
+const ck=c=>(c.conds||[]).some(x=>!x.f||(x.f!=='still'&&!['set','unset'].includes(x.op)&&!String(x.v).length))?'Finish the condition':'';
+
+/* ── ready-made workflows ── */
+const st=(type,cfg,yes,no)=>({id:uid(),type,cfg:{...clone(S[type].d),...cfg},...(type==='if'?{yes:yes||[],no:no||[]}:{})});
+const cd=(...a)=>({join:'all',conds:a.map(([f,op,v])=>({f,op,v:v??''}))});
+const TPL=[
+ ['clientdone','Clients','Tell the client when their task is done','The contact gets a short email. You check it before it goes out.',()=>['task.status',{to:'Done'},[st('email',{to:'contact',subj:'{{title}} is done',body:'Hi {{contact}},\n\n{{title}} is finished on the {{project}} project.\n\nTake a look when you have a minute, and just reply here if anything should change.\n\nAdam'})],cd(['client','set'])]],
+ ['friday','Clients','Friday update to every client','What was finished this week and what comes next. Skips clients with nothing to report.',()=>['time',{every:'Every Friday',at:'16:00',each:'Once for each client'},[st('email',{to:'contact',subj:'This week at {{client}}',body:'Hi {{contact}},\n\nFinished this week:\n{{done}}\n\nComing next:\n{{next|We will plan it together next week.}}\n\nHave a good weekend,\nAdam'})],cd(['doneN','gt','0'])]],
+ ['waiting','Clients','Remind a client we are waiting for them','When a task waits on the client for 3 days, they get a friendly nudge.',()=>['task.stays',{st:'Waiting for client',days:3},[st('email',{to:'contact',subj:'We need something from you for {{title}}',body:'Hi {{contact}},\n\nWe are waiting for you on “{{title}}” and cannot go on without it. Could you send it over this week?\n\nThank you,\nAdam'}),st('comment',{text:'Reminded {{contact}} by email.'}),st('wait',{n:3,u:'days'}),st('only',cd(['still','is'])),st('slack',{to:'assignee',text:'{{client}} still has not answered on {{key}} {{title}}. Maybe call them?'})]]],
+ ['newclient','Clients','Set up a new client','Grok Bot fills in the company details, you get the kickoff task.',()=>['client.created',{},[st('agent',{text:'{{client}} is a new client. Fill in the company details and contacts, and start the client brief.',wait:false}),st('task',{title:'Kickoff with {{client}}',who:'Adam Toth',due:'In 3 days',today:false})]]],
+ ['dealstuck','Sales','Deal stuck for 3 days','The salesperson hears first. Two days later the whole sales channel does.',()=>['deal.stays',{st:ANYD,days:3},[st('slack',{to:'owner',text:'“{{title}}” with {{client}} has been in {{stage}} for {{days}} days. Next step: {{next|none yet}}\n{{link}}'}),st('wait',{n:2,u:'days'}),st('if',cd(['still','is']),[st('slack',{to:'#sales',text:'“{{title}}” ({{client}}, ${{value}}) is still in {{stage}}. {{owner}}, do you need help?'})],[])],cd(['stage','in','Talking|Writing'])]],
+ ['lead','Sales','Website form to a task','Somebody writes on your website: you get a task and Slack gets the link.',()=>{const t=st('task',{title:'Answer {{name}}',who:'Adam Toth',due:'Same day',today:true});return['hook.in',{},[t,st('slack',{to:'#sales',text:'{{name}} wrote on the website: “{{message}}”\nBudget: ${{budget|not given}}\nTask: {{o_'+t.id+'_link}}'})]]}],
+ ['quiet','Sales','Proposal with no answer','Five days after sending, big deals get a call and small ones an email.',()=>['deal.stays',{st:'Sent',days:5},[st('if',cd(['value','gt','10000']),[st('task',{title:'Call {{contact}} about {{title}}',who:'owner',due:'Same day',today:true})],[st('email',{to:'contact',subj:'Any questions about {{title}}?',body:'Hi {{contact}},\n\nDid you have time to look at the proposal? Happy to walk you through it on a short call.\n\nAdam'})])]]],
+ ['won','Sales','Deal won, start the work','Good news in Slack, a kickoff task and a welcome email.',()=>['deal.stage',{to:'Won'},[st('slack',{to:'#team',text:'We won “{{title}}” with {{client}}! Thanks to {{owner}}.'}),st('task',{title:'Plan the kickoff for {{client}}',who:'owner',due:'In 1 day',today:true}),st('email',{to:'contact',subj:'Welcome on board',body:'Hi {{contact}},\n\nWe are happy to work with you on {{title}}. I will send two dates for the kickoff tomorrow.\n\nAdam'})]]],
+ ['late','Money','Chase a late invoice','A polite reminder, then a task for you if it is still unpaid a week later.',()=>['invoice.late',{days:3},[st('email',{to:'billing',subj:'Invoice {{number}} is past due',body:'Hello,\n\nInvoice {{number}} for ${{amount}} was due on {{due}}. If it is already on its way, please ignore this message.\n\n{{link}}\n\nThank you,\nAdam'}),st('wait',{n:7,u:'days'}),st('only',cd(['still','is'])),st('task',{title:'Call {{client}} about {{number}}',who:'Adam Toth',due:'Same day',today:true})]]],
+ ['retainer','Money','Retainer hours run low','You hear about it at 80%, before the hours are gone.',()=>['retainer.used',{pct:80},[st('slack',{to:'#billing',text:'{{client}}, {{project}}: {{used}} of {{included}} used ({{pct}}%).'}),st('email',{to:'contact',subj:'{{pct}}% of this month’s hours are used',body:'Hi {{contact}},\n\nWe have used {{used}} of the {{included}} in your package this month. Shall we keep going at the same pace, or move some work to next month?\n\nAdam'})]]],
+ ['missing','Team','Missing time','A quiet reminder at the end of the day to whoever logged less than 6 hours.',()=>['person.hours',{hrs:6,at:'17:00'},[st('slack',{to:'name',text:'You have {{logged}} logged today. Anything missing?\n{{link}}'})]]],
+ ['review','Team','Review is stuck','A task sits in review for more than 2 days: it goes on Today.',()=>['task.stays',{st:'In review',days:2},[st('today',{who:'assignee'}),st('slack',{to:'assignee',text:'{{key}} {{title}} has been waiting for review. I put it on your Today list.'})]]],
+ ['urgent','Team','Urgent task arrives','The team hears at once and the task lands on Today.',()=>['task.created',{},[st('today',{who:'assignee'}),st('slack',{to:'#team',text:'Urgent for {{client}}: {{key}} {{title}}. {{assignee}} has it.'})],cd(['priority','is','Urgent'])]],
+ ['latetask','Team','Late task','The assignee hears first. If it is still open two days later, you do too.',()=>['task.late',{days:1},[st('inbox',{to:'assignee',text:'{{key}} {{title}} was due on {{due}}. New date, or done?'}),st('wait',{n:2,u:'days'}),st('only',cd(['still','is'])),st('inbox',{to:'Adam Toth',text:'{{key}} {{title}} is still late. {{assignee}} is on it.'})]]],
+ ['monday','Team','Monday numbers','The week in four numbers, in Slack.',()=>['time',{every:'Every Monday',at:'09:00',each:'Once for the whole team'},[st('slack',{to:'#team',text:'{{week}}: {{doneN}} tasks finished, {{lateN}} late, {{hours}} logged, {{unpaid}} unpaid.'})]]]];
+const make=(k,o)=>{const t=TPL.find(x=>x[0]===k),[type,cfg,steps,scope]=t[4]();return{id:uid(),name:t[2],trigger:{type,cfg:{...clone(T[type].d),...cfg},scope:scope||{join:'all',conds:[]}},steps,set:{again:null,hours:true,owner:'adam'},on:false,live:null,v:0,runs:[],...o}};
+const core=w=>JSON.stringify({t:w.trigger,s:w.steps,o:w.set});
+
+/* ── state ── */
+let G,U={view:'list',tab:'All',sel:null,zoom:1,undo:[],redo:[],test:null,run:null,q:''};
+const NOW='Dec 22, 10:20 am';
+const pub=w=>{w.live=core(w);w.on=true;w.v++;w.when=NOW};
+const lv=w=>{const L=JSON.parse(w.live);return{...w,trigger:L.t,steps:L.s,set:L.o}};
+const V=()=>{const w=wf();return U.live&&w?.live?lv(w):w};
+const runsAll=()=>G.wfs.flatMap(w=>w.runs),isOpen=r=>['waiting','asking'].includes(r.status);
+const mails=l=>{let n=0,free=0;all(l,s=>{if(s.type==='email'&&isExt(s.cfg.to)){n++;if(!s.cfg.ask)free++}});return{n,free}};
+const again=w=>w.set.again||(T[w.trigger.type].day||mails(w.steps).n?'once':'every');
+const reps=t=>!T[t.type].one&&!['time','person.hours','retainer.used','hook.in'].includes(t.type);
+const fits=(t,r)=>objOf(t)===r.obj&&!!T[t.type].m(t.cfg,r)&&(!r.sub||!!t.cfg.sub)&&(!t.scope.conds.length||hit(t.scope,r,true));
+const held=(w,r)=>{const L=lv(w);if(w.runs.some(x=>x.rec===r.id&&isOpen(x)))return'open';return(T[L.trigger.type].one||(reps(L.trigger)&&again(L)!=='every'))&&w.runs.some(x=>x.rec===r.id)?'once':''};
+const seed=()=>{const L=['clientdone','dealstuck','late','retainer','missing'].map(k=>make(k));L[3].steps[0].cfg.to='#finance';L.forEach(w=>{pub(w);w.when='Dec 14, 9:05 am'});
+ const wt=make('waiting');pub(wt);wt.on=false;wt.when='Dec 10, 2:30 pm';const g={wfs:[...L,wt,make('friday')],out:[],con:{slack:true,email:true},no:{}};G=g;
+ const add=(i,id,at)=>{const r=start(g.wfs[i],rec(id));r.at=at;return r};
+ [18,17,16,15,14,11,10,9,8,7,4,3,2,1].reverse().forEach((d,i)=>add(4,i%3?'P1':'P3',`Dec ${d}, 5:00 pm`));add(4,'P1','Yesterday, 5:00 pm');
+ add(0,'HALB-9','Today, 9:12 am');add(1,'D4','Today, 8:00 am');add(3,'HALC','Yesterday, 11:20 am');
+ g.out=[];return g};
+const wf=()=>G.wfs.find(w=>w.id===U.id);
+const save=()=>{try{localStorage.setItem('af-workflows-v2',JSON.stringify(G))}catch{}};
+
+/* ── engine: the same walk does the test and the real run ── */
+const raw=(r,k)=>typeof r[k]==='number'?r[k].toLocaleString('en-US'):r[k]??'';
+const fill=(s,r)=>String(s||'').replace(TK,(_,k,e)=>raw(r,k)||e||'').replace(/^ | $/gm,'');
+const gaps=(s,r)=>[...String(s||'').matchAll(TK)].filter(m=>!raw(r,m[1])&&!m[2]).map(m=>m[1]);
+const dn=s=>+String(s).split(' ')[1]-22;
+const t1=(x,r,still)=>{if(x.f==='still')return still;const v=r[x.f];return{is:String(v)===String(x.v),not:String(v)!==String(x.v),in:String(x.v).split('|').includes(String(v)),gt:+v>+x.v,lt:+v<+x.v,has:String(v).toLowerCase().includes(String(x.v).toLowerCase()),set:!!v||v===0,unset:!v&&v!==0,soon:dn(v)>=0&&dn(v)<=+x.v,past:dn(v)<0&&-dn(v)>+x.v}[x.op]};
+const hit=(c,r,still)=>c.conds[c.join==='any'?'some':'every'](x=>t1(x,r,still));
+const why=(c,r,still)=>c.conds.map(x=>{const ok=!!t1(x,r,still),v=r[x.f];return{ok,t:one(x,r.obj)+(x.f==='still'?(ok?'':'. Something did'):x.op==='set'&&ok||!ok&&x.op==='set'?(ok?`: ${v}`:x.f==='client'?'. There is none':'. It is empty'):`. It is ${v===''||v==null?'empty':raw(r,x.f)}`)}});
+
+const addr=(v,r)=>v==='email'?`${r.name} <${r.email}>`:v==='contact'?CL[r.client]?`${CL[r.client][0]} <${CL[r.client][1]}>`:'':v==='billing'?CL[r.client]?`${r.client} <${CL[r.client][2]}>`:'':['assignee','owner','name'].includes(v)?r[v]:v;
+function act(s,r,run){const c=s.cfg,t=k=>fill(c[k],r);
+ if(s.type==='email'&&isExt(c.to)){if(!addr(c.to,r))return{fail:`This ${r.obj} has no client, so there is nobody to send it to.`};if(G.no[r.client])return{halt:`Not sent: ${r.client} gets no automatic email. You set this under Connections.`};
+  const g=[...new Set([...gaps(c.subj,r),...gaps(c.body,r)])];if(g.length)return{fail:`“${fn(r.obj,g[0])||g[0]}” is empty here, and the client would see a gap. Click the field in the email and say what to write instead.`}}
+ if(s.type==='slack'&&ARCH.includes(c.to))return{fail:`${c.to} was archived in Slack, so nobody would see it.`};
+ switch(s.type){
+ case'email':return{x:`To ${addr(c.to,r)}`,out:{ch:'email',to:addr(c.to,r),subj:t('subj'),body:t('body')}};
+ case'slack':return{x:c.to[0]==='#'?`Posted in ${c.to}`:`Direct message to ${addr(c.to,r)}`,out:{ch:'slack',to:addr(c.to,r),text:t('text')}};
+ case'inbox':return{x:`To ${addr(c.to,r)}`,out:{ch:'inbox',to:addr(c.to,r),text:t('text')}};
+ case'task':{const key=(r.key||r.id||'NEW').split('-')[0].slice(0,4)+'-'+(40+Object.keys(run.vars).length);run.vars[`o_${s.id}_title`]=t('title');run.vars[`o_${s.id}_link`]='flow.konverted.io/tasks/'+key}return{x:`“${t('title')}”${c.who?` for ${addr(c.who,r)}`:''}, due ${c.due==='Same day'?'today':lo(c.due)}${c.today?', on Today':''}`};
+ case'set':return{x:`${r.key}: ${lo(c.f)} set to ${c.v}`};case'today':return{x:`${r.key} is on Today of ${addr(c.who,r)}`};
+ case'comment':return{x:`${r.key}: ${t('text')}`};case'agent':if(c.wait)run.vars[`o_${s.id}_answer`]='Done. I filled in the address and added two contacts.';return{x:`Grok Bot: ${t('text')}${c.wait?' It answered: “'+run.vars[`o_${s.id}_answer`]+'”':''}`};case'hook':return{x:`POST ${c.url}`}}}
+function walk(steps,r0,run,test){run.vars??={};for(let i=0;i<steps.length;i++){const s=steps[i],D=S[s.type],r={...r0,...run.vars},L=(k,x,out,rows)=>run.log.push({id:s.id,s:k,n:D.n,x,out,rows});
+ if(s.type==='stop'){L('stop','This way ends here.');run.status='done';return}
+ if(s.type==='only'){const y=hit(s.cfg,r,run.still);L(y?'ok':'stop',y?'True, it goes on':'Not true, it ends here',null,why(s.cfg,r,run.still));if(!y){run.status='ended';return}continue}
+ if(s.type==='if'){const y=hit(s.cfg,r,run.still);L('ok',y?'Took “Yes”':'Took “Otherwise”',null,why(s.cfg,r,run.still));return walk([...(y?s.yes:s.no),...steps.slice(i+1)],r0,run,test)}
+ if(s.type==='wait'){L('wait',test?`Would wait ${s.cfg.n} ${s.cfg.u}. The test goes straight on.`:`Waits ${s.cfg.n} ${s.cfg.u}`);if(test)continue;run.status='waiting';run.rest=steps.slice(i+1);return}
+ const a=act(s,r,run),ask=s.type==='email'&&isExt(s.cfg.to)&&s.cfg.ask;
+ if(a.fail){L('fail',a.fail);run.status='failed';return}
+ if(a.halt){L('stop',a.halt);run.status='ended';return}
+ if(ask){L('ask',test?'Would wait for your OK before it goes out':a.x,a.out);if(test)continue;run.status='asking';run.rest=steps.slice(i+1);run.pend=a.out;return}
+ L('ok',a.x,a.out);if(!test&&a.out)G.out.unshift({...a.out,at:NOW,wf:run.name})}
+ run.status='done'}
+/* what is left from a step on, also inside a branch */
+const from=(l,id,k=[])=>{for(let i=0;i<l.length;i++){const s=l[i],t=[...l.slice(i+1),...k];if(s.id===id)return[s,...t];if(s.type==='if'){const x=from(s.yes,id,t)||from(s.no,id,t);if(x)return x}}return null};
+function start(w,r){const live=JSON.parse(w.live),run={id:uid(),wf:w.id,name:w.name,rec:r.id,at:'Today, 10:20 am',log:[],still:true,status:'done',v:w.v};w.runs.unshift(run);walk(live.s,r,run,false);return run}
+function resume(run){const r=rec(run.rec),rest=run.rest||[];run.rest=null;run.pend=null;run.status='done';walk(rest,r,run,false)}
+const RS={done:['Done','success'],ended:['Ended early','gray'],waiting:['Waiting','orange'],stopped:['Stopped','gray'],asking:['Needs your OK','blue'],failed:['Failed','destructive']};
+const EV=[['Dóra kész van a HALB-14 feladattal','task.status',['HALB-14']],['Egy deal 4 napja áll Dóránál','deal.stays',['D1']],['Elküldött ajánlat, 6 napja nincs válasz','deal.stays',['D2']],['Megnyertünk egy dealt','deal.stage',['D3']],['A Halden számlája 7 napja lejárt','invoice.late',['INV-041']],['A Halden túllépte a havi óráinak 80%-át','retainer.used',['HALC']],['FERN-8 négy napja az ügyfélre vár','task.stays',['FERN-8']],['Vége a munkanapnak, 17:00','person.hours',['P1','P2']],['Péntek délután, 16:00','time',['C1','C2']],['Sürgős feladat érkezik','task.created',['ORCH-3']],['HALC-31 három napja review-ban áll','task.stays',['HALC-31']],['Késik egy feladat','task.late',['FERN-5']],['Új ügyfél jön létre','client.created',['C3']],['Kitöltik az űrlapot a weboldalon','hook.in',['H1']]];
+const EVT=['clientdone','dealstuck','quiet','won','late','retainer','waiting','missing','friday','urgent','review','latetask','newclient','lead'];
+/* ── pieces ── */
+const ava=k=>`<span class="ava" style="--t:var(--${P[k][2]})">${P[k][1]}</span>`;
+const tile=(D,trig)=>`<span class="ti ${D.w?'w':''}" style="--t:var(--${trig?'blue':D.t||'gray'})">${ic(D.i)}</span>`;
+const all=(l,fn)=>l.forEach((s,i)=>{fn(s,l,i);if(s.type==='if'){all(s.yes,fn);all(s.no,fn)}});
+const find=id=>{let f;all(V()?.steps||[],(s,l,i)=>{if(s.id===id)f={s,l,i}});return f};
+const prior=(id,steps)=>{let out=[];const g=(l,acc)=>{for(const s of l){if(s.id===id){out=acc;return 1}if(s.type==='if'&&(g(s.yes,acc)||g(s.no,acc)))return 1;acc=[...acc,s]}};g(steps,[]);return out.filter(s=>s.type==='task'||(s.type==='agent'&&s.cfg.wait))};
+const ends=l=>l.at(-1)?.type==='stop'||(l.at(-1)?.type==='if'&&ends(l.at(-1).yes)&&ends(l.at(-1).no));
+const icons=w=>{const k=[];all(w.steps,s=>{if(!['only'].includes(s.type))k.push(S[s.type].i)});return k.slice(0,6).map(i=>ic(i,15)).join('')};
+const issues=w=>{const o=objOf(w.trigger),r=[];if(!w.trigger)r.push(['trigger','Choose what starts it']);else if(ck(w.trigger.scope))r.push(['trig','Finish the “Only for” condition']);let n=0;all(w.steps,(s,l,i)=>{n++;const D=S[s.type],p=D.k(s.cfg);if(i&&ends(l.slice(0,i)))r.push([s.id,'Nothing gets here, every way stops before it']);else if(p)r.push([s.id,p]);else if((s.type==='slack'&&!G.con.slack)||(s.type==='email'&&!G.con.email))r.push([s.id,`Connect ${s.type==='slack'?'Slack':'email'} first`]);
+ else if(w.trigger&&((D.only&&D.only!==o)||badRef(s,o,w.steps)))r.push([s.id,'Uses something this trigger does not have'])});if(!n&&w.trigger)r.push(['add','Add a step']);return r};
+const badRef=(s,o,steps)=>{const c=s.cfg,ks=[...JSON.stringify(c).matchAll(TK)].map(m=>m[1]),pr=prior(s.id,steps);if(ks.some(k=>!F[o][k]&&!pr.some(p=>k.startsWith(`o_${p.id}_`))))return true;if(c.conds?.some(x=>x.f&&x.f!=='still'&&!F[o][x.f]))return true;const v=c.to||c.who;return v&&v[0]!=='#'&&![...team(o),...ext(o)].some(x=>x[0]===v)};
+const dirty=w=>w.live!==core(w);
+const starts=t=>T[t.type].s(t.cfg)+(t.scope?.conds.length?`, only if ${cs(t.scope,objOf(t))}`:'');
+const told=w=>{if(!w.trigger)return'Nothing starts this workflow yet.';const o=objOf(w.trigger);const seq=l=>l.map((s,i)=>(i?l[i-1].type==='if'?(ends(l[i-1].yes)||ends(l[i-1].no)?'; then ':'; and either way '):', then ':'')+S[s.type].p(s.cfg,o)+(s.type==='if'?`: ${seq(s.yes)||'do nothing'}; otherwise ${seq(s.no)||'do nothing'}`:'')).join('');const b=seq(w.steps);return starts(w.trigger)+(b?': '+b:'')+'.'};
+const msg=o=>o?o.ch==='email'?`<div class="msg"><header><div>From <b>Konverted</b> &lt;hello@konverted.example&gt;</div><div>To <b>${esc(o.to)}</b></div><div>Subject <b>${esc(o.subj)}</b></div></header><div class="bd">${esc(o.body)}</div></div>`:o.ch==='slack'?`<div class="msg"><header>${o.to[0]==='#'?`<b>${esc(o.to)}</b>`:`Direct message to <b>${esc(o.to)}</b>`}</header><div class="sl"><i>AF</i><div><b class="med">Agency Flow</b> <span class="tag" style="height:15px;font-size:10px;padding:0 4px">APP</span>\n${esc(o.text)}</div></div></div>`:`<div class="msg"><header>Inbox of <b>${esc(o.to)}</b></header><div class="bd">${esc(o.text)}</div></div>`:'';
+const MK={ok:['check','success'],stop:['minus','muted-fg'],wait:['timer','warning'],ask:['pause','primary'],fail:['x','destructive']};
+const mk=k=>`<span class="mk" style="--t:var(--${MK[k][1]})">${ic(MK[k][0],11)}</span>`;
+const logs=l=>`<div class="log">${l.map(e=>`<div class="lg">${mk(e.s)}<b class="med">${e.n}</b><div><p>${esc(e.x)}</p>${(e.rows||[]).map(x=>`<p class="cr"><span style="color:var(--${x.ok?'success':'destructive'})">${ic(x.ok?'check':'x',11)}</span>${esc(x.t[0].toUpperCase()+x.t.slice(1))}</p>`).join('')}${msg(e.out)}</div></div>`).join('')}</div>`;
+const sw=(on,a,l,x='')=>`<button class="sw" role="switch" aria-checked="${!!on}" aria-label="${l}" data-a="${a}" ${x}></button>`;
+
+/* ── list ── */
+function vList(){const cnt={All:G.wfs.length,On:G.wfs.filter(w=>w.on).length,Off:G.wfs.filter(w=>!w.on).length},q=k=>runsAll().filter(r=>r.status===k);
+ const L=G.wfs.filter(w=>(!['On','Off'].includes(U.tab)||(U.tab==='On')===w.on)&&w.name.toLowerCase().includes(U.q.toLowerCase())),asks=q('asking').length,bad=q('failed').length,Q={asking:asks,failed:bad}[U.tab]!=null;
+ const tb=(k,n,c)=>`<button role="tab" aria-selected="${U.tab===k}" data-a="tab" data-v="${k}">${n} <i>${c}</i></button>`;
+ return`<div class="top"><span class="mut">System</span><span class="mut">/</span><h1 class="med">Workflows</h1></div>
+ <div class="bar"><div class="tabs" role="tablist">${Object.keys(cnt).map(k=>tb(k,k,cnt[k])).join('')}${asks||U.tab==='asking'?tb('asking','Needs your OK',asks):''}${bad||U.tab==='failed'?tb('failed','Failed',bad):''}</div><span class="sp"></span>
+ ${Q?'':`<input class="in" id="q" style="width:170px;height:28px;border-radius:8px" placeholder="Search" aria-label="Search workflows" value="${esc(U.q)}">`}<button class="btn gh" data-a="con">${ic('plug',15)}Connections</button><button class="btn pri" data-a="new">${ic('plus',15)}New workflow</button></div>
+ ${Q?runsTable(q(U.tab),1,U.tab==='asking'?'Nothing waits for you.':'Nothing has failed.'):`<div class="scroll"><div class="tw"><table><colgroup><col style="width:29%"><col style="width:31%"><col style="width:130px"><col style="width:190px"><col style="width:120px"><col style="width:58px"></colgroup><thead><tr><th>Name<th>Starts when<th>Does<th>Last run<th>Owner<th>On</tr></thead><tbody>${L.map(w=>{const r=w.runs[0],n=issues(w).length;return`<tr tabindex="0" data-a="open" data-id="${w.id}"><td><b>${esc(w.name)}</b>${!w.live?' <span class="mut sm">&nbsp;Draft</span>':dirty(w)?' <span class="mut sm">&nbsp;Unpublished changes</span>':''}<td>${w.trigger?esc(starts(w.trigger)):''}<td><div class="ics">${icons(w)}</div><td>${r?`<span class="who"><span class="dot" style="--t:var(--${RS[r.status][1]})"></span><span class="cut">${RS[r.status][0]}, ${lat(r.at)}</span></span>`:''}<td><span class="who">${ava(w.set.owner)}${P[w.set.owner][0].split(' ')[0]}</span><td>${sw(w.on,'toggle','Turn on '+esc(w.name),`data-id="${w.id}" ${w.live?'':'disabled title="Publish it first"'}`)}</tr>`}).join('')}</tbody></table>${L.length?'':'<div class="empty">No workflow here.</div>'}</div></div>`}`}
+
+/* ── editor ── */
+function vEdit(){const w=wf(),d=dirty(w),n=issues(w).length;
+ return`<div class="top"><button class="mut" data-a="back">Workflows</button><span class="mut">/</span><input class="nm" id="nm" aria-label="Name" value="${esc(w.name)}"><div class="tabs" role="tablist" style="margin-left:6px"><button role="tab" aria-selected="${U.view==='edit'}" data-a="edit">Editor</button><button role="tab" aria-selected="${U.view==='runs'}" data-a="runs">Runs <i>${w.runs.length}</i></button></div><span class="sp"></span>
+ <span id="pub" class="row">${pubBar(w)}</span><button class="ib" data-a="more" aria-label="More">${ic('dots')}</button></div>
+ ${U.view==='runs'?vRuns(w):`<div class="ed"><div class="cvw"><div id="cv"><div class="flow" id="flow"></div></div><div class="dock" id="dock"></div></div><aside class="pan" id="pan" aria-label="Details"></aside></div>`}`}
+function pubBar(w){const d=dirty(w),n=issues(w).length;return`${d&&!w.live?'<span class="mut sm">Draft</span>':''}${d&&w.live?`${U.view==='edit'?`<div class="seg" role="group" aria-label="Which version"><button data-a="ver" data-v="" aria-pressed="${!U.live}">Your changes</button><button data-a="ver" data-v="1" aria-pressed="${!!U.live}">Live now</button></div>`:'<span class="mut sm">Unpublished changes</span>'}<button class="btn gh" data-a="discard">Discard</button>`:''}${d?`<button class="btn pri" data-a="publish" ${n?`disabled title="${n} to finish first"`:''}>Publish</button>`:''}${w.live?`<label class="row"><span class="sm mut">${w.on?'On':'Off'}</span>${sw(w.on,'toggle','On',`data-id="${w.id}"`)}</label>`:''}`}
+function flow(){const w=V(),W=wf(),o=objOf(w.trigger),t=U.test,lg=id=>t?.log?.find(l=>l.id===id),bad=U.live?{}:Object.fromEntries(issues(w).reverse());
+ const was={};if(W.live&&!U.live&&dirty(W))all(lv(W).steps,s=>was[s.id]=JSON.stringify(s.cfg));const chg=s=>W.live&&!U.live&&dirty(W)&&was[s.id]!==JSON.stringify(s.cfg),tchg=W.live&&!U.live&&JSON.stringify(lv(W).trigger)!==JSON.stringify(W.trigger),dot='<span class="chg" title="Not live yet"></span>';
+ const plus=(pid,br,i,end)=>U.live?end?'':'<div class="ln"></div>':`<button class="plus ${end?'end':''}" data-a="addat" data-p="${pid}" data-b="${br}" data-i="${i}" aria-pressed="${U.sel?.m==='add'&&U.sel.p===pid&&U.sel.b===br&&U.sel.i===i}" aria-label="Add a step here"><i>${ic('plus',12)}</i></button>`;
+ const seq=(l,pid,br)=>`<div class="seq">${l.map((s,i)=>{const D=S[s.type],k=lg(s.id),ran=t?.log,way=(n,b)=>`<div class="br"><span class="tag">${n}</span>${seq(s[b],s.id,b)}${ends(s[b])?'':'<span class="tail"></span><span class="jn"></span>'}</div>`;return`${plus(pid,br,i)}<button class="nd ${ran&&!k?'off':''}" draggable="${!U.live}" data-a="pick" data-id="${s.id}" aria-pressed="${U.sel?.id===s.id}">${tile(D)}<span><b>${D.n}</b><small class="${bad[s.id]?'warn':''}">${rich(bad[s.id]||D.s(s.cfg,o))}</small></span>${k?mk(k.s):chg(s)?dot:''}</button>${s.type==='if'?`<div class="stem"></div><div class="split">${way('Yes','yes')}${way('Otherwise','no')}</div>`:''}`}).join('')}${ends(l)?'':plus(pid,br,l.length,!pid)}</div>`;
+ const D=w.trigger&&T[w.trigger.type],sc=w.trigger?.scope?.conds.length?cs(w.trigger.scope,o):'';
+ $('#flow').style.zoom=U.zoom;$('#flow').innerHTML=`<button class="nd" data-a="picktrig" aria-pressed="${U.sel?.m==='trig'||U.sel?.m==='trigs'}">${D?tile(D,1):`<span class="ti" style="--t:var(--blue)">${ic('zap')}</span>`}<span><b>${D?'When':'Choose what starts it'}</b><small>${D?esc(D.s(w.trigger.cfg)):'Something happens, something stays too long, or a set time'}</small>${sc?`<small class="of ${bad.trig?'warn':''}">Only if ${esc(sc)}</small>`:''}</span>${tchg?dot:''}</button>${w.trigger?seq(w.steps,'','steps'):''}`;
+ $('#dock').innerHTML=`<button class="ib" data-a="zo" aria-label="Zoom out">${ic('minus',15)}</button><button class="z" data-a="z1" aria-label="Zoom to 100%">${Math.round(U.zoom*100)}%</button><button class="ib" data-a="zi" aria-label="Zoom in">${ic('plus',15)}</button>${U.live?'':`<hr><button class="ib" data-a="undo" aria-label="Undo" ${U.undo.length?'':'disabled'}>${ic('undo',15)}</button><button class="ib" data-a="redo" aria-label="Redo" ${U.redo.length?'':'disabled'}>${ic('redo',15)}</button><hr><button class="btn gh" data-a="test" style="color:var(--foreground)">${ic('flask',15)}Test</button>`}`}
+const head=(t,sub,til='',x='')=>`<div class="ph">${til}<div><h2>${t}</h2>${sub?`<p class="sm mut">${sub}</p>`:''}</div>${x}<button class="ib" data-a="close" aria-label="Close">${ic('x',15)}</button></div>`;
+const opt=(l,v)=>l.map(x=>Array.isArray(x)?x:[x,x]).map(([k,n])=>`<option value="${esc(k)}" ${String(k)===String(v)?'selected':''}>${esc(n)}</option>`).join('');
+const sel=(k,l,v,ph)=>`<select class="in" data-k="${k}" aria-label="${k}">${ph?`<option value="">${ph}</option>`:''}${opt(l,v)}</select>`;
+const fl=(l,x,h)=>`<div class="fl"><span>${l}</span>${x}${h?`<span class="sm mut">${h}</span>`:''}</div>`;
+const chips=(s,o)=>esc(s).replace(TK,(_,k,e)=>`<span class="tok" contenteditable="false" data-v="${k}${e?'|'+e:''}" ${e?`title="When empty: ${e}"`:''}>${fn(o,k)||'Missing field'}</span>`);
+const rt=(k,l,v,o,big,ph)=>fl(l,`<div class="rtw"><div class="rt ${big?'big':''}" contenteditable="plaintext-only" role="textbox" aria-multiline="${!!big}" aria-label="${l}" data-r="${k}" data-ph="${ph||''}">${chips(v,o)}</div><button class="q" data-a="field" data-r="${k}">${ic('plus',12)}Insert a field</button></div>`);
+const tg=(k,on,l,h)=>`<div class="tg"><span>${l}<small>${h}</small></span>${sw(on,'cfgsw',l,`data-k="${k}"`)}</div>`;
+const grp=(l,o)=>`<optgroup label="${l}">${o}</optgroup>`;
+const toSel=(k,v,o,ch,noext)=>`<select class="in" data-k="${k}" aria-label="To">${v?'':'<option value="">Choose…</option>'}${ch?grp('Channels',opt(ARCH.includes(v)?[...CH,[v,v+' (archived)']]:CH,v)):''}${!noext&&ext(o).length?grp('The client',opt(ext(o),v)):''}${grp(ch?'One person':'The team',opt(team(o),v))}</select>`;
+function conds(c,o,wait,free){return`${c.conds.length>1?`<div class="seg">${[['all','All are true'],['any','Any is true']].map(([k,n])=>`<button data-a="join" data-v="${k}" aria-pressed="${c.join===k}">${n}</button>`).join('')}</div>`:''}
+ ${c.conds.map((x,i)=>{const f=F[o]?.[x.f],date=f?.[1]===1,num=f?.[1]===0||date,ls=Array.isArray(f?.[1])&&f[1],ops=date?[['soon','is in the next (days)'],['past','passed more than (days) ago'],['set','is filled in'],['unset','is empty']]:num?[['gt','is more than'],['lt','is less than'],['is','is exactly']]:[['is','is'],...(ls?[['in','is one of']]:[]),['not','is not'],...(ls?[]:[['has','contains']]),['set','is filled in'],['unset','is empty']];
+ return`<div class="cond"><select class="in" data-c="${i}" data-ck="f" aria-label="Field"><option value="">Choose…</option>${wait?`<option value="still" ${x.f==='still'?'selected':''}>Nothing has changed since it started</option>`:''}${opt(Object.entries(F[o]).filter(([k])=>!['link','contact','done','next'].includes(k)||o==='deal'&&k==='next').map(([k,v])=>[k,v[0]]),x.f)}</select><button class="ib" data-a="delc" data-i="${i}" aria-label="Remove" ${c.conds.length>1||free?'':'disabled'}>${ic('x',14)}</button>${x.f&&x.f!=='still'?`<div class="row"><select class="in" data-c="${i}" data-ck="op" aria-label="Is">${opt(ops,x.op)}</select>${['set','unset','in'].includes(x.op)?'':ls?`<select class="in" data-c="${i}" data-ck="v" aria-label="Value"><option value="">Choose…</option>${opt(ls,x.v)}</select>`:`<input class="in" data-c="${i}" data-ck="v" aria-label="Value" ${num?'type="number"':''} value="${esc(x.v)}">`}</div>${x.op==='in'?`<div class="many">${ls.map(v=>`<button data-a="many" data-i="${i}" data-v="${esc(v)}" aria-pressed="${String(x.v).split('|').includes(v)}">${esc(v)}</button>`).join('')}</div>`:''}`:''}</div>`}).join('')}<button class="q" data-a="addc" style="align-self:flex-start">${ic('plus',12)}Add a condition</button>`}
+const afterWait=id=>{let r=false;const g=(l,w)=>{l.forEach(s=>{if(s.id===id)r=w;if(s.type==='if'){const a=g(s.yes,w),b=g(s.no,w);w=a||b}if(s.type==='wait')w=true});return w};g(V().steps,false);return r};
+function form(s,o){const c=s.cfg;switch(s.type){
+ case'email':return fl('To',toSel('to',c.to,o))+rt('subj','Subject',c.subj,o,0,'What is it about?')+rt('body','Email',c.body,o,1,'Write it as you would write it yourself')+(isExt(c.to)?tg('ask',c.ask,'Ask me before it goes out',c.ask?'It waits under “Needs your OK” and in your Inbox. You can change the text, send it or stop it.':'Clients get it without anybody reading it first.')+`<p class="sm mut">Replies go to ${P[V().set.owner][0]}. ${o==='hook'?'':'If the record has no client, or a field is empty, it is never sent: the run stops and you hear about it.'}</p>`:'');
+ case'slack':return(G.con.slack?'':`<div class="note w">Slack is not connected. <button class="med" data-a="con">Connect it</button></div>`)+fl('To',toSel('to',c.to,o,1,1),c.to==='#halden-shared'?'<span class="red">Shared with the client: they can read this.</span>':o==='deal'&&c.to[0]==='#'&&c.to!=='#sales'?`Only admins see deals in the app. Everybody in ${c.to} will read this.`:'')+rt('text','Message',c.text,o,1,'What should it say?');
+ case'inbox':return fl('To',toSel('to',c.to,o,0,1))+rt('text','Text',c.text,o,0);
+ case'task':return rt('title','Title',c.title,o,0,'What needs to be done?')+`<div class="row">${fl('For',toSel('who',c.who,o,0,1))}${fl('Due',sel('due',['Same day','In 1 day','In 3 days','In 7 days','No date'],c.due))}</div>`+tg('today',c.today,'Put it on Today','It shows up on their My Tasks list at once.');
+ case'set':return`<div class="row">${fl('Change',sel('f',['Status','Priority','Assignee'],c.f))}${fl('To',sel('v',{Status:ST,Priority:PR,Assignee:people}[c.f],c.v))}</div>`;
+ case'today':return fl('Whose list',toSel('who',c.who,o,0,1));
+ case'comment':return rt('text','Comment',c.text,o,1);
+ case'agent':return rt('text','What should Grok Bot do?',c.text,o,1)+tg('wait',c.wait,'Wait for the answer','Then the next steps can use it as a field.');
+ case'stop':return'<div class="note">The other way goes on to the steps below.</div>';
+ case'only':case'if':return conds(c,o,afterWait(s.id));
+ case'wait':return`<div class="row">${fl('Wait',`<input class="in" type="number" min="1" data-k="n" aria-label="How long" value="${esc(c.n)}">`)}${fl('&nbsp;',sel('u',['hours','days','working days'],c.u))}</div><div class="note">After a wait, add “Continue only if” with “Nothing has changed since it started”. Then nobody gets a reminder about something already done.</div>`;
+ case'hook':return fl('Address',`<input class="in" data-k="url" aria-label="Address" placeholder="https://" value="${esc(c.url)}">`,'Signed and retried the same way as the webhooks in Settings.')}}
+function pan(){const w=V(),o=objOf(w.trigger),u=U.sel,el=$('#pan');if(!el)return;let h;
+ const pick=(list,a)=>`<div class="pk">${[...new Set(list.map(([,D])=>D.g))].map(g=>`<h3>${g}</h3>${list.filter(([,D])=>D.g===g).map(([k,D])=>`<button data-a="${a}" data-v="${k}">${tile(D,a==='settrig')}<span><b>${D.n}</b><small>${D.h}</small></span>${D.soon?'<span class="tag" style="flex:none">Deals first</span>':''}</button>`).join('')}`).join('')}</div>`;
+ if(!w.trigger||u?.m==='trigs')h=head('What starts it?','','',)+`<div class="pb" style="padding:0 6px 20px">${pick(Object.entries(T),'settrig')}</div>`;
+ else if(u?.m==='trig'){const D=T[w.trigger.type],c=w.trigger.cfg;h=head(D.n,how(w.trigger),tile(D,1))+`<div class="pb">${D.soon?'<div class="note w">Deals is planned but not in the app yet. Here it runs on sample data.</div>':''}${D.f.map(([k,l,t,L])=>fl(l,t==='sel'?sel(k,L,c[k]):`<input class="in" type="number" min="1" data-k="${k}" aria-label="${l}" value="${esc(c[k])}">`)).join('')}${o==='hook'?fl('Send the data here','<div class="url">https://flow.konverted.io/in/7f3k…q2</div>','As JSON, with POST. These fields came with the last request: name, email, message, budget.'):''}${o==='task'?tg('sub',c.sub,'Sub-tasks too','Off: only the main task counts, so nobody hears about every small part.'):''}
+ <div class="fl"><span>Only for</span>${w.trigger.scope.conds.length?'':`<span class="sm mut">Every ${({hook:'request',week:'time'})[o]||o}. Add a condition to keep it to one client, project or person.</span>`}${conds(w.trigger.scope,o,0,1)}</div>
+ ${reps(w.trigger)?fl('For the same '+o,`<select class="in" data-o="again" aria-label="Repeat">${opt(D.day?[['once','Once'],['n3','Again every 3 days while it lasts'],['n7','Again every 7 days while it lasts']]:[['every','Every time it happens'],['once','Only the first time']],again(w))}</select>`,'While one run is still open, a second one never starts.'):''}<button class="btn" style="align-self:flex-start" data-a="trigs">Change the trigger</button></div>`}
+ else if(u?.m==='add')h=head('Add a step')+`<div class="pb" style="padding:0 6px 20px">${pick(Object.entries(S).filter(([,D])=>(!D.only||D.only===o)&&(!D.br||u.p)),'addstep')}</div>`;
+ else if(u?.m==='test')h=vTest(w,o);
+ else if(u?.id&&find(u.id)){const{s}=find(u.id),D=S[s.type];h=head(D.n,'',tile(D),U.live?'':`<button class="ib" data-a="dup" aria-label="Duplicate">${ic('copy',15)}</button><button class="ib" data-a="del" aria-label="Delete">${ic('trash',15)}</button>`)+`<div class="pb">${form(s,o)}</div>`}
+ else{const I=issues(w);h=`<div class="ph"><div><h2>${U.live?'Live now, in plain words':'In plain words'}</h2></div></div><div class="pb"><p class="sum" id="told">${esc(told(w))}</p>${I.length?`<div><p class="lbl">To finish before you publish</p>${I.map(([id,t])=>`<button class="fix" data-a="fix" data-id="${id}">${ic('alert',15)}${t}</button>`).join('')}</div>`:''}<div class="hr"></div>
+ ${fl('Owner',`<select class="in" data-o="owner" aria-label="Owner">${opt(Object.entries(P).map(([k,p])=>[k,p[0]]),w.set.owner)}</select>`,'Hears about it when a run fails or needs an OK.')}
+ <div class="tg"><span>Messages only in working hours<small>Monday to Friday, 9:00 to 18:00. Anything later waits for the morning.</small></span>${sw(w.set.hours,'hours','Working hours')}</div><div class="hr"></div>
+ <p class="sm mut">${w.live?`Version ${w.v}, published ${w.when}. Runs that already started finish on the version they started with.`:'Nothing runs until you publish it.'}</p></div>`}
+ if(el.dataset.f!==(el.dataset.f=JSON.stringify(u)))el.scrollTop=0;el.innerHTML=h;if(U.live)$('.pb',el).inert=true}
+function vTest(w,o){const t=U.test||{},L=R.filter(r=>r.obj===o),D=T[w.trigger.type],m=L.filter(r=>fits(w.trigger,r)),I=issues(w);t.rec??=(m[0]||L[0])?.id;U.test=t;
+ return head('Test','Shows what would happen. Nothing is sent.')+`<div class="pb">${I.length?`<div class="note w">Finish ${I.length===1?'one thing':I.length+' things'} first: ${esc(lo(I[0][1]))}.</div>`:`${fl('With this record',`<select class="in" id="trec" aria-label="Record">${m.length?grp('Would start it',opt(m.map(r=>[r.id,r.label]),t.rec)):''}${L.length>m.length?grp('Would not start it',opt(L.filter(r=>!m.includes(r)).map(r=>[r.id,r.label]),t.rec)):''}</select>`)}<button class="btn pri" style="align-self:flex-start" data-a="runtest">Run the test</button>`}${t.log?(t.no?`<div class="note">This one would not start the workflow.${t.no.map(x=>`<p class="cr"><span style="color:var(--${x.ok?'success':'destructive'})">${ic(x.ok?'check':'x',11)}</span>${esc(x.t[0].toUpperCase()+x.t.slice(1))}</p>`).join('')}</div>`:`<div class="hr"></div>${logs(t.log)}${t.log.some(l=>l.out)?`<button class="btn" style="align-self:flex-start" data-a="tome">${ic('mail',15)}Send these to me</button>`:''}`):''}</div>`}
+
+/* ── runs ── */
+const where=r=>r.log.at(-1)?.n||'';
+function runsTable(l,cross,none){const r=l.find(r=>r.id===U.run)||l[0];U.run=r?.id;if(!r)return`<div class="empty">${ic('check',22)}<span>${none}</span></div>`;
+ return`<div class="ed"><div class="scroll"><div class="tw" style="padding-top:4px"><table style="min-width:560px"><colgroup><col>${cross?'<col style="width:28%">':''}<col style="width:128px"><col style="width:140px">${cross?'':'<col style="width:145px">'}</colgroup><thead><tr><th>For${cross?'<th>Workflow':''}<th>Result${cross?'':'<th>Last step'}<th>Started</tr></thead><tbody>${l.map(x=>`<tr tabindex="0" class="${x.id===r.id?'on':''}" data-a="run" data-id="${x.id}"><td><b>${esc(rec(x.rec).label)}</b>${cross?`<td>${esc(x.name)}`:''}<td><span class="who"><span class="dot" style="--t:var(--${RS[x.status][1]})"></span>${RS[x.status][0]}</span>${cross?'':`<td>${where(x)}`}<td>${x.at}</tr>`).join('')}</tbody></table></div></div>${runPan(r,cross)}</div>`}
+function vRuns(w){if(!w.runs.length)return`<div class="empty">${ic('history',22)}<b class="med" style="color:var(--foreground)">No runs yet</b><span>${w.live?'It runs when '+esc(lo(starts(lv(w).trigger)))+'.':'Publish it, and every run shows up here.'}</span></div>`;
+ const f=U.rf||'All',has=k=>w.runs.filter(r=>r.status===k).length,L=w.runs.filter(r=>(f==='All'||r.status===f)&&rec(r.rec).label.toLowerCase().includes((U.rq||'').toLowerCase()));
+ return`<div class="bar"><div class="tabs" role="tablist"><button role="tab" aria-selected="${f==='All'}" data-a="rf" data-v="All">All <i>${w.runs.length}</i></button>${Object.keys(RS).filter(k=>has(k)||f===k).map(k=>`<button role="tab" aria-selected="${f===k}" data-a="rf" data-v="${k}">${RS[k][0]} <i>${has(k)}</i></button>`).join('')}</div><span class="sp"></span><input class="in" id="rq" style="width:170px;height:28px;border-radius:8px" placeholder="Search" aria-label="Search runs" value="${esc(U.rq||'')}"></div>${runsTable(L,0,'No run like this.')}`}
+function runPan(r,cross){const w=G.wfs.find(w=>w.id===r.wf),L=lv(w),own=P[L.set.owner][0],last=r.log.at(-1);let waitN='';all(L.steps,s=>{if(last?.id===s.id&&s.type==='wait')waitN=`${s.cfg.n} ${s.cfg.u}`});let n='';
+ if(r.status==='asking'){const nm=r.pend.to.split(' <')[0],got=G.out.filter(o=>o.ch==='email'&&o.to===r.pend.to).length,oth=runsAll().filter(x=>x!==r&&x.status==='asking'&&x.pend.to===r.pend.to).length;
+  n=U.ed?`<div class="note" style="display:flex;flex-direction:column;gap:8px"><input class="in" id="edS" aria-label="Subject" value="${esc(r.pend.subj)}"><textarea class="in" id="edB" aria-label="Email" rows="11">${esc(r.pend.body)}</textarea><span>Changes only this one email, not the workflow.</span><div class="row"><button class="btn pri" data-a="edsave">Save</button><button class="btn gh" data-a="edno">Cancel</button></div></div>`
+  :`<div class="note">${got||oth?`<p style="margin-bottom:6px;color:var(--foreground)">${esc(nm)} ${got?`already got ${pl(got,'email')} from workflows today`:''}${got&&oth?', and ':''}${oth?`${got?'':'has '}${oth} more waiting for your OK`:''}.</p>`:''}This email goes to a client. Read it, then send it.<div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn pri" data-a="okrun">Send</button><button class="btn" data-a="edmail">Edit</button><button class="btn" data-a="stoprun">Don’t send, stop here</button>${r.rest?.length?'<button class="btn gh" data-a="skiprun">Skip it, do the rest</button>':''}</div>${r.rest?.length?`<p style="margin-top:8px">If you skip it, this still happens: ${esc(r.rest.slice(0,3).map(s=>S[s.type].p(s.cfg,rec(r.rec).obj)).join(', '))}${r.rest.length>3?' and more':''}. Check that it still makes sense without the email.</p>`:''}</div>`}
+ else if(r.status==='waiting')n=!w.on?`<div class="note">Paused, because the workflow is off. It goes on when you turn it on again.</div>`:`<div class="note">Waiting for ${waitN}. In the prototype you decide what happens meanwhile:<div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn" data-a="wstill">Nothing changes</button><button class="btn" data-a="wmoved">It gets solved</button><button class="btn gh" data-a="stoprun">Stop this run</button></div></div>`;
+ else if(r.status==='failed')n=`<div class="note w">${own} got a notification. ${dirty(w)?'You changed the workflow but did not publish it yet. Publish it first, then try again.':w.v>r.v?`Version ${w.v} is live now. Trying again uses that one, from the step that failed.`:'Fix the step and publish it, then try again. It goes on from there, nothing is sent twice.'}<div class="row" style="margin-top:8px"><button class="btn ${w.v>r.v?'':'pri'}" data-a="fixrun">Fix the step</button><button class="btn ${w.v>r.v?'pri':''}" data-a="retry">Try again</button></div></div>`;
+ return`<aside class="pan" aria-label="Run"><div class="ph"><div><h2>${esc(rec(r.rec).label)}</h2><p class="sm mut">${RS[r.status][0]}, started ${lat(r.at)}, version ${r.v}</p>${cross?`<button class="sm" style="color:var(--primary)" data-a="see" data-id="${r.wf}" data-v="${r.id}">${esc(r.name)}</button>`:''}</div></div><div class="pb">${n}${logs(U.ed?r.log.slice(0,-1):r.log)}</div></aside>`}
+
+/* ── over the page ── */
+const over=h=>{$('#over').innerHTML=h};
+const dNew=()=>over(`<div class="ov" data-a="ovx"><div class="dlg" role="dialog" aria-modal="true" aria-label="New workflow"><header><div><h2>New workflow</h2><p class="sm mut">Pick a ready-made one and change what you like, or start empty.</p></div><button class="btn" data-a="blank">${ic('plus',15)}Start empty</button><button class="ib" data-a="ovc" aria-label="Close">${ic('x',15)}</button></header><div class="in2 gal">${['Clients','Sales','Money','Team'].map(g=>`<h3>${g}</h3><div>${TPL.filter(t=>t[1]===g).map(t=>{const[type,,s]=t[4]();return`<button class="tp" data-a="tpl" data-v="${t[0]}"><span class="ics">${icons({steps:s})}<span class="sp"></span>${T[type].soon?'<span class="tag">Deals first</span>':''}</span><b>${t[2]}</b><p>${t[3]}</p></button>`}).join('')}</div>`).join('')}</div></div></div>`);
+const dCon=()=>over(`<div class="ov" data-a="ovx"><div class="dlg s" role="dialog" aria-modal="true" aria-label="Connections"><header><div><h2>Connections</h2><p class="sm mut">Set once for the whole workspace. In the app this is Settings, Integrations.</p></div><button class="ib" data-a="ovc" aria-label="Close">${ic('x',15)}</button></header><div class="in2">${[['email','mail','Email',G.con.email?'Sends from hello@konverted.example. Replies come to the workflow’s owner.':'Add your domain, so emails come from your own address.'],['slack','slack','Slack',G.con.slack?'Konverted workspace. 3 people matched by email, 4 channels.':'Lets workflows post in channels and message people.']].map(([k,i,n,h])=>`<div class="cx"><span class="ti w">${ic(i)}</span><div><b class="med">${n}</b><small>${h}</small></div><button class="btn ${G.con[k]?'':'pri'}" data-a="conn" data-v="${k}">${G.con[k]?'Disconnect':'Connect'}</button></div>`).join('')}<h3 style="margin:16px 0 2px" class="med">Automatic email to clients</h3><p class="sm mut">Turn it off for a client, and no workflow can write to them.</p>${cls.map(c=>`<div class="cx" style="padding:8px 0"><div>${c}</div>${sw(!G.no[c],'nomail','Email to '+c,`data-v="${c}"`)}</div>`).join('')}</div></div></div>`);
+const dPub=()=>{const w=wf(),t=w.trigger,D=T[t.type],o=objOf(t),mm=mails(w.steps),old=w.live&&JSON.stringify(lv(w).trigger)===JSON.stringify(t),now=D.day&&!old?R.filter(r=>fits(t,r)&&!w.runs.some(x=>x.rec===r.id)):[];U.pb=now.map(r=>r.id);U.bf=U.bf&&now.length?U.bf:'';
+ over(`<div class="ov" data-a="ovx"><div class="dlg s" role="dialog" aria-modal="true" aria-label="Publish"><header><div><h2>${w.live?'Publish your changes?':'Turn this on?'}</h2></div><button class="ib" data-a="ovc" aria-label="Close">${ic('x',15)}</button></header><div class="in2" style="display:flex;flex-direction:column;gap:15px">
+ ${w.name==='New workflow'?fl('Name',`<input class="in" id="pn" aria-label="Name" value="${esc(D.s(t.cfg)+': '+S[w.steps[0].type].p(w.steps[0].cfg,o))}">`):''}<p class="sum">${esc(told(w))}</p><div class="facts"><div>${ic(D.i,15)}<span>${how(t)}.</span></div>${mm.n?`<div>${ic(mm.free?'alert':'mail',15)}<span ${mm.free?'class="red"':''}>${mm.free?'Clients get email without anybody reading it first.':'Clients get email. Each one waits for your OK.'}</span></div>`:`<div>${ic('users',15)}<span>Only your team hears about it, no client.</span></div>`}${w.live?`<div>${ic('history',15)}<span>Runs that already started finish the way they were.</span></div>`:''}</div>
+ ${now.length?`<div class="fl"><span>${now.length===1?`1 ${o} fits right now`:`${now.length} ${o}s fit right now`}</span><span class="sm mut">${esc(now.slice(0,3).map(r=>r.label).join(' · '))}${now.length>3?' …':''}</span><div class="seg" style="margin-top:4px"><button data-a="bf" data-v="" aria-pressed="${!U.bf}">Only new ones from now on</button><button data-a="bf" data-v="1" aria-pressed="${!!U.bf}">Start for ${now.length===1?'it':'these'} too</button></div></div>`:''}
+ <div class="row"><span class="sp"></span><button class="btn" data-a="ovc">Not yet</button><button class="btn pri" data-a="dopub">${w.live?'Publish':'Turn it on'}</button></div></div></div></div>`)};
+const dOut=()=>over(`<div class="dr" role="dialog" aria-label="Mi ment ki"><div class="ph"><div><h2>Mi ment ki</h2><p class="sm mut">Amit a kollégák és az ügyfelek megkapnának</p></div><button class="ib" data-a="ovc" aria-label="Close">${ic('x',15)}</button></div><div class="pb">${G.out.map(o=>`<div><p class="sm mut">${esc(o.wf)}</p>${msg(o)}</div>`).join('')||'<p class="mut">Még semmi. Játssz le egy eseményt a felső sávban.</p>'}</div></div>`);
+let tt;const toast=(t,b)=>{const e=$('#toast');e.innerHTML=`<span>${t}</span>${b||''}`;e.hidden=false;clearTimeout(tt);tt=setTimeout(()=>e.hidden=true,6000)};
+const menu=(at,h)=>{const m=$('#menu'),b=at.getBoundingClientRect();m.innerHTML=h;m.hidden=false;m.style.left=Math.max(8,Math.min(b.left,innerWidth-m.offsetWidth-8))+'px';m.style.top=(b.bottom+4+m.offsetHeight>innerHeight?Math.max(8,b.top-m.offsetHeight-4):b.bottom+4)+'px'};
+
+/* ── drawing and changing ── */
+const NAV=[['Overview',[['dash','Dashboard']]],['Work',[['target','My Tasks'],['task','Tasks'],['doc','Docs']]],['Manage',[['users','Clients'],['box','Projects']]],['Insights',[['clock','Workday'],['cal','Planner']]],['Finance',[['bill','Billing'],['timer','My Time']]],['System',[['flow','Workflows'],['gear','Settings']]]];
+function draw(){$('#main').innerHTML=U.view==='list'?vList():vEdit();if(U.view==='edit'){flow();pan()}save()}
+function soft(){flow();$('#pub').innerHTML=pubBar(wf());const t=$('#told');if(t)t.textContent=told(V());save()}
+const snap=()=>{const w=wf();return JSON.stringify([w.trigger,w.steps,w.set])};
+const back=s=>{const w=wf();[w.trigger,w.steps,w.set]=JSON.parse(s)};
+let lastK='';
+function mark(k=''){if(k&&k===lastK)return;lastK=k;U.undo.push(snap());if(U.undo.length>60)U.undo.shift();U.redo=[];if(U.test)U.test.log=null}
+const list=(p,b)=>p?find(p).s[b]:wf().steps;
+const go=(id,view='edit')=>{U={...U,view,id,sel:null,undo:[],redo:[],test:null,run:null,live:false,ed:false,rf:'All',rq:''};lastK='';over('');$('#toast').hidden=true;draw();fit();const c=$('#cv');if(c)c.scrollLeft=(c.scrollWidth-c.clientWidth)/2};
+const fit=()=>{const f=$('#flow'),v=$('#cv');if(!f||U.view!=='edit')return;U.zoom=1;f.style.zoom=1;const l=Math.min(...$$n('.nd,.br',f).map(n=>n.getBoundingClientRect().left)),r=Math.max(...$$n('.nd,.br',f).map(n=>n.getBoundingClientRect().right));if(innerWidth>900&&r-l>v.clientWidth-40){U.zoom=Math.max(.6,Math.floor((v.clientWidth-40)/(r-l)*20)/20);flow()}};const $$n=(s,e)=>[...e.querySelectorAll(s)];
+const cfg=()=>U.sel?.m==='trig'?wf().trigger.cfg:find(U.sel.id)?.s.cfg,cc=()=>U.sel?.m==='trig'?wf().trigger.scope:cfg();
+const read=el=>{let s='';const w=n=>n.childNodes.forEach(c=>{if(c.nodeType===3)s+=c.data;else if(c.dataset?.v)s+=`{{${c.dataset.v}}}`;else if(c.nodeName==='BR')s+='\n';else{if(s&&!s.endsWith('\n'))s+='\n';w(c)}});w(el);return s.replace(/\u00a0/g,' ')};
+let rng=null;
+document.addEventListener('selectionchange',()=>{const s=getSelection();if(s.rangeCount&&s.anchorNode){const e=(s.anchorNode.nodeType===3?s.anchorNode.parentNode:s.anchorNode).closest?.('.rt');if(e)rng={r:s.getRangeAt(0).cloneRange(),k:e.dataset.r}}});
+const A={
+ play(){const[n,type,ids]=EV[$('#ev').value];let ran=[],no=[];ids.forEach(id=>G.wfs.forEach(w=>{if(!w.on||!w.live)return;const t=lv(w).trigger,r=rec(id);if(t.type!==type||!fits(t,r))return;const h=held(w,r);h?no.push([w,r,h]):ran.push([w,start(w,r)])}));save();
+  if(!ran.length&&no.length)return toast(no[0][2]==='open'?`Nem indult új: ${esc(no[0][1].label)} előző futása még tart, így senki nem kap kétszer üzenetet.`:`Nem indult új: erre már lefutott egyszer (${esc(no[0][1].label)}).`,`<button data-a="see" data-id="${no[0][0].id}" data-v="${no[0][0].runs.find(x=>x.rec===no[0][1].id).id}">Megnézem</button>`);
+  if(!ran.length){const k=EVT[$('#ev').value];return toast(`Ezt most egyik bekapcsolt workflow sem figyeli. Van rá sablon: ${esc(TPL.find(t=>t[0]===k)[2])}`,`<button data-a="tplplay" data-v="${k}">Bekapcsolom és lejátszom</button>`)};const[w,r]=ran[0];U.run=r.id;if(U.view!=='edit'||U.id===w.id)draw();toast(`${ran.length} futás indult: ${esc(w.name)}`,`<button data-a="see" data-id="${w.id}" data-v="${r.id}">Megnézem</button>`)},
+ tplplay(b){const n=TPL.find(t=>t[0]===b.dataset.v)[2];let w=G.wfs.find(w=>w.name===n&&!w.on);if(!w){w=make(b.dataset.v);G.wfs.unshift(w)}w.live?w.on=true:pub(w);draw();A.play()},
+ see(b){const v=b.dataset.v;go(b.dataset.id,'runs');U.run=v;draw();$('#toast').hidden=true},
+ outbox:dOut,reset(){try{localStorage.removeItem('af-workflows-v2')}catch{}G=seed();U={view:'list',tab:'All',sel:null,zoom:1,undo:[],redo:[],test:null,run:null,q:''};over('');$('#toast').hidden=true;draw()},
+ tab(b){U.tab=b.dataset.v;U.run=null;U.ed=false;draw()},rf(b){U.rf=b.dataset.v;draw()},ver(b){U.live=!!b.dataset.v;if(U.sel?.id&&!find(U.sel.id)||!['trig',undefined].includes(U.sel?.m))U.sel=null;U.test=null;draw()},open(b){go(b.dataset.id)},back(){U.view='list';draw()},list(){U.view='list';over('');draw()},edit(){U.view='edit';draw()},runs(){U.view='runs';U.live=false;U.ed=false;draw()},
+ toggle(b){const w=G.wfs.find(w=>w.id===b.dataset.id);w.on=!w.on;draw();toast(w.on?`${esc(w.name)} is on`:`${esc(w.name)} is off.${w.runs.some(r=>r.status==='waiting')?' Waiting runs are paused until you turn it on.':''}`)},
+ new:dNew,con:dCon,ovc(){over('');if(U.view==='edit')draw()},ovx(b,e){if(e.target===b)A.ovc()},conn(b){G.con[b.dataset.v]=!G.con[b.dataset.v];save();dCon()},
+ blank(){const w={id:uid(),name:'New workflow',trigger:null,steps:[],set:{again:null,hours:true,owner:'adam'},on:false,live:null,v:0,runs:[]};G.wfs.unshift(w);go(w.id)},
+ tpl(b){const w=make(b.dataset.v);G.wfs.unshift(w);go(w.id)},
+ more(b){menu(b,`<button data-a="copywf">${ic('copy',15)}Duplicate</button><button data-a="delwf" class="red">${ic('trash',15)}Delete</button>`)},
+ copywf(){const w=clone(wf());Object.assign(w,{id:uid(),name:w.name+' copy',on:false,live:null,v:0,runs:[]});G.wfs.unshift(w);go(w.id)},
+ delwf(){const i=G.wfs.indexOf(wf()),w=G.wfs.splice(i,1)[0];U.view='list';draw();gone=()=>{G.wfs.splice(i,0,w);draw()};toast(`${esc(w.name)} is deleted`,'<button data-a="undel">Undo</button>')},undel(){gone();$('#toast').hidden=true},
+ publish(){U.bf='';dPub()},bf(b){U.bf=b.dataset.v;const n=$('#pn')?.value;dPub();if(n!=null)$('#pn').value=n},
+ dopub(){const w=wf(),n=$('#pn')?.value.trim(),ids=U.bf?U.pb:[];if(n)w.name=n;pub(w);ids.forEach(id=>start(w,rec(id)));U.sel=null;U.live=false;over('');draw();toast(ids.length?`It is on, and ${pl(ids.length,'run')} started`:`It is on. ${esc(how(w.trigger))}.`,'<button data-a="runs">See the runs</button>')},
+ discard(){mark();const L=JSON.parse(wf().live),w=wf();w.trigger=L.t;w.steps=L.s;w.set=L.o;U.sel=null;U.live=false;draw()},
+ pick(b){U.sel={id:b.dataset.id};flow();pan()},picktrig(){U.sel={m:wf().trigger?'trig':'trigs'};flow();pan()},trigs(){U.sel={m:'trigs'};pan()},
+ addat(b){U.sel={m:'add',p:b.dataset.p,b:b.dataset.b,i:+b.dataset.i};flow();pan()},close(){U.sel=null;if(U.test)U.test.log=null;flow();pan()},
+ settrig(b){mark();const k=b.dataset.v;const old=wf().trigger,same=old&&objOf(old)===objOf({type:k,cfg:T[k].d});wf().trigger={type:k,cfg:clone(T[k].d),scope:same?old.scope:{join:'all',conds:[]}};wf().set.again=null;U.test=null;U.sel={m:'trig'};draw()},
+ addstep(b){mark();const s=st(b.dataset.v,{}),{p,b:br,i}=U.sel;list(p,br).splice(i,0,s);U.sel={id:s.id};draw();$(`.nd[data-id="${s.id}"]`)?.scrollIntoView({block:'nearest',inline:'nearest'})},
+ del(){mark();const{l,i}=find(U.sel.id);l.splice(i,1);U.sel=null;draw();toast('Step deleted','<button data-a="undo">Undo</button>')},
+ dup(){const{s,l,i}=find(U.sel.id);mark();const n=clone(s);all([n],x=>x.id=uid());l.splice(i+1,0,n);U.sel={id:n.id};draw()},
+ fix(b){const id=b.dataset.id;U.sel=id==='trigger'?{m:'trigs'}:id==='trig'?{m:'trig'}:id==='add'?{m:'add',p:'',b:'steps',i:0}:{id};flow();pan()},
+ cfgsw(b){mark();const c=cfg();c[b.dataset.k]=!c[b.dataset.k];soft();pan()},hours(){mark();wf().set.hours=!wf().set.hours;soft();pan()},
+ join(b){mark();cc().join=b.dataset.v;soft();pan()},addc(){mark();cc().conds.push({f:'',op:'is',v:''});soft();pan()},delc(b){mark();cc().conds.splice(+b.dataset.i,1);soft();pan()},
+ many(b){mark();const x=cc().conds[b.dataset.i],s=new Set(String(x.v).split('|').filter(Boolean)),v=b.dataset.v;s.has(v)?s.delete(v):s.add(v);x.v=[...s].join('|');soft();pan()},
+ field(b){const w=wf(),o=objOf(w.trigger),r=rec(U.test?.rec)||R.find(r=>fits(w.trigger,r))||R.find(r=>r.obj===o),it=(k,n,v)=>`<button data-a="ins" data-r="${b.dataset.r}" data-v="${k}"><span>${n}</span><span class="val">${esc(String(v).split('\n')[0])}</span></button>`;
+  menu(b,`<h4>From the trigger, for example ${esc(r.label.split(',')[0])}</h4>`+Object.entries(F[o]).map(([k,v])=>it(k,v[0],raw(r,k)||'empty')).join('')+prior(U.sel.id,w.steps).map(s=>`<h4>From “${S[s.type].n}”</h4>`+Object.entries(OUT[s.type]).map(([k,n])=>it(`o_${s.id}_${k}`,n,'')).join('')).join(''))},
+ tok(el){U.tk=el;const[k,e]=el.dataset.v.split('|');menu(el,`<h4>${esc(el.textContent)}: write this when it is empty</h4><div style="padding:3px 6px 6px"><input class="in" id="tke" aria-label="When empty" placeholder="for example: not set yet" value="${esc(e||'')}"></div><button data-a="tokdel">${ic('trash',15)}Remove the field</button>`);$('#tke').focus()},
+ tokdel(){const rt=U.tk.closest('.rt');mark();U.tk.remove();cfg()[rt.dataset.r]=read(rt);soft()},
+ nomail(b){const c=b.dataset.v;G.no[c]=!G.no[c];save();dCon()},
+ ins(b){const el=$(`.rt[data-r="${b.dataset.r}"]`),o=objOf(wf().trigger),n=document.createElement('span');n.className='tok';n.contentEditable='false';n.dataset.v=b.dataset.v;n.textContent=fn(o,b.dataset.v);mark();
+  let r=rng?.k===b.dataset.r&&el.contains(rng.r.startContainer)?rng.r:null;if(!r){r=document.createRange();r.selectNodeContents(el);r.collapse(false)}r.deleteContents();r.insertNode(n);const sp=document.createTextNode(' ');n.after(sp);el.focus();const s=getSelection();s.collapse(sp,1);cfg()[b.dataset.r]=read(el);soft()},
+ test(){U.sel={m:'test'};U.test=null;flow();pan()},
+ runtest(){const w=wf(),r=rec(U.test.rec),run={log:[],still:true},t=w.trigger;U.test.no=fits(t,r)?null:[{ok:!!T[t.type].m(t.cfg,r),t:T[t.type].s(t.cfg)},...(r.sub&&!t.cfg.sub?[{ok:false,t:'It is a sub-task, and sub-tasks are left out'}]:[]),...why(t.scope,r,true)];if(!U.test.no)walk(w.steps,r,run,true);U.test.log=run.log;flow();pan();$('#pan').scrollTop=0},
+ tome(){const o=U.test.log.filter(l=>l.out).map(l=>l.out);o.forEach(x=>G.out.unshift({...x,to:'Adam Toth (test)',at:NOW,wf:wf().name+', test'}));save();toast(`${pl(o.length,'message')} sent, only to you`,'<button data-a="outbox">Mi ment ki</button>')},
+ undo(){if(!U.undo.length)return;U.redo.push(snap());back(U.undo.pop());lastK='';if(U.sel?.id&&!find(U.sel.id))U.sel=null;$('#toast').hidden=true;draw()},redo(){if(!U.redo.length)return;U.undo.push(snap());back(U.redo.pop());lastK='';if(U.sel?.id&&!find(U.sel.id))U.sel=null;draw()},
+ zi(){U.zoom=Math.min(1.5,U.zoom+.1);flow()},zo(){U.zoom=Math.max(.4,U.zoom-.1);flow()},z1(){U.zoom=1;flow()},
+ run(b){U.run=b.dataset.id;draw()},
+ edmail(){U.ed=true;draw()},edno(){U.ed=false;draw()},edsave(){const r=cur();r.pend={...r.pend,subj:$('#edS').value,body:$('#edB').value};r.log.at(-1).out=r.pend;U.ed=false;draw()},
+ next(f){const r=cur(),q=U.view==='list',k=r.status,l=runsAll().filter(x=>x.status===k),i=l.indexOf(r);f(r);if(q){const m=runsAll().filter(x=>x.status===k);U.run=(m[i]||m[0])?.id}U.ed=false;draw()},
+ okrun(){U.bk=JSON.stringify(G);A.next(r=>{const e=r.log.at(-1);e.s='ok';e.x='Sent, you said OK. '+e.x;G.out.unshift({...r.pend,at:NOW,wf:r.name});resume(r)});toast('It goes out in 10 seconds','<button data-a="unsend">Undo</button>')},unsend(){G=JSON.parse(U.bk);$('#toast').hidden=true;draw()},
+ skiprun(){A.next(r=>{const e=r.log.at(-1);e.s='stop';e.x='You skipped this email.';e.out=null;resume(r)})},
+ stoprun(){A.next(r=>{const e=r.log.at(-1),a=r.status==='asking';e.s='stop';e.x=a?'You did not send it. The run stopped here.':'You stopped it here.';e.out=null;r.pend=r.rest=null;r.status='stopped'})},
+ fixrun(){const r=cur(),id=r.log.at(-1).id;go(r.wf);if(find(id)){U.sel={id};flow();pan()}},
+ wstill(){resume(cur());draw()},wmoved(){const r=cur();r.still=false;resume(r);draw()},
+ retry(){let bad=false;A.next(r=>{const w=G.wfs.find(w=>w.id===r.wf),L=lv(w),id=r.log.at(-1).id,rest=from(L.steps,id);r.v=w.v;r.log.pop();if(!rest){r.log.push({id,s:'stop',n:'Step removed',x:'This step is not in the live version any more.'});r.status='stopped';return}r.rest=rest;resume(r);bad=r.status==='failed'});toast(bad?'It failed again. Fix the step first.':'Tried again from the failed step')}};
+let gone;const cur=()=>runsAll().find(r=>r.id===U.run);
+document.addEventListener('click',e=>{const tk=e.target.closest('.tok');if(tk&&!U.live)return A.tok(tk);const b=e.target.closest('[data-a]');const m=$('#menu');if(!m.hidden&&!e.target.closest('#menu')){m.hidden=true;if(!b)return}if(!b||b.disabled)return;if(b.closest('#menu'))m.hidden=true;if(b.id==='tke')return;A[b.dataset.a]?.(b,e)});
+document.addEventListener('mousedown',e=>{if(e.target.closest('#menu,[data-a=field]')&&e.target.id!=='tke')e.preventDefault()});
+document.addEventListener('input',e=>{const t=e.target,d=t.dataset;
+ if(t.id==='q'){U.q=t.value;const p=t.selectionStart;draw();const q=$('#q');q.focus();q.setSelectionRange(p,p);return}
+ if(t.id==='rq'){U.rq=t.value;const p=t.selectionStart;draw();const q=$('#rq');q?.focus();q?.setSelectionRange(p,p);return}
+ if(t.id==='tke'){mark('tke');const k=U.tk.dataset.v.split('|')[0],v=t.value.replace(/[{}|]/g,'');U.tk.dataset.v=v?k+'|'+v:k;const rt=U.tk.closest('.rt');cfg()[rt.dataset.r]=read(rt);return soft()}
+ if(['pn','edS','edB'].includes(t.id))return;
+ if(t.id==='nm'){wf().name=t.value;save();return}
+ if(d.r){mark(U.sel.id+d.r);cfg()[d.r]=read(t);if(!t.textContent&&!t.querySelector('.tok'))t.innerHTML='';return soft()}
+ if(t.tagName==='INPUT'&&d.k){mark(JSON.stringify(U.sel)+d.k);cfg()[d.k]=t.type==='number'?+t.value:t.value;return soft()}
+ if(t.tagName==='INPUT'&&d.c){mark(U.sel.id+'c'+d.c);cc().conds[d.c].v=t.value;soft()}});
+document.addEventListener('change',e=>{const t=e.target,d=t.dataset;if(t.tagName!=='SELECT'||t.id==='ev')return;
+ if(t.id==='trec'){U.test={rec:t.value};flow();pan();return}
+ mark();if(d.o)wf().set[d.o]=t.value;else if(d.c){const x=cc().conds[d.c];x[d.ck]=t.value;if(d.ck==='f'){x.v='';x.op={0:'gt',1:'soon'}[F[objOf(wf().trigger)][t.value]?.[1]]||'is'}else if(d.ck==='op'&&x.op!=='in')x.v=String(x.v).split('|')[0]}else if(d.k){const c=cfg();c[d.k]=t.value;if(d.k==='f')c.v={Status:'In progress',Priority:'High',Assignee:people[0]}[t.value];const w=wf(),o=objOf(w.trigger);if(d.k==='to'&&isExt(t.value)&&['task','deal'].includes(o)&&!w.trigger.scope.conds.some(x=>x.f==='client')&&w.trigger.scope.join==='all'){w.trigger.scope.conds.push({f:'client',op:'set',v:''});toast(`Added to “When”: only if the ${o} has a client`)}}
+ soft();const k=[d.k,d.c,d.ck,d.o];pan();$$('#pan select').find(s=>[s.dataset.k,s.dataset.c,s.dataset.ck,s.dataset.o].join()===k.join())?.focus()});
+document.addEventListener('keydown',e=>{const inF=e.target.closest('input,textarea,select,.rt');
+ if(e.key==='Escape'){if(!$('#menu').hidden)$('#menu').hidden=true;else if($('#over').innerHTML)A.ovc();else if(U.view==='edit'&&U.sel)A.close()}
+ if((e.key==='Enter'||e.key===' ')&&e.target.matches('tr[data-a]')){e.preventDefault();e.target.click()}
+ if(e.key==='Enter'&&e.target.matches('.rt:not(.big)'))e.preventDefault();
+ if(U.view==='edit'&&!inF){if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?A.redo():A.undo()}if((e.key==='Delete'||e.key==='Backspace')&&U.sel?.id&&!U.live&&e.target.closest('.nd')){e.preventDefault();A.del()}}});
+/* drag a step to another place; drag the ground to move around */
+let dg=null;
+document.addEventListener('dragstart',e=>{const n=e.target.closest?.('.nd[data-id]');if(n){dg=n.dataset.id;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',dg)}});
+document.addEventListener('dragover',e=>{const p=e.target.closest?.('.plus');$$('.plus.over').forEach(x=>x!==p&&x.classList.remove('over'));if(p&&dg){e.preventDefault();p.classList.add('over')}});
+document.addEventListener('dragend',()=>{dg=null;$$('.plus.over').forEach(x=>x.classList.remove('over'))});
+document.addEventListener('drop',e=>{const p=e.target.closest?.('.plus');if(!p||!dg)return;e.preventDefault();const{s,l,i}=find(dg);let inside=p.dataset.p===dg;if(s.type==='if')all([...s.yes,...s.no],x=>{if(x.id===p.dataset.p)inside=true});if(inside)return;const to=list(p.dataset.p,p.dataset.b);let j=+p.dataset.i;if(to===l&&(j===i||j===i+1))return;mark();l.splice(i,1);if(to===l&&j>i)j--;to.splice(j,0,s);U.sel={id:s.id};dg=null;draw()});
+document.addEventListener('pointerdown',e=>{const c=e.target.closest('#cv');if(!c||e.target.closest('button')||e.pointerType==='touch')return;const x=e.clientX+c.scrollLeft,y=e.clientY+c.scrollTop;const mv=m=>{c.scrollLeft=x-m.clientX;c.scrollTop=y-m.clientY};addEventListener('pointermove',mv);addEventListener('pointerup',()=>removeEventListener('pointermove',mv),{once:true})});
+
+const boot=d=>{try{G=d?.G||JSON.parse(localStorage.getItem('af-workflows-v2'))}catch{}if(!G?.wfs)G=seed();if(d?.U)U=d.U;
+ $('#ev').innerHTML=EV.map((e,i)=>`<option value="${i}">${e[0]}</option>`).join('');
+ $('#nav').innerHTML=`<button class="n">${ic('inbox')}Inbox</button><button class="n">${ic('search')}Search</button>`+NAV.map(([g,l])=>`<h2>${g}</h2>${l.map(([i,n])=>`<button class="n" ${n==='Workflows'?'aria-current="page" data-a="list"':''}>${ic(i)}${n}</button>`).join('')}`).join('');draw()};
+window.claude?.hot?.snapshot?.(()=>({G,U}));
+window.claude?.hot?.ready?window.claude.hot.ready(boot):boot(window.claude?.hot?.data);
+}
+</script>
+</body>
+</html>

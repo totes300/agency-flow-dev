@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Project start mockup v5: brief, sitemap, page tasks</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Geist+Mono:wght@400&display=swap">
+<style>
+/* Values copied from app/globals.css. The app is light only. */
+:root{color-scheme:light;
+ --background:oklch(0.982 0 0);--foreground:oklch(0.248 0.002 90);--card:#fff;
+ --primary:oklch(0.565 0.161 252.33);--muted:oklch(0.953 0 0);--muted-subtle:color-mix(in oklab,var(--muted) 50%,transparent);
+ --muted-fg:oklch(0.52 0.0084 80.71);--subtle-fg:oklch(0.65 0.008 80);--accent:oklch(0.93 0 0);
+ --destructive:oklch(0.577 0.245 27.325);--green:oklch(0.603 0.125 158.4);--purple:oklch(0.606 0.219 292.7);--orange:oklch(0.679 0.134 56.7);
+ --border:oklch(0.922 0 0);--border-subtle:color-mix(in oklab,var(--border) 60%,transparent);
+ --sidebar:oklch(0.953 0 0);--sidebar-accent:oklch(0.913 0 0);
+ --float:0 0 0 1px var(--border),0 1px 3px oklch(0 0 0/4%);--raised:0 0 0 1px var(--border),0 8px 24px oklch(0 0 0/10%)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;background:var(--sidebar);color:var(--foreground);font:13px/20px Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer;text-align:left}
+input{background:none;border:0;padding:0;width:100%}
+h1,h2,h3,p,ul{margin:0;padding:0;font:inherit;list-style:none}
+svg{flex:none;display:block}
+:focus{outline:none}
+button:focus-visible{box-shadow:0 0 0 2px color-mix(in oklab,var(--primary) 40%,transparent);border-radius:8px}
+[hidden]{display:none!important}
+.num{font-variant-numeric:tabular-nums}.mono{font-family:"Geist Mono",ui-monospace,monospace;font-size:12px}
+.sp{flex:1}.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mut{color:var(--muted-fg)}.med{font-weight:500}.sm{font-size:12px;line-height:16px}
+
+/* mockup strip, not part of the design */
+#ctl{flex:none;display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;padding:7px 14px;background:#23221f;color:#b9b6b1;font-size:12px}
+.seg{display:flex;gap:2px;padding:2px;border-radius:7px;background:#3a3835}
+.seg button{padding:0 9px;height:22px;border-radius:5px;color:#d8d6d2;white-space:nowrap}
+.seg button[aria-pressed=true]{background:#fff;color:#23221f}
+#ctl p{flex:1 1 260px;color:#d8d6d2}
+
+/* shell, unchanged */
+#app{flex:1;display:flex;min-height:0}
+#side{width:228px;flex:none;padding:12px 10px 12px 14px;display:flex;flex-direction:column}
+#side .org{display:flex;align-items:center;gap:9px;padding:4px 6px 10px;font-weight:600}
+#side .org i{width:28px;height:28px;border-radius:8px;background:#23221f}
+#side h2{margin:14px 0 4px;padding:0 8px;font-size:12px;color:var(--muted-fg)}
+#side .n{display:flex;align-items:center;height:30px;padding:0 8px;border-radius:8px}
+#side .n[aria-current]{background:var(--sidebar-accent);font-weight:500}
+#main{position:relative;flex:1;margin:8px 8px 8px 0;border-radius:14px;background:var(--background);box-shadow:0 0 0 1px var(--border);display:flex;flex-direction:column;overflow:hidden}
+#top{height:43px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px 0 20px;border-bottom:1px solid var(--border-subtle)}
+#split{flex:1;display:flex;min-height:0}
+#tree{width:240px;flex:none;overflow:auto;padding:8px 8px 40px;border-right:1px solid var(--border-subtle)}
+#tree h3{margin:14px 0 2px;padding:0 8px;font-size:12px;color:var(--muted-fg)}
+#tree button{display:flex;align-items:center;gap:8px;width:100%;height:28px;padding:0 8px;border-radius:8px;color:var(--muted-fg)}
+#tree button:hover{background:var(--muted)}
+#tree button[aria-current]{background:var(--accent);color:var(--foreground);font-weight:500}
+#tree .l2{padding-left:30px}
+#page{flex:1;overflow:auto}
+#task{width:440px;flex:none;margin:8px;border-radius:12px;background:var(--card);box-shadow:var(--float);overflow:auto;padding:16px 20px 30px}
+
+/* pieces of the design system */
+.ib{flex:none;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--muted-fg)}
+.ib:hover{background:var(--accent);color:var(--foreground)}
+.btn{flex:none;height:28px;padding:0 10px;border-radius:8px;font-weight:500;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;background:var(--card);box-shadow:inset 0 0 0 1px var(--border)}
+.btn:hover{background:var(--muted)}
+.btn.md{height:32px;padding:0 12px;border-radius:10px}
+.btn.pri{background:var(--primary);color:#fff;box-shadow:none}.btn.pri:hover{background:color-mix(in oklab,var(--primary) 90%,#000)}
+.q{height:28px;padding:0 7px;border-radius:8px;color:var(--muted-fg);display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.q:hover{background:var(--muted);color:var(--foreground)}
+.av{flex:none;width:20px;height:20px;border-radius:50%;display:inline-grid;place-items:center;font-size:10px;font-weight:600;color:#fff;background:var(--orange)}
+.av.bot{background:var(--purple)}
+
+/* Docs: folder page and document, as in components/docs */
+.col{max-width:768px;margin:0 auto;padding:48px 24px 80px}
+.col h1{padding:0 8px;font-size:24px;line-height:32px;font-weight:600;letter-spacing:-.02em}
+.sub{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:0 8px;margin:6px 0 20px;color:var(--muted-fg)}
+.row{display:flex;align-items:center;gap:12px;width:100%;height:44px;padding:0 8px;border-radius:10px;color:var(--muted-fg)}
+.row:hover{background:var(--muted)}
+.row .nm{flex:none;width:220px;font-size:14px;font-weight:500;color:var(--foreground)}
+.row .ds{flex:1}
+.row .dt{flex:none;width:52px;text-align:right}
+.row .go{opacity:0}.row:hover .go{opacity:1}.row:hover .dt{display:none}
+.when{padding:0 8px;margin:6px 0 4px;font-size:15px;line-height:24px;color:var(--muted-fg)}
+.doc{padding:0 8px;font-size:15px;line-height:26px}
+.doc h2{margin:26px 0 6px;font-size:18px;line-height:26px;font-weight:600}
+.doc p{margin:0 0 8px}
+.ck{display:flex;gap:10px;align-items:flex-start;width:100%;padding:3px 0;font-size:inherit;line-height:inherit}
+.ck i{flex:none;width:16px;height:16px;margin-top:5px;border-radius:5px;box-shadow:inset 0 0 0 1.5px var(--subtle-fg);display:grid;place-items:center}
+.ck[aria-checked=true] i{background:var(--primary);box-shadow:none}
+.ck[aria-checked=true] i::after{content:"";width:8px;height:4px;border:solid #fff;border-width:0 0 1.75px 1.75px;transform:translateY(-1px) rotate(-45deg)}
+.ck[aria-checked=true] span{color:var(--muted-fg);text-decoration:line-through}
+.mark{background:color-mix(in oklab,var(--purple) 14%,transparent);border-radius:3px;padding:1px 2px}
+
+/* task panel */
+#task h2{margin:10px 0 6px;font-size:20px;line-height:28px;font-weight:600;letter-spacing:-.01em}
+#task .props{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;color:var(--muted-fg);margin-bottom:6px}
+#task .props span{display:inline-flex;align-items:center;gap:6px}
+#task .from{display:inline-flex;align-items:center;gap:6px;height:24px;margin:2px 0 12px -6px;padding:0 6px;border-radius:6px;color:var(--muted-fg)}
+#task .from:hover{background:var(--muted);color:var(--foreground)}
+#task .doc{padding:0;font-size:14px;line-height:23px}
+#task .doc h2{font-size:14px;line-height:22px;margin:16px 0 4px}
+#task .ck i{margin-top:4px}
+.act{margin-top:22px;padding-top:14px;border-top:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:12px}
+.act .ev{display:flex;gap:8px;color:var(--muted-fg);font-size:12px}
+.cm{display:flex;gap:8px}
+.cm .b{flex:1;padding:8px 12px;border-radius:10px;background:var(--muted-subtle)}
+.cm .b p+p{margin-top:6px}
+
+/* dialog */
+#veil{position:absolute;inset:0;background:oklch(0 0 0/22%);display:grid;place-items:center;padding:16px}
+#dlg{width:460px;max-width:100%;border-radius:14px;background:var(--card);box-shadow:var(--raised);padding:20px}
+#dlg h2{font-size:18px;line-height:26px;font-weight:600}
+#dlg .d{color:var(--muted-fg);margin:2px 0 16px}
+#dlg label{display:block;font-size:12px;font-weight:500;margin:12px 0 5px}
+.fld{display:flex;align-items:center;gap:8px;width:100%;height:40px;padding:0 12px;border-radius:10px;background:var(--card);box-shadow:inset 0 0 0 1px var(--border);font-size:14px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#dlg .f{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+@media(max-width:1100px){#side{display:none}#main{margin:8px}}
+@media(max-width:820px){#tree{display:none}#split{flex-direction:column}#task{width:auto}.row .ds{display:none}.row .nm{flex:1}}
+
+#proj{flex:1;display:flex;flex-direction:column;min-width:0}
+#head{flex:none;padding:18px 20px 12px;border-bottom:1px solid var(--border-subtle)}
+#head h1{font-size:16px;line-height:24px;font-weight:600}
+#head .meta{color:var(--muted-fg);margin:2px 0 14px}
+.tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:1px}
+.tabs button{flex:none;height:26px;padding:0 11px;border-radius:13px;color:var(--muted-fg);background:var(--card);box-shadow:inset 0 0 0 1px var(--border)}
+.tabs button[aria-selected=true]{background:var(--accent);color:var(--foreground);font-weight:500;box-shadow:none}
+#body{flex:1;overflow:auto;position:relative}
+/* brief */
+.next{display:flex;align-items:center;gap:12px;margin:26px 8px 0;padding:12px 14px;border-radius:12px;background:var(--card);box-shadow:var(--float);font-size:14px}
+.doc ul{margin:0 0 8px 20px}.doc li{list-style:disc;margin:2px 0}
+/* sitemap canvas */
+#canvas{min-width:max-content;min-height:100%;padding:20px 28px 60px;background-image:radial-gradient(oklch(0.88 0 0) 1px,transparent 1px);background-size:20px 20px}
+.cbar{display:flex;align-items:center;gap:10px;position:sticky;left:20px;width:min(760px,calc(100vw - 340px));margin:0 auto 22px;padding:10px 12px;border-radius:12px;background:var(--card);box-shadow:var(--float);font-size:14px}
+.tree,.tree ul{display:flex;justify-content:center;list-style:none;margin:0;padding:0}
+.tree ul{padding-top:24px;position:relative}
+.tree ul::before{content:"";position:absolute;top:0;left:50%;height:24px;border-left:1.5px solid oklch(0.8 0 0)}
+.tree li{position:relative;padding:24px 8px 0;display:flex;flex-direction:column;align-items:center}
+.tree>li{padding-top:0}
+.tree ul>li::before,.tree ul>li::after{content:"";position:absolute;top:0;height:24px;width:50%;border-top:1.5px solid oklch(0.8 0 0)}
+.tree ul>li::before{right:50%}
+.tree ul>li::after{left:50%;border-left:1.5px solid oklch(0.8 0 0)}
+.tree ul>li:first-child::before,.tree ul>li:last-child::after{border-top:0}
+.tree ul>li:last-child::before{border-right:1.5px solid oklch(0.8 0 0);border-top-right-radius:10px}
+.tree ul>li:last-child::after{border-left:0}
+.tree ul>li:first-child::after{border-top-left-radius:10px}
+.tree ul>li:only-child::before{border-radius:0}
+.pg{position:relative;width:196px;border-radius:12px;background:var(--card);box-shadow:var(--float);padding:6px;text-align:left}
+.pg[aria-pressed=true]{box-shadow:0 0 0 2px var(--primary)}
+.pg .hd{display:flex;align-items:center;gap:7px;height:30px;padding:0 4px 0 6px;font-size:14px;font-weight:600}
+.pg .hd .ib{width:24px;height:24px;border-radius:6px}
+.pg .sec{display:flex;align-items:center;height:28px;margin-top:4px;padding:0 9px;border-radius:7px;box-shadow:inset 0 0 0 1px var(--border);color:var(--foreground)}
+.pg .addsec{width:100%;justify-content:center;gap:5px;color:var(--muted-fg);box-shadow:none;border:1px dashed var(--border)}
+.pg .addsec:hover{background:var(--muted);color:var(--foreground)}
+.pg .tk{display:flex;align-items:center;gap:7px;width:100%;margin-top:8px;padding:7px 6px 3px;border-top:1px solid var(--border-subtle);color:var(--muted-fg);font-size:12px;border-radius:0 0 8px 8px}
+.pg .tk:hover{color:var(--foreground)}
+.pb{flex:1;height:4px;border-radius:2px;background:var(--accent);overflow:hidden}.pb i{display:block;height:100%;background:var(--primary)}
+.addkid{margin-top:8px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:var(--muted-fg);background:var(--card);box-shadow:var(--float)}
+.addkid:hover{color:var(--foreground);background:var(--muted)}
+/* page task */
+#task{width:420px;padding:14px 18px 28px}
+#task .st{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;color:var(--muted-fg);margin-bottom:4px}#task .doc ul{margin:0 0 10px 20px}
+#task .st span{display:inline-flex;align-items:center;gap:6px}
+.box{margin-top:10px;border-radius:12px;box-shadow:inset 0 0 0 1px var(--border);padding:10px 14px 8px}
+.box .bt{display:flex;align-items:center;gap:8px;font-weight:600;font-size:14px;line-height:24px}
+.box .bt .mut{font-weight:400;font-size:12px}
+.box .ck{font-size:14px;line-height:22px}.box .ck i{margin-top:3px}
+.box p{font-size:14px;line-height:22px;color:var(--muted-fg);margin:2px 0 4px}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 6px}
+.chips span{padding:0 8px;border-radius:6px;line-height:24px;box-shadow:inset 0 0 0 1px var(--border)}
+
+/* the page tasks as a table: a row is a page, a cell is one task */
+.views{display:flex;align-items:center;gap:6px;padding:12px 20px}
+.tw{padding:0 20px 40px}
+.tbl{display:grid;grid-template-columns:minmax(200px,1.3fr) repeat(4,minmax(150px,1fr)) 64px;border-radius:12px;background:var(--card);box-shadow:var(--float);overflow:hidden;min-width:880px;max-width:1180px}
+.tbl>*{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-top:1px solid var(--border-subtle);border-left:1px solid var(--border-subtle)}
+.tbl>.c0{border-left:0}
+.tbl>.th{min-height:38px;border-top:0;background:var(--muted-subtle);font-size:12px;font-weight:500;color:var(--muted-fg)}
+.tbl .nm{font-size:14px;font-weight:500}
+.tbl .nm{position:relative}.tbl .nm.kid{font-weight:400;border-top-color:transparent}
+.tw2{flex:none;width:18px;height:18px;margin-left:-4px;border-radius:5px;display:grid;place-items:center;color:var(--muted-fg)}
+button.tw2:hover{background:var(--accent);color:var(--foreground)}button.tw2[aria-expanded=false] svg{transform:rotate(-90deg)}
+.elb{flex:none;align-self:flex-start;position:relative;width:14px;height:22px;margin:0 0 0 29px;border-left:1.5px solid oklch(0.82 0 0);border-bottom:1.5px solid oklch(0.82 0 0);border-bottom-left-radius:8px}
+.elb.more::after{content:"";position:absolute;left:-1.5px;top:14px;height:31px;border-left:1.5px solid oklch(0.82 0 0)}
+.tbl button.cl{width:100%;color:var(--foreground)}
+.tbl button.cl:hover{background:var(--muted)}
+.tbl button.cl[aria-pressed=true]{background:color-mix(in oklab,var(--primary) 8%,transparent);box-shadow:inset 0 0 0 2px var(--primary)}
+.tbl .t{color:var(--muted-fg)}
+.tbl .end{justify-content:flex-end;color:var(--muted-fg)}
+</style>
+</head>
+<body>
+<div id="ctl"><span>Mockup</span><div class="seg" id="seg"></div><p id="note"></p></div>
+<div id="app">
+<aside id="side"><div class="org"><i></i>Konverted Web Agency</div>
+<div class="n">Inbox</div><div class="n">Search</div>
+<h2>Overview</h2><div class="n">Dashboard</div>
+<h2>Work</h2><div class="n">My Tasks</div><div class="n">Tasks</div><div class="n">Docs</div>
+<h2>Manage</h2><div class="n">Clients</div><div class="n" aria-current="page">Projects</div>
+<h2>Insights</h2><div class="n">Workday</div><div class="n">Planner</div>
+<h2>Finance</h2><div class="n">Billing</div><div class="n">My Time</div>
+</aside>
+<main id="main">
+<div id="top"><span class="mut">Projects</span><span class="mut">›</span><span>Kairos website</span></div>
+<div id="split"><div id="proj"><div id="head"></div><div id="body"></div></div><aside id="task" hidden></aside></div>
+</main></div>
+<script>
+const svg=(p,s=16)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`
+const I={book:svg('<path d="M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2Z"/><path d="M4 20a2 2 0 0 0 2 2h13"/><path d="m9 10 2 2 4-4"/>',14),
+ page:svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/>',15),home:svg('<path d="m3 11 9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z"/>',15),
+ plus:svg('<path d="M12 5v14M5 12h14"/>',14),chev:svg('<path d="m6 9 6 6 6-6"/>',14),x:svg('<path d="M6 6l12 12M18 6 6 18"/>',14),more:svg('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',15),
+ d:'<svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="6.5" fill="var(--green)"/><path d="M4.3 7.3 6.15 9.1 9.8 5.2" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+ p:'<svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="6" fill="none" stroke="var(--orange)" stroke-width="1.5"/><path d="M7 3.5a3.5 3.5 0 0 1 0 7Z" fill="var(--orange)"/></svg>',
+ r:'<svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="6" fill="none" stroke="var(--primary)" stroke-width="1.5"/><circle cx="7" cy="7" r="3" fill="var(--primary)"/></svg>',
+ t:'<svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="6" fill="none" stroke="var(--subtle-fg)" stroke-width="1.5"/></svg>'}
+const NAME={d:'Done',p:'In progress',r:'In review',t:'To do'}
+// the four tasks every page gets: job, who, bot?, playbook, its checks
+const JOBS=[['Wireframe','Attila','','Page wireframe',['Every section of the sitemap is in the frame','Desktop and mobile frames','Approved by Adam']],
+ ['Copy','Grok Bot','bot','Page copy',['Headline says who it is for and what changes','Every section has its copy, no lorem ipsum','Client approved the text']],
+ ['Design','Attila','','Page design',['Follows the approved wireframe','Uses the style guide only','Desktop and mobile frames','Approved by the client']],
+ ['Web','Csaba','','Webflow build',['Built from style guide classes only','Works at 375, 768 and 1440 px','Images under 300 KB, with alt text','Title, meta description and one H1','Links point to real pages']]]
+// the sitemap: a page has sections and pages under it; st = the state of its four tasks
+const P=(name,sections,kids=[],st='tttt')=>({name,sections,kids,st})
+const MAP=P('Home',['Hero','Feature / Attribute','The Mirror','The Reframe','How Kairos Works','Proof','Call to Action'],[
+ P('The Work',['Hero','The Five Conditions','The Diagnostic Move','Call to Action'],[],'ddpt'),
+ P('Who We Are',['Hero','The team as a fleet','Coach cards','Call to Action'],[P('Coach bio',['Portrait and story','How I work','Reach out'],[],'dptt')],'ddrt'),
+ P('Results',['Hero','Client stories','Numbers','Call to Action'],[],'drtt'),
+ P('Resources',['Hero','Library by journey','Newsletter'],[P('Article',['Title and intro','Body','Related'],[],'pttt')],'dptt'),
+ P('Reach Out',['Hero','Write to a coach'],[],'dddd')],'dddp')
+const all=(n=MAP,a=[],lv=0,par=null)=>{n.lv=lv;n.par=par;a.push(n);n.kids.forEach(k=>all(k,a,lv+1,n));return a}
+const closed=new Set()
+const S={
+ brief:{tab:'1 · Brief',note:'Minden projekt a brieffel indul. Alul a következő lépés.'},
+ map:{tab:'2 · Sitemap',note:'Grok Bot a briefből megrajzolja, te alakítod. A „+” gombok működnek; a valódiban húzással rendezel.'},
+ tasks:{tab:'3 · Feladatok',note:'Táblázat: sor = oldal, oszlop = munka, minden cella egy külön feladat. Kattints egy cellára.'}}
+let s='brief',sel=null
+const $=id=>document.getElementById(id)
+const av=j=>`<span class="av ${JOBS[j][2]}">${JOBS[j][1][0]}</span>`
+function node(n,root){const i=all().indexOf(n)
+ return `<li><div class="pg"><div class="hd">${root?I.home:I.page}<span class="cut" style="flex:1">${n.name}</span><button class="ib" aria-label="Page menu">${I.more}</button></div>
+ ${n.sections.map(x=>`<div class="sec"><span class="cut">${x}</span></div>`).join('')}
+ <button class="sec addsec" data-sec="${i}">${I.plus}Section</button></div>
+ <button class="addkid" data-kid="${i}" aria-label="Add a page under ${n.name}" title="Add a page under ${n.name}">${I.plus}</button>
+ ${n.kids.length?`<ul>${n.kids.map(k=>node(k)).join('')}</ul>`:''}</li>`}
+function table(){const ps=all()
+ return `<div class="views"><div class="tabs">${['By page','Active','Backlog','All tasks'].map((v,i)=>`<button aria-selected="${!i}">${v}</button>`).join('')}</div><span class="sp"></span><button class="q" data-s="map">Edit the sitemap</button></div>
+ <div class="tw"><div class="tbl"><div class="th c0">Page</div>${JOBS.map((j,k)=>`<div class="th">${j[0]}</div>`).join('')}<div class="th end">Done</div>
+ ${ps.map((p,r)=>p.lv>1&&closed.has(p.par.name)?'':`<div class="c0 nm ${p.lv>1?'kid':''}">${p.lv>1?`<i class="elb ${p.par.kids.at(-1)===p?'':'more'}"></i>`
+   :p.lv&&p.kids.length?`<button class="tw2" data-tog="${p.name}" aria-expanded="${!closed.has(p.name)}" aria-label="Show or hide the pages under ${p.name}">${I.chev}</button>`:'<i class="tw2"></i>'}
+  ${p.lv>1?'':p.lv?I.page:I.home}<span class="cut">${p.name}</span>${closed.has(p.name)?`<span class="mut sm num" style="font-weight:400">${p.kids.length} under it</span>`:''}</div>
+  ${JOBS.map((j,c)=>`<button class="cl" data-cell="${r},${c}" aria-pressed="${!!sel&&sel[0]===r&&sel[1]===c}" title="${p.name} · ${j[0]}">${I[p.st[c]]}<span class="${p.st[c]==='t'?'t':''} cut" style="flex:1">${NAME[p.st[c]]}</span>${av(c)}</button>`).join('')}
+  <div class="end num">${[...p.st].filter(x=>x==='d').length}/4</div>`).join('')}</div></div>`}
+function task(){const ps=all(),p=ps[sel[0]],j=JOBS[sel[1]],st=p.st[sel[1]],n=j[4].length,k=st==='d'||st==='r'?n:st==='p'?Math.ceil(n/2):0
+ return `<div style="display:flex;align-items:center;gap:8px"><span class="mono mut">KAIROS-${80+sel[0]*4+sel[1]}</span><span class="sp"></span><button class="ib" data-close aria-label="Close">${I.x}</button></div>
+ <h2>${p.name} · ${j[0]}</h2>
+ <div class="st"><span>${I[st]}${NAME[st]}</span><span>${av(sel[1])}${j[1]}</span><span class="num">${k}/${n}</span></div>
+ <button class="from">${I.book}From the playbook ${j[3]}</button>
+ <div class="doc"><p>Sections of this page:</p><ul>${p.sections.map(x=>`<li>${x}</li>`).join('')}</ul>
+ ${j[4].map((x,i)=>`<button class="ck" role="checkbox" aria-checked="${i<k}"><i></i><span>${x}</span></button>`).join('')}</div>`}
+function draw(){
+ $('seg').innerHTML=Object.entries(S).map(([k,x])=>`<button data-s="${k}" aria-pressed="${k===s}">${x.tab}</button>`).join('')
+ $('note').textContent=S[s].note
+ const tab={brief:'Brief',map:'Sitemap',tasks:'Tasks'}[s]
+ $('head').innerHTML=`<h1>Kairos website</h1><div class="meta"><span class="mono">KAIROS</span> · Kairos · Fixed fee · Website</div>
+ <div class="tabs">${[['Overview'],['Brief','brief'],['Sitemap','map'],['Tasks','tasks'],['Docs'],['Time'],['Billing'],['Settings']].map(([t,go])=>`<button aria-selected="${t===tab}" ${go?`data-s="${go}"`:''}>${t}</button>`).join('')}</div>`
+ const n=all().length
+ $('body').innerHTML=s==='brief'?`<div class="col" style="padding-top:32px"><h1>Kairos</h1><div class="sub">Brief · last changed by Adam on Dec 20</div><div class="doc">
+  <p><b>What they do.</b> An executive coaching firm for CEOs and their teams, for the kind of stuck that gets worse the harder you push.</p>
+  <h2>Goals</h2><ul><li>The right CEO sees that their problem is adaptive, not technical.</li><li>A visitor trusts the team enough to click through to a named coach.</li><li>Qualified visitors reach out; the others get an honest “not for you”.</li></ul>
+  <h2>Audience</h2><p>CEOs and executive teams who are stuck and suspect that usual coaching has not reached what needs to move.</p>
+  <h2>Must have</h2><ul><li>Five pages: Home, The Work, Who We Are, Results, Resources.</li><li>“Reach Out” always in the top navigation.</li></ul></div>
+  <div class="next"><span class="av bot">G</span><span style="flex:1">Next: the sitemap. Grok Bot draws it from this brief.</span><button class="btn md pri" data-s="map">Draw the sitemap</button></div></div>`
+ :s==='map'?`<div id="canvas"><div class="cbar"><span class="av bot">G</span><span style="flex:1">Grok Bot drew ${n} pages from the brief. Change what you like.</span><button class="btn md pri" data-s="tasks">Create ${n*4} tasks</button></div>
+  <ul class="tree">${node(MAP,true)}</ul></div>`:table()
+ $('task').hidden=!(s==='tasks'&&sel);if(!$('task').hidden)$('task').innerHTML=task()
+}
+document.addEventListener('click',e=>{
+ const k=e.target.closest('.ck');if(k){k.setAttribute('aria-checked',k.getAttribute('aria-checked')!=='true');return}
+ if(e.target.closest('[data-close]')){sel=null;draw();return}
+ const a=e.target.closest('[data-sec]');if(a){all()[a.dataset.sec].sections.push('New section');draw();return}
+ const c=e.target.closest('[data-kid]');if(c){all()[c.dataset.kid].kids.push(P('New page',['Hero']));draw();return}
+ const g=e.target.closest('[data-tog]');if(g){const n=g.dataset.tog;closed.has(n)?closed.delete(n):closed.add(n);sel=null;draw();return}
+ const p=e.target.closest('[data-cell]');if(p){sel=p.dataset.cell.split(',').map(Number);draw();return}
+ const b=e.target.closest('[data-s]');if(!b)return;s=b.dataset.s;sel=null;draw()})
+draw()
+</script></body></html>

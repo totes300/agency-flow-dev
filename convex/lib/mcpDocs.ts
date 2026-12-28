@@ -6,7 +6,7 @@ import { threadsOf, withComments } from "../docs/comments";
 import { changesOf } from "../docs/history";
 import { markdownSyntax } from "../docs/markdown";
 import { parseContent } from "../docs/text";
-import { ancestorsOf, bodyOf, liveChildren, placeOf } from "../docs/write";
+import { ancestorsOf, bodyOf, findPlaybooks, liveChildren, placeOf } from "../docs/write";
 import { listDocExternalRefs } from "./mcpExternalRefs";
 import { DOC_SUMMARY_SHOWN, DOC_TEXT_PAGE } from "../../lib/mcp/limits";
 import { pageStoredText } from "../../lib/attachments/contents";
@@ -63,15 +63,21 @@ export async function docPlace(ctx: QueryCtx, doc: Doc<"docs">, reader: DocReade
   return { path, readers };
 }
 
-/** The titles right inside a page or a place, briefs apart. */
-export async function docChildren(ctx: QueryCtx, reader: DocReader, rootKey: string, parentDocId: Id<"docs"> | undefined) {
-  const rows: DocLine[] = [];
+/** The pages right inside a page or a place that the reader may open, briefs apart. */
+async function readableChildren(ctx: QueryCtx, reader: DocReader, rootKey: string, parentDocId: Id<"docs"> | undefined) {
+  const rows: Doc<"docs">[] = [];
   let scanned = 0;
   for await (const doc of liveChildren(ctx, reader.subject.orgId, rootKey, parentDocId)) {
     if ((scanned += 1) > CHILDREN_SCAN || rows.length > CHILDREN_SHOWN) break;
-    if (doc.kind !== "brief" && (await reader.canRead(doc))) rows.push({ id: doc._id, title: docTitle(doc) });
+    if (doc.kind !== "brief" && (await reader.canRead(doc))) rows.push(doc);
   }
   return { rows: rows.slice(0, CHILDREN_SHOWN), more: rows.length > CHILDREN_SHOWN };
+}
+
+/** Their titles. */
+export async function docChildren(ctx: QueryCtx, reader: DocReader, rootKey: string, parentDocId: Id<"docs"> | undefined) {
+  const { rows, more } = await readableChildren(ctx, reader, rootKey, parentDocId);
+  return { rows: rows.map((doc): DocLine => ({ id: doc._id, title: docTitle(doc) })), more };
 }
 
 /** The pages people wrote for agents (`fetch("workspace")`). */
@@ -83,6 +89,15 @@ export async function agentPages(ctx: QueryCtx, auth: AuthContext) {
     .first();
   if (!root || root.archivedAt !== undefined || !(await reader.canRead(root))) return { rows: [], more: false };
   return await docChildren(ctx, reader, root.rootKey, root._id);
+}
+
+/** The playbooks (`fetch("workspace")`). `usable`: everyone reads it, so it may go into a task (docs/playbooks.ts). */
+export async function playbookPages(ctx: QueryCtx, auth: AuthContext) {
+  const reader = docReader(ctx, auth);
+  const root = await findPlaybooks(ctx, auth.orgId);
+  if (!root || !(await reader.canRead(root))) return { rows: [], more: false };
+  const { rows, more } = await readableChildren(ctx, reader, root.rootKey, root._id);
+  return { rows: rows.map((doc) => ({ id: doc._id, title: docTitle(doc), summary: doc.summary ?? null, usable: doc.scope === "company" })), more };
 }
 
 /** The latest changes agents made to a page, newest first. */

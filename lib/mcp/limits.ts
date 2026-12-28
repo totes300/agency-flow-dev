@@ -17,7 +17,7 @@ export const NEXT_STEP_SHOWN_CAP = 25;
 export const TODAY_ROWS_MAX = 100;
 
 /** `fetch` include[] sections (docs/prd-mcp.md §6). */
-export const FETCH_INCLUDES = ["subtasks", "comments", "activity", "time", "plan", "files", "attachment_text", "context", "transcript"] as const;
+export const FETCH_INCLUDES = ["subtasks", "comments", "activity", "time", "plan", "files", "attachment_text", "context", "transcript", "sitemap"] as const;
 export type FetchInclude = (typeof FETCH_INCLUDES)[number];
 
 /**
@@ -122,6 +122,9 @@ export const INVITE_EMAIL_MAX_LENGTH = 254;
 
 /** Markdown accepted per description or comment body (route schema and Convex). */
 export const MARKDOWN_MAX_LENGTH = 50_000;
+
+/** A whole sitemap (`save_sitemap`): one with many pages and sections is longer than a description. */
+export const SITEMAP_MARKDOWN_MAX = 200_000;
 
 /** A call's transcript (`save_docs`), in characters. */
 export const TRANSCRIPT_MAX_LENGTH = 400_000;

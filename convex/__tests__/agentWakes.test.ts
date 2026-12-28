@@ -988,3 +988,20 @@ describe("a person stays on a task", () => {
     await expect(setTask(t, "admin", f.task, { assigneeIds: [f.admin, f.bob] })).rejects.toThrow("not members");
   });
 });
+
+describe("project start never starts an agent (docs/prd-project-start.md)", () => {
+  it("page tasks and tasks from a playbook wait for somebody to ask from outside", async () => {
+    const t = createT();
+    const f = await setup(t);
+    const bot = await f.make();
+    const admin = inApp(t, "admin");
+    await admin.mutation(api.sitemap.pages.start, { projectId: f.project });
+    const { created } = await admin.mutation(api.sitemap.pages.createTasks, { projectId: f.project, jobs: [{ key: "copy", assigneeId: bot.userId }] });
+    expect((await taskOf(t, created[1])).assigneeIds).toContain(bot.userId);
+    const { playbooks } = (await admin.query(api.playbooks.list, {}))!;
+    await admin.mutation(api.playbooks.createTask, { docId: playbooks[0]._id, projectId: f.project, assigneeIds: [bot.userId] });
+    await pass(t, MENTION_WAIT_MS * 2);
+    expect(await wakes(t)).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+});

@@ -83,8 +83,8 @@ export type ViewOption = {
   canEdit: boolean
   spec: TaskViewSpec
   /**
-   * A plan, not a filter: people's own lists, served by `tasks/today.ts` with a
-   * fixed look (My Tasks Today; on Tasks the admins' Today, person by person).
+   * Not a filter over the list: its own data and a fixed look (My Tasks Today;
+   * on Tasks the admins' Today, person by person; By page on a project).
    */
   plan?: true
 }
@@ -118,13 +118,26 @@ const TEAM_TODAY_OPTION: ViewOption = {
   spec: { ...TODAY_SPEC, visibleProperties: ["priority", "title", "status", "client", "assignee", "due", "time"] },
 }
 
+/** A project's page tasks as a table (docs/prd-project-start.md §5). There only once it has some. */
+export const BY_PAGE_VIEW_KEY = "by-page"
+
+const BY_PAGE_OPTION: ViewOption = {
+  key: BY_PAGE_VIEW_KEY,
+  name: "By page",
+  scope: "system",
+  canEdit: false,
+  spec: SYSTEM_VIEWS.project.all.spec,
+  plan: true,
+}
+
 /** The URL param naming the view on a surface. */
 export function viewParamFor(surface: ListViewSurface): string {
   return surface === "myTasks" ? TAB_PARAM : VIEW_PARAM
 }
 
 /** The view a surface opens on (no param in the URL). */
-export function defaultViewKeyFor(surface: ListViewSurface): string {
+export function defaultViewKeyFor(surface: ListViewSurface, hasPageTasks = false): string {
+  if (surface === "project" && hasPageTasks) return BY_PAGE_VIEW_KEY
   return surface === "myTasks" ? TODAY_VIEW_KEY : DEFAULT_SYSTEM_VIEW[surface]
 }
 
@@ -142,12 +155,14 @@ export type SavedViewInput = {
 /**
  * System views in order, with the org's "Set default for everyone" applied
  * when known. My Tasks starts with its Today plan; on Tasks an admin
- * (`seesTeam`) has everybody's right after Active.
+ * (`seesTeam`) has everybody's right after Active; a project with page tasks
+ * starts with By page.
  */
 export function systemViewOptions(
   surface: ListViewSurface,
   defaults?: Readonly<Record<string, TaskViewSpec>>,
   seesTeam = false,
+  hasPageTasks = false,
 ): ViewOption[] {
   const views: ViewOption[] = Object.entries(SYSTEM_VIEWS[surface]).map(([key, view]) => ({
     key,
@@ -157,6 +172,7 @@ export function systemViewOptions(
     spec: defaults?.[key] ?? view.spec,
   }))
   if (surface === "tasks" && seesTeam) return views.toSpliced(1, 0, TEAM_TODAY_OPTION)
+  if (surface === "project" && hasPageTasks) return [BY_PAGE_OPTION, ...views]
   return surface === "myTasks" ? [TODAY_OPTION, ...views] : views
 }
 
@@ -166,17 +182,19 @@ export function buildViewOptions(
   saved?: readonly SavedViewInput[],
   defaults?: Readonly<Record<string, TaskViewSpec>>,
   seesTeam = false,
+  hasPageTasks = false,
 ): ViewOption[] {
   return [
-    ...systemViewOptions(surface, defaults, seesTeam),
+    ...systemViewOptions(surface, defaults, seesTeam, hasPageTasks),
     ...(saved ?? []).map((v) => ({ key: v._id, name: v.name, scope: v.scope, canEdit: v.canEdit, spec: v.spec })),
   ]
 }
 
 /** The view `?view=` (`?tab=`) names, else the surface's default view. */
 export function resolveView(options: readonly ViewOption[], surface: ListViewSurface, raw: string | null): ViewOption {
-  const hit = raw ? options.find((o) => o.key === raw) : undefined
-  return hit ?? options.find((o) => o.key === defaultViewKeyFor(surface)) ?? systemViewOptions(surface)[0]
+  const byKey = (key: string) => options.find((o) => o.key === key)
+  const fallback = defaultViewKeyFor(surface, byKey(BY_PAGE_VIEW_KEY) !== undefined)
+  return (raw ? byKey(raw) : undefined) ?? byKey(fallback) ?? systemViewOptions(surface)[0]
 }
 
 export function isSystemView(view: Pick<ViewOption, "scope">): boolean {
@@ -326,10 +344,11 @@ export function writeViewParams(
   surface: ListViewSurface,
   view: ViewOption,
   draft: ViewDraft,
+  defaultKey = defaultViewKeyFor(surface),
 ): URLSearchParams {
   const next = new URLSearchParams(current.toString())
   const param = viewParamFor(surface)
-  if (view.key === defaultViewKeyFor(surface)) next.delete(param)
+  if (view.key === defaultKey) next.delete(param)
   else next.set(param, view.key)
 
   for (const param of Object.values(OVERRIDE_PARAMS)) next.delete(param)
@@ -349,13 +368,18 @@ export function writeViewParams(
 }
 
 /** The URL for opening `viewKey` untouched: its key, no overrides, filters or search. */
-export function paramsForView(current: URLSearchParams, surface: ListViewSurface, viewKey: string): URLSearchParams {
+export function paramsForView(
+  current: URLSearchParams,
+  surface: ListViewSurface,
+  viewKey: string,
+  defaultKey = defaultViewKeyFor(surface),
+): URLSearchParams {
   const next = new URLSearchParams(current.toString())
   for (const param of Object.values(OVERRIDE_PARAMS)) next.delete(param)
   next.delete(FILTER_PARAM)
   next.delete(SEARCH_PARAM)
   const param = viewParamFor(surface)
-  if (viewKey === defaultViewKeyFor(surface)) next.delete(param)
+  if (viewKey === defaultKey) next.delete(param)
   else next.set(param, viewKey)
   return next
 }

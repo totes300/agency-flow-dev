@@ -257,15 +257,16 @@ Use this only if S1 proves the direct path impossible.
 
 Notion's lesson (blog, July 2025) is that curated, agent-oriented tools and dense
 markdown beat a 1:1 API mapping. Today Notion exposes about 60 tools. We started at 17
-(22 since pages, agent runs, `save_time_off` and `save_today`; `tools-list.test.ts` holds the number and
+(23 since pages, agent runs, `save_time_off`, `save_today` and `save_sitemap`; `tools-list.test.ts` holds the number and
 the size) because Codex loads
 every tool definition on every turn, and a batch-first design needs fewer calls.
 
 | Tool | Annotations | Purpose |
 |---|---|---|
 | `search` | read-only | Text query plus structured filters: `types[]` (task, project, client, member, time_entry, invoice, daily_note, comment), assignee, status, label, client, project, date range (due / tracked / updated), `updated_since`, `external_ref` (D21), `next_assignee` (D24), `mine`, `cursor`, `limit`. Returns compact rows with references. |
-| `fetch` | read-only | `refs[]` (up to 25) → markdown detail. `include[]` controls depth (subtasks, comments, activity, time, plan, files, attachment_text). Special refs: `workspace`, `today` (D-TODAY), `inbox`, `me`, `plan` with `{ from, to, members[], clients[], categories[], search, order, tasks }` (below), and `changes` with `{ cursor, types[], exclude_self, include_text }` (D22, D29). |
-| `save_tasks` | write | Batch. An item without `ref` creates a task, unless one of its `externalRefs` already belongs to a task, in which case it updates that task (D21). An item with `ref` patches it. Fields: title, description (markdown), project (optional, D28), parent (create, move or `null`, D24), status, `done`, `after` / `before` (order), assignees, labels, priority, start/due date, estimate, category, `externalRefs` (add-only). Runs `tasks/write.ts`. |
+| `fetch` | read-only | `refs[]` (up to 25) → markdown detail. `include[]` controls depth (subtasks, comments, activity, time, plan, files, attachment_text; `sitemap` for a project). Special refs: `workspace` (also lists the playbooks), `today` (D-TODAY), `inbox`, `me`, `plan` with `{ from, to, members[], clients[], categories[], search, order, tasks }` (below), and `changes` with `{ cursor, types[], exclude_self, include_text }` (D22, D29). |
+| `save_tasks` | write | Batch. An item without `ref` creates a task, unless one of its `externalRefs` already belongs to a task, in which case it updates that task (D21). An item with `ref` patches it. Fields: title, description (markdown), project (optional, D28), parent (create, move or `null`, D24), status, `done`, `after` / `before` (order), assignees, labels, priority, start/due date, estimate, category, `externalRefs` (add-only), `playbook` (new tasks: its text becomes the description). Runs `tasks/write.ts`. |
+| `save_sitemap` | write | A project's sitemap as Markdown (`markdown`, `expectedVersion`), and the tasks of its pages (`createTasks`, admins, 25 a call; `jobs` sets playbook and assignee per job). Notifies nobody and wakes no agent (`docs/prd-project-start.md` §4, §6). |
 | `save_comments` | write | Batch create, or edit your own comment. Mentions are written as `@email`. |
 | `save_time_entries` | write | Batch create/patch of time entries (task, date, minutes, note, category). |
 | `timer` | write | `start(task)`, `stop`, `status`. |

@@ -8,7 +8,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { personBehind } from "../agents/model";
 import { trackMentions } from "../agents/wake";
 import { personIdOf, validateStringLength, type AuthContext } from "../lib/auth";
-import { EMPTY_DOC } from "../../lib/docs/schema";
+import { EMPTY_DOC, docSchema } from "../../lib/docs/schema";
 import {
   DOC_NOT_FOUND,
   audienceOf,
@@ -23,9 +23,10 @@ import {
 } from "./access";
 import { cutEnd, keepAnchors } from "../../lib/docs/anchors";
 import { DocEditError, appendMarkdown, applyMarkdownEdit, parseRewrite, replaceAll, type MarkdownSyntax } from "../../lib/docs/edit";
-import { MarkdownTooDeepError } from "../../lib/mcp/markdown-tiptap";
+import { MarkdownTooDeepError, markdownToTiptap } from "../../lib/mcp/markdown-tiptap";
 import { cutText } from "../../lib/plain-line";
 import { markdownSyntax } from "./markdown";
+import { STARTER_PLAYBOOKS } from "./starterPlaybooks";
 import { mentionedDocs, parseContent, plainText, searchBody } from "./text";
 
 /**
@@ -44,6 +45,8 @@ import { mentionedDocs, parseContent, plainText, searchBody } from "./text";
  */
 
 export const DOC_TITLE_MAX = 300;
+/** When to use a playbook, in one line. */
+export const DOC_SUMMARY_MAX = 200;
 /** Pages moved, locked or archived in one go. */
 export const BRANCH_MAX = 500;
 /** The same with the archived ones inside, which go along unseen. */
@@ -559,7 +562,7 @@ export type CreateDocInput = DocTarget & {
   call?: Doc<"docs">["call"];
 };
 
-type InsertInput = CreateDocInput & { kind?: Doc<"docs">["kind"]; systemKey?: Doc<"docs">["systemKey"]; adminsOnly?: boolean };
+type InsertInput = CreateDocInput & { summary?: string; kind?: Doc<"docs">["kind"]; systemKey?: Doc<"docs">["systemKey"]; adminsOnly?: boolean };
 
 async function insertDoc(ctx: MutationCtx, auth: AuthContext, input: InsertInput): Promise<Id<"docs">> {
   const { rootKey, parent } = await resolveTarget(ctx, auth, input);
@@ -569,6 +572,7 @@ async function insertDoc(ctx: MutationCtx, auth: AuthContext, input: InsertInput
     orgId: auth.orgId,
     kind: input.kind ?? "page",
     title: normalizeTitle(input.title ?? ""),
+    summary: input.summary,
     ...placeFields(input.place),
     scope: scopeOf(rootKey, input.adminsOnly, parent),
     parentDocId: parent?._id,
@@ -647,6 +651,56 @@ export async function ensureForAgents(ctx: MutationCtx, auth: AuthContext): Prom
   return await insertDoc(ctx, auth, { place, title: "For agents", systemKey: "for_agents" });
 }
 
+/** The live page under Company that holds the playbooks, for whoever asks. */
+export async function findPlaybooks(ctx: QueryCtx | MutationCtx, orgId: string): Promise<Doc<"docs"> | null> {
+  const page = await ctx.db
+    .query("docs")
+    .withIndex("by_orgId_rootKey_systemKey", (q) => q.eq("orgId", orgId).eq("rootKey", "company").eq("systemKey", "playbooks"))
+    .first();
+  return page && page.archivedAt === undefined ? page : null;
+}
+
+/**
+ * The page that holds the playbooks (docs/prd-project-start.md), made on first use
+ * with one for each job of a website. `starters`: those, by job, when it was made now.
+ * An archived one comes back with what was in it.
+ */
+export async function ensurePlaybooks(ctx: MutationCtx, auth: AuthContext): Promise<{ docId: Id<"docs">; starters: { job: string; docId: Id<"docs"> }[] }> {
+  const page = await findPlaybooks(ctx, auth.orgId);
+  if (page) return { docId: page._id, starters: [] };
+  const archived = await ctx.db
+    .query("docs")
+    .withIndex("by_orgId_rootKey_systemKey", (q) => q.eq("orgId", auth.orgId).eq("rootKey", "company").eq("systemKey", "playbooks"))
+    .first();
+  if (archived) {
+    await restoreDoc(ctx, auth, archived._id);
+    return { docId: archived._id, starters: [] };
+  }
+  const place: DocPlace = { kind: "company" };
+  const docId = await insertDoc(ctx, auth, { place, title: "Playbooks", systemKey: "playbooks" });
+  const starters = [];
+  for (const { job, title, summary, markdown } of STARTER_PLAYBOOKS) {
+    const content = docSchema().nodeFromJSON(markdownToTiptap(markdown));
+    starters.push({ job, docId: await insertDoc(ctx, auth, { place, parentDocId: docId, title, summary, content }) });
+  }
+  return { docId, starters };
+}
+
+/** The line on a playbook that says when to use it; empty clears it. */
+export async function setSummary(ctx: MutationCtx, auth: AuthContext, docId: Id<"docs">, raw: string): Promise<boolean> {
+  const doc = await loadDocForWrite(ctx, auth, docId);
+  await assertAgentMayEdit(ctx, auth, doc);
+  const summary = raw.replace(/\s+/g, " ").trim() || undefined;
+  if (summary === doc.summary) return false;
+  if (summary) {
+    const root = await findPlaybooks(ctx, auth.orgId);
+    if (!root || doc.parentDocId !== root._id) throw new ConvexError("Only a playbook says when to use it.");
+    validateStringLength(summary, DOC_SUMMARY_MAX, "When to use it");
+  }
+  await ctx.db.patch(docId, { summary, updatedAt: Date.now(), updatedBy: auth.userId, via: auth.via });
+  return true;
+}
+
 export async function renameDoc(ctx: MutationCtx, auth: AuthContext, docId: Id<"docs">, rawTitle: string): Promise<void> {
   const doc = await loadDocForWrite(ctx, auth, docId);
   if (doc.kind === "brief") throw new ConvexError("A brief has no title of its own.");
@@ -714,8 +768,8 @@ async function settleBranch(ctx: MutationCtx, docId: Id<"docs">, below: Doc<"doc
   await syncAudiences(ctx, [docId, ...below.map((d) => d._id)]);
 }
 
-/** The page calls go to belongs to its project; the agents' instructions stay theirs anywhere. */
-const keyAfterMove = (doc: Doc<"docs">) => (doc.systemKey === "calls" ? undefined : doc.systemKey);
+/** The page calls go to belongs to its project, the playbooks to the workspace; the agents' instructions stay theirs anywhere. */
+const keyAfterMove = (doc: Doc<"docs">) => (doc.systemKey === "for_agents" ? doc.systemKey : undefined);
 
 /** How many levels of pages are below `doc`. */
 function levelsOf(doc: Doc<"docs">, below: readonly Doc<"docs">[]): number {
@@ -857,6 +911,7 @@ export async function duplicateDoc(ctx: MutationCtx, auth: AuthContext, docId: I
     title: cutText(`${doc.title || "Untitled"} copy`, DOC_TITLE_MAX),
     content: await copyOf("page"),
     call: doc.call,
+    summary: doc.summary,
     adminsOnly: doc.adminsOnly,
   });
   if (synced) await writeSynced(ctx, auth, (await ctx.db.get(copyId))!, synced);

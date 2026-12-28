@@ -14,6 +14,7 @@ import {
   duplicateDoc,
   ensureBrief as ensureBriefFor,
   ensureForAgents,
+  findPlaybooks,
   findBrief,
   liveChildren,
   makeMeeting,
@@ -78,6 +79,7 @@ export type DocRow = {
   callAt: number | null;
   callSource: string | null;
   isCalls: boolean;
+  isPlaybooks: boolean;
   updatedAt: number;
   updatedBy: { name: string; imageUrl: string | null; via: string | null };
 };
@@ -112,6 +114,7 @@ async function rowOf(ctx: QueryCtx, doc: Doc<"docs">, reader: DocReader, person:
     callAt: doc.call?.at ?? null,
     callSource: doc.call?.source ?? null,
     isCalls: doc.systemKey === "calls",
+    isPlaybooks: doc.systemKey === "playbooks",
     updatedAt: doc.updatedAt,
     updatedBy: { name: by?.name ?? "Someone", imageUrl: by?.imageUrl ?? null, via: doc.via?.clientName ?? null },
   };
@@ -224,6 +227,11 @@ export const get = query({
       favorite: favorite !== null,
       archived: doc.archivedAt !== undefined,
       isAuthor: doc.authorId === auth.userId,
+      /** Right inside Playbooks: when to use it, and whether it may be copied into tasks. */
+      playbook:
+        doc.parentDocId && doc.parentDocId === (await findPlaybooks(ctx, auth.orgId))?._id
+          ? { summary: doc.summary ?? null, usable: doc.scope === "company" && doc.archivedAt === undefined }
+          : null,
       hasSynced: (await bodyOf(ctx, doc._id, "synced")) !== null,
       linkedFrom,
       source: source ? { _id: source._id, title: source.title } : null,

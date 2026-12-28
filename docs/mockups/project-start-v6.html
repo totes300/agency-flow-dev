@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Project start mockup v6: brief, sitemap, page tasks, all states</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Geist+Mono:wght@400&display=swap">
+<style>
+/* Values copied from app/globals.css. The app is light only. */
+:root{color-scheme:light;
+ --background:oklch(0.982 0 0);--foreground:oklch(0.248 0.002 90);--card:#fff;
+ --primary:oklch(0.565 0.161 252.33);--muted:oklch(0.953 0 0);--muted-subtle:color-mix(in oklab,var(--muted) 50%,transparent);
+ --muted-fg:oklch(0.52 0.0084 80.71);--subtle-fg:oklch(0.65 0.008 80);--accent:oklch(0.93 0 0);
+ --destructive:oklch(0.577 0.245 27.325);--green:oklch(0.603 0.125 158.4);--purple:oklch(0.606 0.219 292.7);--orange:oklch(0.679 0.134 56.7);
+ --border:oklch(0.922 0 0);--border-subtle:color-mix(in oklab,var(--border) 60%,transparent);--line:oklch(0.8 0 0);
+ --sidebar:oklch(0.953 0 0);--sidebar-accent:oklch(0.913 0 0);
+ --float:0 0 0 1px var(--border),0 1px 3px oklch(0 0 0/4%);--menu:0 0 0 1px var(--border),0 4px 6px -1px oklch(0 0 0/10%),0 2px 4px -2px oklch(0 0 0/10%);--lift:0 0 0 1px var(--border),0 10px 28px oklch(0 0 0/16%)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;background:var(--sidebar);color:var(--foreground);font:13px/20px Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer;text-align:left}
+input{background:none;border:0;padding:0;width:100%}
+h1,h2,h3,p,ul{margin:0;padding:0;font:inherit;list-style:none}
+svg{flex:none;display:block}
+:focus{outline:none}
+button:focus-visible{box-shadow:0 0 0 2px color-mix(in oklab,var(--primary) 40%,transparent)}
+[hidden]{display:none!important}
+.num{font-variant-numeric:tabular-nums}.mono{font-family:"Geist Mono",ui-monospace,monospace;font-size:12px}
+.sp{flex:1}.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mut{color:var(--muted-fg)}.med{font-weight:500}
+
+/* mockup strip, not part of the design */
+#ctl{flex:none;display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;padding:7px 14px;background:#23221f;color:#b9b6b1;font-size:12px}
+.seg{display:flex;flex-wrap:wrap;gap:2px;padding:2px;border-radius:7px;background:#3a3835}
+.seg button{padding:0 9px;height:22px;border-radius:5px;color:#d8d6d2;white-space:nowrap}
+.seg button[aria-pressed=true]{background:#fff;color:#23221f}
+#ctl p{flex:1 1 240px;color:#d8d6d2}
+
+/* shell, unchanged */
+#app{position:relative;flex:1;display:flex;min-height:0;width:100%;container:app/inline-size;background:var(--sidebar);overflow:hidden}
+#app.phone{width:375px;margin:12px auto;border-radius:18px;box-shadow:0 0 0 1px var(--border),0 10px 40px oklch(0 0 0/12%)}
+#side{width:228px;flex:none;padding:12px 10px 12px 14px;display:flex;flex-direction:column}
+#side .org{display:flex;align-items:center;gap:9px;padding:4px 6px 10px;font-weight:600}
+#side .org i{width:28px;height:28px;border-radius:8px;background:#23221f}
+#side h2{margin:14px 0 4px;padding:0 8px;font-size:12px;color:var(--muted-fg)}
+#side .n{display:flex;align-items:center;height:30px;padding:0 8px;border-radius:8px}
+#side .n[aria-current]{background:var(--sidebar-accent);font-weight:500}
+#main{position:relative;flex:1;margin:8px 8px 8px 0;border-radius:14px;background:var(--background);box-shadow:0 0 0 1px var(--border);display:flex;flex-direction:column;overflow:hidden}
+#top{height:43px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px 0 20px;border-bottom:1px solid var(--border-subtle)}
+#head{flex:none;padding:18px 20px 12px;border-bottom:1px solid var(--border-subtle)}
+#head h1{font-size:16px;line-height:24px;font-weight:600}
+#head .meta{color:var(--muted-fg);margin:2px 0 14px}
+/* the split starts under the project tabs */
+#split{position:relative;flex:1;display:flex;min-height:0}
+#body{flex:1;display:flex;flex-direction:column;overflow:hidden}
+#task{flex:none;width:clamp(440px,52%,calc(100% - 420px));margin:8px 8px 8px 0;border-radius:12px;background:var(--card);box-shadow:var(--float);overflow:auto;padding:12px 20px 28px}
+
+/* pieces of the design system */
+.ib{flex:none;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--muted-fg);transition:background-color .15s,color .15s}
+.ib:hover,.ib[aria-expanded=true]{background:var(--muted);color:var(--foreground)}
+.ib.xs{width:24px;height:24px}
+.btn{flex:none;height:32px;padding:0 10px;border-radius:10px;font-size:14px;font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;background:var(--card);box-shadow:inset 0 0 0 1px var(--border);transition:background-color .15s}
+.btn:hover{background:var(--muted)}.btn:active{transform:translateY(1px)}
+.btn.sm{height:28px;border-radius:8px;font-size:13px}
+.btn.pri{background:var(--primary);color:#fff;box-shadow:none}.btn.pri:hover{background:color-mix(in oklab,var(--primary) 90%,transparent)}
+.btn.pri:disabled{opacity:.5;pointer-events:none}
+.btn.quiet{background:none;box-shadow:none;color:var(--muted-fg)}.btn.quiet:hover{background:var(--muted);color:var(--foreground)}
+.tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:1px}
+.tabs button{flex:none;height:28px;padding:0 12px;border-radius:14px;color:var(--muted-fg);background:var(--card);box-shadow:inset 0 0 0 1px var(--border)}
+.tabs button:hover{background:var(--muted);color:var(--foreground)}
+.tabs button[aria-selected=true]{background:var(--accent);color:var(--foreground);font-weight:500;box-shadow:none}
+/* UserAvatar xs: people round (a tint stands in for the photo), an agent is a dark square */
+.av{flex:none;width:20px;height:20px;border-radius:50%;display:inline-grid;place-items:center;font-size:10px;line-height:1;font-weight:500;background:color-mix(in oklab,var(--h) 24%,#fff);color:color-mix(in oklab,var(--h) 60%,#000)}
+.av.bot{border-radius:6px;background:var(--foreground);color:var(--background)}
+.avs{flex:none;display:flex;align-items:center}.avs .av{box-shadow:0 0 0 2px var(--card)}.avs .av+.av{margin-left:-3px}
+.menu{position:absolute;z-index:30;min-width:176px;max-width:260px;max-height:320px;overflow:auto;padding:4px;border-radius:10px;background:var(--card);box-shadow:var(--menu)}
+.menu button{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:6px 8px;border-radius:8px;font-size:14px}
+.menu button svg{width:16px;height:16px;color:var(--muted-fg)}
+.menu button:hover,.menu button:focus-visible{background:var(--accent);box-shadow:none}
+.menu button:disabled{opacity:.5;pointer-events:none}
+.menu .bad,.menu .bad svg{color:var(--destructive)}.menu .bad:hover,.menu .bad:focus-visible{background:color-mix(in oklab,var(--destructive) 10%,transparent)}
+.menu hr{border:0;height:1px;margin:4px -4px;background:var(--border)}
+.menu .lb{padding:6px 8px 4px;font-size:12px;line-height:16px;color:var(--muted-fg)}
+#toast{position:absolute;z-index:40;right:20px;bottom:68px;width:340px;max-width:calc(100% - 40px);display:flex;align-items:center;gap:12px;padding:12px 12px 12px 16px;border-radius:10px;background:var(--card);box-shadow:var(--menu)}
+.empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;font-size:14px;line-height:22px}
+.empty .ic{width:32px;height:32px;margin:0 auto 16px;border-radius:10px;background:var(--muted);display:grid;place-items:center}
+.empty p{max-width:340px;color:var(--muted-fg);margin-top:4px;text-wrap:balance}
+
+/* brief: DocArticle inPlace */
+.scroll{flex:1;overflow:auto}
+.col{max-width:768px;margin:0 auto;padding:32px 24px 56px}
+.col h1{font-size:30px;line-height:36px;font-weight:600;letter-spacing:-.025em}
+.sub{margin:10px 0 20px;color:var(--muted-fg)}
+.doc{font-size:15px;line-height:26px}
+.doc h2{margin:26px 0 6px;font-size:18px;line-height:26px;font-weight:600}
+.doc p{margin:0 0 8px}.doc ul{margin:0 0 8px 20px}.doc li{list-style:disc;margin:2px 0}
+.next{display:flex;align-items:center;gap:10px 16px;margin-top:28px;padding:12px 12px 12px 16px;border-radius:12px;background:var(--card);box-shadow:var(--float);font-size:14px}
+.next p{flex:1}
+
+/* sitemap */
+.cbar{flex:none;display:flex;align-items:center;gap:12px;min-height:52px;padding:8px 20px;border-bottom:1px solid var(--border-subtle);font-size:14px}
+.stage{position:relative;flex:1;min-height:0}
+.cv{position:absolute;inset:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;background-image:radial-gradient(oklch(0.89 0 0) 1px,transparent 1px);background-size:20px 20px;background-attachment:local}
+.cv.pan{cursor:grabbing;user-select:none}
+.pad{width:max-content;min-width:100%;min-height:100%;padding:28px 40px 80px;display:flex;justify-content:center;align-items:flex-start}
+.tree{position:relative;--w:208px;--c:104px;--g:24px}
+.top{display:flex;flex-direction:column;align-items:center}
+.pg{position:relative;width:var(--w);border-radius:14px;background:var(--card);box-shadow:var(--float);padding:6px}
+.pg .hd{display:flex;align-items:center;gap:7px;height:32px;padding:0 0 0 8px;font-size:14px;font-weight:600}
+.pg .hd>svg{color:var(--muted-fg)}
+.nmb{flex:1;height:26px;line-height:26px;border-radius:6px;cursor:text}
+.sec{position:relative;display:flex;align-items:center;height:28px;margin-top:4px;padding-left:10px;border-radius:8px;background:var(--muted-subtle)}
+.sec .nmb{font-weight:400}
+.sec .ib,.pg .hd .ib{opacity:0}
+.sec:hover .ib,.pg:hover .hd .ib,.sec .ib:focus-visible,.hd .ib:focus-visible,.ib[aria-expanded=true]{opacity:1!important}
+.sec .ib:hover,.sec .ib[aria-expanded=true]{background:var(--accent)}
+.sec.ed{background:var(--card);box-shadow:inset 0 0 0 1.5px var(--primary);padding-right:8px}
+.hd.ed input{height:26px;margin-right:2px;padding:0 6px;margin-left:-6px;border-radius:8px;box-shadow:inset 0 0 0 1.5px var(--primary);font-weight:600}
+input::placeholder{color:var(--subtle-fg);font-weight:400}
+.addsec{display:flex;align-items:center;justify-content:center;gap:4px;width:100%;height:28px;margin-top:4px;border-radius:8px;border:1px dashed var(--border);color:var(--muted-fg)}
+.addsec:hover{background:var(--muted);color:var(--foreground)}
+.addkid{position:relative;flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:var(--muted-fg);background:var(--card);box-shadow:var(--float)}
+.addkid:hover{color:var(--foreground);background:var(--muted)}
+.trunk{width:0;height:10px;border-left:1.5px solid var(--line)}.trunk.lo{height:16px}
+/* level 1: a row under one bar with round ends */
+.lv1{display:flex;align-items:flex-start;gap:var(--g)}
+.lv1>li{position:relative;flex:none;padding-top:20px}
+.lv1>li::before,.lv1>li::after{content:"";position:absolute;top:0;height:20px;border:0 solid var(--line)}
+.lv1>li::before{left:0;right:calc(var(--g)*-1);border-top-width:1.5px}
+.lv1>li::after{left:calc(var(--c) - .75px);border-left-width:1.5px}
+.lv1>li:first-child::before{left:calc(var(--c) - .75px);border-left-width:1.5px;border-top-left-radius:10px}
+.lv1>li:last-child::before{right:auto;width:calc(var(--c) + .75px);border-right-width:1.5px;border-top-right-radius:10px}
+.lv1>li:first-child::after,.lv1>li:last-child::after{display:none}
+.lv1>li:only-child::before{width:0;left:calc(var(--c) - .75px);border-width:0 0 0 1.5px;border-radius:0}
+/* level 2 and deeper: under the parent on an elbow line; the line ends in the + */
+.stk{position:relative}
+.stk>li{position:relative;padding:12px 0 0 20px;width:max-content}
+.stk>li::before{content:"";position:absolute;left:11.25px;top:0;width:9px;height:29px;border:solid var(--line);border-width:0 0 1.5px 1.5px;border-bottom-left-radius:9px}
+.stk>li::after{content:"";position:absolute;left:11.25px;top:0;bottom:0;border-left:1.5px solid var(--line)}
+.stk>li.end::after{display:none}
+.tail{position:relative;padding-top:10px}
+.tail::before{content:"";position:absolute;left:11.25px;top:0;height:10px;border-left:1.5px solid var(--line)}
+.fit{position:absolute;right:20px;bottom:20px;box-shadow:var(--float)}
+/* while dragging */
+.held{pointer-events:none}.held .ghost{opacity:.4}
+.ins{position:absolute;z-index:2;left:0;right:0;top:-3px;height:2px;border-radius:1px;background:var(--primary)}
+.pg.into{background:color-mix(in oklab,var(--primary) 10%,#fff);box-shadow:0 0 0 1.5px var(--primary)}
+.pg.into .sec{background:color-mix(in oklab,var(--primary) 7%,transparent)}
+.lift{position:absolute;z-index:3;margin:0;background:var(--card);box-shadow:var(--lift)}
+.lift svg.cur{position:absolute;right:26px;bottom:-12px}
+
+/* the page tasks as a table: a row is a page, a cell is one task */
+.views{flex:none;display:flex;align-items:center;gap:8px;padding:12px 20px}
+.tw{flex:1;overflow-y:auto;padding:1px 20px 40px}
+.tbl{display:grid;grid-template-columns:minmax(180px,260px) repeat(4,minmax(136px,168px)) 56px;width:fit-content;max-width:100%;border-radius:12px;background:var(--card);box-shadow:var(--float);overflow-x:auto}
+.tbl>*{display:flex;align-items:center;min-height:44px;border-top:1px solid var(--border-subtle)}
+.tbl>.th{min-height:36px;border-top:0;background:color-mix(in oklab,var(--muted) 50%,var(--card));font-size:12px;color:var(--muted-fg);padding:0 12px}
+.tbl .c0{position:sticky;left:0;z-index:1;gap:8px;padding:0 12px 0 8px;background:var(--card);font-size:14px;font-weight:500}
+.tbl .th.c0{padding-left:32px;font-size:12px;font-weight:400;background:color-mix(in oklab,var(--muted) 50%,var(--card))}
+.tbl .c0>svg{color:var(--muted-fg)}
+.tbl .kid{font-weight:400;border-top-color:transparent}
+.tw2{flex:none;width:20px;height:20px;margin-right:-4px;border-radius:6px;display:grid;place-items:center;color:var(--muted-fg)}
+button.tw2:hover{background:var(--muted);color:var(--foreground)}button.tw2[aria-expanded=false] svg{transform:rotate(-90deg)}
+.rail,.elb{position:absolute;top:-1px;border:0 solid var(--line)}
+.rail{bottom:0;border-left-width:1.5px}
+.elb{width:12px;height:23px;border-width:0 0 1.5px 1.5px;border-bottom-left-radius:8px}
+.cell{padding:4px}
+.cell button{display:flex;align-items:center;gap:8px;width:100%;height:36px;padding:0 8px;border-radius:8px;color:var(--muted-fg);transition:background-color .15s}
+.cell button:hover{background:var(--muted)}
+.cell button[aria-pressed=true]{background:color-mix(in oklab,var(--primary) 10%,transparent)}
+.cell button[aria-pressed=true] .av{box-shadow:0 0 0 2px color-mix(in oklab,var(--primary) 10%,#fff)}
+.cell .st{flex:1}
+.cell .new svg{opacity:0}.cell .new:hover svg,.cell .new:focus-visible svg{opacity:1}
+.tbl .dn{justify-content:flex-end;padding:0 12px;color:var(--muted-fg)}
+.tbl .out{grid-column:1/-1;min-height:36px;padding:8px 12px 0 32px;font-size:12px;color:var(--muted-fg)}
+.tbl .gone{border-top-color:transparent}.tbl .c0.gone{color:var(--muted-fg);font-weight:400}.tbl .cell.gone button>svg,.tbl .cell.gone .avs{opacity:.55}
+/* beside the open task: icon and faces */
+.tight .views,.tight .tw{padding-left:8px;padding-right:8px}
+.tight .tbl{grid-template-columns:minmax(120px,260px) repeat(4,76px)}
+.tight .st,.tight .dn{display:none}.tight .th{padding:0 8px}.tight .cell button{gap:6px;padding:0 4px}
+.tight .tbl .c0{padding-right:6px}
+
+/* task panel */
+#task .bar{display:flex;align-items:center;gap:8px;margin-right:-8px}
+#task h2.ti{margin:8px 0 6px;font-size:20px;line-height:28px;font-weight:600;letter-spacing:-.01em}
+.props{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;color:var(--muted-fg);margin-bottom:4px}
+.props span.p{display:inline-flex;align-items:center;gap:6px}
+.from{display:inline-flex;align-items:center;gap:6px;height:24px;margin:2px 0 14px -6px;padding:0 6px;border-radius:8px;color:var(--muted-fg)}
+.from:hover{background:var(--muted);color:var(--foreground)}
+#task .doc{font-size:14px;line-height:23px}#task .doc ul{margin-bottom:12px}
+.ck{display:flex;gap:10px;align-items:flex-start;width:100%;padding:3px 0;font-size:inherit;line-height:inherit;border-radius:6px}
+.ck i{flex:none;width:16px;height:16px;margin-top:4px;border-radius:5px;box-shadow:inset 0 0 0 1.5px var(--subtle-fg);display:grid;place-items:center}
+.ck[aria-checked=true] i{background:var(--primary);box-shadow:none}
+.ck[aria-checked=true] i::after{content:"";width:8px;height:4px;border:solid #fff;border-width:0 0 1.75px 1.75px;transform:translateY(-1px) rotate(-45deg)}
+.ck[aria-checked=true] span{color:var(--muted-fg);text-decoration:line-through}
+
+/* create dialog: FormModal */
+#veil{position:absolute;inset:0;z-index:20;background:oklch(0 0 0/22%);display:grid;grid-template-columns:minmax(0,1fr);place-items:center;padding:16px}
+#dlg{width:560px;max-width:100%;max-height:85%;overflow:auto;border-radius:14px;background:var(--card);box-shadow:0 0 0 1px var(--border);padding:24px 24px 0;font-size:14px}
+#dlg h2{font-size:18px;line-height:24px;font-weight:600}
+#dlg .d{color:var(--muted-fg);margin-top:4px}
+.jobs{display:grid;grid-template-columns:84px 1fr 1fr;gap:8px;align-items:center;margin-top:20px}
+.jobs .h{font-size:12px;line-height:16px;color:var(--muted-fg)}
+.fld{display:flex;align-items:center;gap:8px;width:100%;height:40px;padding:0 10px 0 12px;border-radius:10px;background:var(--card);box-shadow:inset 0 0 0 1px var(--border)}
+.fld:hover,.fld[aria-expanded=true]{box-shadow:inset 0 0 0 1px var(--subtle-fg)}
+.fld .cut{flex:1}.fld>svg{color:var(--muted-fg)}
+#dlg .f{position:sticky;bottom:0;display:flex;justify-content:flex-end;gap:8px;margin:24px -24px 0;padding:16px 24px;border-top:1px solid var(--border-subtle);background:var(--card)}
+
+@container app (max-width:1100px){#side{display:none}#main{margin:8px}}
+/* no room to dock: the task opens over the page, as the drawer does */
+@container app (max-width:875px){#task{position:absolute;inset:0;z-index:5;width:auto;margin:8px}}
+@container app (max-width:767px){
+ #main{margin:0;border-radius:0;box-shadow:none}
+ #top,.cbar{padding-left:16px;padding-right:16px}#head{padding:14px 16px 10px}
+ .views{padding:12px 16px}.tw{padding:1px 16px 40px}
+ .col{padding:24px 16px 40px}.next{flex-wrap:wrap;padding:14px 16px}.next p{flex:1 1 100%}.next .btn{width:100%}
+ .cbar .by{display:none}
+ .pad{padding:20px 16px 72px;display:block;width:auto}
+ .tree .pg{width:auto}.top{align-items:stretch}.stk>li{width:auto}
+ .sec,.addsec{height:36px}.pg .hd{height:36px}.stk>li::before{height:31px}
+ .sec .ib,.pg .hd .ib{opacity:1}.sec .ib{color:var(--subtle-fg)}.sec .ib,.pg .hd .ib{width:32px;height:32px}
+ .addkid{width:28px;height:28px;margin-left:-2px}
+ .tbl{grid-template-columns:150px repeat(4,136px) 56px}
+ .cell .new svg{opacity:1}
+ .jobs{grid-template-columns:1fr 1fr}.jobs .h{display:none}.jobs .j{grid-column:1/-1;margin-top:8px}
+ #dlg{padding:20px 16px 0}#dlg .f{margin:20px -16px 0;padding:12px 16px}
+}
+@media(hover:none){.sec .ib,.pg .hd .ib,.cell .new svg{opacity:1}}
+</style>
+</head>
+<body>
+<div id="ctl"><span>Mockup</span><div class="seg" id="seg"></div><div class="seg" id="seg2" hidden></div><p id="note"></p></div>
+<div id="app">
+<aside id="side"><div class="org"><i></i>Konverted Web Agency</div>
+<div class="n">Inbox</div><div class="n">Search</div>
+<h2>Overview</h2><div class="n">Dashboard</div>
+<h2>Work</h2><div class="n">My Tasks</div><div class="n">Tasks</div><div class="n">Docs</div>
+<h2>Manage</h2><div class="n">Clients</div><div class="n" aria-current="page">Projects</div>
+<h2>Insights</h2><div class="n">Workday</div><div class="n">Planner</div>
+<h2>Finance</h2><div class="n">Billing</div><div class="n">My Time</div>
+</aside>
+<main id="main">
+<div id="top"><span class="mut">Projects</span><span class="mut">›</span><span>Kairos website</span></div>
+<div id="head"></div>
+<div id="split"><div id="body"></div><aside id="task" aria-label="Task" hidden></aside></div>
+</main>
+<div id="veil" hidden></div><div id="toast" role="status" hidden></div>
+</div>
+<script>
+const svg=(p,s=16)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`
+const st14=x=>`<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">${x}</svg>`
+const I={book:svg('<path d="M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2Z"/><path d="M4 20a2 2 0 0 0 2 2h13"/><path d="m9 10 2 2 4-4"/>',14),
+ page:svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/>',15),home:svg('<path d="m3 11 9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z"/>',15),
+ map:svg('<rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2"/>'),
+ plus:svg('<path d="M12 5v14M5 12h14"/>',14),chev:svg('<path d="m6 9 6 6 6-6"/>',14),x:svg('<path d="M6 6l12 12M18 6 6 18"/>'),more:svg('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',15),
+ pen:svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'),move:svg('<path d="M5 12h14M13 6l6 6-6 6"/>'),copy:svg('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>'),
+ bin:svg('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'),up:svg('<path d="M12 19V5M6 11l6-6 6 6"/>'),down:svg('<path d="M12 5v14M6 13l6 6 6-6"/>'),ok:svg('<path d="m5 12 5 5L20 7"/>'),
+ d:st14('<circle cx="7" cy="7" r="6.5" fill="var(--green)"/><path d="M4.3 7.3 6.15 9.1 9.8 5.2" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>'),
+ p:st14('<circle cx="7" cy="7" r="6" fill="none" stroke="var(--orange)" stroke-width="1.5"/><path d="M7 3.6a3.4 3.4 0 0 1 0 6.8Z" fill="var(--orange)"/>'),
+ r:st14('<circle cx="7" cy="7" r="6" fill="none" stroke="var(--primary)" stroke-width="1.5"/><path d="M7 7V3.6A3.4 3.4 0 1 1 3.6 7Z" fill="var(--primary)"/>'),
+ t:st14('<circle cx="7" cy="7" r="6" fill="none" stroke="var(--subtle-fg)" stroke-width="1.5"/>'),
+ c:st14('<circle cx="7" cy="7" r="6.5" fill="var(--subtle-fg)"/><path d="M4.9 4.9 9.1 9.1M9.1 4.9 4.9 9.1" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/>')}
+const CUR='<svg class="cur" width="16" height="20" viewBox="0 0 16 20"><path d="M1 1v15l4-4 3 6 2.6-1.2L7.7 11H13Z" fill="#111" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></svg>'
+const NAME={d:'Done',p:'In progress',r:'In review',t:'To do',c:'Canceled'}
+const WHO={Adam:'var(--purple)',Attila:'var(--orange)',Csaba:'var(--green)','Grok Bot':null}
+const BOOKS=['Page wireframe','Page copy','Page design','Webflow build']
+// the four tasks every page gets; pick = what the dialog remembers
+const JOBS=[{n:'Wireframe',book:0,who:'Attila'},{n:'Copy',book:1,who:'Grok Bot'},{n:'Design',book:2,who:'Attila'},{n:'Web',book:3,who:'Csaba'}]
+const CHECKS=[['Every section of the sitemap is in the frame','Desktop and mobile frames','Approved by Adam'],
+ ['Headline says who it is for and what changes','Every section has its copy, no lorem ipsum','Client approved the text'],
+ ['Follows the approved wireframe','Uses the style guide only','Desktop and mobile frames','Approved by the client'],
+ ['Built from style guide classes only','Works at 375, 768 and 1440 px','Images under 300 KB, with alt text','Title, meta description and one H1','Links point to real pages']]
+const people=w=>!w?[]:WHO[w]===null?[w,'Adam']:[w]           // with an agent a person stays on the task
+const av=w=>`<span class="av ${WHO[w]===null?'bot':''}" style="--h:${WHO[w]}">${w[0]}</span>`
+const avs=w=>`<span class="avs" title="${people(w).join(', ')}">${people(w).map(av).join('')}</span>`
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))
+const $=id=>document.getElementById(id)
+
+// a page: sections, pages under it, t = the states of its four tasks ('-' = no task), null = no tasks yet
+let uid=0
+const sec=name=>({id:'s'+ ++uid,name})
+const P=(name,sections,kids=[],t=null)=>({id:'p'+ ++uid,name,sections:sections.map(sec),kids,t})
+const small=()=>P('Home',['Hero','Feature / Attribute','The Mirror','The Reframe','How Kairos Works','Proof','Call to Action'],[
+ P('The Work',['Hero','The Five Conditions','The Diagnostic Move','Call to Action'],[],'ddpt'),
+ P('Who We Are',['Hero','The team as a fleet','Coach cards','Call to Action'],[P('Coach bio',['Portrait and story','How I work','Reach out'],[],'dptt')],'ddrt'),
+ P('Results',['Hero','Client stories','Numbers','Call to Action'],[],'drtt'),
+ P('Resources',['Hero','Library by journey','Newsletter'],[P('Article',['Title and intro','Body','Related'],[],'pttt')],'dptt'),
+ P('Reach Out',['Hero','Write to a coach'],[],'dddd')],'dddp')
+const big=()=>{const q=(n,...k)=>P(n,['Hero','Content','Call to Action'].slice(0,k.length?3:2),k,'dptt')
+ const m=P('Home',['Hero','Who it is for','Services','Proof','Call to Action'],[
+ q('Services',q('Executive coaching',q('One to one'),q('Group')),q('Team coaching'),q('Workshops'),q('Assessments'),q('Keynotes')),
+ q('Industries',q('Healthcare'),q('Finance'),q('Technology'),q('Public sector')),
+ q('Who We Are',q('Our story'),q('Coaches',q('Coach bio')),q('Partners'),q('Careers',q('Job'))),
+ q('Results',q('Case studies',q('Case study')),q('Testimonials'),q('Numbers')),
+ q('Resources',q('Articles',q('Article')),q('Podcast',q('Episode')),q('Guides'),q('Newsletter')),
+ q('Events',q('Webinars'),q('Event'),q('Recordings')),
+ q('Reach Out',q('Thank you'),q('Privacy'))],'dddp')
+ for(const n of ['Recordings','Partners'])all(m).find(p=>p.name===n).t=null
+ return m}
+const all=(n=MAP,a=[],lv=0,par=null)=>{if(!n)return a;n.lv=lv;n.par=par;a.push(n);n.kids.forEach(k=>all(k,a,lv+1,n));return a}
+const byId=id=>all().find(p=>p.id===id)
+const each=(f)=>all().forEach(f)
+const depth=n=>n.kids.length?1+Math.max(...n.kids.map(depth)):0
+const cnt=p=>p.t?[...p.t].filter(x=>x!=='-').length:0
+const pl=(n,w)=>`${n} ${w}${n===1?'':'s'}`
+
+// ---- the states of the strip ----
+const S={
+ brief:{tab:'Brief',note:'Minden projekt a brieffel indul. Alul a következő lépés; ha már van sitemap, a sor eltűnik.'},
+ map:{tab:'Sitemap',note:'Kattints egy névre az átíráshoz, a „+” új részt vagy oldalt nyit, a „…” a menü. A vászon húzással mozog.'},
+ big:{tab:'40 oldal',note:'Nagy oldal: a második szinttől lefelé egymás alatt. Jobb alul a Fit mutatja az egészet.'},
+ none:{tab:'Üres',note:'Még nincs sitemap.'},
+ drag:{tab:'Húzás közben',note:'Két pillanat egy képen: egy rész a kék vonalhoz kerül, egy oldal a kékre színezett alá.'},
+ dlg:{tab:'Ablak',note:'Munkánként egy sor. Legközelebb ezeket ajánlja fel.'},
+ tasks:{tab:'Feladatok',note:'Sor = oldal, oszlop = munka, cella = egy feladat. Kattints egy cellára; az üres cellában egérrel jön elő a „+”.'},
+ phone:{tab:'Mobil',note:'375 px: ugyanazok a kártyák egy oszlopban. A fülek itt is működnek.'}}
+const BAR={fresh:'Nincs feladat',some:'2 oldal hiányzik',full:'Minden kész'}
+let s='brief',view='brief',bar='fresh',MAP=null,GONE=[],by='Grok Bot',sel=null,edit=null,dlg=false,fit=false,phone=false,homeIt=true,closed=new Set(),undo=null,held=false
+function go(k){s=k;view={brief:'brief',tasks:'tasks'}[k]||'map';phone=k==='phone';held=k==='drag';dlg=k==='dlg';sel=null;edit=null;fit=false;homeIt=true;GONE=[];closed=new Set();by='Grok Bot';toast();closeMenu()
+ MAP=k==='brief'||k==='none'?null:k==='big'?big():small()
+ if(k==='map')setBar(bar);else if(['dlg','drag','phone'].includes(k))each(p=>p.t=null)
+ if(k==='tasks'){all().find(p=>p.name==='Article').t='ptt-';all().find(p=>p.name==='Reach Out').t='dddc';GONE=[P('Pricing',['Hero','Packages'],[],'dptt')]}
+ draw()}
+function setBar(b){bar=b;MAP=small();if(b==='fresh')each(p=>p.t=null);if(b==='some')each(p=>{if(['Article','Coach bio'].includes(p.name))p.t=null})}
+
+// ---- sitemap ----
+const field=(v,ph)=>`<input id="ed" value="${esc(v)}" placeholder="${ph}" aria-label="${ph}" maxlength="120">`
+function card(n){const eh=edit&&edit.id===n.id&&!edit.sid,into=held&&n.name==='Resources'
+ return `<div class="pg ${into?'into':''} ${held&&n.name==='Reach Out'?'ghost':''}" data-pg="${n.id}"><div class="hd ${eh?'ed':''}">${n.lv?I.page:I.home}${eh?field(n.name,'Page name'):`<button class="nmb cut" data-ren="${n.id}" title="${esc(n.name)}">${esc(n.name)}</button><button class="ib xs" data-pm="${n.id}" aria-label="Menu of ${esc(n.name)}" aria-haspopup="menu">${I.more}</button>`}</div>
+ ${n.sections.map((x,i)=>edit&&edit.sid===x.id?`<div class="sec ed">${field(x.name,'Section name')}</div>`
+  :`<div class="sec ${held&&n.name==='Results'&&x.name==='Numbers'?'ghost':''}" data-sec="${x.id}">${held&&n.name==='Who We Are'&&i===2?'<i class="ins"></i>':''}<button class="nmb cut" data-ren="${n.id}" data-sid="${x.id}" title="${esc(x.name)}">${esc(x.name)}</button><button class="ib xs" data-sm="${n.id}" data-sid="${x.id}" aria-label="Menu of ${esc(x.name)}" aria-haspopup="menu">${I.more}</button></div>`).join('')}
+ <button class="addsec" data-add="${n.id}">${I.plus}Section</button></div>`}
+const plus=n=>`<button class="addkid" data-kid="${n.id}" aria-label="Add a page under ${esc(n.name)}" title="Add a page under ${esc(n.name)}">${I.plus}</button>`
+const last6=n=>n.lv>=5
+function stack(n){const add=!last6(n)&&n.name
+ return `${n.kids.length?`<ul class="stk">${n.kids.map((k,i)=>`<li class="${!add&&i===n.kids.length-1?'end':''}">${card(k)}${stack(k)}</li>`).join('')}</ul>`:''}${add?`<div class="tail">${plus(n)}</div>`:''}`}
+function tree(narrow){const n=MAP
+ if(narrow)return `<div class="tree"><div class="top">${card(n)}</div>${stack(n)}</div>`
+ const k=n.kids,off=k.length?20*depth(k.at(-1)):0
+ return `<div class="tree"><div class="top" style="padding-right:${off}px">${card(n)}<i class="trunk"></i>${plus(n)}${k.length?'<i class="trunk lo"></i>':''}</div>
+ ${k.length?`<ul class="lv1">${k.map(x=>`<li>${card(x)}${stack(x)}</li>`).join('')}</ul>`:''}</div>`}
+function mapBar(){const ps=all(),n=ps.length,miss=ps.filter(p=>!p.t).length,tasks=ps.reduce((a,p)=>a+cnt(p),0)
+ return `<div class="cbar"><p class="sp cut num">${miss===n?`${pl(n,'page')}<span class="mut by"> · last changed by ${by}</span>`:miss?`${miss===1?'1 page has':miss+' pages have'} no tasks yet`:`${pl(tasks,'task')} from ${pl(n,'page')}`}</p>
+ ${miss?`<button class="btn pri num" data-create>Create ${miss*4} tasks</button>`:'<button class="btn quiet" data-v="tasks">Show tasks</button>'}</div>`}
+
+// ---- tasks ----
+function table(){const ps=all(),tight=!!sel&&!isNarrow()
+ const cells=(p,g='')=>JOBS.map((j,c)=>{const x=p.t?p.t[c]:'-',on=!!sel&&sel[0]===p.id&&sel[1]===c
+  return `<div class="cell ${g}">${x==='-'?`<button class="new" data-new="${p.id},${c}" aria-label="Create ${esc(p.name)} · ${j.n}" title="Create ${esc(p.name)} · ${j.n}">${g?'':I.plus}</button>`
+  :`<button data-cell="${p.id},${c}" aria-pressed="${on}" title="${esc(p.name)} · ${j.n}: ${NAME[x]}">${I[x]}<span class="st cut">${NAME[x]}</span>${avs(p.w?p.w[c]:JOBS[c].who)}</button>`}</div>`}).join('')
+ const done=(p,g='')=>{const t=[...(p.t||'')].filter(x=>x!=='-'&&x!=='c');return `<div class="dn num ${g}">${t.length?t.filter(x=>x==='d').length+'/'+t.length:''}</div>`}
+ const hid=p=>{for(let a=p.par;a;a=a.par)if(closed.has(a.id))return true;return false}
+ const lastKid=p=>p.par.kids.at(-1)===p
+ const lead=p=>{if(p.lv<2)return '';let r='';const x=l=>39.25+(l-2)*20
+  for(let a=p.par;a&&a.lv>1;a=a.par)if(!lastKid(a))r+=`<i class="rail" style="left:${x(a.lv)}px"></i>`
+  return r+`<i class="elb" style="left:${x(p.lv)}px"></i>${lastKid(p)?'':`<i class="rail" style="left:${x(p.lv)}px"></i>`}`}
+ return `<div class="views"><div class="tabs" role="tablist">${['By page','Active','Backlog','All tasks'].map((v,i)=>`<button role="tab" aria-selected="${!i}">${v}</button>`).join('')}</div><span class="sp"></span><button class="btn sm quiet" data-v="map">${tight||isNarrow()?'Sitemap':'Edit the sitemap'}</button></div>
+ <div class="tw"><div class="tbl"><div class="th c0">Page</div>${JOBS.map(j=>`<div class="th">${j.n}</div>`).join('')}<div class="th dn">Done</div>
+ ${ps.map(p=>hid(p)?'':`<div class="c0 ${p.lv>1?'kid':''}" ${p.lv>1?`style="padding-left:${56+(p.lv-2)*20}px"`:''}>${p.lv>1?lead(p):p.lv&&p.kids.length?`<button class="tw2" data-tog="${p.id}" aria-expanded="${!closed.has(p.id)}" aria-label="Pages under ${esc(p.name)}">${I.chev}</button>${I.page}`:`<i class="tw2"></i>${p.lv?I.page:I.home}`}<span class="cut" title="${esc(p.name)}">${esc(p.name)}</span>${closed.has(p.id)?`<span class="mut num" style="font-weight:400;font-size:12px">${all(p,[],p.lv,p.par).length-1}</span>`:''}</div>${cells(p)}${done(p)}`).join('')}
+ ${GONE.length?`<div class="out">Not in the sitemap</div>${GONE.map(p=>`<div class="c0 gone"><i class="tw2"></i>${I.page}<span class="cut">${esc(p.name)}</span></div>${cells(p,'gone')}${done(p,'gone')}`).join('')}`:''}</div></div>`}
+function task(){const p=[...all(),...GONE].find(x=>x.id===sel[0]),c=sel[1],x=p.t[c],ch=CHECKS[c],k=x==='d'||x==='r'?ch.length:x==='p'?Math.ceil(ch.length/2):0,w=p.w?p.w[c]:JOBS[c].who,b=p.b?p.b[c]:JOBS[c].book
+ const no=80+[...all(),...GONE].indexOf(p)*4+c
+ return `<div class="bar"><span class="mono mut">KAIROS-${no}</span><span class="sp"></span><button class="ib" data-close aria-label="Close">${I.x}</button></div>
+ <h2 class="ti">${esc(p.name)} · ${JOBS[c].n}</h2>
+ <div class="props"><span class="p">${I[x]}${NAME[x]}</span>${w?`<span class="p">${avs(w)}${people(w).join(', ')}</span>`:''}${b==null?'':`<span class="num">${k}/${ch.length}</span>`}</div>
+ ${b==null?'':`<button class="from">${I.book}From the playbook ${BOOKS[b]}</button>`}
+ <div class="doc">${p.sections.length?`<p>Sections of this page:</p><ul>${p.sections.map(y=>`<li>${esc(y.name)}</li>`).join('')}</ul>`:''}
+ ${b==null?'':CHECKS[b].map((y,i)=>`<button class="ck" role="checkbox" aria-checked="${i<k}"><i></i><span>${y}</span></button>`).join('')}</div>`}
+function dialog(){const miss=all().filter(p=>!p.t),n=miss.length
+ return `<div id="dlg" role="dialog" aria-modal="true" aria-label="Create tasks"><h2 class="num">Create ${n*4} tasks</h2>
+ <p class="d">${n<all().length&&n<4?`For ${miss.map(p=>esc(p.name)).join(n>2?', ':' and ')}. `:''}Nobody is notified.</p>
+ <div class="jobs"><span class="h"></span><span class="h">Playbook</span><span class="h">Person</span>
+ ${JOBS.map((j,i)=>`<span class="j med">${j.n}</span><button class="fld" data-book="${i}" aria-label="Playbook for ${j.n}" aria-haspopup="menu"><span class="cut ${j.book==null?'mut':''}">${j.book==null?'No playbook':BOOKS[j.book]}</span>${I.chev}</button>
+ <button class="fld" data-who="${i}" aria-label="Person for ${j.n}" aria-haspopup="menu">${j.who?avs(j.who):''}<span class="cut ${j.who?'':'mut'}">${j.who?people(j.who).join(', '):'No one'}</span>${I.chev}</button>`).join('')}</div>
+ <div class="f"><button class="btn" data-cancel>Cancel</button><button class="btn pri" data-make>Create</button></div></div>`}
+
+// ---- draw ----
+const isNarrow=()=>$('app').clientWidth<768
+let busy=false
+function draw(){if(busy)return;busy=true;try{paint()}finally{busy=false}}
+function paint(){const old=document.querySelector('.cv'),pos=old&&[old.scrollLeft,old.scrollTop],ty=document.querySelector('.tw')?.scrollTop||0
+ $('app').classList.toggle('phone',phone)
+ $('seg').innerHTML=Object.entries(S).map(([k,x])=>`<button data-s="${k}" aria-pressed="${k===s}">${x.tab}</button>`).join('')
+ $('seg2').hidden=s!=='map';$('seg2').innerHTML=Object.entries(BAR).map(([k,x])=>`<button data-bar="${k}" aria-pressed="${k===bar}">${x}</button>`).join('')
+ $('note').textContent=S[s].note
+ $('head').innerHTML=`<h1>Kairos website</h1><div class="meta cut"><span class="mono">KAIROS</span> · Kairos · Fixed fee · Website</div>
+ <div class="tabs" role="tablist">${[['Overview'],['Brief','brief'],['Sitemap','map'],['Tasks','tasks'],['Docs'],['Time'],['Billing'],['Settings']].map(([t,v])=>`<button role="tab" aria-selected="${v===view}" ${v?`data-v="${v}"`:''}>${t}</button>`).join('')}</div>`
+ const nar=isNarrow(),has=MAP&&(all().some(p=>p.t)||GONE.length)
+ $('body').classList.toggle('tight',view==='tasks'&&!!sel&&!nar)
+ $('body').innerHTML=view==='brief'?`<div class="scroll"><div class="col"><h1>Brief</h1><p class="sub">Updated Dec 20 by Adam</p><div class="doc">
+  <p><b>What they do.</b> An executive coaching firm for CEOs and their teams, for the kind of stuck that gets worse the harder you push.</p>
+  <h2>Goals</h2><ul><li>The right CEO sees that their problem is adaptive, not technical.</li><li>A visitor trusts the team enough to click through to a named coach.</li><li>Qualified visitors reach out; the others get an honest “not for you”.</li></ul>
+  <h2>Audience</h2><p>CEOs and executive teams who are stuck and suspect that usual coaching has not reached what needs to move.</p>
+  <h2>Must have</h2><ul><li>Five pages: Home, The Work, Who We Are, Results, Resources.</li><li>“Reach Out” always in the top navigation.</li></ul></div>
+  ${MAP?'':'<div class="next"><p>Next: the sitemap, every page of the site and what is on it.</p><button class="btn pri" data-start>Draw the sitemap</button></div>'}</div></div>`
+ :view==='map'?(MAP?`${mapBar()}<div class="stage"><div class="cv ${held?'held':''}"><div class="pad">${tree(nar)}</div></div><button class="btn sm fit" data-fit hidden></button></div>`
+  :`<div class="empty"><div><div class="ic">${I.map}</div><p class="med" style="color:var(--foreground)">No sitemap yet</p><p>Every page of the site and what is on it. The page tasks are made from it.</p></div><button class="btn pri" data-start>Start the sitemap</button></div>`)
+ :has?table():`<div class="empty"><div><p class="med" style="color:var(--foreground)">No tasks yet</p><p>The tasks of each page are made from the sitemap.</p></div><button class="btn" data-v="map">Open the sitemap</button></div>`
+ $('task').hidden=!(view==='tasks'&&sel);if(!$('task').hidden)$('task').innerHTML=task()
+ $('veil').hidden=!dlg;if(dlg)$('veil').innerHTML=dialog()
+ const tw=document.querySelector('.tw');if(tw)tw.scrollTop=ty
+ layout(pos)
+ const e=$('ed');if(e){e.focus({preventScroll:true});e.select();e.scrollIntoView({block:'nearest',inline:'nearest'})}}
+function layout(pos){const cv=document.querySelector('.cv');if(!cv)return
+ const t=cv.querySelector('.tree'),b=document.querySelector('[data-fit]'),nar=isNarrow()
+ const over=!nar&&(t.offsetWidth+80>cv.clientWidth+1||t.offsetHeight+108>cv.clientHeight+1)
+ if(!over)fit=false
+ if(fit){t.style.zoom=Math.max(.25,Math.min(1,(cv.clientWidth-80)/t.offsetWidth,(cv.clientHeight-108)/t.offsetHeight))}
+ b.hidden=!over;b.textContent=fit?'100%':'Fit';b.title=fit?'Back to full size':'Show the whole sitemap'
+ if(homeIt){homeIt=false;const h=t.querySelector('.pg').getBoundingClientRect(),c=cv.getBoundingClientRect();cv.scrollLeft+=h.left+h.width/2-c.left-c.width/2;cv.scrollTop=0}
+ else if(pos){[cv.scrollLeft,cv.scrollTop]=pos}
+ if(held)lift(t)}
+function lift(t){const o=t.getBoundingClientRect(),at=n=>[...t.querySelectorAll('.pg')].find(x=>x.querySelector('.nmb').textContent===n).getBoundingClientRect()
+ const put=(cls,x,y,html)=>t.insertAdjacentHTML('beforeend',`<div class="${cls} lift" style="left:${x-o.left}px;top:${y-o.top}px;width:${cls==='sec'?196:208}px">${html}${CUR}</div>`)
+ const w=t.querySelector('.ins').getBoundingClientRect(),r=at('Resources')
+ put('sec',w.left+44,w.top+9,'<span class="cut">Numbers</span>')
+ put('pg',r.left+38,r.top+58,`<div class="hd">${I.page}<span class="cut">Reach Out</span></div>`)}
+
+// ---- editing ----
+const touched=()=>{by='Adam'}
+function commit(next){if(!edit)return;const e=edit,v=($('ed')?.value||'').trim(),n=byId(e.id);edit=null;if(!n)return
+ if(e.sid){const x=n.sections.find(y=>y.id===e.sid);if(v){if(x.name!==v)touched();x.name=v;if(next&&e.fresh)addSec(n)}else if(e.fresh)n.sections=n.sections.filter(y=>y!==x)}
+ else if(v){if(n.name!==v)touched();n.name=v}else if(e.fresh)n.par.kids=n.par.kids.filter(k=>k!==n)}
+function cancel(){if($('ed')&&edit){const n=byId(edit.id);$('ed').value=edit.fresh?'':edit.sid?n.sections.find(y=>y.id===edit.sid).name:n.name}commit();draw()}
+function addSec(n){const x=sec('');n.sections.push(x);edit={id:n.id,sid:x.id,fresh:true}}
+function addKid(n){const k=P('',[]);n.kids.push(k);edit={id:k.id,fresh:true};all()}
+function toast(msg,fn){undo=fn||null;clearTimeout(toast.t);$('toast').hidden=!msg;if(!msg)return
+ $('toast').innerHTML=`<span class="sp">${msg}</span>${fn?'<button class="btn sm" data-undo>Undo</button>':''}`;toast.t=setTimeout(()=>{$('toast').hidden=true},8000)}
+function delPage(n){const sib=n.par.kids,i=sib.indexOf(n),sub=all(n,[],n.lv,n.par),had=sub.filter(p=>p.t),g=GONE;sib.splice(i,1);GONE=[...GONE,...had];touched()
+ toast(`<b class="med">${esc(n.name)}</b>${sub.length>1?` and ${pl(sub.length-1,'page')} under it`:''} deleted.${had.length?' <span class="mut">The tasks stay.</span>':''}`,()=>{sib.splice(i,0,n);GONE=g})}
+function delSec(n,x){const i=n.sections.indexOf(x);n.sections.splice(i,1);touched();toast(`<b class="med">${esc(x.name)}</b> deleted.`,()=>n.sections.splice(i,0,x))}
+
+// ---- menus ----
+let acts=[],opener=null
+function closeMenu(){const m=document.querySelector('.menu');if(m)m.remove();if(opener)opener.setAttribute('aria-expanded','false');opener=null}
+function menu(btn,items,label){closeMenu();opener=btn;btn.setAttribute('aria-expanded','true');acts=items
+ const m=document.createElement('div');m.className='menu';m.setAttribute('role','menu')
+ m.innerHTML=(label?`<div class="lb">${label}</div>`:'')+items.map((x,i)=>x?`<button role="menuitem" data-act="${i}" class="${x.bad?'bad':''}" ${x.off?'disabled':''} ${x.in?`style="padding-left:${8+x.in*16}px"`:''}>${x.ic||''}<span class="cut sp">${x.t}</span>${x.on?I.ok:''}</button>`:'<hr>').join('')
+ $('app').append(m);const a=$('app').getBoundingClientRect(),b=btn.getBoundingClientRect()
+ if(btn.classList.contains('fld'))m.style.minWidth=b.width+'px'
+ m.style.left=Math.max(8,Math.min(b.left-a.left,a.width-m.offsetWidth-8))+'px'
+ const below=b.bottom-a.top+4;m.style.top=(below+m.offsetHeight>a.height-8?Math.max(8,b.top-a.top-m.offsetHeight-4):below)+'px'
+ m.querySelector('button:not(:disabled)')?.focus({focusVisible:false})}
+function pageMenu(btn,n){const deep=n.lv>=5
+ menu(btn,[{t:'Rename',ic:I.pen,f:()=>edit={id:n.id}},{t:'Add page under',ic:I.plus,off:deep,f:()=>addKid(n)},
+ ...(n.lv?[{t:'Move to…',ic:I.move,keep:1,f:()=>moveMenu(btn,n)},{t:'Duplicate',ic:I.copy,f:()=>{const c=P(n.name+' copy',n.sections.map(x=>x.name));n.par.kids.splice(n.par.kids.indexOf(n)+1,0,c);touched()}},null,{t:'Delete',ic:I.bin,bad:1,f:()=>delPage(n)}]:[])])}
+function moveMenu(btn,n){const inside=new Set(all(n,[],n.lv,n.par));all()
+ menu(btn,all().filter(p=>!inside.has(p)).map(p=>({t:esc(p.name),in:p.lv,on:p===n.par,off:p===n.par||p.lv+1+depth(n)>5,f:()=>{n.par.kids=n.par.kids.filter(k=>k!==n);p.kids.push(n);touched()}})),`Move ${esc(n.name)} under`)}
+function secMenu(btn,n,x){const a=n.sections,i=a.indexOf(x),sw=d=>{a.splice(i,1);a.splice(i+d,0,x);touched()}
+ menu(btn,[{t:'Rename',ic:I.pen,f:()=>edit={id:n.id,sid:x.id}},{t:'Move up',ic:I.up,off:!i,f:()=>sw(-1)},{t:'Move down',ic:I.down,off:i===a.length-1,f:()=>sw(1)},null,{t:'Delete',ic:I.bin,bad:1,f:()=>delSec(n,x)}])}
+
+// ---- events ----
+let down=false
+document.addEventListener('pointerdown',e=>{down=true
+ if(edit&&e.target.id!=='ed'){commit();setTimeout(()=>{if(!edit&&$('ed'))$('ed').blur()})}
+ const cv=e.target.closest('.cv');if(!cv||held||e.button||e.pointerType==='touch'||e.target.closest('.pg,button,input'))return
+ const r=cv.getBoundingClientRect();if(e.clientX>r.left+cv.clientWidth||e.clientY>r.top+cv.clientHeight)return
+ const from=[e.clientX,e.clientY,cv.scrollLeft,cv.scrollTop];cv.setPointerCapture(e.pointerId);cv.classList.add('pan')
+ const mv=m=>{cv.scrollLeft=from[2]-(m.clientX-from[0]);cv.scrollTop=from[3]-(m.clientY-from[1])}
+ const up=()=>{cv.classList.remove('pan');cv.removeEventListener('pointermove',mv)}
+ cv.addEventListener('pointermove',mv);cv.addEventListener('pointerup',up,{once:true});cv.addEventListener('pointercancel',up,{once:true})})
+document.addEventListener('pointerup',()=>{down=false})
+document.addEventListener('focusout',e=>{if(e.target.id==='ed'&&edit&&!down&&!busy){commit();draw()}})
+document.addEventListener('keydown',e=>{
+ if(e.target.id==='ed'){if(e.key==='Enter'){e.preventDefault();commit(true);draw()}else if(e.key==='Escape'){e.preventDefault();cancel()}return}
+ const m=document.querySelector('.menu')
+ if(m&&['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();const b=[...m.querySelectorAll('button:not(:disabled)')],i=b.indexOf(document.activeElement);b[(i+(e.key==='ArrowDown'?1:-1)+b.length)%b.length].focus();return}
+ if(e.key==='Escape'){if(m){const o=opener;closeMenu();o?.focus()}else if(dlg){dlg=false;draw()}else if(sel){sel=null;draw()}}})
+document.addEventListener('click',e=>{const q=a=>e.target.closest(`[data-${a}]`);let b
+ if(b=q('act')){const x=acts[b.dataset.act];if(!x.keep)closeMenu();x.f();if(!x.keep)draw();return}
+ const was=opener;if(!e.target.closest('.menu'))closeMenu()
+ if(b=e.target.closest('.ck')){b.setAttribute('aria-checked',b.getAttribute('aria-checked')!=='true');return}
+ if(b=q('s'))return go(b.dataset.s)
+ if(b=q('bar')){setBar(b.dataset.bar);GONE=[];homeIt=true;fit=false;by='Grok Bot';toast()}
+ else if(b=q('v')){view=b.dataset.v;sel=null;homeIt=true;fit=false;toast()}
+ else if(q('undo')){undo?.();toast()}
+ else if(q('start')){MAP=P('Home',[]);by='Adam';view='map';homeIt=true}
+ else if(b=q('pm')){if(was!==b)draw(),pageMenu(document.querySelector(`[data-pm="${b.dataset.pm}"]`),byId(b.dataset.pm));return}
+ else if(b=q('sm')){const n=byId(b.dataset.sm);if(was!==b)draw(),secMenu(document.querySelector(`[data-sm][data-sid="${b.dataset.sid}"]`),n,n.sections.find(x=>x.id===b.dataset.sid));return}
+ else if(b=q('ren'))edit={id:b.dataset.ren,sid:b.dataset.sid}
+ else if(b=q('add'))addSec(byId(b.dataset.add))
+ else if(b=q('kid'))addKid(byId(b.dataset.kid))
+ else if(q('fit')){fit=!fit;homeIt=true}
+ else if(q('create'))dlg=true
+ else if(q('cancel')||e.target.id==='veil')dlg=false
+ else if(b=q('book')){const j=JOBS[b.dataset.book];if(was!==b)menu(b,[...BOOKS.map((t,i)=>({t,on:j.book===i,f:()=>j.book=i})),null,{t:'No playbook',on:j.book==null,f:()=>j.book=null}]);return}
+ else if(b=q('who')){const j=JOBS[b.dataset.who];if(was!==b)menu(b,[...Object.keys(WHO).map(t=>({t,ic:av(t),on:j.who===t,f:()=>j.who=t})),null,{t:'No one',on:!j.who,f:()=>j.who=null}]);return}
+ else if(b=q('make')){b.disabled=true;b.textContent='Creating…';setTimeout(()=>{if(!dlg)return;all().filter(p=>!p.t).forEach(p=>{p.t='tttt';p.w=JOBS.map(j=>j.who);p.b=JOBS.map(j=>j.book)});dlg=false;view='tasks';sel=null;draw()},500);return}
+ else if(b=q('new')){const [id,c]=b.dataset.new.split(','),p=byId(id);if(!p)return;const t=[...(p.t||'----')];t[c]='t';p.t=t.join('');sel=[id,+c]}
+ else if(b=q('cell')){const [id,c]=b.dataset.cell.split(',');sel=[id,+c]}
+ else if(b=q('tog')){const id=b.dataset.tog;closed.has(id)?closed.delete(id):closed.add(id)}
+ else if(q('close'))sel=null
+ else if(!$('ed')||edit)return
+ draw()})
+let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{if(!edit){closeMenu();homeIt=true;draw()}},80)})
+go(location.hash.slice(1) in S?location.hash.slice(1):'brief')
+document.fonts?.ready.then(()=>{if(!edit&&!opener){homeIt=true;draw()}})
+</script></body></html>

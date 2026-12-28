@@ -8,7 +8,7 @@
 //   done today   completedAt today in the `completed` category (not updatedAt, not canceled)
 //   access       member vs admin, other org, unreadable tasks
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { convexTest } from "convex-test";
 import schema from "../schema";
 import { api } from "../_generated/api";
@@ -257,6 +257,21 @@ describe("putOnToday", () => {
     expect(await t.run(async (ctx) => (await ctx.db.query("planSegments").collect()).length)).toBe(2);
     await as(t, "admin").mutation(api.tasks.today.undoPutOnToday, { userId: f.alice, marks: again.marks, assigned: [] });
     expect(await idsOf(t, "alice")).toEqual([f.aliceTask]);
+  });
+
+  it("tasks put on together keep the order they were named in, also one that was on before", async () => {
+    const t = createT();
+    const f = await setup(t);
+    await put(t, "alice", f.alice, f.shared);
+    await takeOff(t, "alice", f.alice, f.shared);
+    // A mutation's clock stands still in Convex, so all its marks have the same `createdAt`.
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    try {
+      await put(t, "alice", f.alice, f.aliceTask, f.shared, f.sub);
+    } finally {
+      clock.mockRestore();
+    }
+    expect(await idsOf(t, "alice")).toEqual([f.aliceTask, f.shared, f.sub]);
   });
 
   it("the undo is the person's own or an admin's, and takes nobody else's mark", async () => {

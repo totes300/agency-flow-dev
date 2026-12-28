@@ -248,7 +248,9 @@ const isOffLists = (task: Pick<Doc<"tasks">, "archivedAt" | "statusCategory">) =
 
 /**
  * Puts the task on the person's Today by hand. The caller has checked that it is not on it already.
- * A person has one mark per task: one that was taken off is put on again, as if new.
+ * A person has one mark per task: one that was taken off is replaced by a new row, never
+ * reused. The list breaks ties of `createdAt` by `_creationTime` (every mark of one mutation
+ * ties), and a reused row would come before tasks that were put on ahead of it.
  */
 export async function addMark(
   ctx: MutationCtx,
@@ -263,8 +265,6 @@ export async function addMark(
   const fields = {
     startDate: day,
     endDate: day,
-    offOn: undefined,
-    todaySortKey: undefined,
     taskClosed: isOffLists(task) || undefined,
     createdAt: now,
     updatedAt: now,
@@ -276,8 +276,8 @@ export async function addMark(
       .withIndex("by_orgId_taskId", (q) => q.eq("orgId", auth.orgId).eq("taskId", taskId))
       .collect()
   ).find((piece) => piece.mark && piece.userId === userId);
-  if (old) await ctx.db.patch(old._id, fields);
-  const id = old?._id ?? (await ctx.db.insert("planSegments", { orgId: auth.orgId, taskId, userId, mark: true, ...fields }));
+  if (old) await ctx.db.delete(old._id);
+  const id = await ctx.db.insert("planSegments", { orgId: auth.orgId, taskId, userId, mark: true, ...fields });
   await logPlanChange(ctx, auth, { type: "today_added", segmentId: id, taskId, userId });
   return (await ctx.db.get(id))!;
 }

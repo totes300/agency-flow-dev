@@ -150,8 +150,22 @@ describe("PageTable", () => {
     expect(screen.getByRole("button", { name: "home, Design, In progress, Anna" })).toBeTruthy()
   })
 
-  it("does the same where there is no room, and has a column for every job", () => {
+  it("shows the status alone, and says who has the task only in the label", () => {
+    table()
+    expect(screen.getByRole("button", { name: "home, Design, In progress, Anna" }).textContent).toBe("In progress")
+    expect(screen.queryByLabelText("Anna")).toBeNull()
+  })
+
+  it("gives up the count before the status names", () => {
     room = 600
+    table()
+    room = 1200
+    expect(screen.queryByRole("columnheader", { name: "Done" })).toBeNull()
+    expect(within(rowNamed("home")).getByText("In progress")).toBeTruthy()
+  })
+
+  it("does the same where there is no room, and has a column for every job", () => {
+    room = 500
     table()
     room = 1200
     expect(screen.queryByRole("columnheader", { name: "Done" })).toBeNull()

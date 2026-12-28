@@ -80,7 +80,7 @@ only `tasks/write.ts` tasks.
 
 **Create dialog.** One line per job: a tick, name, playbook, person, and a link to the playbooks. An unticked job is one this project does without (`sitemaps.skippedJobs`): no page gets its task, its By page column goes unless it has tasks already, and those stay. **Add jobs** in the bar turns one on later. Says how many tasks and that nobody is notified. After it, By page opens.
 
-**By page** (first view of the project's Tasks tab once page tasks exist). Row = page, column = job, cell = status and assignees, last column = done of its jobs (canceled ones do not count, ones without a task do). Pages under a second-level page hang on an elbow line and fold. Clicking a cell opens the task in the docked panel. An empty cell creates that one task, without opening it. Beside an open panel cells shrink to icon and faces.
+**By page** (first view of the project's Tasks tab once page tasks exist). Row = page, column = job, cell = status (who has the task is in the cell's label and on the task), last column = done of its jobs (canceled ones do not count, ones without a task do). Pages under a second-level page hang on an elbow line and fold. Clicking a cell opens the task in the docked panel. An empty cell creates that one task, without opening it. With less room the count goes first; beside an open panel, or in very little room, cells shrink to the icon.
 
 **Playbooks** (Docs, Company). The list: name, when to use it, last change, **New task**. The page: an ordinary page with the "when" line under the title and **New task** in the header. The first visit makes the area with four starters for the website jobs; they are ordinary pages.
 

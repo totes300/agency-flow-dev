@@ -24,9 +24,9 @@ async function agent() {
   const handler = createAgencyFlowMcpHandler({
     resourceUrl: URL,
     verifyToken: async (_req, token) => (token ? { token, clientId: CLIENT, scopes: ["user:org:read"] } : undefined),
-    queryRunnerFor: () => ((ref, args) => as.query(ref, args as never)) as McpQueryRunner,
-    mutationRunnerFor: () => ((ref, args) => as.mutation(ref, args as never)) as McpMutationRunner,
-    actionRunnerFor: () => ((ref, args) => as.action(ref, args as never)) as McpActionRunner,
+    queryRunnerFor: () => ((ref, args) => as.query(ref, ...([args] as never))) as McpQueryRunner,
+    mutationRunnerFor: () => ((ref, args) => as.mutation(ref, ...([args] as never))) as McpMutationRunner,
+    actionRunnerFor: () => ((ref, args) => as.action(ref, ...([args] as never))) as McpActionRunner,
     clientNameFor: async () => "Grok Bot",
     clerkInvite: async () => ({ status: "invited" }),
   });

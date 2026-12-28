@@ -51,11 +51,12 @@ export function useSitemapActions(projectId: Id<"projects">, pages: readonly Sit
     const find = (pageId: PageId) => latest.current.find((page) => page._id === pageId)
 
     return {
-      addPage: (parentPageId: PageId, name: string) => {
+      /** The new page's id once it is saved; null when the server refused it. */
+      addPage: async (parentPageId: PageId, name: string): Promise<PageId | null> => {
         const _id = newId() as PageId
-        run(
-          add.withOptimisticUpdate((store, args) => edit(store, (all) => withPageAdded(all, args.parentPageId, { _id, name: args.name })))({ parentPageId, name }),
-        )
+        const saving = add.withOptimisticUpdate((store, args) => edit(store, (all) => withPageAdded(all, args.parentPageId, { _id, name: args.name })))({ parentPageId, name })
+        run(saving)
+        return await saving.catch(() => null)
       },
       renamePage: (pageId: PageId, name: string) =>
         run(rename.withOptimisticUpdate((store, args) => edit(store, (all) => withPage(all, args.pageId, () => ({ name: args.name }))))({ pageId, name })),

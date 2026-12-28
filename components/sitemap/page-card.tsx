@@ -37,6 +37,8 @@ export type SitemapEditor = {
   close: (node: string | null) => void
   /** Pages this one can go under, with their depth. */
   moveTargets: (pageId: PageId) => { page: SitemapPage; allowed: boolean }[]
+  /** From one name to another, unless the person has gone elsewhere. */
+  moveFocus: (from: string, to: string) => void
   /** Where one place up or down among its siblings is; null at the end. */
   step: (pageId: PageId, by: 1 | -1) => PagePlace | null
 }

@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { mutation, query } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { getAuthContext } from "../lib/auth";
-import { hasPageTasks, pageTaskTable, rememberedJobs, sitemapProject, sitemapView } from "./read";
+import { findSitemap, hasPageTasks, pageTaskTable, rememberedJobs, sitemapProject, sitemapView } from "./read";
 import * as write from "./write";
 
 /** The Sitemap tab and "By page" of a project (docs/prd-project-start.md). Access and rules: read.ts and write.ts. */
@@ -16,6 +16,16 @@ export const get = query({
     const auth = await getAuthContext(ctx);
     const project = await sitemapProject(ctx, auth, projectId);
     return project ? await sitemapView(ctx, auth, project) : ("closed" as const);
+  },
+});
+
+/** Whether the Brief tab may lead on to a sitemap that is not there yet. Without its pages, which `get` reads. */
+export const isMissing = query({
+  args: { projectId: v.id("projects") },
+  handler: async (ctx, { projectId }): Promise<boolean> => {
+    const auth = await getAuthContext(ctx);
+    const project = await sitemapProject(ctx, auth, projectId);
+    return project !== null && (await findSitemap(ctx, auth.orgId, projectId)) === null;
   },
 });
 

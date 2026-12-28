@@ -133,7 +133,7 @@ function addingUnder({ editor, editing }: TreeProps, node: PageNode): ReactNode 
     <div className={cn(CARD_CLASS)}>
       <div className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold ring-2 ring-ring/40 max-md:h-9">
         <FileIcon className="size-3.5 shrink-0 text-muted-foreground" />
-        <NameField label="Page name" onSave={(name) => editor.actions.addPage(node.page._id, name)} onClose={(byKey) => editor.close(byKey ? nodeKey(node.page._id) : null)} />
+        <NameField label="Page name" onSave={(name) => void editor.actions.addPage(node.page._id, name).then((id) => id && editor.moveFocus(nodeKey(node.page._id), nodeKey(id)))} onClose={(byKey) => editor.close(byKey ? nodeKey(node.page._id) : null)} />
       </div>
     </div>
   )

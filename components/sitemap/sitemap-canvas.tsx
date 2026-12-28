@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
 import { Accessibility } from "@dnd-kit/dom"
 import { DragDropProvider, DragOverlay } from "@dnd-kit/react"
 import type { Id } from "@/convex/_generated/dataModel"
@@ -28,6 +28,18 @@ export function SitemapCanvas({ projectId, pages, readOnly }: { projectId: Id<"p
       if (node) canvas.current?.querySelector<HTMLElement>(`[data-node="${CSS.escape(node)}"]`)?.focus()
     })
   }, [])
+  // Goes once, as soon as the card it goes to is there.
+  const focusMove = useRef<{ from: string; to: string } | null>(null)
+  const followFocus = useCallback(() => {
+    const move = focusMove.current
+    if (!move) return
+    const stayed = (document.activeElement as HTMLElement | null)?.dataset.node === move.from
+    const target = canvas.current?.querySelector<HTMLElement>(`[data-node="${CSS.escape(move.to)}"]`)
+    if (stayed && !target) return
+    focusMove.current = null
+    if (stayed) target?.focus()
+  }, [])
+  useEffect(followFocus, [followFocus, pages])
   const editor = useMemo<SitemapEditor | null>(
     () =>
       readOnly
@@ -39,10 +51,14 @@ export function SitemapCanvas({ projectId, pages, readOnly }: { projectId: Id<"p
               setEditing(null)
               if (node) focusNode(node)
             },
+            moveFocus: (from, to) => {
+              focusMove.current = { from, to }
+              followFocus()
+            },
             step: (pageId, by) => placeBeside(latest.current, pageId, by),
             moveTargets: (pageId) => latest.current.map((page) => ({ page, allowed: canGoUnder(latest.current, pageId, page._id) && !isParentOf(latest.current, page._id, pageId) })),
           },
-    [actions, focusNode, latest, readOnly],
+    [actions, focusNode, followFocus, latest, readOnly],
   )
   const { dragged, drop, handlers } = useSitemapDrag(pages, actions, (page) => !narrow && page.level === 1)
   const home = useMemo(() => buildTree(pages), [pages])

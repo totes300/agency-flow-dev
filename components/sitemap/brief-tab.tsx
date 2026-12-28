@@ -12,7 +12,7 @@ import { Spinner } from "@/components/ui/spinner"
 
 /** The project's Brief tab: its brief, then the way on to the sitemap (docs/prd-project-start.md §1). */
 export function BriefTab({ projectId, archived, onSitemap }: { projectId: Id<"projects">; archived: boolean; onSitemap: () => void }) {
-  const sitemap = useQuery(api.sitemap.pages.get, { projectId })
+  const missing = useQuery(api.sitemap.pages.isMissing, { projectId })
   return (
     <LibraryProvider>
       <div className="min-w-0 flex-1">
@@ -20,7 +20,7 @@ export function BriefTab({ projectId, archived, onSitemap }: { projectId: Id<"pr
           where={{ place: { kind: "project", projectId } }}
           noBrief={{ title: "No brief yet", description: "What the client does, the goals, the audience and what must be on the site. The sitemap is drawn from it." }}
           readOnly={archived}
-          after={sitemap === null && !archived ? <NextStep projectId={projectId} onSitemap={onSitemap} /> : null}
+          after={missing && !archived ? <NextStep projectId={projectId} onSitemap={onSitemap} /> : null}
         />
       </div>
     </LibraryProvider>

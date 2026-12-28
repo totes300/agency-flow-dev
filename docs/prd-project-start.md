@@ -43,6 +43,15 @@ so that wakes it as always.
 Limits: 200 pages, 60 sections a page, 6 levels, names 120 characters. 25 tasks a
 call; the caller repeats until `remaining` is 0.
 
+Every page task holds a copy of its playbook, and a list reads whole tasks, so the
+playbook text times the number of pages may not pass 4 million characters: Create
+tasks then refuses before making any and names the longest playbook. Several very
+large sites in one workspace can still add up; the lasting fix is to keep task
+descriptions in a table of their own.
+
+The first playbooks are made once. A workspace that archived its Playbooks page does
+not get it back from Create tasks; opening Playbooks in Docs restores it as it was.
+
 Only `convex/sitemap/write.ts` writes the sitemap tables, only `docs/write.ts` pages,
 only `tasks/write.ts` tasks.
 
@@ -62,7 +71,7 @@ only `tasks/write.ts` tasks.
 - Bar above the canvas: "8 pages", who changed it last, and the action for its state (create all, create the missing ones, or "Show tasks").
 - Home on top, its children in a row, deeper levels stacked under their parent on an elbow line, so 40 pages stay readable. Opens at 100% with Home centred; pan by scrolling or dragging the canvas; one Fit / 100% button when the tree overflows.
 - Names are edited in place. A new page or section opens as an empty field and disappears if left empty; Enter in a section opens the next one.
-- Card menu: Rename, Add page under, Move to…, Duplicate, Delete. Home has no Move, Duplicate, Delete. Section menu: Rename, Move up, Move down, Delete.
+- Card menu: Rename, Add page under, Move left and right (up and down below the first level), Move to…, Duplicate, Delete. Home has no Move, Duplicate, Delete. Section menu: Rename, Move up, Move down, Delete.
 - Drag: sections within and between cards; pages among siblings or onto a card to go under it. A blue line or tint shows where it lands. On touch the menu does it.
 - Keyboard on a name: arrows walk, Enter edits, Delete deletes, Alt + arrows move it among its siblings.
 - Below `md` the same cards form one indented column.

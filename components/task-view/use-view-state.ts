@@ -9,8 +9,10 @@ import type { Id } from "@/convex/_generated/dataModel"
 import type { TaskViewSpec, TaskViewSurface } from "@/convex/tasks/model"
 import { toastError } from "@/lib/toast-helpers"
 import {
+  BY_PAGE_VIEW_KEY,
   SEARCH_PARAM,
   buildViewOptions,
+  defaultViewKeyFor,
   draftFromSearchParams,
   draftSpec,
   displayOf,
@@ -41,29 +43,44 @@ type SavedViews = (typeof api.tasks.views.list)["_returnType"]
  * Saved views come from `api.tasks.views.list`. A failure there (e.g. a
  * deployment without the views module) degrades to the system views instead
  * of breaking the list.
+ *
+ * On a project (`projectId`) the By page view depends on whether there are page
+ * tasks. Until that is known a URL that would open it leaves the view `pending`.
  */
-export function useViewState(surface: TaskViewSurface, fixedView?: ViewOption) {
+export function useViewState(surface: TaskViewSurface, fixedView?: ViewOption, projectId?: Id<"projects">) {
   const searchParams = useSearchParams()
   const router = useRouter()
   const pathname = usePathname()
   const { isAuthenticated } = useConvexAuth()
 
+  const pagesOf = fixedView ? undefined : projectId
   const queries = useMemo(
-    (): RequestForQueries => (isAuthenticated ? { saved: { query: api.tasks.views.list, args: { surface } } } : {}),
-    [isAuthenticated, surface],
+    (): RequestForQueries =>
+      isAuthenticated
+        ? {
+            saved: { query: api.tasks.views.list, args: { surface } },
+            ...(pagesOf ? { pageTasks: { query: api.sitemap.pages.hasTasks, args: { projectId: pagesOf } } } : {}),
+          }
+        : {},
+    [isAuthenticated, pagesOf, surface],
   )
-  const raw = useQueries(queries).saved as SavedViews | Error | undefined
+  const results = useQueries(queries)
+  const raw = results.saved as SavedViews | Error | undefined
   const saved = raw instanceof Error ? null : raw
+  const hasPageTasks = results.pageTasks === true
+  const defaultKey = defaultViewKeyFor(surface, hasPageTasks)
+  const wanted = searchParams.get(viewParamFor(surface))
+  const pending = pagesOf !== undefined && results.pageTasks === undefined && (wanted === null || wanted === BY_PAGE_VIEW_KEY)
   /** Saved views are known (or failed) — `?view=<id>` can be resolved. */
-  const ready = raw !== undefined
+  const ready = raw !== undefined && !pending
 
   const options = useMemo(
-    () => buildViewOptions(surface, saved?.views, saved?.defaults, saved?.canManageWorkspace),
-    [saved, surface],
+    () => buildViewOptions(surface, saved?.views, saved?.defaults, saved?.canManageWorkspace, hasPageTasks),
+    [hasPageTasks, saved, surface],
   )
   const paramsKey = searchParams.toString()
   // A fixed view (the project Overview's Work list) ignores `?view=` and saved views.
-  const view = fixedView ?? resolveView(options, surface, searchParams.get(viewParamFor(surface)))
+  const view = fixedView ?? resolveView(options, surface, wanted)
   const draft = useMemo(() => draftFromSearchParams(new URLSearchParams(paramsKey), view), [paramsKey, view])
   const spec = useMemo(() => draftSpec(view, draft), [view, draft])
   const modified = isDraftModified(draft, view)
@@ -84,17 +101,17 @@ export function useViewState(surface: TaskViewSurface, fixedView?: ViewOption) {
   )
 
   const writeDraft = useCallback(
-    (next: ViewDraft) => navigate(writeViewParams(new URLSearchParams(paramsKey), surface, view, next), "replace"),
-    [navigate, paramsKey, surface, view],
+    (next: ViewDraft) => navigate(writeViewParams(new URLSearchParams(paramsKey), surface, view, next, defaultKey), "replace"),
+    [defaultKey, navigate, paramsKey, surface, view],
   )
 
   /** Opens a view untouched (also one that is about to appear, e.g. right after creating it). */
   const setView = useCallback(
     (key: string) => {
       if (key === view.key && !modified && !search) return
-      navigate(paramsForView(new URLSearchParams(paramsKey), surface, key), "push")
+      navigate(paramsForView(new URLSearchParams(paramsKey), surface, key, defaultKey), "push")
     },
-    [modified, navigate, paramsKey, search, surface, view.key],
+    [defaultKey, modified, navigate, paramsKey, search, surface, view.key],
   )
 
   const updateDisplay = useCallback(
@@ -122,6 +139,8 @@ export function useViewState(surface: TaskViewSurface, fixedView?: ViewOption) {
   return {
     surface,
     ready,
+    /** Which view opens is not known yet: show none. */
+    pending,
     /** Saved views could not be loaded; only system views are offered. */
     savedViewsUnavailable: raw instanceof Error,
     canManageWorkspace: saved?.canManageWorkspace ?? false,

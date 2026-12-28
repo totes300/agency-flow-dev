@@ -164,6 +164,7 @@ export const saveSitemap = mutation({
           job: v.string(),
           playbook: v.optional(v.union(v.string(), v.null())),
           assignee: v.optional(v.union(v.string(), v.null())),
+          skip: v.optional(v.boolean()),
         }),
       ),
     ),

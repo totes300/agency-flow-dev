@@ -421,7 +421,7 @@ export async function startPlaybooks(ctx: MutationCtx, auth: AuthContext): Promi
 async function chooseJobs(ctx: MutationCtx, auth: AuthContext, kind: SitemapKind, chosen: readonly JobSetup[]): Promise<JobSetup[]> {
   const { jobs } = SITEMAP_KINDS[kind];
   for (const job of chosen) {
-    if (!jobs.some(({ key }) => key === job.key)) throw new ConvexError(`There is no job "${job.key}". The jobs are ${jobs.map(({ key }) => key).join(", ")}.`);
+    if (!jobs.some(({ key }) => key === job.key)) throw new ConvexError(noSuchJob(job.key, kind));
     if (job.playbookId && !(await usablePlaybook(ctx, auth, job.playbookId))) throw new ConvexError("Choose a playbook everyone in the workspace can read.");
   }
   await validateAssignees(ctx, auth.orgId, [...new Set(chosen.flatMap((job) => job.assigneeId ?? []))]);
@@ -432,10 +432,25 @@ async function chooseJobs(ctx: MutationCtx, auth: AuthContext, kind: SitemapKind
   return next;
 }
 
+/** Tasks already made for a skipped job stay. */
+async function skipJobs(ctx: MutationCtx, sitemap: Doc<"sitemaps">, skip: readonly string[]): Promise<string[]> {
+  const { jobs } = SITEMAP_KINDS[sitemap.kind];
+  const unknown = skip.find((job) => !jobs.some(({ key }) => key === job));
+  if (unknown !== undefined) throw new ConvexError(noSuchJob(unknown, sitemap.kind));
+  const skipped = jobs.flatMap(({ key }) => (skip.includes(key) ? key : []));
+  if (skipped.length === jobs.length) throw new ConvexError("Leave at least one job on.");
+  await ctx.db.patch(sitemap._id, { skippedJobs: skipped.length > 0 ? skipped : undefined });
+  return skipped;
+}
+
+const noSuchJob = (job: string, kind: SitemapKind) => `There is no job "${job}". The jobs are ${SITEMAP_KINDS[kind].jobs.map(({ key }) => key).join(", ")}.`;
+
 export type CreatePageTasksInput = {
   projectId: Id<"projects">;
   /** Who does what from which playbook; remembered. Without it, as last time. */
   jobs?: readonly JobSetup[];
+  /** The jobs this project does without; remembered with its sitemap. Without it, as last time. */
+  skip?: readonly string[];
   /** Only this cell of the table. */
   only?: { pageId: PageId; job: string };
 };
@@ -481,14 +496,16 @@ export async function createPageTasks(ctx: MutationCtx, auth: AuthContext, input
   const setups = input.jobs ? await chooseJobs(ctx, auth, sitemap.kind, input.jobs) : await rememberedJobs(ctx, auth, sitemap.kind);
 
   const made = new Set((await pageTasks(ctx, auth.orgId, input.projectId)).map((row) => cellKey(row.pageId, row.job)));
-  const { jobs } = SITEMAP_KINDS[sitemap.kind];
+  const skipped = input.skip ? await skipJobs(ctx, sitemap, input.skip) : (sitemap.skippedJobs ?? []);
+  // One cell asked for by name is made whatever the rest of the project does.
+  const jobs = SITEMAP_KINDS[sitemap.kind].jobs.filter(({ key }) => (input.only ? key === input.only.job : !skipped.includes(key)));
   const missing = inTreeOrder(pages).flatMap(({ page }) =>
     jobs
-      .filter((job) => !made.has(cellKey(page._id, job.key)) && (!input.only || (input.only.pageId === page._id && input.only.job === job.key)))
+      .filter((job) => !made.has(cellKey(page._id, job.key)) && (!input.only || input.only.pageId === page._id))
       .map((job) => ({ page, job, setup: setups.find(({ key }) => key === job.key)! })),
   );
 
-  const texts = missing.length > 0 ? await jobTexts(ctx, auth, setups, pages) : new Map<string, JobText>();
+  const texts = missing.length > 0 ? await jobTexts(ctx, auth, setups.filter(({ key }) => jobs.some((job) => job.key === key)), pages) : new Map<string, JobText>();
   const created: Id<"tasks">[] = [];
   for (const { page, job, setup } of missing.slice(0, PAGE_TASKS_BATCH)) {
     const text = texts.get(job.key);

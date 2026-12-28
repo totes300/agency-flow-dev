@@ -10,7 +10,7 @@ import { EmptyState } from "@/components/empty-state"
 import { CreateTasksDialog } from "@/components/sitemap/create-tasks-dialog"
 import { CARD_CLASS } from "@/components/sitemap/page-card"
 import { SitemapCanvas } from "@/components/sitemap/sitemap-canvas"
-import { taskState } from "@/components/sitemap/sitemap-tree"
+import { jobsOn, taskState } from "@/components/sitemap/sitemap-tree"
 import { plural } from "@/components/task-view/use-set-status"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -64,13 +64,15 @@ const BAR_CLASS = "flex min-h-13 shrink-0 items-center gap-3 border-b border-bor
 function Bar({ projectId, sitemap, archived, onShowTasks }: { projectId: Id<"projects">; sitemap: SitemapView; archived: boolean; onShowTasks: () => void }) {
   const isAdmin = useIsAdmin()
   const [creating, setCreating] = useState(false)
-  const { pages, tasks, unmade, missingTasks } = taskState(sitemap.pages, sitemap.jobs.length)
+  const { pages, tasks, unmade, missingTasks } = taskState(sitemap.pages, jobsOn(sitemap))
   const { name, via } = sitemap.updatedBy
+  const jobNames = new Intl.ListFormat("en").format(sitemap.jobs.flatMap((job) => (job.off ? [] : job.name)))
+  const canCreate = isAdmin && !archived
   return (
     <div className={BAR_CLASS}>
-      <p className="min-w-0 flex-1 truncate text-sm tabular-nums">
+      <p className="min-w-0 flex-1 truncate text-sm tabular-nums" title={`Last changed by ${via ? `${name} via ${via}` : name}`}>
         {tasks > 0 && missingTasks > 0 ? (
-          unmade.every((page) => page.tasks === 0) ? (
+          unmade.every((page) => page.made.length === 0) ? (
             `${plural(unmade.length, "page")} ${unmade.length === 1 ? "has" : "have"} no tasks yet`
           ) : (
             `${plural(missingTasks, "page task")} not made yet`
@@ -80,7 +82,7 @@ function Bar({ projectId, sitemap, archived, onShowTasks }: { projectId: Id<"pro
         ) : (
           <>
             {plural(pages, "page")}
-            <span className="text-muted-foreground max-md:hidden"> · last changed by {via ? `${name} via ${via}` : name}</span>
+            <span className="text-muted-foreground"> · {jobNames} for each</span>
           </>
         )}
       </p>
@@ -90,7 +92,12 @@ function Bar({ projectId, sitemap, archived, onShowTasks }: { projectId: Id<"pro
           Show tasks
         </Button>
       ) : null}
-      {missingTasks > 0 && isAdmin && !archived ? (
+      {missingTasks === 0 && canCreate && sitemap.jobs.some((job) => job.off) ? (
+        <Button variant="quiet" onClick={() => setCreating(true)}>
+          Add jobs
+        </Button>
+      ) : null}
+      {missingTasks > 0 && canCreate ? (
         <Button className="tabular-nums" onClick={() => setCreating(true)}>
           Create {plural(missingTasks, "task")}
         </Button>

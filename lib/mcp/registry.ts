@@ -1140,7 +1140,7 @@ const saveDocsTool: McpTool = {
 
 const saveSitemapInput = z.object({
   project: ref,
-  markdown: z.string().min(1).max(SITEMAP_MARKDOWN_MAX).optional().describe("The whole sitemap: a page left out is removed, its tasks stay."),
+  markdown: z.string().min(1).max(SITEMAP_MARKDOWN_MAX).optional().describe("The whole sitemap: a page left out goes, its tasks stay."),
   expectedVersion: z.number().optional().describe("From fetch; to change one."),
   createTasks: z.boolean().optional().describe("Admins."),
   jobs: z
@@ -1149,6 +1149,7 @@ const saveSitemapInput = z.object({
         job: z.enum(Object.values(SITEMAP_KINDS).flatMap(({ jobs }) => jobs.map(({ key }) => key))),
         playbook: ref.nullable().optional(),
         assignee: ref.nullable().optional(),
+        skip: z.boolean().optional().describe("Leave it out."),
       }),
     )
     .max(20)

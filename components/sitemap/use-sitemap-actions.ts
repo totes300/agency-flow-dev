@@ -68,7 +68,7 @@ export function useSitemapActions(projectId: Id<"projects">, pages: readonly Sit
         if (!page) return
         const under = countUnder(latest.current, pageId)
         const from = latest.current.indexOf(page)
-        const hadTasks = latest.current.slice(from, from + under + 1).some((p) => p.tasks > 0)
+        const hadTasks = latest.current.slice(from, from + under + 1).some((p) => p.made.length > 0)
         const removing = remove.withOptimisticUpdate((store, args) => edit(store, (all) => withoutPage(all, args.pageId)))({ pageId })
         run(removing.then(() =>
           toast(`${page.name}${under ? ` and ${plural(under, "page")} under it` : ""} deleted`, {

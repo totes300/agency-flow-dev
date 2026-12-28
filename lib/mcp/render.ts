@@ -782,6 +782,7 @@ function renderSitemap(sitemap: Sitemap, budget: number, ctx: RenderContext): st
     return '### Sitemap\nThis project has none yet. Draw it with save_sitemap: {"project": "…", "markdown": "# Home\\n- Hero\\n\\n## About\\n- Team"}. A heading is a page, its level is how deep it is, bullets are its sections.';
   }
   const jobName = new Map(sitemap.jobs.map((job) => [job.key, job.name]));
+  const skipped = sitemap.jobs.flatMap((job) => (job.skipped ? job.name : []));
   const lines = sitemap.pages.map(({ name, removed, tasks }) => {
     const cells = tasks.map(({ job, task }) => {
       const label = jobName.get(job) ?? job;
@@ -794,6 +795,7 @@ function renderSitemap(sitemap: Sitemap, budget: number, ctx: RenderContext): st
     "### Sitemap",
     `- Version: ${sitemap.version} (expectedVersion for save_sitemap)`,
     `- Changed: ${formatTimestamp(sitemap.updatedAt, ctx.timezone)} by ${oneLine(sitemap.updatedBy)}`,
+    ...(skipped.length > 0 ? [`- Jobs this project does without: ${list(skipped)}`] : []),
     "",
     userContent(sitemap.markdown),
     "",

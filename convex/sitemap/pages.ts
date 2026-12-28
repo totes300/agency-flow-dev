@@ -136,6 +136,7 @@ export const createTasks = mutation({
   args: {
     projectId: v.id("projects"),
     jobs: v.optional(v.array(jobSetup)),
+    skip: v.optional(v.array(v.string())),
     only: v.optional(v.object({ pageId: v.id("sitemapPages"), job: v.string() })),
   },
   handler: async (ctx, args): Promise<{ created: Id<"tasks">[]; remaining: number }> =>

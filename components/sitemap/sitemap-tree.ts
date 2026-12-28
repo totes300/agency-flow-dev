@@ -100,7 +100,7 @@ export function withPageAdded(pages: readonly SitemapPage[], parentPageId: PageI
   const parent = pages.find((p) => p._id === parentPageId)
   if (!parent) return [...pages]
   const next = [...pages]
-  next.splice(stretch(pages, parentPageId)[1], 0, { ...page, parentPageId, level: parent.level + 1, sections: [], tasks: 0 })
+  next.splice(stretch(pages, parentPageId)[1], 0, { ...page, parentPageId, level: parent.level + 1, sections: [], made: [] })
   return next
 }
 
@@ -120,13 +120,16 @@ export function withSectionMoved(pages: readonly SitemapPage[], pageId: PageId, 
   return withPage(taken, toPageId, (page) => ({ sections: page.sections.toSpliced(index, 0, section) }))
 }
 
-/** What the bar above the canvas says and offers. */
-export function taskState(pages: readonly SitemapPage[], jobs: number): { pages: number; tasks: number; unmade: SitemapPage[]; missingTasks: number } {
-  const unmade = pages.filter((page) => page.tasks < jobs)
+/** What the bar above the canvas says and offers. `jobs`: the keys of those every page gets. */
+export function taskState(pages: readonly SitemapPage[], jobs: readonly string[]): { pages: number; tasks: number; unmade: SitemapPage[]; missingTasks: number } {
+  const missing = (page: SitemapPage) => jobs.filter((job) => !page.made.includes(job)).length
   return {
     pages: pages.length,
-    tasks: pages.reduce((sum, page) => sum + page.tasks, 0),
-    unmade,
-    missingTasks: unmade.reduce((sum, page) => sum + jobs - page.tasks, 0),
+    tasks: pages.reduce((sum, page) => sum + page.made.length, 0),
+    unmade: pages.filter((page) => missing(page) > 0),
+    missingTasks: pages.reduce((sum, page) => sum + missing(page), 0),
   }
 }
+
+/** The jobs this project does. */
+export const jobsOn = (sitemap: Pick<SitemapView, "jobs">): string[] => sitemap.jobs.flatMap((job) => (job.off ? [] : job.key))

@@ -78,9 +78,9 @@ only `tasks/write.ts` tasks.
 - Below `md` the same cards form one indented column.
 - Loading: skeleton cards. No sitemap: `EmptyState` with **Start the sitemap**. Archived project: no editing controls.
 
-**Create dialog.** One line per job: name, playbook, person. Says how many tasks and that nobody is notified. After it, By page opens.
+**Create dialog.** One line per job: a tick, name, playbook, person, and a link to the playbooks. An unticked job is one this project does without (`sitemaps.skippedJobs`): no page gets its task, its By page column goes unless it has tasks already, and those stay. **Add jobs** in the bar turns one on later. Says how many tasks and that nobody is notified. After it, By page opens.
 
-**By page** (first view of the project's Tasks tab once page tasks exist). Row = page, column = job, cell = status and assignees, last column = done of the four jobs (canceled ones do not count, ones without a task do). Pages under a second-level page hang on an elbow line and fold. Clicking a cell opens the task in the docked panel. An empty cell creates that one task, without opening it. Beside an open panel cells shrink to icon and faces.
+**By page** (first view of the project's Tasks tab once page tasks exist). Row = page, column = job, cell = status and assignees, last column = done of its jobs (canceled ones do not count, ones without a task do). Pages under a second-level page hang on an elbow line and fold. Clicking a cell opens the task in the docked panel. An empty cell creates that one task, without opening it. Beside an open panel cells shrink to icon and faces.
 
 **Playbooks** (Docs, Company). The list: name, when to use it, last change, **New task**. The page: an ordinary page with the "when" line under the title and **New task** in the header. The first visit makes the area with four starters for the website jobs; they are ordinary pages.
 
@@ -92,7 +92,7 @@ only `tasks/write.ts` tasks.
 |---|---|
 | Read a sitemap | `fetch` project with `include: ["sitemap"]`: Markdown, heading = page (its level = depth, `{#ref}` after it), bullets = sections, plus `version` and each page's tasks |
 | Draw or change it | `save_sitemap {project, markdown, expectedVersion}`: the whole sitemap in the same Markdown. Pages keep their tasks by `{#ref}`, else by name |
-| Create the page tasks | `save_sitemap {project, createTasks: true, jobs?}`; repeat until `remaining` is 0 |
+| Create the page tasks | `save_sitemap {project, createTasks: true, jobs?}` (`skip: true` on a job: this project does without it); repeat until `remaining` is 0 |
 | Find playbooks | `fetch("workspace")` lists them |
 | Write a playbook | `save_docs` with `parent: "playbooks"`, `summary` |
 | Task from a playbook | `save_tasks` create with `playbook: <page ref>` |
@@ -109,6 +109,6 @@ only `tasks/write.ts` tasks.
 
 ## 8. Out
 
-Other project kinds, per-page job lists, page types, playbook versions or "newer
+Other project kinds, a different job list for each page, page types, playbook versions or "newer
 playbook" hints, progress of checkboxes in the table, starting an agent from the
 app, importing or exporting sitemaps, history of the sitemap.

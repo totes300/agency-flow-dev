@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest"
 import { buildTree, canGoUnder, countUnder, levelsUnder, placeBeside, placeFor, taskState, withPageAdded, withPageMoved, withSectionMoved, withoutPage, type PageId, type SitemapPage } from "../sitemap-tree"
 
 const id = (name: string) => name as PageId
-const page = (name: string, level: number, parent: string | null, sections: string[] = [], tasks = 0): SitemapPage => ({
-  _id: id(name), parentPageId: parent ? id(parent) : null, name, level, sections: sections.map((s) => ({ id: s, name: s })), tasks,
+const page = (name: string, level: number, parent: string | null, sections: string[] = [], made: string[] = []): SitemapPage => ({
+  _id: id(name), parentPageId: parent ? id(parent) : null, name, level, sections: sections.map((s) => ({ id: s, name: s })), made,
 })
 const pages = [
   page("home", 0, null, ["hero", "proof"]),
@@ -60,8 +60,10 @@ describe("sitemap tree", () => {
   })
 
   it("counts the tasks still to make", () => {
-    const state = taskState([page("home", 0, null, [], 4), page("a", 1, "home", [], 3), page("b", 1, "home")], 4)
-    expect(state).toMatchObject({ pages: 3, tasks: 7, missingTasks: 5 })
+    const state = taskState([page("home", 0, null, [], ["copy", "web"]), page("a", 1, "home", [], ["copy"]), page("b", 1, "home")], ["copy", "web"])
+    expect(state).toMatchObject({ pages: 3, tasks: 3, missingTasks: 3 })
     expect(state.unmade.map((p) => p.name)).toEqual(["a", "b"])
+    // A job the project does without is not missing anywhere; its tasks still count.
+    expect(taskState([page("home", 0, null, [], ["web"])], ["copy"])).toMatchObject({ tasks: 1, missingTasks: 1 })
   })
 })

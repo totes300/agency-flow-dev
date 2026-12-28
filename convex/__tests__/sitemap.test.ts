@@ -283,6 +283,32 @@ describe("tasks of the pages", () => {
     expect(about.cells[1]).toMatchObject({ job: "copy", state: "task", task: { assigneeIds: [w.memberId] } });
   });
 
+  it("leaves out the jobs a project does without, and remembers them for that project only", async () => {
+    const w = await world();
+    const make = (args: object = {}, projectId = w.projectId) => asAdmin(w).mutation(pagesApi.createTasks, { projectId, ...args });
+    const jobsOf = async () => (await table(w)).jobs.map((job) => job.key);
+    expect((await make({ skip: ["wireframe", "copy"] })).created).toHaveLength(2);
+    expect(await jobsOf()).toEqual(["design", "web"]);
+    expect((await view(w, w.projectId)).jobs.map((job) => job.off)).toEqual([true, true, false, false]);
+    await add(w, "About");
+    expect(await make()).toMatchObject({ created: { length: 2 }, remaining: 0 });
+
+    // One on again makes its tasks; one off keeps those it has, and asks for no more.
+    expect((await make({ skip: ["wireframe", "web"] })).created).toHaveLength(2);
+    await add(w, "Blog");
+    await make();
+    expect(await jobsOf()).toEqual(["copy", "design", "web"]);
+    expect((await table(w)).rows.map((row) => row.cells.map((c) => c.job))).toEqual([["copy", "design", "web"], ["copy", "design", "web"], ["copy", "design"]]);
+    // A cell asked for by name is made all the same.
+    expect((await make({ only: { pageId: w.home, job: "wireframe" } })).created).toHaveLength(1);
+
+    const { projectId: other } = await addProject(w, {});
+    await asAdmin(w).mutation(pagesApi.start, { projectId: other });
+    expect((await make({}, other)).created).toHaveLength(4);
+    await expect(make({ skip: ["wireframe", "copy", "design", "web"] })).rejects.toThrow("at least one job");
+    await expect(make({ skip: ["seo"] })).rejects.toThrow('no job "seo"');
+  });
+
   it("one cell alone; archived counts as made, deleted and moved away do not", async () => {
     const w = await world();
     const only = (job: string) => asAdmin(w).mutation(pagesApi.createTasks, { projectId: w.projectId, only: { pageId: w.home, job } });

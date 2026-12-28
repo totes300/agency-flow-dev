@@ -453,6 +453,8 @@ export default defineSchema({
     projectId: v.id("projects"),
     // Which jobs its pages get: SITEMAP_KINDS in convex/sitemap/model.ts.
     kind: v.literal("website"),
+    // Jobs of its kind this project does without: no page gets their task.
+    skippedJobs: v.optional(v.array(v.string())),
     // One more with every change, so an agent cannot write over what it has not read.
     version: v.number(),
     createdBy: v.id("users"),

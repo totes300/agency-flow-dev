@@ -747,7 +747,7 @@
           "type": "string"
         },
         "markdown": {
-          "description": "The whole sitemap: a page left out is removed, its tasks stay.",
+          "description": "The whole sitemap: a page left out goes, its tasks stay.",
           "type": "string"
         },
         "expectedVersion": {
@@ -784,6 +784,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "skip": {
+                "description": "Leave it out.",
+                "type": "boolean"
               }
             },
             "required": [

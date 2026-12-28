@@ -7,7 +7,7 @@ import { createRefResolver, type RefResolver } from "./mcpRefs";
 import { requireMember } from "./mcpSaveTasks";
 import type { SaveSitemapResult } from "./mcpWriteResults";
 import { findSitemap, livePages, pageTaskTable, rememberedJobs, sitemapProject, sitemapView, type JobSetup } from "../sitemap/read";
-import { createPageTasks, saveOutline, startPlaybooks } from "../sitemap/write";
+import { createPageTasks, saveOutline, startFirstPlaybooks } from "../sitemap/write";
 import { writeOutline } from "../../lib/sitemap/outline";
 import { SITEMAP_MARKDOWN_MAX } from "../../lib/mcp/limits";
 
@@ -63,7 +63,7 @@ export async function sitemapRecord(ctx: QueryCtx, auth: AuthContext, project: D
     version: view.version,
     updatedAt: view.updatedAt,
     updatedBy: updatedBy.via ? `${updatedBy.via} for ${updatedBy.name}` : updatedBy.name,
-    jobs: table.jobs,
+    jobs: view.jobs.map(({ key, name, off }) => ({ key, name, ...(off ? { skipped: true } : {}) })),
     markdown: writeOutline(view.pages.map((page) => ({ ref: page._id, name: page.name, level: page.level, sections: page.sections.map((s) => s.name) }))),
     pages,
   };
@@ -74,13 +74,13 @@ export type SaveSitemapInput = {
   markdown?: string;
   expectedVersion?: number;
   createTasks?: boolean;
-  jobs?: { job: string; playbook?: string | null; assignee?: string | null }[];
+  jobs?: { job: string; playbook?: string | null; assignee?: string | null; skip?: boolean }[];
 };
 
 /** The jobs as chosen now: a field left out stays as it was last time, null clears it. */
 async function jobSetups(ctx: MutationCtx, auth: McpAuthContext, resolver: RefResolver, projectId: Id<"projects">, jobs: NonNullable<SaveSitemapInput["jobs"]>): Promise<JobSetup[]> {
   // Made first, or a job named here would miss the playbook it starts with.
-  await startPlaybooks(ctx, auth);
+  await startFirstPlaybooks(ctx, auth);
   const sitemap = await findSitemap(ctx, auth.orgId, projectId);
   const last = new Map((sitemap ? await rememberedJobs(ctx, auth, sitemap.kind) : []).map((job) => [job.key, job]));
   const setups = new Map<string, JobSetup>();
@@ -98,6 +98,17 @@ async function jobSetups(ctx: MutationCtx, auth: McpAuthContext, resolver: RefRe
     setups.set(job, setup);
   }
   return [...setups.values()];
+}
+
+/** What the project does without after this call; undefined when no job says so. */
+async function skippedJobs(ctx: MutationCtx, auth: McpAuthContext, projectId: Id<"projects">, jobs: SaveSitemapInput["jobs"]): Promise<string[] | undefined> {
+  if (!jobs?.some(({ skip }) => skip !== undefined)) return undefined;
+  const skipped = new Set((await findSitemap(ctx, auth.orgId, projectId))?.skippedJobs);
+  for (const { job, skip } of jobs) {
+    if (skip === true) skipped.add(job);
+    else if (skip === false) skipped.delete(job);
+  }
+  return [...skipped];
 }
 
 /** Draws first, then makes tasks, in one mutation: when one fails, nothing is saved. */
@@ -118,7 +129,7 @@ export async function saveSitemap(ctx: MutationCtx, auth: McpAuthContext, input:
   let made: SaveSitemapResult["tasks"];
   if (createTasks) {
     const setups = jobs && jobs.length > 0 ? await jobSetups(ctx, auth, resolver, projectId, jobs) : undefined;
-    const { created, remaining } = await createPageTasks(ctx, auth, { projectId, jobs: setups });
+    const { created, remaining } = await createPageTasks(ctx, auth, { projectId, jobs: setups, skip: await skippedJobs(ctx, auth, projectId, jobs) });
     const rows = [];
     for (const taskId of created) {
       const task = (await ctx.db.get(taskId))!;

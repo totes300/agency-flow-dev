@@ -53,6 +53,8 @@ export async function hasPageTasks(ctx: Ctx, orgId: string, projectId: Id<"proje
 
 export const cellKey = (pageId: Id<"sitemapPages">, job: string) => `${pageId}:${job}`;
 
+export const isOff = (sitemap: Doc<"sitemaps">, job: string): boolean => sitemap.skippedJobs?.includes(job) === true;
+
 /** The sitemap as its tab shows it, pages in tree order. Null: the project has none yet. */
 export async function sitemapView(ctx: Ctx, auth: AuthContext, project: Doc<"projects">) {
   const sitemap = await findSitemap(ctx, auth.orgId, project._id);
@@ -66,15 +68,16 @@ export async function sitemapView(ctx: Ctx, auth: AuthContext, project: Doc<"pro
     version: sitemap.version,
     updatedAt: sitemap.updatedAt,
     updatedBy: { name: by?.name ?? "Someone", imageUrl: by?.imageUrl ?? null, isAgent: by?.isAgent === true, via: sitemap.via?.clientName ?? null },
-    jobs: jobs.map(({ key, name }) => ({ key, name })),
+    /** `off`: this project does without it. */
+    jobs: jobs.map(({ key, name }) => ({ key, name, off: isOff(sitemap, key) })),
     pages: pages.map(({ page, level }) => ({
       _id: page._id,
       parentPageId: page.parentPageId ?? null,
       name: page.name,
       level,
       sections: page.sections,
-      /** How many of its jobs have a task. */
-      tasks: jobs.filter((job) => made.has(cellKey(page._id, job.key))).length,
+      /** The jobs that have a task. */
+      made: jobs.flatMap(({ key }) => (made.has(cellKey(page._id, key)) ? key : [])),
     })),
   };
 }
@@ -94,16 +97,17 @@ export type PageTaskRow = {
   cells: PageTaskCell[];
 };
 
-/** Pages by jobs, with the task of each. Deleted pages that still have tasks come last. Null without a sitemap. */
+/** Pages by jobs, with the task of each. A job that is off shows only while it has tasks. Deleted pages that still have tasks come last. Null without a sitemap. */
 export async function pageTaskTable(ctx: Ctx, auth: AuthContext, project: Doc<"projects">): Promise<{ jobs: { key: string; name: string }[]; rows: PageTaskRow[] } | null> {
   const sitemap = await findSitemap(ctx, auth.orgId, project._id);
   if (!sitemap) return null;
-  const { jobs } = SITEMAP_KINDS[sitemap.kind];
+  const links = await pageTasks(ctx, auth.orgId, project._id);
+  const jobs = SITEMAP_KINDS[sitemap.kind].jobs.filter(({ key }) => !isOff(sitemap, key) || links.some((row) => row.job === key));
   const live = await livePages(ctx, auth.orgId, project._id);
   const cells = new Map<string, PageTaskCell>();
   const gone = new Set<Id<"sitemapPages">>();
   const known = new Set(live.map((page) => page._id));
-  for (const row of await pageTasks(ctx, auth.orgId, project._id)) {
+  for (const row of links) {
     const access = await loadTaskForReadOrNull(ctx, row.taskId, auth);
     cells.set(cellKey(row.pageId, row.job), access ? { job: row.job, state: "task", task: toRowDTO(access.task) } : { job: row.job, state: "hidden" });
     if (!known.has(row.pageId)) gone.add(row.pageId);
@@ -114,7 +118,8 @@ export async function pageTaskTable(ctx: Ctx, auth: AuthContext, project: Doc<"p
     name: page.name,
     level,
     removed,
-    cells: jobs.map((job) => cells.get(cellKey(page._id, job.key)) ?? { job: job.key, state: "none" }),
+    // No cell where a job that is off has no task: it is not one of the page's jobs.
+    cells: jobs.flatMap(({ key }): PageTaskCell | [] => cells.get(cellKey(page._id, key)) ?? (isOff(sitemap, key) ? [] : { job: key, state: "none" })),
   });
   const rows = inTreeOrder(live).map(({ page, level }) => rowOf(page, level, false));
   for (const pageId of gone) {

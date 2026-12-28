@@ -239,6 +239,16 @@ describe("the tasks of the pages", () => {
     await expect(save(w.admin, { project: w.team, createTasks: true }, "k1")).rejects.toThrow("already used for a different request");
   });
 
+  it("does without a job until told otherwise, and says so", async () => {
+    const w = await world();
+    const make = (...jobs: NonNullable<SaveSitemapInput["jobs"]>) => save(w.admin, { project: w.team, createTasks: true, jobs });
+    await save(w.admin, { project: w.team, markdown: "# Home" });
+    expect((await make({ job: "wireframe", skip: true })).tasks!.created).toHaveLength(3);
+    // Another job named later leaves it as it is.
+    expect((await make({ job: "copy", assignee: "me" })).tasks!.created).toEqual([]);
+    expect((await make({ job: "wireframe", skip: false })).tasks!.created.map((task) => task.title)).toEqual(["Home · Wireframe"]);
+  });
+
   it("refuses jobs named twice or unknown, people from outside and pages that are no playbook", async () => {
     const w = await world();
     await save(w.admin, { project: w.team, markdown: "# Home" });

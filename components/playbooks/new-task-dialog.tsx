@@ -9,7 +9,7 @@ import { peopleFirst } from "@/components/tasks/assignees"
 import { AssigneePicker, ProjectPicker, projectPickerLabel } from "@/components/tasks/task-property-pickers"
 import { Button } from "@/components/ui/button"
 import { DatePicker } from "@/components/ui/date-picker"
-import { Field, FieldError, FieldLabel, FieldTitle } from "@/components/ui/field"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { FormModal, FormModalBody, FormModalDescription, FormModalFooter, FormModalHeader, FormModalTitle } from "@/components/ui/form-modal"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -82,45 +82,45 @@ function TaskForm({ playbook, onClose }: Props) {
         <FormModalDescription>“{docLabel(playbook)}” is copied into the task. Later changes to the playbook do not reach it.</FormModalDescription>
       </FormModalHeader>
       <FormModalBody>
-        <Field aria-labelledby={`${id}-project`} data-invalid={noProject || undefined}>
-          <FieldTitle id={`${id}-project`}>Project</FieldTitle>
-          {/* A long client and project name wraps on a phone. */}
-          <div className="*:h-auto *:min-h-7 *:max-w-full *:whitespace-normal">
-            {refs ? (
-              <ProjectPicker
-                projects={projects}
-                value={projectId}
-                onChange={(next) => {
-                  setProjectId(next)
-                  setNoProject(false)
-                }}
-                selectedLabel={project ? projectPickerLabel(project) : undefined}
-              />
-            ) : (
-              <Skeleton className="w-36" />
-            )}
-          </div>
+        <Field data-invalid={noProject || undefined}>
+          <FieldLabel htmlFor={`${id}-project`}>Project</FieldLabel>
+          {refs ? (
+            <ProjectPicker
+              field
+              id={`${id}-project`}
+              aria-invalid={noProject || undefined}
+              projects={projects}
+              value={projectId}
+              onChange={(next) => {
+                setProjectId(next)
+                setNoProject(false)
+              }}
+              selectedLabel={project ? projectPickerLabel(project) : undefined}
+            />
+          ) : (
+            <Skeleton className="h-10" />
+          )}
           {noProject ? <FieldError>Choose a project.</FieldError> : null}
         </Field>
         <Field>
           <FieldLabel htmlFor={`${id}-title`}>Title</FieldLabel>
           <Input id={`${id}-title`} value={title} maxLength={500} placeholder={docLabel(playbook)} onChange={(event) => setTitle(event.target.value)} />
         </Field>
-        <Field aria-labelledby={`${id}-assignee`}>
-          <FieldTitle id={`${id}-assignee`}>Assignee</FieldTitle>
-          <div>
-            {refs ? (
-              <AssigneePicker
-                members={members}
-                value={assigneeIds}
-                onChange={setAssigneeIds}
-                selected={peopleFirst(members.filter((m) => assigneeIds.includes(m._id)))}
-                me={refs.me}
-              />
-            ) : (
-              <Skeleton className="h-7 w-28" />
-            )}
-          </div>
+        <Field>
+          <FieldLabel htmlFor={`${id}-assignee`}>Assignee</FieldLabel>
+          {refs ? (
+            <AssigneePicker
+              field
+              id={`${id}-assignee`}
+              members={members}
+              value={assigneeIds}
+              onChange={setAssigneeIds}
+              selected={peopleFirst(members.filter((m) => assigneeIds.includes(m._id)))}
+              me={refs.me}
+            />
+          ) : (
+            <Skeleton className="h-10" />
+          )}
         </Field>
         <Field>
           <FieldLabel htmlFor={`${id}-due`}>Due date</FieldLabel>

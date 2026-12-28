@@ -60,11 +60,18 @@ export function ProjectPicker({
   value,
   onChange,
   selectedLabel,
+  field = false,
+  id,
+  "aria-invalid": ariaInvalid,
 }: {
   projects: Array<{ _id: Id<"projects">; name: string; clientName: string }>
   value: Id<"projects"> | undefined
   onChange: (id: Id<"projects"> | undefined) => void
   selectedLabel?: string
+  /** A full-width trigger, for a form with labelled fields. */
+  field?: boolean
+  id?: string
+  "aria-invalid"?: boolean
 }) {
   const [open, setOpen] = useState(false)
 
@@ -78,9 +85,17 @@ export function ProjectPicker({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button type="button" variant="outline" size="sm">
+        <Button
+          type="button"
+          id={id}
+          aria-invalid={ariaInvalid}
+          variant={field ? "field" : "outline"}
+          size={field ? "lg" : "sm"}
+          data-placeholder={field && !selectedLabel ? "" : undefined}
+          className={field ? "w-full min-w-0 justify-start" : undefined}
+        >
           <FolderIcon className="text-muted-foreground" />
-          {selectedLabel ?? "Select project..."}
+          {field ? <span className="min-w-0 flex-1 truncate text-left">{selectedLabel ?? "Select project..."}</span> : (selectedLabel ?? "Select project...")}
           <ChevronDownIcon className="text-muted-foreground" />
         </Button>
       </PopoverTrigger>
@@ -172,6 +187,8 @@ export function AssigneePicker({
   onChange,
   selected,
   quiet = false,
+  field = false,
+  id,
   me,
   onCloseAutoFocus,
 }: {
@@ -184,6 +201,9 @@ export function AssigneePicker({
   me?: Id<"users"> | null
   /** A borderless muted trigger with everyone's photo (the sub-task composer). */
   quiet?: boolean
+  /** A full-width trigger, for a form with labelled fields. */
+  field?: boolean
+  id?: string
   onCloseAutoFocus?: (event: Event) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -192,7 +212,14 @@ export function AssigneePicker({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button type="button" variant={quiet ? "quiet" : "dashed"} size="sm" className="min-w-0 font-normal">
+        <Button
+          type="button"
+          id={id}
+          variant={field ? "field" : quiet ? "quiet" : "dashed"}
+          size={field ? "lg" : "sm"}
+          data-placeholder={field && selected.length === 0 ? "" : undefined}
+          className={cn("min-w-0 font-normal", field && "w-full justify-start")}
+        >
           {selected.length > 0 ? (
             <>
               {selected.slice(0, quiet ? 3 : 1).map((m) => (
@@ -207,7 +234,7 @@ export function AssigneePicker({
           ) : (
             <>
               <UserIcon />
-              Assignee
+              {field ? "No one" : "Assignee"}
             </>
           )}
         </Button>

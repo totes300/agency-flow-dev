@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { getFunctionName } from "convex/server"
 import { ConvexError } from "convex/values"
 import { toast } from "sonner"
@@ -93,7 +93,7 @@ describe("a new task from a playbook", () => {
   }
   const submit = () => fireEvent.click(screen.getByRole("button", { name: "Create task" }))
   const chooseProject = () => {
-    fireEvent.click(within(screen.getByRole("group", { name: "Project" })).getByRole("button"))
+    fireEvent.click(screen.getByLabelText("Project"))
     expect(screen.queryByRole("option", { name: "Old site" })).toBeNull()
     fireEvent.click(screen.getByRole("option", { name: "Website" }))
   }

@@ -33,7 +33,8 @@ const LINK_CLASS = "rounded-xs text-foreground underline-offset-2 hover:underlin
 /** One email that waits: to whom, why, and all of its words. */
 export function ApprovalCard({ approval, now, isBusy, choice, isEditing, onEdit, onEdited, onSend, onSkip }: Props) {
   const titleId = useId()
-  const { content, record, workflowId, workflowName, createdAt, isStale, isOff } = approval
+  const blockedId = useId()
+  const { content, record, workflowId, workflowName, createdAt, blocked, warnings } = approval
   const to = messageTo(content)
   return (
     <article aria-labelledby={titleId} className="flex flex-col gap-3 rounded-xl border bg-card p-4">
@@ -59,15 +60,17 @@ export function ApprovalCard({ approval, now, isBusy, choice, isEditing, onEdit,
           {formatRelativeTime(createdAt, now)}
         </span>
       </header>
-      {isStale ? <Warning>The task has changed since this was written.</Warning> : null}
-      {isOff ? <Warning>The workflow is off, so this cannot be sent. Turn it on first, or skip the email.</Warning> : null}
+      {blocked ? <Warning id={blockedId}>{blocked}</Warning> : null}
+      {warnings.map((warning) => (
+        <Warning key={warning}>{warning}</Warning>
+      ))}
       {isEditing ? (
         <ApprovalForm approval={approval} onDone={onEdited} />
       ) : (
         <>
           <MessageText subject={content.subject} text={content.text} />
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" disabled={isBusy || isOff} onClick={onSend}>
+            <Button size="sm" disabled={isBusy || blocked !== null} aria-describedby={blocked ? blockedId : undefined} onClick={onSend}>
               Send
             </Button>
             <Button variant="outline" size="sm" disabled={isBusy || !onEdit} onClick={onEdit ?? undefined}>
@@ -83,9 +86,9 @@ export function ApprovalCard({ approval, now, isBusy, choice, isEditing, onEdit,
   )
 }
 
-function Warning({ children }: { children: string }) {
+function Warning({ id, children }: { id?: string; children: string }) {
   return (
-    <p className="flex items-start gap-1.5 text-ui text-warning">
+    <p id={id} className="flex items-start gap-1.5 text-ui text-warning">
       <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
       {children}
     </p>

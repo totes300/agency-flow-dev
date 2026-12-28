@@ -7,7 +7,7 @@ import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { plural, UNDO_MS } from "@/convex/workflows/model"
 import { toastError } from "@/lib/toast-helpers"
-import type { Approval } from "@/lib/workflows/approvals"
+import { takenBackWords, type Approval } from "@/lib/workflows/approvals"
 
 type Ids = readonly Id<"workflowMessages">[]
 /** As the person read them: the server refuses one whose words changed since. */
@@ -22,8 +22,7 @@ export function useDecide() {
 
   const takeBack = async (ids: Ids) => {
     try {
-      await undo({ ids: [...ids] })
-      toast(ids.length === 1 ? "Not sent. It waits for an OK again." : "Not sent. They wait for an OK again.")
+      toast(takenBackWords(await undo({ ids: [...ids] }), ids.length))
     } catch (error) {
       toastError(error, "Could not take it back")
     }

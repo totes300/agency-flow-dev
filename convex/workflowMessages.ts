@@ -4,8 +4,8 @@ import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/s
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireAdmin, validateStringLength, type AuthContext } from "./lib/auth";
 import { DECIDE_AT_ONCE_MAX, SUBJECT_MAX, TEXT_MAX } from "./workflows/model";
-import { isUnchanged } from "./workflows/subject";
-import { approve as approveOne, skip as skipOne, takeBack } from "./workflows/messages";
+import { oneLine } from "./workflows/steps";
+import { aboutAsking, approve as approveOne, skip as skipOne, takeBack } from "./workflows/messages";
 
 /** The emails that wait for somebody's OK (docs/prd-workflows.md D6). Any admin may decide. */
 
@@ -25,12 +25,12 @@ export const listAsking = query({
       .withIndex("by_orgId_status", (q) => q.eq("orgId", auth.orgId).eq("status", "asking"))
       .paginate(paginationOpts);
     const page = [];
-    for (const { _id, content, revision, workflowId, runId, createdAt } of result.page) {
+    for (const message of result.page) {
+      const { _id, content, revision, workflowId, runId, createdAt } = message;
       const workflow = await ctx.db.get(workflowId);
       const run = await ctx.db.get(runId);
       if (!workflow || workflow.deletedAt || !run || content.kind !== "email") continue;
-      const task = await ctx.db.get(run.taskId);
-      page.push({ _id, content, revision, createdAt, runId, workflowId, workflowName: workflow.name, isOff: !workflow.enabled, record: { key: run.taskKey, title: run.taskTitle }, /** The task moved, or is gone, since the workflow wrote this. */ isStale: !task || Boolean(task.archivedAt) || !isUnchanged(task, run.baseline) });
+      page.push({ _id, content, revision, createdAt, runId, workflowId, workflowName: workflow.name, record: { key: run.taskKey, title: run.taskTitle }, ...(await aboutAsking(ctx, message)) });
     }
     return { ...result, page };
   },
@@ -72,7 +72,7 @@ function assertRevision(message: Doc<"workflowMessages">, revision: number): voi
   if (message.revision !== revision) throw new ConvexError("Somebody just changed this email. Read it again.");
 }
 
-/** They leave in ten seconds; `undo` takes them back until then. All of them or none. */
+/** They leave after ten seconds, one after another; `undo` takes back those still here. All are approved, or none. */
 export const approve = mutation({
   /** `revision`: the words the person saw. */
   args: { emails: v.array(v.object({ id: v.id("workflowMessages"), revision: v.number() })) },
@@ -89,14 +89,16 @@ export const approve = mutation({
   },
 });
 
+/** Answers with how many were still here. */
 export const undo = mutation({
   args: ids,
-  returns: v.null(),
+  returns: v.number(),
   handler: async (ctx, { ids }) => {
     const auth = await requireAdmin(ctx);
     assertCount(ids);
-    for (const id of new Set(ids)) await takeBack(ctx, await ownMessage(ctx, auth, id));
-    return null;
+    let taken = 0;
+    for (const id of new Set(ids)) if (await takeBack(ctx, await ownMessage(ctx, auth, id))) taken += 1;
+    return taken;
   },
 });
 
@@ -121,9 +123,9 @@ export const edit = mutation({
     const message = await ownMessage(ctx, auth, id);
     if (message.status !== "asking" || message.content.kind !== "email") throw new ConvexError("This email cannot be changed any more.");
     assertRevision(message, revision);
-    const [subject, text] = [words.subject.trim(), words.text.trim()];
+    const [subject, text] = [oneLine(words.subject), words.text.trim()];
     if (!subject || !text) throw new ConvexError("An email needs a subject and a text.");
-    validateStringLength(subject, SUBJECT_MAX, "The subject");
+    validateStringLength(words.subject, SUBJECT_MAX, "The subject");
     validateStringLength(text, TEXT_MAX, "The email");
     await ctx.db.patch(id, { content: { ...message.content, subject, text }, revision: revision + 1 });
     return null;

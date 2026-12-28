@@ -27,6 +27,7 @@ import {
   type Conditions,
   type Definition,
 } from "./workflows/model";
+import { messagesOf } from "./workflows/messages";
 import { isAdminOf, orgDay, orgTimezone } from "./workflows/subject";
 import { testRun } from "./workflows/testRun";
 
@@ -40,7 +41,6 @@ import { testRun } from "./workflows/testRun";
 /** Tasks looked at for "how many match now"; when there are more, the count shows a "+". */
 const MATCH_SCAN = 500;
 const RUN_STEPS_MAX = 200;
-const RUN_MESSAGES_MAX = 100;
 
 async function ownWorkflow(ctx: QueryCtx | MutationCtx, auth: AuthContext, id: Id<"workflows">): Promise<Doc<"workflows">> {
   const workflow = await ctx.db.get(id);
@@ -254,10 +254,7 @@ export const getRun = query({
       .query("workflowRunSteps")
       .withIndex("by_runId_at", (q) => q.eq("runId", runId))
       .take(RUN_STEPS_MAX);
-    const messages = await ctx.db
-      .query("workflowMessages")
-      .withIndex("by_runId_stepId", (q) => q.eq("runId", runId))
-      .take(RUN_MESSAGES_MAX);
+    const messages = run.nextStepId === null ? [] : await messagesOf(ctx, runId, run.nextStepId);
     return {
       ...runRow(run),
       workflowName: workflow.name,
@@ -265,7 +262,7 @@ export const getRun = query({
       steps: steps.map(({ stepId, type, status, summary, subject, text, checks, at }) => ({ stepId, type, status, summary, subject: subject ?? null, text: text ?? null, checks: checks ?? [], at })),
       /** What its current step still has to send, or could not. */
       messages: messages
-        .filter((message) => message.stepId === run.nextStepId && message.status !== "dropped")
+        .filter(({ status }) => status !== "dropped")
         .map(({ _id, stepId, content, status, sendAt, error }) => ({ _id, stepId, content, status, sendAt: sendAt ?? null, error: error ?? null })),
     };
   },

@@ -23,11 +23,11 @@ const email = (id: string, over: Partial<Approval> = {}) =>
     runId: "r1",
     workflowId: "w1",
     workflowName: "Client hears",
-    isOff: false,
     record: { key: "ARLO-1", title: "Landing page" },
-    isStale: false,
+    blocked: null,
+    warnings: [],
     ...over,
-  }) as Approval
+  }) as unknown as Approval
 const card = (id: string) => within(screen.getByRole("article", { name: new RegExp(`Anna ${id}`) }))
 const press = (within: Pick<ReturnType<typeof card>, "getByRole">, name: string) => fireEvent.click(within.getByRole("button", { name }))
 
@@ -49,6 +49,33 @@ describe("ApprovalsView", () => {
     expect(server.calls).toHaveBeenLastCalledWith("approve", { emails: [{ id: "b", revision: 0 }] })
     toast.success.mock.calls[0][1].action.onClick()
     await waitFor(() => expect(server.calls).toHaveBeenLastCalledWith("undo", { ids: ["b"] }))
+  })
+
+  it.each([
+    [3, "Not sent. They wait for an OK again."],
+    [2, "2 of 3 taken back, the others had already left."],
+    [0, "Too late, they had already left."],
+  ])("says how many Undo took back: %i of 3", async (taken, words) => {
+    server.calls.mockImplementation(async (name: string) => (name === "undo" ? taken : null))
+    render(<ApprovalsView />)
+    fireEvent.click(screen.getByRole("checkbox", { name: "Choose all" }))
+    press(screen, "Send 3")
+    await waitFor(() => expect(toast.success).toHaveBeenCalled())
+    toast.success.mock.calls[0][1].action.onClick()
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(words))
+  })
+
+  it("leaves out one that cannot be sent, but skips it with the others", async () => {
+    server.results = [email("a"), email("b", { blocked: "The task is gone." }), email("c")]
+    render(<ApprovalsView />)
+    fireEvent.click(screen.getByRole("checkbox", { name: "Choose all" }))
+    expect(screen.getByText("1 cannot be sent.")).toBeTruthy()
+    press(screen, "Send 2")
+    await waitFor(() => expect(server.calls).toHaveBeenCalledWith("approve", { emails: [{ id: "a", revision: 0 }, { id: "c", revision: 0 }] }))
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Skip 3" }).disabled).toBe(false))
+    press(screen, "Skip 3")
+    press(within(screen.getByRole("alertdialog")), "Skip")
+    await waitFor(() => expect(server.calls).toHaveBeenCalledWith("skip", { ids: ["a", "b", "c"] }))
   })
 
   it("sends several at once, and shows why when they are refused", async () => {
@@ -113,12 +140,15 @@ describe("ApprovalsView", () => {
     expect(card("b").getByRole<HTMLButtonElement>("button", { name: "Edit" }).disabled).toBe(false)
   })
 
-  it("marks one that waits a day, one whose task changed, and one that cannot be sent", () => {
-    server.results = [email("a", { createdAt: Date.now() - 25 * HOUR }), email("b", { isStale: true }), email("c", { isOff: true })]
+  it("marks one that waits a day, one with warnings, and one that cannot be sent", () => {
+    server.results = [email("a", { createdAt: Date.now() - 25 * HOUR }), email("b", { warnings: ["The task has changed.", "The address is new."] }), email("c", { blocked: "The workflow is off." })]
     render(<ApprovalsView />)
     expect(card("a").getByText("Waits long")).toBeTruthy()
     expect(card("b").queryByText("Waits long")).toBeNull()
-    expect(card("b").getByText("The task has changed since this was written.")).toBeTruthy()
+    expect(card("b").getByText("The task has changed.")).toBeTruthy()
+    expect(card("b").getByText("The address is new.")).toBeTruthy()
+    expect(card("b").getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(false)
+    expect(card("c").getByText("The workflow is off.")).toBeTruthy()
     expect(card("c").getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(true)
     expect(card("c").getByRole<HTMLButtonElement>("button", { name: "Skip" }).disabled).toBe(false)
   })

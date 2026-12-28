@@ -34,6 +34,7 @@ export function ApprovalsView() {
   const selectable = useMemo(() => results.filter(({ _id }) => _id !== editingId).map(wordsKey), [results, editingId])
   const selection = useRowSelection(selectable)
   const chosen = results.filter((approval) => selection.selectedIds.has(wordsKey(approval)))
+  const sendable = chosen.filter(({ blocked }) => blocked === null)
   const isTooMany = chosen.length > DECIDE_AT_ONCE_MAX
 
   const decide = async (act: (emails: ReadEmails) => Promise<void>, emails: ReadEmails) => {
@@ -55,13 +56,14 @@ export function ApprovalsView() {
             {chosen.length > 0 ? `${chosen.length} chosen` : "Choose all"}
           </label>
           {isTooMany ? <span role="status" className="text-ui text-warning">Choose at most {DECIDE_AT_ONCE_MAX} at once.</span> : null}
+          {sendable.length < chosen.length ? <span className="text-ui text-muted-foreground">{chosen.length - sendable.length} cannot be sent.</span> : null}
           {chosen.length > 0 ? (
             <div className="ml-auto flex items-center gap-2">
               <Button variant="quiet" size="sm" disabled={isBusy || isTooMany} onClick={() => setToSkip(chosen)}>
                 Skip {chosen.length}
               </Button>
-              <Button size="sm" disabled={isBusy || isTooMany} onClick={() => void decide(send, chosen)}>
-                Send {chosen.length}
+              <Button size="sm" disabled={isBusy || isTooMany || sendable.length === 0} onClick={() => void decide(send, sendable)}>
+                Send {sendable.length}
               </Button>
             </div>
           ) : null}

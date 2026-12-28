@@ -1649,6 +1649,11 @@ export default defineSchema({
     sendAt: v.optional(v.number()),
     sentAt: v.optional(v.number()),
     approvedBy: v.optional(v.id("users")),
+    /**
+     * An email as its first try sent it. Kept while that one may have arrived, so
+     * the next try is the same email to Resend, whatever changed since.
+     */
+    envelope: v.optional(v.object({ key: v.string(), from: v.string(), replyTo: v.optional(v.string()) })),
     /** Why it failed or was skipped. */
     error: v.optional(v.string()),
     createdAt: v.number(),
@@ -1666,6 +1671,8 @@ export default defineSchema({
     mask: v.optional(v.string()),
     /** The Slack workspace's name, or the address emails come from. */
     account: v.string(),
+    /** Slack gives every org of a workspace the same token. */
+    teamId: v.optional(v.string()),
     fromName: v.optional(v.string()),
     replyTo: v.optional(v.string()),
     /** Whether Resend knew the sender's domain; missing when the key may not say. */
@@ -1674,7 +1681,9 @@ export default defineSchema({
     problem: v.optional(v.string()),
     connectedBy: v.id("users"),
     connectedAt: v.number(),
-  }).index("by_orgId_kind", ["orgId", "kind"]),
+  })
+    .index("by_orgId_kind", ["orgId", "kind"])
+    .index("by_teamId", ["teamId"]),
 
   // When the next message of an org may leave; apart from the connection, which
   // people watch and this changes with every message.

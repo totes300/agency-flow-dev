@@ -38,7 +38,7 @@ rules and order; the code is `convex/workflows.ts` (what the app calls) and
 
 For messages (slice 3):
 
-- **M1** A message leaves only from the outbox (`workflowMessages`), one row per message and place. An email carries the row's id as its idempotency key, so a retry never sends twice. Slack has no such key: when it does not answer, the step fails and says the message may have arrived.
+- **M1** A message leaves only from the outbox (`workflowMessages`), one row per message and place. An email carries the row's id as its idempotency key, so the tries it makes by itself never send twice. When a provider does not answer to the end, the step fails and says the message may have arrived; Slack has no such key, so there that is the first time. Trying again is then a person's choice.
 - **M2** A run goes on only after every message of the step left or was skipped. A missing or revoked connection is a failed step, never "Done".
 - **M3** A client email needs an address and no empty field without words of its own for that case; otherwise the run stops.
 - **M4** Turning off or deleting a workflow says how many emails wait for an OK. None of them can be sent after that; turning it on again brings them back.

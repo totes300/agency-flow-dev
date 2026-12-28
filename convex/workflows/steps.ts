@@ -11,7 +11,7 @@ import { PRIORITY_LABELS } from "../tasks/model";
 import { offTodayReason, putOnTodayForAuth } from "../tasks/todayWrites";
 import { postTask, updateTask, type TaskPatch } from "../tasks/write";
 import { formatShortDate } from "../../lib/format";
-import { cutText } from "../../lib/plain-line";
+import { cutText, LINK } from "../../lib/plain-line";
 import { post } from "./messages";
 import { baselineOf, isAdminOf, mainContact, recipientsOf, taskLink } from "./subject";
 import { checkConditions, emptyFields, fieldLabel, fillText, isClientRecipient, isEmailAddress, messageTo, outputKey, plural, SUBJECT_MAX, type Baseline, type Checked, type EmailRecipient, type MessageContent, type Output, type Recipient, type Step, type TaskFacts } from "./model";
@@ -108,7 +108,7 @@ async function clientAddress(ctx: QueryCtx | MutationCtx, client: Doc<"clients">
   return { name: contact?.name ?? client.name, email };
 }
 
-const oneLine = (text: string): string => cutText(text.replace(/\s+/g, " ").trim(), SUBJECT_MAX);
+export const oneLine = (text: string): string => cutText(text.replace(/\s+/g, " ").trim(), SUBJECT_MAX);
 
 async function planEmail(ctx: QueryCtx | MutationCtx, step: StepOf<"email">, scope: StepScope): Promise<StepPlan> {
   const { task, facts, outputs, steps } = scope;
@@ -196,8 +196,6 @@ export async function planStep(ctx: QueryCtx | MutationCtx, step: Step, scope: S
       return { type: "stop", summary: "This way ends here" };
   }
 }
-
-const LINK = /(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)\]])/;
 
 /** Plain text as the comment editor stores it: one paragraph per line, addresses as links. */
 const commentDoc = (text: string) => ({

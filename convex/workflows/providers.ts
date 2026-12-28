@@ -4,6 +4,7 @@
  * database: the outbox (messages.ts) decides what a failure means for a run.
  */
 
+import { LINK } from "../../lib/plain-line";
 import type { SlackTarget } from "./model";
 
 export type Outcome =
@@ -11,6 +12,8 @@ export type Outcome =
   | {
       ok: false;
       reason: string;
+      /** Nobody knows whether it was sent. */
+      mayHaveArrived?: boolean;
       /** Worth another try by itself. Missing when a second one could send twice, or would fail the same way. */
       retry?: { inMs?: number; isBusy?: boolean };
       /** The connection itself no longer works. */
@@ -50,15 +53,24 @@ const escapeHtml = (text: string): string => text.replace(/[&<>"]/g, (c) => ({ "
 
 /** The text as a plain email: its line breaks, and addresses that can be clicked. */
 export function emailHtml(text: string): string {
-  const linked = escapeHtml(text).replace(/https?:\/\/[^\s<]*[^\s<.,;:!?)\]]/g, (url) => `<a href="${url}">${url}</a>`);
+  const linked = text
+    .split(LINK)
+    // With one group, `split` puts every address at an odd place.
+    .map((part, i) => (i % 2 === 1 ? `<a href="${escapeHtml(part)}">${escapeHtml(part)}</a>` : escapeHtml(part)))
+    .join("");
   return `<div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;line-height:1.5">${linked.replace(/\r?\n/g, "<br>")}</div>`;
 }
 
-/** `key` is the same for every try of one message, so Resend sends it once. */
+/** `Name <address>`, with a name that may hold a comma. */
+export const senderOf = (name: string, address: string): string => `"${name}" <${address}>`;
+
+const UNCLEAR = "so the email may have arrived. Ask before you try again.";
+
+/** `key` is the same for every try of one message, so Resend sends it once a day at most. */
 export async function sendEmail(apiKey: string, { replyTo, ...email }: Email, key: string): Promise<Outcome> {
   const body = { ...email, html: emailHtml(email.text), ...(replyTo ? { reply_to: replyTo } : {}) };
   const answer = await call(`${RESEND}/emails`, json(apiKey, body, { "Idempotency-Key": key }));
-  if (!answer) return { ok: false, reason: "Resend did not answer.", retry: {} };
+  if (!answer) return { ok: false, reason: `Resend did not answer, ${UNCLEAR}`, retry: {}, mayHaveArrived: true };
   const { status, body: error, retryAfterMs } = answer;
   if (status >= 200 && status < 300) return { ok: true };
   if (status === 429) {
@@ -68,13 +80,13 @@ export async function sendEmail(apiKey: string, { replyTo, ...email }: Email, ke
   if (status === 401 || error.name === "suspended_api_key" || error.name === "restricted_api_key") {
     return { ok: false, reason: "Resend does not accept the key any more.", isDisconnected: true };
   }
-  if (error.name === "concurrent_idempotent_requests" || status >= 500) return { ok: false, reason: "Resend had a problem.", retry: {} };
+  if (error.name === "concurrent_idempotent_requests" || status >= 500) return { ok: false, reason: `Resend had a problem, ${UNCLEAR}`, retry: {}, mayHaveArrived: true };
   if (status === 403) return { ok: false, reason: `Resend does not send from ${addressOf(email.from)} to ${email.to}. Check that the domain is verified there.` };
   return { ok: false, reason: "Resend refused the email. Check the addresses." };
 }
 
 /** The address of `Name <name@example.com>`. */
-export const addressOf = (from: string): string => /<([^>]+)>\s*$/.exec(from)?.[1] ?? from;
+export const addressOf = (from: string): string => /<([^>]+)>$/.exec(from)?.[1] ?? from;
 
 export type ResendCheck = { ok: true; isVerified: boolean | null } | { ok: false; reason: string };
 

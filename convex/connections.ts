@@ -6,7 +6,7 @@ import { requireAdmin, validateStringLength } from "./lib/auth";
 import { buildKeyMask, decryptSecret, encryptSecret, SecretCryptoUnavailableError } from "./lib/secretCrypto";
 import { appOrigin } from "./webhooks";
 import { connectionKindValidator, isEmailAddress, type ConnectionKind } from "./workflows/model";
-import { checkResend, finishSlackInstall, revokeSlack, sendEmail, sendSlack, slackChannels, SLACK_SCOPES, type Outcome, type SlackChannel } from "./workflows/providers";
+import { senderOf, checkResend, finishSlackInstall, revokeSlack, sendEmail, sendSlack, slackChannels, SLACK_SCOPES, type Outcome, type SlackChannel } from "./workflows/providers";
 
 /**
  * The org's Slack workspace and email account (docs/prd-workflows.md M7, M8):
@@ -22,6 +22,12 @@ export async function connectionOf(ctx: QueryCtx | MutationCtx, orgId: string, k
     .query("connections")
     .withIndex("by_orgId_kind", (q) => q.eq("orgId", orgId).eq("kind", kind))
     .unique();
+}
+
+/** It stopped working. A new one, connected while a call with the old one was on its way, stays as it is. */
+export async function markBroken(ctx: MutationCtx, orgId: string, kind: ConnectionKind, connectedAt: number | undefined, problem: string): Promise<void> {
+  const connection = await connectionOf(ctx, orgId, kind);
+  if (connection?.connectedAt === connectedAt) await ctx.db.patch(connection!._id, { problem });
 }
 
 /** Why nothing can be sent through it, or null. */
@@ -97,7 +103,7 @@ export const finishSlack = action({
     if (!app || !isOurs) return { ok: false, error: "This link has expired. Connect Slack again." };
     const installed = await finishSlackInstall(app, code);
     if (!installed.ok) return { ok: false, error: installed.reason };
-    return await store(ctx, installed.token, { kind: "slack", account: installed.teamName });
+    return await store(ctx, installed.token, { kind: "slack", account: installed.teamName, teamId: installed.teamId });
   },
 });
 
@@ -136,16 +142,21 @@ export const takeState = internalMutation({
 export const listSlackChannels = action({
   args: {},
   handler: async (ctx): Promise<{ ok: true; channels: SlackChannel[] } | { ok: false; error: string }> => {
-    const secret = await secretOf(ctx, "slack");
-    if (!secret) return { ok: false, error: "Slack is not connected." };
-    const answer = await slackChannels(secret);
+    const row = await ctx.runQuery(internal.connections.ownConnection, { kind: "slack" });
+    if (!row) return { ok: false, error: "Slack is not connected." };
+    const answer = await slackChannels(await decryptSecret(row.ciphertext));
     if (answer.ok) return answer;
-    if (answer.isDisconnected) await ctx.runMutation(internal.connections.reportProblem, { kind: "slack", problem: answer.reason });
+    if (answer.isDisconnected) await ctx.runMutation(internal.connections.reportProblem, { kind: "slack", connectedAt: row.connectedAt, problem: answer.reason });
     return { ok: false, error: answer.reason };
   },
 });
 
 // ─── Email ───────────────────────────────────────────────────────────────────
+
+async function storedKey(ctx: ActionCtx): Promise<string | null> {
+  const row = await ctx.runQuery(internal.connections.ownConnection, { kind: "email" });
+  return row && (await decryptSecret(row.ciphertext));
+}
 
 /** Without `key` the stored one stays. */
 export const saveEmail = action({
@@ -154,11 +165,11 @@ export const saveEmail = action({
     const fromName = args.fromName.trim();
     const fromEmail = args.fromEmail.trim().toLowerCase();
     const replyTo = args.replyTo?.trim() || undefined;
-    if (!fromName || /["<>\r\n]/.test(fromName)) return { ok: false, error: "Write the name the emails come from, without quotes." };
+    if (!fromName || /["<>\\\r\n]/.test(fromName)) return { ok: false, error: "Write the name the emails come from, without quotes, backslashes or < >." };
     validateStringLength(fromName, NAME_MAX, "The name");
     if (!isEmailAddress(fromEmail)) return { ok: false, error: "The sender is not an email address." };
     if (replyTo && !isEmailAddress(replyTo)) return { ok: false, error: "The reply address is not an email address." };
-    const secret = args.key?.trim() || (await secretOf(ctx, "email"));
+    const secret = args.key?.trim() || (await storedKey(ctx));
     if (!secret) return { ok: false, error: "Paste a Resend API key." };
     const check = await checkResend(secret, fromEmail.split("@")[1]);
     if (!check.ok) return { ok: false, error: check.reason };
@@ -171,15 +182,17 @@ export const saveEmail = action({
 const accountValidator = {
   kind: connectionKindValidator,
   account: v.string(),
+  teamId: v.optional(v.string()),
   fromName: v.optional(v.string()),
   replyTo: v.optional(v.string()),
   isVerified: v.optional(v.boolean()),
 };
 
-async function store(ctx: ActionCtx, secret: string, account: { kind: ConnectionKind; account: string; fromName?: string; replyTo?: string; isVerified?: boolean }): Promise<Result> {
+async function store(ctx: ActionCtx, secret: string, account: { kind: ConnectionKind; account: string; teamId?: string; fromName?: string; replyTo?: string; isVerified?: boolean }): Promise<Result> {
   try {
     const ciphertext = await encryptSecret(secret);
-    await ctx.runMutation(internal.connections.save, { ...account, ciphertext, ...(account.kind === "email" ? { mask: buildKeyMask(secret) } : {}) });
+    const unused = await ctx.runMutation(internal.connections.save, { ...account, ciphertext, ...(account.kind === "email" ? { mask: buildKeyMask(secret) } : {}) });
+    if (unused) await revoke(unused);
     return { ok: true };
   } catch (error) {
     if (error instanceof SecretCryptoUnavailableError) return { ok: false, error: "Encryption is not set up on this server (AI_KEY_ENCRYPTION_KEK)." };
@@ -187,41 +200,50 @@ async function store(ctx: ActionCtx, secret: string, account: { kind: Connection
   }
 }
 
+/** The Slack token of a connection that is gone, unless another org uses that workspace too: Slack gave both the same one. */
+async function unusedToken(ctx: MutationCtx, gone: Doc<"connections"> | null): Promise<string | null> {
+  if (!gone?.teamId) return null;
+  const other = await ctx.db
+    .query("connections")
+    .withIndex("by_teamId", (q) => q.eq("teamId", gone.teamId))
+    .first();
+  return other ? null : gone.ciphertext;
+}
+
+/** Best effort: one that cannot be read any more is forgotten all the same. */
+async function revoke(ciphertext: string): Promise<void> {
+  const token = await decryptSecret(ciphertext).catch(() => null);
+  if (token) await revokeSlack(token);
+}
+
+/** Answers with the encrypted token nobody uses any more, to revoke. */
 export const save = internalMutation({
   args: { ...accountValidator, ciphertext: v.string(), mask: v.optional(v.string()) },
-  returns: v.null(),
+  returns: v.union(v.string(), v.null()),
   handler: async (ctx, account) => {
     const auth = await requireAdmin(ctx);
     const row = { orgId: auth.orgId, ...account, connectedBy: auth.userId, connectedAt: Date.now() };
     const existing = await connectionOf(ctx, auth.orgId, account.kind);
     if (existing) await ctx.db.replace(existing._id, row);
     else await ctx.db.insert("connections", row);
-    return null;
+    return await unusedToken(ctx, existing);
   },
 });
 
-/** The stored secret for an admin's own action, or null. */
-async function secretOf(ctx: ActionCtx, kind: ConnectionKind): Promise<string | null> {
-  const row = await ctx.runQuery(internal.connections.ownConnection, { kind });
-  return row && (await decryptSecret(row.ciphertext));
-}
-
 export const ownConnection = internalQuery({
   args: { kind: connectionKindValidator },
-  handler: async (ctx, { kind }): Promise<(Pick<Doc<"connections">, "ciphertext" | "account" | "fromName" | "replyTo"> & { me: { name: string; email: string | null } }) | null> => {
+  handler: async (ctx, { kind }): Promise<(Pick<Doc<"connections">, "ciphertext" | "connectedAt" | "account" | "fromName" | "replyTo"> & { me: { name: string; email: string | null } }) | null> => {
     const auth = await requireAdmin(ctx);
     const row = await connectionOf(ctx, auth.orgId, kind);
-    return row && { ciphertext: row.ciphertext, account: row.account, fromName: row.fromName, replyTo: row.replyTo, me: { name: auth.user.name, email: auth.user.email ?? null } };
+    return row && { ciphertext: row.ciphertext, connectedAt: row.connectedAt, account: row.account, fromName: row.fromName, replyTo: row.replyTo, me: { name: auth.user.name, email: auth.user.email ?? null } };
   },
 });
 
 export const reportProblem = internalMutation({
-  args: { kind: connectionKindValidator, problem: v.string() },
+  args: { kind: connectionKindValidator, connectedAt: v.number(), problem: v.string() },
   returns: v.null(),
-  handler: async (ctx, { kind, problem }) => {
-    const auth = await requireAdmin(ctx);
-    const row = await connectionOf(ctx, auth.orgId, kind);
-    if (row) await ctx.db.patch(row._id, { problem });
+  handler: async (ctx, { kind, connectedAt, problem }) => {
+    await markBroken(ctx, (await requireAdmin(ctx)).orgId, kind, connectedAt, problem);
     return null;
   },
 });
@@ -238,9 +260,9 @@ export const sendTest = action({
     const outcome: Outcome =
       kind === "slack"
         ? await sendSlack(secret, { kind: "member", name: row.me.name, email: row.me.email }, text)
-        : await sendEmail(secret, { from: `${row.fromName} <${row.account}>`, replyTo: row.replyTo, to: row.me.email, subject: "Test from Agency Flow", text }, crypto.randomUUID());
+        : await sendEmail(secret, { from: senderOf(row.fromName ?? "", row.account), replyTo: row.replyTo, to: row.me.email, subject: "Test from Agency Flow", text }, crypto.randomUUID());
     if (outcome.ok) return outcome;
-    if (outcome.isDisconnected) await ctx.runMutation(internal.connections.reportProblem, { kind, problem: outcome.reason });
+    if (outcome.isDisconnected) await ctx.runMutation(internal.connections.reportProblem, { kind, connectedAt: row.connectedAt, problem: outcome.reason });
     return { ok: false, error: outcome.reason };
   },
 });
@@ -248,21 +270,20 @@ export const sendTest = action({
 export const disconnect = action({
   args: { kind: connectionKindValidator },
   handler: async (ctx, { kind }): Promise<null> => {
-    // One that cannot be read any more can still be forgotten.
-    const token = kind === "slack" ? await secretOf(ctx, kind).catch(() => null) : null;
-    await ctx.runMutation(internal.connections.forget, { kind });
-    if (token) await revokeSlack(token);
+    const unused = await ctx.runMutation(internal.connections.forget, { kind });
+    if (unused) await revoke(unused);
     return null;
   },
 });
 
 export const forget = internalMutation({
   args: { kind: connectionKindValidator },
-  returns: v.null(),
+  returns: v.union(v.string(), v.null()),
   handler: async (ctx, { kind }) => {
     const auth = await requireAdmin(ctx);
     const row = await connectionOf(ctx, auth.orgId, kind);
-    if (row) await ctx.db.delete(row._id);
-    return null;
+    if (!row) return null;
+    await ctx.db.delete(row._id);
+    return await unusedToken(ctx, row);
   },
 });

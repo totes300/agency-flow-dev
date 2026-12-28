@@ -2,10 +2,11 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
 import { internalAction, internalMutation, type MutationCtx, type QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { connectionOf, connectionProblem } from "../connections";
+import { connectionOf, connectionProblem, markBroken } from "../connections";
 import { decryptSecret } from "../lib/secretCrypto";
 import { isSendingRun, sameContent, UNDO_MS, type ConnectionKind, type MessageContent } from "./model";
-import { sendEmail, sendSlack, type Outcome } from "./providers";
+import { senderOf, sendEmail, sendSlack, type Outcome } from "./providers";
+import { isAdminOf, isUnchanged } from "./subject";
 
 /**
  * The outbox: the only place a workflow's Slack messages and emails leave from
@@ -59,7 +60,20 @@ async function queue(ctx: MutationCtx, message: Message, from: number, patch: Pa
   const sendAt = await nextTurn(ctx, message.orgId, message.content.kind, from);
   await ctx.db.patch(message._id, { ...patch, status: "queued", turn, sendAt, error: undefined });
   await ctx.scheduler.runAt(sendAt, internal.workflows.messages.deliver, { messageId: message._id, turn });
+  // Convex may lose an action, but never a mutation.
+  await ctx.scheduler.runAt(sendAt + LOST_AFTER_MS, internal.workflows.messages.sendAgainIfLost, { messageId: message._id, turn });
 }
+
+/** The action that should have taken it never came. */
+export const sendAgainIfLost = internalMutation({
+  args: { messageId: v.id("workflowMessages"), turn: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { messageId, turn }) => {
+    const message = await ctx.db.get(messageId);
+    if (message?.status === "queued" && message.turn === turn) await queue(ctx, message, Date.now());
+    return null;
+  },
+});
 
 /**
  * Writes what a step sends. When the step runs again after a failure, what
@@ -120,7 +134,15 @@ const settle = (ctx: MutationCtx, { runId, stepId }: Message) => ctx.scheduler.r
 
 // ─── Sending ─────────────────────────────────────────────────────────────────
 
-type Job = { content: MessageContent; ciphertext: string; from: string; replyTo?: string; key: string };
+type Envelope = NonNullable<Message["envelope"]>;
+type Job = { content: MessageContent; ciphertext: string; connectedAt: number; envelope: Envelope };
+
+/** An answer reaches a person: the owner, or whoever said yes when the owner is no admin any more. */
+async function answersTo(ctx: MutationCtx, workflow: Doc<"workflows">, { approvedBy }: Message): Promise<string | undefined> {
+  const owner = await ctx.db.get(workflow.ownerId);
+  if (await isAdminOf(ctx, workflow.orgId, owner)) return owner?.email;
+  return approvedBy && (await ctx.db.get(approvedBy))?.email;
+}
 
 /** Marks a row as being sent, or answers null when there is nothing to send any more. */
 export const start = internalMutation({
@@ -155,17 +177,14 @@ export const start = internalMutation({
       await settle(ctx, message);
       return null;
     }
-    await ctx.db.patch(messageId, { status: "sending", tries: message.tries + 1 });
-    await ctx.scheduler.runAfter(LOST_AFTER_MS, internal.workflows.messages.record, { messageId, turn, outcome: null });
-    const owner = await ctx.db.get(workflow.ownerId);
-    return {
-      content: message.content,
-      ciphertext: connection.ciphertext,
-      from: `${connection.fromName ?? ""} <${connection.account}>`,
-      // An answer reaches a person.
-      replyTo: connection.replyTo ?? owner?.email,
-      key: `workflow-message:${messageId}`,
+    const envelope = message.envelope ?? {
+      key: `workflow-message:${messageId}:${turn}`,
+      from: senderOf(connection.fromName ?? "", connection.account),
+      replyTo: connection.replyTo ?? (await answersTo(ctx, workflow, message)),
     };
+    await ctx.db.patch(messageId, { status: "sending", tries: message.tries + 1, envelope });
+    await ctx.scheduler.runAfter(LOST_AFTER_MS, internal.workflows.messages.record, { messageId, turn, outcome: null });
+    return { content: message.content, ciphertext: connection.ciphertext, connectedAt: connection.connectedAt, envelope };
   },
 });
 
@@ -182,12 +201,12 @@ export const deliver = internalAction({
       outcome =
         content.kind === "slack"
           ? await sendSlack(secret, content.to, content.text)
-          : await sendEmail(secret, { from: job.from, replyTo: job.replyTo, to: content.to.email, subject: content.subject, text: content.text }, job.key);
+          : await sendEmail(secret, { from: job.envelope.from, replyTo: job.envelope.replyTo, to: content.to.email, subject: content.subject, text: content.text }, job.envelope.key);
     } catch {
       // Only reading the key throws: the calls answer with what went wrong.
       outcome = { ok: false, reason: "The stored key cannot be read. Connect it again.", isDisconnected: true };
     }
-    await ctx.runMutation(internal.workflows.messages.record, { ...at, outcome });
+    await ctx.runMutation(internal.workflows.messages.record, { ...at, outcome, connectedAt: job.connectedAt });
     return null;
   },
 });
@@ -199,20 +218,21 @@ const outcomeValidator = v.union(
     reason: v.string(),
     retry: v.optional(v.object({ inMs: v.optional(v.number()), isBusy: v.optional(v.boolean()) })),
     isDisconnected: v.optional(v.boolean()),
+    mayHaveArrived: v.optional(v.boolean()),
   }),
 );
 
 /** Null = the action never came back. An email has its key, so it goes again; a Slack message could arrive twice. */
 const lost = (kind: ConnectionKind): Extract<Outcome, { ok: false }> =>
   kind === "email"
-    ? { ok: false, reason: "The email was interrupted.", retry: {} }
+    ? { ok: false, reason: "It was interrupted, so the email may have arrived. Ask before you try again.", retry: {}, mayHaveArrived: true }
     : { ok: false, reason: "It was interrupted, so the message may have arrived. Look in Slack before you try again." };
 
 /** What came of one try. */
 export const record = internalMutation({
-  args: { messageId: v.id("workflowMessages"), turn: v.number(), outcome: v.union(outcomeValidator, v.null()) },
+  args: { messageId: v.id("workflowMessages"), turn: v.number(), outcome: v.union(outcomeValidator, v.null()), /** Of the connection it used. */ connectedAt: v.optional(v.number()) },
   returns: v.null(),
-  handler: async (ctx, { messageId, turn, outcome: answer }) => {
+  handler: async (ctx, { messageId, turn, outcome: answer, connectedAt }) => {
     const message = await ctx.db.get(messageId);
     // A run stopped meanwhile leaves the row dropped; what is known about it is still worth keeping.
     if (!message || (message.status !== "sending" && message.status !== "dropped")) return null;
@@ -224,10 +244,9 @@ export const record = internalMutation({
       await settle(ctx, message);
       return null;
     }
-    const { reason, retry, isDisconnected } = outcome;
+    const { reason, retry, isDisconnected, mayHaveArrived } = outcome;
     if (isDisconnected) {
-      const connection = await connectionOf(ctx, message.orgId, message.content.kind);
-      if (connection) await ctx.db.patch(connection._id, { problem: reason });
+      await markBroken(ctx, message.orgId, message.content.kind, connectedAt, reason);
     }
     if (retry?.isBusy && now - message.queuedAt < BUSY_MAX_MS) {
       // Not its fault: it does not cost a try.
@@ -239,7 +258,8 @@ export const record = internalMutation({
       await queue(ctx, message, now + (retry.inMs ?? delay));
       return null;
     }
-    await ctx.db.patch(messageId, { status: "failed", error: reason });
+    // Refused for certain: by hand it goes as a new one, with the sender as it is then.
+    await ctx.db.patch(messageId, { status: "failed", error: reason, ...(mayHaveArrived ? {} : { envelope: undefined }) });
     await settle(ctx, message);
     return null;
   },
@@ -264,23 +284,44 @@ export const resumeHeld = internalMutation({
 
 // ─── The OK of a person ──────────────────────────────────────────────────────
 
+const CONTACTS_READ = 50;
+
+/** What somebody has to know before a yes: why it cannot be sent, and what changed since it was written. */
+export async function aboutAsking(ctx: Ctx, { workflowId, runId, clientId, content }: Message): Promise<{ blocked: string | null; warnings: string[] }> {
+  const run = await ctx.db.get(runId);
+  const task = run && (await ctx.db.get(run.taskId));
+  const client = clientId ? await ctx.db.get(clientId) : null;
+  const warnings: string[] = [];
+  if (!run || !task || task.archivedAt) return { blocked: "The task is gone, so this can only be skipped.", warnings };
+  if (client?.noAutomaticEmail) return { blocked: `${client.name} gets no automatic email any more, so this can only be skipped.`, warnings };
+  if (!isUnchanged(task, run.baseline)) warnings.push("The task has changed since this was written.");
+  if (task.clientId !== clientId) warnings.push("The task belongs to another client now.");
+  if (client && content.kind === "email") {
+    const contacts = await ctx.db
+      .query("clientContacts")
+      .withIndex("by_clientId", (q) => q.eq("clientId", client._id))
+      .take(CONTACTS_READ);
+    if (![client.billingEmail?.trim(), ...contacts.map(({ email }) => email.trim())].includes(content.to.email)) warnings.push(`${client.name} does not use this address any more.`);
+  }
+  return { blocked: (await ctx.db.get(workflowId))?.enabled ? null : "The workflow is off. Turn it on to send this.", warnings };
+}
+
 /** An admin says yes. It leaves in ten seconds, unless it is taken back. */
 export async function approve(ctx: MutationCtx, message: Message, userId: Id<"users">): Promise<void> {
   if (message.status !== "asking") throw new ConvexError("Somebody already decided about this email.");
-  const workflow = await ctx.db.get(message.workflowId);
-  if (!workflow?.enabled) throw new ConvexError("The workflow is off. Turn it on first.");
-  const run = await ctx.db.get(message.runId);
-  const task = run && (await ctx.db.get(run.taskId));
-  if (!task || task.archivedAt) throw new ConvexError("The task this email is about is gone, so skip it.");
+  const { blocked } = await aboutAsking(ctx, message);
+  if (blocked) throw new ConvexError(blocked);
   const now = Date.now();
   await queue(ctx, message, now + UNDO_MS, { approvedBy: userId, queuedAt: now });
   await settle(ctx, message);
 }
 
-export async function takeBack(ctx: MutationCtx, message: Message): Promise<void> {
-  if (!message.approvedBy || (message.status !== "queued" && message.status !== "held") || message.tries > 0) throw new ConvexError("It is too late, the email has left.");
+/** False when it is too late: it has left, or is leaving. */
+export async function takeBack(ctx: MutationCtx, message: Message): Promise<boolean> {
+  if (!message.approvedBy || (message.status !== "queued" && message.status !== "held") || message.tries > 0) return false;
   await ctx.db.patch(message._id, { status: "asking", turn: message.turn + 1, approvedBy: undefined, sendAt: undefined });
   await settle(ctx, message);
+  return true;
 }
 
 export async function skip(ctx: MutationCtx, message: Message, name: string): Promise<void> {

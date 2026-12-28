@@ -162,7 +162,7 @@ describe("M1, M2: a message leaves once, and the run waits for it", () => {
     await done();
     expect(emails()).toHaveLength(1);
     const [message] = await all("workflowMessages");
-    expect(emails()[0]).toMatchObject({ key: `workflow-message:${message._id}`, body: { from: "Flow <hello@flow.test>", to: "anna@arlow.test", reply_to: "admin@flow.test", subject: "Logo is ready", text: "Hi Anna, it is done." } });
+    expect(emails()[0]).toMatchObject({ key: `workflow-message:${message._id}:1`, body: { from: '"Flow" <hello@flow.test>', to: "anna@arlow.test", reply_to: "admin@flow.test", subject: "Logo is ready", text: "Hi Anna, it is done." } });
     expect(await onlyRun()).toMatchObject({ status: "done" });
     expect((await all("workflowRunSteps"))[0]).toMatchObject({ status: "ok", summary: "Sent to Anna (anna@arlow.test)", subject: "Logo is ready" });
     expect(await all("comments")).toHaveLength(1);
@@ -194,7 +194,8 @@ describe("M1, M2: a message leaves once, and the run waits for it", () => {
     await as("admin").mutation(api.workflows.retryRun, { runId: (await onlyRun())._id });
     await pass(MINUTE);
     expect(emails().map(({ body }) => body.to)).toEqual(["alice@flow.test", "second@flow.test", "second@flow.test"]);
-    expect(emails()[2].key).toBe(emails()[1].key);
+    // Refused for certain, so it is a new email to Resend.
+    expect(emails()[2].key).not.toBe(emails()[1].key);
     expect(await onlyRun()).toMatchObject({ status: "done", workflowId: id });
   });
 
@@ -230,6 +231,54 @@ describe("M1, M2: a message leaves once, and the run waits for it", () => {
     await pass(MINUTE);
     expect((await all("workflowMessages"))[0].status).toBe("sent");
     expect(emails()).toHaveLength(1);
+  });
+
+  it("comes back when Convex loses the call that sends it", async () => {
+    await live(steps(email()));
+    await done();
+    await approveAll();
+    await t.run(async (ctx) => {
+      const jobs = await ctx.db.system.query("_scheduled_functions").collect();
+      for (const job of jobs) if (job.state.kind === "pending" && job.name.includes("deliver")) await ctx.scheduler.cancel(job._id);
+    });
+    await pass(4 * MINUTE);
+    expect(emails()).toHaveLength(1);
+    expect(await onlyRun()).toMatchObject({ status: "done" });
+  });
+
+  it("stays the same email while the first may have arrived, whoever owns the workflow by then", async () => {
+    replies.emails = "timeout";
+    const id = await live(steps(email({ ask: false })));
+    await done();
+    await as("admin").mutation(api.workflows.update, { id, ownerId: f.users.second });
+    for (const ms of [30_000, 5 * MINUTE, 30 * MINUTE]) await pass(ms);
+    expect((await lastLog()).summary).toContain("may have arrived");
+    replies.emails = { body: {} };
+    await as("admin").mutation(api.workflows.retryRun, { runId: (await onlyRun())._id });
+    await pass(MINUTE);
+    expect(emails()).toHaveLength(5);
+    expect(new Set(emails().map(({ key, body }) => JSON.stringify([key, body]))).size).toBe(1);
+  });
+
+  it("answers go to whoever said yes when the owner is no admin any more", async () => {
+    await live(steps(email()));
+    await done();
+    await t.run(async (ctx) => {
+      const rows = await ctx.db.query("orgMembers").collect();
+      await ctx.db.delete(rows.find(({ userId }) => userId === f.users.admin)!._id);
+    });
+    await as("second").mutation(api.workflowMessages.approve, { emails: (await as("second").query(api.workflowMessages.listAsking, PAGE)).page.map(({ _id, revision }) => ({ id: _id, revision })) });
+    await pass(MINUTE);
+    expect(emails()[0].body.reply_to).toBe("second@flow.test");
+  });
+
+  it("the end of an old key does not break the new connection", async () => {
+    await live(steps(email()));
+    await done();
+    const [{ _id }] = await all("workflowMessages");
+    await t.run((ctx) => ctx.db.patch(_id, { status: "sending", turn: 5, tries: 1 }));
+    await t.mutation(internal.workflows.messages.record, { messageId: _id, turn: 5, connectedAt: START - 1, outcome: { ok: false, reason: "Old key", isDisconnected: true } });
+    expect((await as("admin").query(api.connections.get, {})).email?.problem).toBeNull();
   });
 
   it("messages of an org leave one after another", async () => {
@@ -325,7 +374,18 @@ describe("D6: the OK", () => {
     await approveAll();
     await pass(UNDO_MS);
     expect(emails()).toHaveLength(1);
-    await expect(as("admin").mutation(api.workflowMessages.undo, { ids })).rejects.toThrow("too late");
+    expect(await as("admin").mutation(api.workflowMessages.undo, { ids })).toBe(0);
+  });
+
+  it("of several, those still here come back", async () => {
+    await live(steps(email()));
+    for (let i = 0; i < 3; i++) await done();
+    const ids = await approveAll();
+    vi.advanceTimersByTime(UNDO_MS + 50 - 3); // the first has left, the others wait behind it
+    await t.finishInProgressScheduledFunctions();
+    expect(await as("admin").mutation(api.workflowMessages.undo, { ids })).toBe(2);
+    await pass(MINUTE);
+    expect(emails()).toHaveLength(1);
   });
 
   it("nobody sends or overwrites words they have not seen", async () => {
@@ -376,9 +436,11 @@ describe("D6: the OK", () => {
   it("an email about a task that is gone is not sent, and one that moved on is marked", async () => {
     await live(steps(email()));
     const taskId = await done();
-    expect((await asking())[0].isStale).toBe(false);
+    expect((await asking())[0]).toMatchObject({ blocked: null, warnings: [] });
     await t.run(async (ctx) => updateTask(ctx, await loadTaskForWrite(ctx, taskId, f.auth), { statusId: f.status["In progress"] }));
-    expect((await asking())[0].isStale).toBe(true);
+    expect((await asking())[0].warnings).toEqual(["The task has changed since this was written."]);
+    await t.run((ctx) => ctx.db.patch(f.mainContact, { email: "new@arlow.test" }));
+    expect((await asking())[0].warnings).toContain("Arlow does not use this address any more.");
     await approveAll();
     await t.run((ctx) => ctx.db.patch(taskId, { archivedAt: Date.now() }));
     await pass(MINUTE);
@@ -529,6 +591,19 @@ describe("M8: connections", () => {
     expect(await save({ fromName: "A\r\nBcc: b@c.de" })).toMatchObject({ ok: false });
   });
 
+  it("revokes a Slack token only when no other org uses that workspace", async () => {
+    await t.run(async (ctx) => {
+      const row = (await ctx.db.query("connections").collect()).find(({ kind }) => kind === "slack")!;
+      const { _id, _creationTime, ...rest } = row;
+      await ctx.db.patch(_id, { teamId: "T1" });
+      await ctx.db.insert("connections", { ...rest, orgId: OTHER, teamId: "T1" });
+    });
+    await as("admin").action(api.connections.disconnect, { kind: "slack" });
+    expect(sentBy("auth.revoke")).toHaveLength(0);
+    await as("other").action(api.connections.disconnect, { kind: "slack" });
+    expect(sentBy("auth.revoke")).toHaveLength(1);
+  });
+
   it("a test goes to the admin who asks, a broken one is marked", async () => {
     expect(await as("second").action(api.connections.sendTest, { kind: "email" })).toEqual({ ok: true });
     expect(emails()[0].body.to).toBe("second@flow.test");
@@ -541,6 +616,7 @@ describe("M8: connections", () => {
 describe("texts as they leave", () => {
   it("an email is escaped, with links and line breaks", () => {
     expect(emailHtml('<b>"Hi"</b>\nSee https://a.test/x?a=1&b=2.')).toContain('&lt;b&gt;&quot;Hi&quot;&lt;/b&gt;<br>See <a href="https://a.test/x?a=1&amp;b=2">https://a.test/x?a=1&amp;b=2</a>.');
+    expect(emailHtml('"https://a.test/x"')).toContain('&quot;<a href="https://a.test/x">https://a.test/x</a>&quot;');
     expect(escapeSlack("<@U1> & <!here>")).toBe("&lt;@U1&gt; &amp; &lt;!here&gt;");
   });
 

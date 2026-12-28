@@ -17,3 +17,10 @@ export const isOverdue = ({ createdAt }: Pick<Approval, "createdAt">, now: numbe
 /** “3 emails wait”, to go on with “for an OK”. */
 export const waitingEmailsWords = (count: number): string =>
   count >= ASKING_COUNT_MAX ? `${ASKING_COUNT_MAX} emails or more wait` : `${plural(count, "email")} ${count === 1 ? "waits" : "wait"}`
+
+/** What Undo did: some may have left before it. */
+export function takenBackWords(taken: number, count: number): string {
+  if (taken === 0) return count === 1 ? "Too late, it had already left." : "Too late, they had already left."
+  if (taken < count) return `${taken} of ${count} taken back, the others had already left.`
+  return count === 1 ? "Not sent. It waits for an OK again." : "Not sent. They wait for an OK again."
+}

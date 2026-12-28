@@ -51,7 +51,7 @@ import { ViewDialog, type ViewDialogRequest } from "@/components/task-view/view-
 import { SYSTEM_VIEWS, isClosedCategory } from "@/convex/tasks/model"
 import { BY_PAGE_VIEW_KEY, TODAY_VIEW_KEY, type ViewOption } from "@/components/task-view/view-state"
 import { PageTable, PageTableSkeleton } from "@/components/task-view/page-table"
-import { pageLines, pageTaskOrder } from "@/components/task-view/page-table-model"
+import { pageLines, pageTaskOrder, usualPeople } from "@/components/task-view/page-table-model"
 import { PropertyMenu, type PropertyMenuKind, type PropertyMenuRequest } from "@/components/task-view/property-menus"
 import {
   blockSortKey,
@@ -349,6 +349,7 @@ export function TaskView({
     [isParentCollapsed, pageTable],
   )
   const pageOrder = useMemo(() => pageTaskOrder(pageRows), [pageRows])
+  const pagePeople = useMemo(() => usualPeople(pageTable?.rows ?? [], (id) => rowById.get(id)?.assignees ?? []), [pageTable, rowById])
   const orderedIds = isToday ? todayList.orderedIds : isTeamToday ? teamOrder : isByPage ? pageOrder : listOrder
   /** What there is still to decide on: on Today and By page the done tasks are only there to look at. */
   const undecidedIds = useMemo(
@@ -934,6 +935,7 @@ export function TaskView({
                 jobs={pageTable.jobs}
                 pages={pageRows.pages}
                 removed={pageRows.removed}
+                people={pagePeople}
                 rowOf={(id) => rowById.get(id)}
                 beside={panelOpen && panel.dock === "right"}
                 focusedId={activeId}

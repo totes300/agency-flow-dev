@@ -4,7 +4,7 @@ import type { Id } from "@/convex/_generated/dataModel"
 import type { PageTaskCell, PageTaskRow } from "@/convex/sitemap/read"
 import type { TaskCategory } from "@/convex/tasks/model"
 import { PageTable } from "@/components/task-view/page-table"
-import { pageLines, pageProgress, pageTaskOrder } from "@/components/task-view/page-table-model"
+import { pageLines, pageProgress, pageTaskOrder, usualPeople } from "@/components/task-view/page-table-model"
 import type { TaskRowModel } from "@/components/task-view/row-model"
 
 afterEach(cleanup)
@@ -91,12 +91,25 @@ it("counts the done ones, and leaves canceled ones out of both numbers", () => {
   expect(pageProgress(ROWS[4], categoryOf)).toEqual({ done: 0, total: 4 })
 })
 
+describe("usualPeople", () => {
+  const usual = (teams: Record<string, string[]>) =>
+    usualPeople(ROWS, (id) => (teams[id] ?? []).map((_id) => ({ _id: _id as Id<"users"> }))).get("copy")?.map((p) => p._id)
+
+  it("is who has more than half of the job's tasks, in any order", () => {
+    expect(usual({ "home:copy": ["a", "b"], "work:copy": ["b", "a"] })).toHaveLength(2)
+    expect(usual({ "home:copy": ["a"], "work:copy": ["b"] })).toBeUndefined()
+    expect(usual({ "home:copy": ["a"] })).toBeUndefined()
+    expect(usual({})).toBeUndefined()
+  })
+})
+
 describe("PageTable", () => {
+  const people = () => usualPeople(ROWS, (id) => models.get(id)?.assignees ?? [])
   const table = (props: Partial<Parameters<typeof PageTable>[0]> = {}) => {
     const { pages, removed } = pageLines(ROWS, open)
     const handlers = { onOpen: vi.fn(), onToggle: vi.fn() }
     render(
-      <PageTable jobs={JOBS} pages={pages} removed={removed} rowOf={(id) => models.get(id)} beside={false} focusedId={null} openId={null} {...handlers} {...props} />,
+      <PageTable jobs={JOBS} pages={pages} removed={removed} people={people()} rowOf={(id) => models.get(id)} beside={false} focusedId={null} openId={null} {...handlers} {...props} />,
     )
     return handlers
   }
@@ -109,6 +122,25 @@ describe("PageTable", () => {
     fireEvent.click(cell)
     expect(onOpen).toHaveBeenCalledWith("home:design")
     expect(within(rowNamed("home")).getByText("2/4")).toBeTruthy()
+  })
+
+  it("has no words for a task not started, and no count before one is done", () => {
+    table()
+    expect(within(rowNamed("home")).getByText("In progress")).toBeTruthy()
+    expect(screen.queryByText("unstarted")).toBeNull()
+    expect(within(rowNamed("work")).getByText("completed")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "home, Web, unstarted, Anna" }).textContent).toBe("")
+    expect(within(rowNamed("coaching")).queryByText("0/4")).toBeNull()
+  })
+
+  it("names the people once in the header, and in a cell only where they differ", () => {
+    const task = models.get("work:wireframe")!
+    models.set("work:wireframe", { ...task, assignees: [{ _id: "u2", name: "Ben", imageUrl: null }] } as unknown as TaskRowModel)
+    table()
+    models.set("work:wireframe", task)
+    expect(within(screen.getByRole("columnheader", { name: /Wireframe/ })).getByLabelText("Anna")).toBeTruthy()
+    expect(within(rowNamed("work")).getByLabelText("Ben")).toBeTruthy()
+    expect(within(rowNamed("home")).queryByLabelText("Anna")).toBeNull()
   })
 
   it("says only that a hidden task is there, with nothing to press", () => {
@@ -150,11 +182,19 @@ describe("PageTable", () => {
     expect(screen.getByRole("button", { name: "home, Design, In progress, Anna" })).toBeTruthy()
   })
 
-  it("does the same where there is no room, and has a column for every job", () => {
+  it("gives up the count before the words", () => {
     room = 600
     table()
     room = 1200
     expect(screen.queryByRole("columnheader", { name: "Done" })).toBeNull()
+    expect(within(rowNamed("home")).getByText("In progress")).toBeTruthy()
+  })
+
+  it("does the same where there is no room, and has a column for every job", () => {
+    room = 500
+    table()
+    room = 1200
+    expect(screen.queryByText("In progress")).toBeNull()
     expect(screen.getByRole("table").style.getPropertyValue("--page-cols")).toContain(`repeat(${JOBS.length},`)
   })
 })

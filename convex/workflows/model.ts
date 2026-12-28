@@ -1,0 +1,448 @@
+import { v, type Infer } from "convex/values";
+import type { Id } from "../_generated/dataModel";
+import { taskCategoryValidator, taskPriorityValidator, PRIORITY_LABELS, type TaskCategory, type TaskPriority } from "../tasks/model";
+
+/**
+ * Pure workflow domain (docs/prd-workflows.md): what a workflow is made of,
+ * the order its steps run in, conditions, the text fields and when a record
+ * may start it again. No `ctx`, no database. The schema, the engine, the
+ * publish check and the test run all build on this.
+ */
+
+// ─── Limits ──────────────────────────────────────────────────────────────────
+
+export const WORKFLOWS_PER_ORG_MAX = 200;
+export const NAME_MAX = 120;
+export const STEPS_MAX = 50;
+export const CONDITIONS_MAX = 20;
+export const VALUES_MAX = 50;
+export const TEXT_MAX = 5000;
+export const DAYS_MAX = 365;
+/** Workflows that may start one another in a row; the same one never starts twice in a chain. */
+export const CHAIN_MAX = 5;
+
+// ─── Conditions ──────────────────────────────────────────────────────────────
+
+/** Fields whose value is one of a list: record ids, category or priority values. */
+const choiceFieldValidator = v.union(
+  v.literal("status"),
+  v.literal("category"),
+  v.literal("priority"),
+  v.literal("project"),
+  v.literal("client"),
+  v.literal("assignee"),
+  v.literal("label"),
+);
+export type ChoiceField = Infer<typeof choiceFieldValidator>;
+
+export const conditionValidator = v.union(
+  v.object({ kind: v.literal("choice"), field: choiceFieldValidator, op: v.union(v.literal("in"), v.literal("notIn")), values: v.array(v.string()) }),
+  v.object({
+    kind: v.literal("filled"),
+    field: v.union(v.literal("project"), v.literal("client"), v.literal("assignee"), v.literal("dueDate")),
+    filled: v.boolean(),
+  }),
+  v.object({ kind: v.literal("title"), contains: v.string() }),
+  v.object({ kind: v.literal("daysLate"), op: v.union(v.literal("moreThan"), v.literal("lessThan")), days: v.number() }),
+  v.object({ kind: v.literal("dueWithin"), days: v.number() }),
+  /** Nobody moved the task or its due date since the run started. Only for steps, never for the trigger. */
+  v.object({ kind: v.literal("unchanged") }),
+);
+export type Condition = Infer<typeof conditionValidator>;
+
+export const conditionsValidator = v.object({
+  join: v.union(v.literal("all"), v.literal("any")),
+  items: v.array(conditionValidator),
+});
+export type Conditions = Infer<typeof conditionsValidator>;
+
+// ─── Trigger ─────────────────────────────────────────────────────────────────
+
+/** A status of the org, or every status of a category: "Done" is the completed category, whatever it is called. */
+export const statusTargetValidator = v.union(
+  v.object({ kind: v.literal("status"), statusId: v.id("statuses") }),
+  v.object({ kind: v.literal("category"), category: taskCategoryValidator }),
+);
+export type StatusTarget = Infer<typeof statusTargetValidator>;
+
+export const repeatValidator = v.union(
+  /** Each time it happens; for "stays" and "late", once each time it gets stuck or late. */
+  v.object({ mode: v.literal("every") }),
+  /** Once per record, ever. */
+  v.object({ mode: v.literal("once") }),
+  /** Again after some days while it lasts ("stays" and "late" only). */
+  v.object({ mode: v.literal("afterDays"), days: v.number() }),
+);
+export type Repeat = Infer<typeof repeatValidator>;
+
+const triggerBase = {
+  /** Narrows the trigger; what does not fit leaves no run. */
+  scope: conditionsValidator,
+  /** Sub-tasks start nothing unless asked for. */
+  subtasks: v.boolean(),
+  repeat: repeatValidator,
+};
+
+export const triggerValidator = v.union(
+  v.object({ type: v.literal("task.status"), to: v.array(statusTargetValidator), ...triggerBase }),
+  v.object({ type: v.literal("task.created"), ...triggerBase }),
+  /** `in` empty = any planned or started status. */
+  v.object({ type: v.literal("task.stays"), in: v.array(statusTargetValidator), days: v.number(), ...triggerBase }),
+  v.object({ type: v.literal("task.late"), days: v.number(), ...triggerBase }),
+);
+export type Trigger = Infer<typeof triggerValidator>;
+export type TriggerType = Trigger["type"];
+export const triggerTypeValidator = v.union(
+  v.literal("task.status"),
+  v.literal("task.created"),
+  v.literal("task.stays"),
+  v.literal("task.late"),
+);
+/** Triggers the morning check looks for; the others start from an activity row. */
+export type DailyTrigger = Extract<Trigger, { type: "task.stays" | "task.late" }>;
+export const isDaily = (trigger: Trigger): trigger is DailyTrigger => trigger.type === "task.stays" || trigger.type === "task.late";
+
+// ─── Steps ───────────────────────────────────────────────────────────────────
+
+export const recipientValidator = v.union(
+  v.object({ kind: v.literal("assignees") }),
+  v.object({ kind: v.literal("owner") }),
+  v.object({ kind: v.literal("user"), userId: v.id("users") }),
+);
+export type Recipient = Infer<typeof recipientValidator>;
+
+/**
+ * Steps are a flat list: a step inside a branch names its "if" step
+ * (`parentId`, which comes before it) and the way (`branch`). Steps of one way
+ * run in list order; after the last one the ways join again.
+ */
+const stepBase = {
+  id: v.string(),
+  parentId: v.union(v.string(), v.null()),
+  branch: v.union(v.literal("yes"), v.literal("no"), v.null()),
+};
+
+export const stepValidator = v.union(
+  v.object({ ...stepBase, type: v.literal("inbox"), to: v.union(recipientValidator, v.null()), text: v.string() }),
+  v.object({
+    ...stepBase,
+    type: v.literal("createTask"),
+    title: v.string(),
+    assignee: v.union(recipientValidator, v.null()),
+    /** Days after the run gets here; null = no due date. */
+    dueInDays: v.union(v.number(), v.null()),
+    sameProject: v.boolean(),
+    onToday: v.boolean(),
+  }),
+  v.object({
+    ...stepBase,
+    type: v.literal("changeTask"),
+    change: v.union(
+      v.object({ field: v.literal("status"), statusId: v.union(v.id("statuses"), v.null()) }),
+      v.object({ field: v.literal("priority"), priority: taskPriorityValidator }),
+      v.object({ field: v.literal("assignee"), userId: v.union(v.id("users"), v.null()) }),
+    ),
+  }),
+  v.object({ ...stepBase, type: v.literal("today"), to: v.union(recipientValidator, v.null()) }),
+  v.object({ ...stepBase, type: v.literal("comment"), text: v.string() }),
+  v.object({ ...stepBase, type: v.literal("onlyIf"), conditions: conditionsValidator }),
+  v.object({ ...stepBase, type: v.literal("if"), conditions: conditionsValidator }),
+  v.object({ ...stepBase, type: v.literal("wait"), amount: v.number(), unit: v.union(v.literal("hours"), v.literal("days")) }),
+  v.object({ ...stepBase, type: v.literal("stop") }),
+);
+export type Step = Infer<typeof stepValidator>;
+export type StepType = Step["type"];
+
+export const definitionValidator = v.object({
+  trigger: v.union(triggerValidator, v.null()),
+  steps: v.array(stepValidator),
+});
+export type Definition = Infer<typeof definitionValidator>;
+export const EMPTY_DEFINITION: Definition = { trigger: null, steps: [] };
+
+// ─── Runs ────────────────────────────────────────────────────────────────────
+
+export const runStatusValidator = v.union(
+  v.literal("running"),
+  v.literal("waiting"),
+  /** Its workflow is off; it goes on when that is on again. */
+  v.literal("paused"),
+  v.literal("done"),
+  /** A condition was not true, or the task is gone. */
+  v.literal("ended"),
+  /** By hand, or with its workflow. */
+  v.literal("stopped"),
+  v.literal("failed"),
+);
+export type RunStatus = Infer<typeof runStatusValidator>;
+
+/** What "nothing has changed" compares with. */
+export const baselineValidator = v.object({
+  statusId: v.id("statuses"),
+  statusChangedAt: v.optional(v.number()),
+  dueDate: v.optional(v.string()),
+});
+export type Baseline = Infer<typeof baselineValidator>;
+
+/** `{{step.<id>.link}}` and the like: what a step left for the ones after it. */
+export const outputValidator = v.object({ key: v.string(), value: v.string() });
+export type Output = Infer<typeof outputValidator>;
+
+export const checkedValidator = v.object({ ok: v.boolean(), text: v.string() });
+export type Checked = Infer<typeof checkedValidator>;
+
+// ─── The order of steps ──────────────────────────────────────────────────────
+
+const STEP_ID = /^[A-Za-z0-9]{1,32}$/;
+
+/** Why the list is not a tree of steps, or null. Refused on every save: the engine relies on it. */
+export function structureProblem(steps: readonly Step[]): string | null {
+  if (steps.length > STEPS_MAX) return `A workflow has at most ${STEPS_MAX} steps.`;
+  const seen = new Map<string, Step>();
+  for (const step of steps) {
+    if (!STEP_ID.test(step.id) || seen.has(step.id)) return "Every step needs its own id.";
+    if ((step.parentId === null) !== (step.branch === null)) return "A step inside a branch needs both its parent and its way.";
+    if (step.parentId !== null && seen.get(step.parentId)?.type !== "if") return "A branch belongs to an “If” step before it.";
+    seen.set(step.id, step);
+  }
+  return null;
+}
+
+const sameWay = (a: Step, b: Step) => a.parentId === b.parentId && a.branch === b.branch;
+
+export function findStep(steps: readonly Step[], id: string | null): Step | null {
+  return steps.find((step) => step.id === id) ?? null;
+}
+
+export function firstStep(steps: readonly Step[], parentId: string | null = null, branch: "yes" | "no" | null = null): Step | null {
+  return steps.find((step) => step.parentId === parentId && step.branch === branch) ?? null;
+}
+
+/** What runs after `step`: the next one of its way, else what follows the "if" it is in. */
+export function stepAfter(steps: readonly Step[], step: Step): Step | null {
+  const next = steps.slice(steps.indexOf(step) + 1).find((other) => sameWay(other, step));
+  if (next) return next;
+  const parent = findStep(steps, step.parentId);
+  return parent ? stepAfter(steps, parent) : null;
+}
+
+/** Where an "if" goes: into its way, or past it when that way is empty. */
+export function stepOfBranch(steps: readonly Step[], step: Step, branch: "yes" | "no"): Step | null {
+  return firstStep(steps, step.id, branch) ?? stepAfter(steps, step);
+}
+
+/** Whether nothing can come after this way: it stops, or both ways of its last "if" do. */
+function wayEnds(steps: readonly Step[], parentId: string | null, branch: "yes" | "no" | null): boolean {
+  return steps.some((step) => step.parentId === parentId && step.branch === branch && stepEnds(steps, step));
+}
+const stepEnds = (steps: readonly Step[], step: Step): boolean =>
+  step.type === "stop" || (step.type === "if" && wayEnds(steps, step.id, "yes") && wayEnds(steps, step.id, "no"));
+
+/** The steps that have run for certain when `step` does: before it in its way, and before each "if" it is in. */
+export function stepsBefore(steps: readonly Step[], step: Step): Step[] {
+  const own = steps.slice(0, steps.indexOf(step)).filter((other) => sameWay(other, step));
+  const parent = findStep(steps, step.parentId);
+  return parent ? [...stepsBefore(steps, parent), ...own] : own;
+}
+
+/** A step nothing leads to, because every way before it stops. */
+export const isUnreachable = (steps: readonly Step[], step: Step): boolean =>
+  stepsBefore(steps, step).some((before) => stepEnds(steps, before));
+
+// ─── Dates ───────────────────────────────────────────────────────────────────
+
+/** Whole days from `from` to `to`, both YYYY-MM-DD. */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
+
+export const isDayCount = (n: number): boolean => Number.isInteger(n) && n >= 1 && n <= DAYS_MAX;
+
+// ─── The facts of a task ─────────────────────────────────────────────────────
+
+type Named<T extends string> = { id: T; name: string };
+
+/** A task as conditions and texts see it, names joined (subject.ts). */
+export type TaskFacts = {
+  title: string;
+  key: string;
+  link: string;
+  status: Named<Id<"statuses">>;
+  category: TaskCategory;
+  priority: TaskPriority;
+  project: Named<Id<"projects">> | null;
+  client: Named<Id<"clients">> | null;
+  assignees: Named<Id<"users">>[];
+  labels: Named<Id<"labels">>[];
+  dueDate: string | null;
+  /** 0 when it is not late, has no due date or is closed. */
+  daysLate: number;
+  /** The org's calendar day. */
+  today: string;
+  /** Null outside a run (the trigger's own conditions). */
+  unchanged: boolean | null;
+};
+
+const CHOICE_LABELS: Record<ChoiceField, string> = {
+  status: "Status",
+  category: "Status category",
+  priority: "Priority",
+  project: "Project",
+  client: "Client",
+  assignee: "Assignee",
+  label: "Label",
+};
+const FILLED_LABELS = { project: "a project", client: "a client", assignee: "an assignee", dueDate: "a due date" } as const;
+
+function valuesOf(field: ChoiceField, facts: TaskFacts): { ids: string[]; names: string } {
+  const named = (list: readonly Named<string>[]) => ({ ids: list.map((x) => x.id), names: list.map((x) => x.name).join(", ") || "empty" });
+  switch (field) {
+    case "status":
+      return named([facts.status]);
+    case "category":
+      return { ids: [facts.category], names: facts.category };
+    case "priority":
+      return { ids: [String(facts.priority)], names: PRIORITY_LABELS[facts.priority] };
+    case "project":
+      return named(facts.project ? [facts.project] : []);
+    case "client":
+      return named(facts.client ? [facts.client] : []);
+    case "assignee":
+      return named(facts.assignees);
+    case "label":
+      return named(facts.labels);
+  }
+}
+
+/** One condition on a task, and what a person reads about it in the run. */
+export function checkCondition(condition: Condition, facts: TaskFacts): Checked {
+  switch (condition.kind) {
+    case "choice": {
+      const { ids, names } = valuesOf(condition.field, facts);
+      const isIn = ids.some((id) => condition.values.includes(id));
+      return { ok: condition.op === "in" ? isIn : !isIn, text: `${CHOICE_LABELS[condition.field]} is ${names}` };
+    }
+    case "filled": {
+      const has = condition.field === "assignee" ? facts.assignees.length > 0 : facts[condition.field] !== null;
+      return { ok: has === condition.filled, text: `It has ${has ? "" : "not got "}${FILLED_LABELS[condition.field]}` };
+    }
+    case "title": {
+      const ok = facts.title.toLowerCase().includes(condition.contains.toLowerCase());
+      return { ok, text: `The title ${ok ? "contains" : "does not contain"} “${condition.contains}”` };
+    }
+    case "daysLate":
+      return {
+        ok: condition.op === "moreThan" ? facts.daysLate > condition.days : facts.daysLate < condition.days,
+        text: facts.daysLate === 0 ? "It is not late" : `It is ${plural(facts.daysLate, "day")} late`,
+      };
+    case "dueWithin": {
+      const left = facts.dueDate === null ? null : daysBetween(facts.today, facts.dueDate);
+      return { ok: left !== null && left >= 0 && left <= condition.days, text: facts.dueDate === null ? "It has no due date" : `It is due on ${facts.dueDate}` };
+    }
+    case "unchanged":
+      return { ok: facts.unchanged === true, text: facts.unchanged === true ? "Nothing has changed since it started" : "Something has changed since it started" };
+  }
+}
+
+/** No conditions at all = true. */
+export function checkConditions({ join, items }: Conditions, facts: TaskFacts): { ok: boolean; checks: Checked[] } {
+  const checks = items.map((item) => checkCondition(item, facts));
+  const ok = checks.length === 0 || (join === "any" ? checks.some((c) => c.ok) : checks.every((c) => c.ok));
+  return { ok, checks };
+}
+
+export const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+// ─── Texts with fields ───────────────────────────────────────────────────────
+
+/** `{{title}}`, or `{{client|no client}}` with the words for when it is empty. */
+const TOKEN = /\{\{\s*([A-Za-z0-9.]+)\s*(?:\|([^}]*))?\}\}/g;
+
+const TASK_FIELDS: Record<string, (facts: TaskFacts) => string> = {
+  title: (f) => f.title,
+  key: (f) => f.key,
+  link: (f) => f.link,
+  status: (f) => f.status.name,
+  priority: (f) => PRIORITY_LABELS[f.priority],
+  project: (f) => f.project?.name ?? "",
+  client: (f) => f.client?.name ?? "",
+  assignee: (f) => f.assignees.map((a) => a.name).join(", "),
+  due: (f) => f.dueDate ?? "",
+  daysLate: (f) => String(f.daysLate),
+};
+export const TASK_FIELD_KEYS: readonly string[] = Object.keys(TASK_FIELDS);
+
+/** What each kind of step leaves behind. */
+export const STEP_OUTPUTS: Partial<Record<StepType, readonly string[]>> = { createTask: ["title", "key", "link"] };
+export const outputKey = (stepId: string, name: string): string => `step.${stepId}.${name}`;
+
+/** Fills a text in one pass, so a title that looks like a field stays what it is. */
+export function fillText(text: string, facts: TaskFacts, outputs: readonly Output[]): string {
+  return text.replace(TOKEN, (_, key: string, fallback: string | undefined) => {
+    const value = Object.hasOwn(TASK_FIELDS, key) ? TASK_FIELDS[key](facts) : outputs.find((o) => o.key === key)?.value;
+    return value || fallback || "";
+  });
+}
+
+/** The fields of a text that would have no value at `step`. */
+export function unknownFields(text: string, steps: readonly Step[], step: Step): string[] {
+  const known = new Set(TASK_FIELD_KEYS);
+  for (const before of stepsBefore(steps, step)) {
+    for (const name of STEP_OUTPUTS[before.type] ?? []) known.add(outputKey(before.id, name));
+  }
+  return [...text.matchAll(TOKEN)].map((m) => m[1]).filter((key) => !known.has(key));
+}
+
+// ─── When it starts ──────────────────────────────────────────────────────────
+
+export function inTargets(targets: readonly StatusTarget[], statusId: Id<"statuses">, category: TaskCategory): boolean {
+  return targets.some((t) => (t.kind === "status" ? t.statusId === statusId : t.category === category));
+}
+
+/** Where "any open status" looks: Backlog waits by its nature. */
+export const STAYS_ANYWHERE: readonly StatusTarget[] = [
+  { kind: "category", category: "unstarted" },
+  { kind: "category", category: "started" },
+];
+const LATE_ANYWHERE: readonly StatusTarget[] = [{ kind: "category", category: "backlog" }, ...STAYS_ANYWHERE];
+
+/** The statuses whose tasks the morning check reads. */
+export function dailyTargets(trigger: DailyTrigger): readonly StatusTarget[] {
+  if (trigger.type === "task.late") return LATE_ANYWHERE;
+  return trigger.in.length > 0 ? trigger.in : STAYS_ANYWHERE;
+}
+
+/**
+ * Whether a daily trigger holds for a task today. `since` is the day it began
+ * to hold; `episode` names this one time it got stuck or late, so that moving
+ * the task or its due date counts as a new one.
+ */
+export function dailyMatch(
+  trigger: DailyTrigger,
+  task: { statusSince: string; statusChangedAt: number; dueDate: string | undefined },
+  today: string,
+): { daysPast: number; episode: string } | null {
+  const start = trigger.type === "task.stays" ? task.statusSince : task.dueDate;
+  if (start === undefined) return null;
+  const daysPast = daysBetween(start, today) - trigger.days;
+  if (daysPast < 0) return null;
+  return { daysPast, episode: trigger.type === "task.stays" ? `stays:${task.statusChangedAt}` : `late:${start}` };
+}
+
+/**
+ * The key of the run a daily trigger starts today, or null when this record
+ * had its run. One key starts one run, so checking twice a day is harmless.
+ */
+export function dailyEventKey(
+  repeat: Repeat,
+  episode: string,
+  last: { eventKey: string; day: string } | null,
+  today: string,
+): string | null {
+  if (!last) return episode;
+  if (repeat.mode === "once") return null;
+  const sameEpisode = last.eventKey === episode || last.eventKey.startsWith(`${episode}@`);
+  if (!sameEpisode) return episode;
+  if (repeat.mode === "every" || daysBetween(last.day, today) < repeat.days) return null;
+  return `${episode}@${today}`;
+}

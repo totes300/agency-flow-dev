@@ -16,7 +16,9 @@ export type NotificationType =
   | "comment_reply"
   | "agent_question"
   | "agent_done"
-  | "agent_failed";
+  | "agent_failed"
+  | "workflow"
+  | "workflow_failed";
 
 // Hot queries read bounded slices of the recipient's index; the badge shows
 // "99+" when the unread slice is capped.
@@ -34,13 +36,15 @@ const DROP_BATCH = 2000;
  *
  * Takes the task or page itself (not just the id): every call site has already
  * loaded and access-validated it, so no extra read. Answers with the people
- * who were notified.
+ * who were notified. `workflow`: it writes in its owner's name (`actorId`), who
+ * hears about it like anybody else; the row shows the workflow's name.
  */
 export async function createNotifications(
   ctx: MutationCtx,
   args: {
     orgId: string;
     actorId: Id<"users">;
+    workflow?: { id: Id<"workflows">; name: string };
     events: Array<{
       recipientId: string; // unvalidated
       type: NotificationType;
@@ -52,7 +56,7 @@ export async function createNotifications(
     | { task?: undefined; page: { doc: Doc<"docs">; threadId: Id<"docThreads">; commentId: Id<"docComments"> } }
   )
 ): Promise<Id<"users">[]> {
-  const { orgId, actorId, task, page } = args;
+  const { orgId, actorId, task, page, workflow } = args;
   const notified: Id<"users">[] = [];
   // Read here: a reply has just reopened its thread.
   const thread = page ? await ctx.db.get(page.threadId) : null;
@@ -63,7 +67,7 @@ export async function createNotifications(
       // 1. Resolve + sanity-check the recipient
       const recipientId = ctx.db.normalizeId("users", event.recipientId);
       if (!recipientId) continue;
-      if (recipientId === actorId) continue;
+      if (recipientId === actorId && !workflow) continue;
       const recipient = await ctx.db.get(recipientId);
       // An agent has no Inbox; what wakes it is decided in agents/.
       if (!recipient || recipient.deletedAt || recipient.isAgent) continue;
@@ -120,6 +124,7 @@ export async function createNotifications(
         recipientId,
         actorId,
         type: event.type,
+        ...(workflow ? { workflowId: workflow.id, workflowName: workflow.name } : {}),
         ...(task
           ? { taskId: task._id, commentId: event.commentId }
           : { docId: page.doc._id, docThreadId: page.threadId, docCommentId: page.commentId }),
@@ -271,7 +276,7 @@ async function enrichRows(ctx: QueryCtx, auth: AuthContext, rows: Doc<"notificat
       actorCache.set(row.actorId, await ctx.db.get(row.actorId));
     }
     const actor = actorCache.get(row.actorId);
-    const own = await ownAgentOf(ctx, row);
+    const own = row.workflowName ?? (await ownAgentOf(ctx, row));
 
     enriched.push({
       _id: row._id,
@@ -297,7 +302,9 @@ async function enrichRows(ctx: QueryCtx, auth: AuthContext, rows: Doc<"notificat
       actorId: row.actorId,
       actorName: own ?? actor?.name ?? "Former member",
       actorImageUrl: own ? undefined : actor?.imageUrl,
-      actorIsAgent: own !== null || actor?.isAgent === true,
+      actorIsAgent: !row.workflowName && (own !== null || actor?.isAgent === true),
+      /** Set instead of the actor on a row a workflow wrote. */
+      workflowId: row.workflowId ?? null,
     });
   }
 

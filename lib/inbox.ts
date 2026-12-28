@@ -24,9 +24,11 @@ export type NotificationType =
   | "agent_question"
   | "agent_done"
   | "agent_failed"
+  | "workflow"
+  | "workflow_failed"
 
 /** Grouping class: the three comment-family types collapse into "comment". */
-export type TypeClass = "comment" | "assigned" | "mention_description" | "agent"
+export type TypeClass = "comment" | "assigned" | "mention_description" | "agent" | "workflow"
 
 export function typeClass(type: NotificationType): TypeClass {
   switch (type) {
@@ -42,6 +44,9 @@ export function typeClass(type: NotificationType): TypeClass {
     case "agent_done":
     case "agent_failed":
       return "agent"
+    case "workflow":
+    case "workflow_failed":
+      return "workflow"
   }
 }
 
@@ -63,6 +68,8 @@ export type InboxRowBase = {
   actorName: string
   actorImageUrl?: string | null
   actorIsAgent?: boolean
+  /** Set when a workflow wrote it: its name is the actor's, its id tells two workflows of one owner apart. */
+  workflowId?: string | null
 }
 
 export type InboxActor = {
@@ -134,7 +141,13 @@ export function groupInbox<R extends InboxRowBase>(
 
     const about = `${row.page ? (row.page.threadId ?? row.page.docId) : row.taskId}:${typeClass(row.type)}`
     // A sentence about an agent's work is true of one agent and one state. A person's own apps share its id, not their name.
-    const key = typeClass(row.type) === "agent" ? `${about}:${row.type}:${row.actorId}:${row.actorName}` : about
+    // The same goes for a workflow; an assignment by one stays with the other assignments.
+    const key =
+      typeClass(row.type) === "agent"
+        ? `${about}:${row.type}:${row.actorId}:${row.actorName}`
+        : typeClass(row.type) === "workflow"
+          ? `${about}:${row.type}:${row.workflowId}`
+          : about
     const groupKey = `${weekKey}:${key}`
     let group = groupByKey.get(groupKey)
     if (!group) {
@@ -158,9 +171,10 @@ export function groupInbox<R extends InboxRowBase>(
       group.unread = true
       group.unreadMemberIds.push(row._id)
     }
-    if (!group.actors.some((a) => a.actorId === row.actorId)) {
+    const actorId = row.workflowId ?? row.actorId
+    if (!group.actors.some((a) => a.actorId === actorId)) {
       group.actors.push({
-        actorId: row.actorId,
+        actorId,
         actorName: row.actorName,
         actorImageUrl: row.actorImageUrl,
         actorIsAgent: row.actorIsAgent,
@@ -190,6 +204,8 @@ export function groupVerb<R extends InboxRowBase>(group: InboxGroup<R>): string 
         default:
           return "did not respond on"
       }
+    case "workflow":
+      return group.latest.type === "workflow_failed" ? "got stuck on" : "has a message about"
     case "comment":
       switch (group.latest.type) {
         case "mention_comment":

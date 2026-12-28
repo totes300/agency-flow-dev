@@ -193,14 +193,15 @@ export async function defaultStatusFor(
   throw new ConvexError(`No ${categories[0]} status found for org`);
 }
 
-/** The status fields of a task entering `next` (T3, T4). */
+/** The status fields of a task entering `next`, always another status than before (T3, T4). */
 function statusFields(
   next: ResolvedStatus,
   prev: { statusCategory?: TaskCategory; completedAt?: number } | undefined,
   now: number,
-): Pick<TaskDocFields, "statusId" | "statusCategory" | "completedAt"> {
+): Pick<TaskDocFields, "statusId" | "statusChangedAt" | "statusCategory" | "completedAt"> {
   return {
     statusId: next.status._id,
+    statusChangedAt: now,
     statusCategory: next.category,
     completedAt: completedAtAfterTransition({
       prevCategory: prev?.statusCategory,
@@ -1742,6 +1743,27 @@ export async function backfillTaskSearchText(ctx: MutationCtx, task: Doc<"tasks"
   if (task.searchText !== undefined) return false;
   await ctx.db.patch(task._id, { searchText: taskSearchText(task.title, task.description) });
   return true;
+}
+
+/** Activity rows looked through for the last status change of a task from before `statusChangedAt`. */
+const STATUS_CHANGE_SCAN = 200;
+
+/**
+ * Since when the task is in its status. A task from before the field gets it
+ * now, from its activity; when its last status change is further back than the
+ * rows read, the oldest of those counts, so it never looks longer than it was.
+ */
+export async function ensureStatusChangedAt(ctx: MutationCtx, task: Doc<"tasks">): Promise<number> {
+  if (task.statusChangedAt !== undefined) return task.statusChangedAt;
+  const rows = await ctx.db
+    .query("activityLog")
+    .withIndex("by_task", (q) => q.eq("taskId", task._id))
+    .order("desc")
+    .take(STATUS_CHANGE_SCAN);
+  const change = rows.find((row) => row.type === "status_changed") ?? (rows.length === STATUS_CHANGE_SCAN ? rows.at(-1) : undefined);
+  const statusChangedAt = change?.createdAt ?? task.createdAt;
+  await ctx.db.patch(task._id, { statusChangedAt });
+  return statusChangedAt;
 }
 
 /**

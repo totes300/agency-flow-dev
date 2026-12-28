@@ -9,6 +9,14 @@ import {
   taskViewSpecValidator,
   taskViewSurfaceValidator,
 } from "./tasks/model";
+import {
+  baselineValidator,
+  checkedValidator,
+  definitionValidator,
+  outputValidator,
+  runStatusValidator,
+  triggerTypeValidator,
+} from "./workflows/model";
 import { mcpWriteResultValidator } from "./lib/mcpWriteResults";
 import { layoutPreferencesValidator } from "./lib/layoutPreferences";
 import { planLogValidator } from "./lib/planLog";
@@ -164,6 +172,9 @@ export default defineSchema({
       v.object({ kind: v.string(), actorId: v.id("users"), at: v.number() }),
     ),
     completedAt: v.optional(v.number()),      // set iff statusCategory is closed (T4)
+    // Since when it is in its status. Missing on older tasks until the
+    // workflows' morning check fills it in (`ensureStatusChangedAt`).
+    statusChangedAt: v.optional(v.number()),
     archivedAt: v.optional(v.number()),
     // Title + description plain text for `search_text` (lib/searchText.ts, S5).
     searchText: v.optional(v.string()),
@@ -1109,8 +1120,14 @@ export default defineSchema({
       v.literal("agent_question"),
       v.literal("agent_done"),
       v.literal("agent_failed"),
+      // From a workflow: its message, or that one of its runs got stuck.
+      v.literal("workflow"),
+      v.literal("workflow_failed"),
     ),
     runId: v.optional(v.id("coworkerRuns")),
+    // Set when a workflow wrote the row; the name as it was then.
+    workflowId: v.optional(v.id("workflows")),
+    workflowName: v.optional(v.string()),
     // About a task, or about a comment on a page (docId, docThreadId and docCommentId).
     taskId: v.optional(v.id("tasks")),
     commentId: v.optional(v.id("comments")),
@@ -1513,4 +1530,89 @@ export default defineSchema({
     .index("by_agentId_active_createdAt", ["agentId", "active", "createdAt"])
     .index("by_orgId_active_createdAt", ["orgId", "active", "createdAt"])
     .index("by_orgId_reviewFor_endedAt", ["orgId", "reviewFor", "endedAt"]),
+
+  // ─── Workflows (docs/prd-workflows.md) — written only by convex/workflows* ─
+  // Read on every task write that could start one (workflows/hook.ts), so runs
+  // never stamp this row: "last run" is read from the runs.
+  workflows: defineTable({
+    orgId: v.string(),
+    name: v.string(),
+    /** Whose name and rights its steps use, and who hears when a run gets stuck. An admin. */
+    ownerId: v.id("users"),
+    draft: definitionValidator,
+    /** The published version new runs use; missing until the first publish. */
+    liveVersionId: v.optional(v.id("workflowVersions")),
+    enabled: v.boolean(),
+    /** The live version's trigger. */
+    triggerType: v.optional(triggerTypeValidator),
+    /** "Stays" and "late" only start for what got there after this day (YYYY-MM-DD); missing = for everything. */
+    onlyAfter: v.optional(v.string()),
+    /** Set while its versions and runs are being deleted. */
+    deletedAt: v.optional(v.number()),
+    createdBy: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_orgId_deletedAt", ["orgId", "deletedAt"])
+    .index("by_orgId_enabled_triggerType", ["orgId", "enabled", "triggerType"]),
+
+  // Never changed once written: a run ends on the version it started with.
+  workflowVersions: defineTable({
+    orgId: v.string(),
+    workflowId: v.id("workflows"),
+    number: v.number(),
+    definition: definitionValidator,
+    publishedBy: v.id("users"),
+    publishedAt: v.number(),
+  }).index("by_workflowId_number", ["workflowId", "number"]),
+
+  workflowRuns: defineTable({
+    orgId: v.string(),
+    workflowId: v.id("workflows"),
+    versionId: v.id("workflowVersions"),
+    taskId: v.id("tasks"),
+    /** The task as it was called at the start: the run outlives it. */
+    taskKey: v.string(),
+    taskTitle: v.string(),
+    /** What started it; one event starts one run of a workflow. */
+    eventKey: v.string(),
+    /** The workflows whose changes led here, oldest first. None of them starts again. */
+    chain: v.array(v.id("workflows")),
+    status: runStatusValidator,
+    /** Running, waiting or paused: a second run of this record does not start. */
+    open: v.boolean(),
+    /** The step that comes next; on a failed run, the one that failed. Null = none left. */
+    nextStepId: v.union(v.string(), v.null()),
+    /** Goes up with every move, so a call scheduled for an earlier state does nothing. */
+    seq: v.number(),
+    wakeAt: v.optional(v.number()),
+    baseline: baselineValidator,
+    outputs: v.array(outputValidator),
+    /** Why it ended, when no step says so. */
+    note: v.optional(v.string()),
+    startedAt: v.number(),
+    finishedAt: v.optional(v.number()),
+  })
+    .index("by_workflowId_startedAt", ["workflowId", "startedAt"])
+    .index("by_workflowId_status", ["workflowId", "status"])
+    .index("by_workflowId_taskId_eventKey", ["workflowId", "taskId", "eventKey"])
+    .index("by_workflowId_taskId_startedAt", ["workflowId", "taskId", "startedAt"])
+    .index("by_workflowId_taskId_open", ["workflowId", "taskId", "open"])
+    .index("by_orgId_status_startedAt", ["orgId", "status", "startedAt"]),
+
+  // One row per step a run went through, in order.
+  workflowRunSteps: defineTable({
+    orgId: v.string(),
+    runId: v.id("workflowRuns"),
+    stepId: v.string(),
+    type: v.string(),
+    status: v.union(v.literal("ok"), v.literal("waiting"), v.literal("ended"), v.literal("failed")),
+    /** What happened, for people. */
+    summary: v.string(),
+    /** The text it sent. */
+    text: v.optional(v.string()),
+    /** What each condition found. */
+    checks: v.optional(v.array(checkedValidator)),
+    at: v.number(),
+  }).index("by_runId_at", ["runId", "at"]),
 });

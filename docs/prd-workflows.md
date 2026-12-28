@@ -1,0 +1,61 @@
+# Workflows
+
+An event, a delay or a time of day starts a list of steps: a message, a task, a
+change. Admins build them on the Workflows page. Prototype:
+`docs/mockups/workflows-v2.html`. This file is the source of truth for scope,
+rules and order; the code is `convex/workflows.ts` (what the app calls) and
+`convex/workflows/` (the engine).
+
+## Decisions
+
+| # | Decision |
+|---|---|
+| D1 | The owner decides when there is a pull request and a merge. Until then everything is on one branch. |
+| D2 | Deals are out of scope (owner, 2026-12-28). |
+| D3 | Our own small engine on the Convex scheduler, not the Convex Workflow component. Steps are data that an admin edits; a run has to pause with its workflow, wait for a person, and go on from a failed step in a newer version. A run is one row with its next step, which gives all of these without replaying a journal. |
+| D4 | A workflow acts in its owner's name with `via: { kind: "workflow" }`, so history reads "Adam via Late task". There is no separate system user. |
+| D5 | Admins only, checked in Convex. Any admin may edit any workflow of the org, also one owned by another admin. |
+| D6 | Client email waits for an OK by default; any admin may give it. |
+| D7 | Late invoice, retainer and weekly client emails are sent by workflows only, not by the finance agent recipes. |
+| D8 | Templates are in English, like the app, and every text can be rewritten. |
+
+## Rules (each one has a test)
+
+- **W1 Tenant.** Every row carries `orgId`. A workflow, run or referenced record of another org is "not found".
+- **W2 One run per event.** An event starts a workflow at most once, and a record with an open run gets no second one.
+- **W3 All or nothing.** A step's writes roll back together when it fails. The run stops there and the owner hears; when the owner is no longer an admin, every admin does.
+- **W4 Versions.** Editing changes the draft. New runs use the published version, open runs end on the one they started with. A failed run goes on in the live version from the step it stopped at.
+- **W5 No circles.** A change made by a workflow never starts a workflow that is already in its chain; a chain has at most 5.
+- **W6 Off means off.** Turning a workflow off starts nothing and stops open runs before their next step. They go on when it is on again.
+- **W7 Only new ones.** "Stays" and "late" start only for records that get there after the workflow went live, unless the publisher chooses all.
+- **W8 Days are calendar days** in the org's timezone, checked at 8 AM. A missed morning is caught up.
+- **W9 The write never waits.** `logActivity` does one indexed read and schedules; a workflow cannot slow or fail the write that started it.
+- **W10 A test writes nothing.** It runs in a query. Unfinished steps are passed over and say so.
+- **W11 Statuses by id or category,** never by name. Sub-tasks start nothing unless asked for.
+- **W12 Owner's rights now.** The owner's role is read again on every step.
+
+For messages (slice 3):
+
+- **M1** A message leaves only from the outbox, with one idempotency key per run and step, so a retry never sends twice.
+- **M2** A run goes on only after the message left. A missing or revoked connection is a failed step, never "Done".
+- **M3** A client email needs an address and no empty field without words of its own for that case; otherwise the run stops.
+- **M4** Turning off or deleting a workflow says how many emails wait for an OK. None of them can be sent after that; turning it on again brings them back.
+- **M5** Two live workflows that email the client on the same event: publishing the second one warns.
+- **M6** A client can be excluded from every automatic email.
+- **M7** Slack channels shared with another company are marked before a message is sent there.
+- **M8** Tokens are stored encrypted (`lib/secretCrypto.ts`) and never returned.
+
+## Order
+
+1. **Engine, task triggers, internal steps.** Done when W1–W12 are tested.
+2. **Workflows page.** List, editor, test, publish, runs. Admins only.
+3. **Slack and email.** Connections, outbox, approval, several approvals at once, a mark on the ones that wait too long.
+4. **More triggers.** Late and paid invoice, retainer hours, new client, missing time (skips time off and holidays), set times, incoming webhook whose fields come from a sample request. Runs get a subject other than a task here.
+5. **MCP.** An agent may write a draft; only a person publishes.
+
+Each slice: tests, an independent review, and a try in the real app before the next one starts.
+
+## Known limits
+
+- A due date moved into the past after a workflow went live counts from that past date, so "only new ones" may leave it out.
+- Notifications of an ordinary assignment or comment made by a workflow show the owner's name; the activity shows the workflow.

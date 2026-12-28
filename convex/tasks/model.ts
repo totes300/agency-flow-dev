@@ -379,13 +379,14 @@ const commentRef = v.object({ commentId: v.id("comments") });
  * client that carried it, shown as a quiet "via <clientName>" next to the
  * real user. `clientId` comes from the verified token (the changes feed's
  * `exclude_self`); `clientName` is display text only, never used to decide
- * anything.
+ * anything. A workflow writes in its owner's name the same way: `clientId` is
+ * `workflow:<id>`, `clientName` its name, and `runId` the run, which tells what
+ * started it so that workflows do not start each other in circles.
  */
-export const activityViaValidator = v.object({
-  kind: v.literal("mcp"),
-  clientId: v.string(),
-  clientName: v.string(),
-});
+export const activityViaValidator = v.union(
+  v.object({ kind: v.literal("mcp"), clientId: v.string(), clientName: v.string() }),
+  v.object({ kind: v.literal("workflow"), clientId: v.string(), clientName: v.string(), runId: v.id("workflowRuns") }),
+);
 
 export type ActivityVia = Infer<typeof activityViaValidator>;
 

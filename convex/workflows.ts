@@ -1,0 +1,406 @@
+import { ConvexError, v } from "convex/values";
+import { paginationOptsValidator } from "convex/server";
+import { internal } from "./_generated/api";
+import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
+import { requireAdmin, validateStringLength, type AuthContext } from "./lib/auth";
+import { getDateInTimezone } from "./lib/timer";
+import { problemsOf } from "./workflows/check";
+import { holds, tasksIn } from "./workflows/daily";
+import { finishRun, isOpenRun, retryFailed } from "./workflows/engine";
+import {
+  CONDITIONS_MAX,
+  dailyTargets,
+  definitionValidator,
+  EMPTY_DEFINITION,
+  isDaily,
+  NAME_MAX,
+  runStatusValidator,
+  structureProblem,
+  TEXT_MAX,
+  VALUES_MAX,
+  WORKFLOWS_PER_ORG_MAX,
+  type Conditions,
+  type Definition,
+} from "./workflows/model";
+import { isAdminOf, orgTimezone, orgToday } from "./workflows/subject";
+import { testRun } from "./workflows/testRun";
+
+/**
+ * Workflows for the app (docs/prd-workflows.md). Admins only: a workflow acts
+ * with its owner's rights on every task of the org. Editing changes the draft;
+ * `publish` makes a new version of it, which new runs use. The engine is in
+ * `workflows/engine.ts`.
+ */
+
+/** Tasks counted per status for "how many match now"; more shows as "500+". */
+const MATCH_SCAN = 500;
+const RUN_STEPS_MAX = 200;
+
+async function ownWorkflow(ctx: QueryCtx | MutationCtx, auth: AuthContext, id: Id<"workflows">): Promise<Doc<"workflows">> {
+  const workflow = await ctx.db.get(id);
+  if (!workflow || workflow.orgId !== auth.orgId || workflow.deletedAt) throw new ConvexError("Workflow not found");
+  return workflow;
+}
+
+async function ownRun(ctx: QueryCtx | MutationCtx, auth: AuthContext, id: Id<"workflowRuns">): Promise<{ run: Doc<"workflowRuns">; workflow: Doc<"workflows"> }> {
+  const run = await ctx.db.get(id);
+  if (!run || run.orgId !== auth.orgId) throw new ConvexError("Run not found");
+  return { run, workflow: await ownWorkflow(ctx, auth, run.workflowId) };
+}
+
+function cleanName(raw: string): string {
+  const name = raw.trim();
+  if (!name) throw new ConvexError("Give the workflow a name");
+  validateStringLength(name, NAME_MAX, "The name");
+  return name;
+}
+
+function assertConditionsFit({ items }: Conditions): void {
+  if (items.length > CONDITIONS_MAX) throw new ConvexError(`Use at most ${CONDITIONS_MAX} conditions.`);
+  for (const item of items) {
+    if (item.kind === "choice" && item.values.length > VALUES_MAX) throw new ConvexError(`Use at most ${VALUES_MAX} values in a condition.`);
+    if (item.kind === "title") validateStringLength(item.contains, NAME_MAX, "The words of a condition");
+  }
+}
+
+/** A draft may be half done, but it always has a shape the engine can walk, and a size that fits a document. */
+function assertStorable({ trigger, steps }: Definition): void {
+  const problem = structureProblem(steps);
+  if (problem) throw new ConvexError(problem);
+  if (trigger) {
+    assertConditionsFit(trigger.scope);
+    const targets = trigger.type === "task.status" ? trigger.to : trigger.type === "task.stays" ? trigger.in : [];
+    if (targets.length > VALUES_MAX) throw new ConvexError(`Use at most ${VALUES_MAX} statuses.`);
+  }
+  for (const step of steps) {
+    if (step.type === "if" || step.type === "onlyIf") assertConditionsFit(step.conditions);
+    if (step.type === "inbox" || step.type === "comment") validateStringLength(step.text, TEXT_MAX, "The text of a step");
+    if (step.type === "createTask") validateStringLength(step.title, TEXT_MAX, "The title of a new task");
+  }
+}
+
+const liveVersion = async (ctx: QueryCtx | MutationCtx, workflow: Doc<"workflows">): Promise<Doc<"workflowVersions"> | null> =>
+  workflow.liveVersionId ? await ctx.db.get(workflow.liveVersionId) : null;
+
+/** Same content, whatever order the keys came in. */
+function sameContent(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
+  const [x, y] = [a as Record<string, unknown>, b as Record<string, unknown>];
+  const keys = Object.keys(x);
+  return keys.length === Object.keys(y).length && keys.every((key) => Object.hasOwn(y, key) && sameContent(x[key], y[key]));
+}
+
+const person = async (ctx: QueryCtx, id: Id<"users">) => {
+  const user = await ctx.db.get(id);
+  return { id, name: user?.name ?? "Former member", imageUrl: user?.imageUrl ?? null };
+};
+
+// ─── Reads ───────────────────────────────────────────────────────────────────
+
+/** Every workflow of the org, by name, with how its newest run went. */
+export const list = query({
+  args: {},
+  handler: async (ctx) => {
+    const auth = await requireAdmin(ctx);
+    const workflows = await ctx.db
+      .query("workflows")
+      .withIndex("by_orgId_deletedAt", (q) => q.eq("orgId", auth.orgId).eq("deletedAt", undefined))
+      .take(WORKFLOWS_PER_ORG_MAX);
+    const rows = await Promise.all(
+      workflows.map(async (workflow) => {
+        const live = await liveVersion(ctx, workflow);
+        const last = await ctx.db
+          .query("workflowRuns")
+          .withIndex("by_workflowId_startedAt", (q) => q.eq("workflowId", workflow._id))
+          .order("desc")
+          .first();
+        return {
+          _id: workflow._id,
+          name: workflow.name,
+          enabled: workflow.enabled,
+          isPublished: live !== null,
+          hasChanges: !live || !sameContent(live.definition, workflow.draft),
+          definition: live?.definition ?? workflow.draft,
+          owner: await person(ctx, workflow.ownerId),
+          lastRun: last && { status: last.status, startedAt: last.startedAt },
+        };
+      }),
+    );
+    return rows.sort((a, b) => a.name.localeCompare(b.name));
+  },
+});
+
+export const get = query({
+  args: { id: v.id("workflows") },
+  handler: async (ctx, { id }) => {
+    const auth = await requireAdmin(ctx);
+    const workflow = await ownWorkflow(ctx, auth, id);
+    const live = await liveVersion(ctx, workflow);
+    return {
+      _id: workflow._id,
+      name: workflow.name,
+      enabled: workflow.enabled,
+      owner: await person(ctx, workflow.ownerId),
+      draft: workflow.draft,
+      problems: await problemsOf(ctx, auth.orgId, workflow.draft),
+      hasChanges: !live || !sameContent(live.definition, workflow.draft),
+      live: live && { number: live.number, definition: live.definition, publishedAt: live.publishedAt, publishedBy: await person(ctx, live.publishedBy) },
+    };
+  },
+});
+
+/**
+ * Before it goes live: how many tasks a "stays" or "late" trigger already holds
+ * for, before its conditions. Null for the triggers that wait for an event.
+ * `now` is the caller's clock; it only decides this number.
+ */
+export const matchesNow = query({
+  args: { id: v.id("workflows"), now: v.number() },
+  handler: async (ctx, { id, now }) => {
+    const auth = await requireAdmin(ctx);
+    const { trigger } = (await ownWorkflow(ctx, auth, id)).draft;
+    if (!trigger || !isDaily(trigger)) return null;
+    const timezone = await orgTimezone(ctx, auth.orgId);
+    const today = getDateInTimezone(now, timezone);
+    const found = new Set<Id<"tasks">>();
+    let isCapped = false;
+    for (const target of dailyTargets(trigger)) {
+      const tasks = await tasksIn(ctx, auth.orgId, target).take(MATCH_SCAN);
+      isCapped ||= tasks.length === MATCH_SCAN;
+      for (const task of tasks) {
+        if (task.archivedAt || (task.parentTaskId && !trigger.subtasks)) continue;
+        if (holds(trigger, task, task.statusChangedAt ?? task.createdAt, today, timezone)) found.add(task._id);
+      }
+    }
+    return { count: found.size, isCapped };
+  },
+});
+
+/** What the draft would do with a real task. Nothing is written or sent. `now` is the caller's clock, for the dates it shows. */
+export const test = query({
+  args: { id: v.id("workflows"), taskId: v.id("tasks"), now: v.number() },
+  handler: async (ctx, { id, taskId, now }) => {
+    const auth = await requireAdmin(ctx);
+    return await testRun(ctx, await ownWorkflow(ctx, auth, id), taskId, now);
+  },
+});
+
+const runRow = (run: Doc<"workflowRuns">) => ({
+  _id: run._id,
+  workflowId: run.workflowId,
+  status: run.status,
+  /** What it ran for, as it was called at the start. */
+  record: { key: run.taskKey, title: run.taskTitle },
+  startedAt: run.startedAt,
+  finishedAt: run.finishedAt ?? null,
+  wakeAt: run.wakeAt ?? null,
+  note: run.note ?? null,
+});
+
+/** The runs of one workflow, newest first. */
+export const listRuns = query({
+  args: { id: v.id("workflows"), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { id, paginationOpts }) => {
+    const auth = await requireAdmin(ctx);
+    await ownWorkflow(ctx, auth, id);
+    const result = await ctx.db
+      .query("workflowRuns")
+      .withIndex("by_workflowId_startedAt", (q) => q.eq("workflowId", id))
+      .order("desc")
+      .paginate(paginationOpts);
+    return { ...result, page: result.page.map(runRow) };
+  },
+});
+
+/** The org's runs in one state, newest first: what got stuck, across every workflow. */
+export const listRunsByStatus = query({
+  args: { status: runStatusValidator, paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { status, paginationOpts }) => {
+    const auth = await requireAdmin(ctx);
+    const result = await ctx.db
+      .query("workflowRuns")
+      .withIndex("by_orgId_status_startedAt", (q) => q.eq("orgId", auth.orgId).eq("status", status))
+      .order("desc")
+      .paginate(paginationOpts);
+    const page = [];
+    for (const run of result.page) {
+      const workflow = await ctx.db.get(run.workflowId);
+      if (workflow && !workflow.deletedAt) page.push({ ...runRow(run), workflowName: workflow.name });
+    }
+    return { ...result, page };
+  },
+});
+
+export const getRun = query({
+  args: { runId: v.id("workflowRuns") },
+  handler: async (ctx, { runId }) => {
+    const auth = await requireAdmin(ctx);
+    const { run, workflow } = await ownRun(ctx, auth, runId);
+    const version = await ctx.db.get(run.versionId);
+    const steps = await ctx.db
+      .query("workflowRunSteps")
+      .withIndex("by_runId_at", (q) => q.eq("runId", runId))
+      .take(RUN_STEPS_MAX);
+    return {
+      ...runRow(run),
+      workflowName: workflow.name,
+      version: version?.number ?? null,
+      steps: steps.map(({ stepId, type, status, summary, text, checks, at }) => ({ stepId, type, status, summary, text: text ?? null, checks: checks ?? [], at })),
+    };
+  },
+});
+
+// ─── Writes ──────────────────────────────────────────────────────────────────
+
+export const create = mutation({
+  args: { name: v.string(), draft: v.optional(definitionValidator) },
+  handler: async (ctx, { name, draft = EMPTY_DEFINITION }) => {
+    const auth = await requireAdmin(ctx);
+    assertStorable(draft);
+    const existing = await ctx.db
+      .query("workflows")
+      .withIndex("by_orgId_deletedAt", (q) => q.eq("orgId", auth.orgId).eq("deletedAt", undefined))
+      .take(WORKFLOWS_PER_ORG_MAX);
+    if (existing.length === WORKFLOWS_PER_ORG_MAX) throw new ConvexError(`A workspace has at most ${WORKFLOWS_PER_ORG_MAX} workflows.`);
+    const now = Date.now();
+    return await ctx.db.insert("workflows", {
+      orgId: auth.orgId,
+      name: cleanName(name),
+      ownerId: auth.userId,
+      draft,
+      enabled: false,
+      createdBy: auth.userId,
+      createdAt: now,
+      updatedAt: now,
+    });
+  },
+});
+
+/** Its name and owner count at once; the draft only when published. */
+export const update = mutation({
+  args: { id: v.id("workflows"), name: v.optional(v.string()), ownerId: v.optional(v.id("users")), draft: v.optional(definitionValidator) },
+  handler: async (ctx, { id, name, ownerId, draft }) => {
+    const auth = await requireAdmin(ctx);
+    await ownWorkflow(ctx, auth, id);
+    const patch: Partial<Doc<"workflows">> = { updatedAt: Date.now() };
+    if (name !== undefined) patch.name = cleanName(name);
+    if (ownerId !== undefined) {
+      if (!(await isAdminOf(ctx, auth.orgId, await ctx.db.get(ownerId)))) throw new ConvexError("The owner has to be an admin of this workspace.");
+      patch.ownerId = ownerId;
+    }
+    if (draft !== undefined) {
+      assertStorable(draft);
+      patch.draft = draft;
+    }
+    await ctx.db.patch(id, patch);
+    return null;
+  },
+});
+
+/** The draft becomes what is live again. */
+export const discardDraft = mutation({
+  args: { id: v.id("workflows") },
+  handler: async (ctx, { id }) => {
+    const auth = await requireAdmin(ctx);
+    const live = await liveVersion(ctx, await ownWorkflow(ctx, auth, id));
+    if (!live) throw new ConvexError("This workflow was never published.");
+    await ctx.db.patch(id, { draft: live.definition, updatedAt: Date.now() });
+    return null;
+  },
+});
+
+async function assertReady(ctx: MutationCtx, orgId: string, definition: Definition): Promise<void> {
+  const [problem] = await problemsOf(ctx, orgId, definition);
+  if (problem) throw new ConvexError(`This workflow is not finished: ${problem.message}.`);
+}
+
+/**
+ * Makes the draft live and turns the workflow on. Runs that are open end on the
+ * version they started with. A "stays" or "late" trigger starts only for tasks
+ * that get there from now on, unless `includeExisting`; one that was on with
+ * the same trigger keeps the day it started counting.
+ */
+export const publish = mutation({
+  args: { id: v.id("workflows"), includeExisting: v.optional(v.boolean()) },
+  handler: async (ctx, { id, includeExisting }) => {
+    const auth = await requireAdmin(ctx);
+    const workflow = await ownWorkflow(ctx, auth, id);
+    const { draft } = workflow;
+    await assertReady(ctx, auth.orgId, draft);
+    const live = await liveVersion(ctx, workflow);
+    const now = Date.now();
+    const versionId = await ctx.db.insert("workflowVersions", {
+      orgId: auth.orgId,
+      workflowId: id,
+      number: (live?.number ?? 0) + 1,
+      definition: draft,
+      publishedBy: auth.userId,
+      publishedAt: now,
+    });
+    const goesOn = workflow.enabled && live !== null && sameContent(live.definition.trigger, draft.trigger);
+    const onlyAfter = includeExisting ? undefined : goesOn ? workflow.onlyAfter : await orgToday(ctx, auth.orgId, now);
+    await ctx.db.patch(id, { liveVersionId: versionId, triggerType: draft.trigger!.type, enabled: true, onlyAfter, updatedAt: now });
+    if (includeExisting && isDaily(draft.trigger!)) {
+      await ctx.scheduler.runAfter(0, internal.workflows.daily.checkWorkflow, { workflowId: id, target: 0, cursor: null });
+    }
+    if (!workflow.enabled) await ctx.scheduler.runAfter(0, internal.workflows.engine.resumePaused, { workflowId: id });
+    return null;
+  },
+});
+
+/** Off: nothing starts, and open runs stop before their next step until it is on again. */
+export const setEnabled = mutation({
+  args: { id: v.id("workflows"), enabled: v.boolean() },
+  handler: async (ctx, { id, enabled }) => {
+    const auth = await requireAdmin(ctx);
+    const workflow = await ownWorkflow(ctx, auth, id);
+    if (workflow.enabled === enabled) return null;
+    const now = Date.now();
+    if (!enabled) {
+      await ctx.db.patch(id, { enabled, updatedAt: now });
+      return null;
+    }
+    const live = await liveVersion(ctx, workflow);
+    if (!live) throw new ConvexError("Publish the workflow first.");
+    await assertReady(ctx, auth.orgId, live.definition);
+    await ctx.db.patch(id, { enabled, onlyAfter: await orgToday(ctx, auth.orgId, now), updatedAt: now });
+    await ctx.scheduler.runAfter(0, internal.workflows.engine.resumePaused, { workflowId: id });
+    return null;
+  },
+});
+
+/** Deletes it with its runs; open runs do nothing more. */
+export const remove = mutation({
+  args: { id: v.id("workflows") },
+  handler: async (ctx, { id }) => {
+    const auth = await requireAdmin(ctx);
+    await ownWorkflow(ctx, auth, id);
+    await ctx.db.patch(id, { enabled: false, deletedAt: Date.now() });
+    await ctx.scheduler.runAfter(0, internal.workflows.engine.purge, { workflowId: id });
+    return null;
+  },
+});
+
+/** Goes on with a run that got stuck, from that step, in the live version. */
+export const retryRun = mutation({
+  args: { runId: v.id("workflowRuns") },
+  handler: async (ctx, { runId }) => {
+    const auth = await requireAdmin(ctx);
+    const { run, workflow } = await ownRun(ctx, auth, runId);
+    await retryFailed(ctx, workflow, run);
+    return null;
+  },
+});
+
+export const stopRun = mutation({
+  args: { runId: v.id("workflowRuns") },
+  handler: async (ctx, { runId }) => {
+    const auth = await requireAdmin(ctx);
+    const { run } = await ownRun(ctx, auth, runId);
+    if (!isOpenRun(run.status)) throw new ConvexError("This run has already ended.");
+    await finishRun(ctx, run, "stopped", `${auth.user.name} stopped it.`);
+    return null;
+  },
+});

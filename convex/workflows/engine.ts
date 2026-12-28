@@ -1,0 +1,369 @@
+import { ConvexError, v } from "convex/values";
+import { internal } from "../_generated/api";
+import { internalMutation, type MutationCtx } from "../_generated/server";
+import type { Doc, Id } from "../_generated/dataModel";
+import { createNotifications } from "../notifications";
+import { TRIGGER_OF_ACTIVITY } from "./hook";
+import { baselineValidator, CHAIN_MAX, checkConditions, checkedValidator, findStep, firstStep, inTargets, outputValidator, stepAfter, stepOfBranch, type RunStatus, type Trigger } from "./model";
+import { performStep, planStep } from "./steps";
+import { baselineOf, isAdminOf, orgToday, ownerAuth, taskFacts } from "./subject";
+
+/**
+ * The engine (docs/prd-workflows.md): starts runs and moves them.
+ *
+ * A run is one row that names its next step. `advance` does that step in a
+ * transaction of its own and schedules itself for the one after it, so a run
+ * survives deploys and waits for days without anything running. `seq` goes up
+ * with every move: a call that comes late or twice finds another number and
+ * does nothing.
+ *
+ * The writes of a step are a nested transaction (`perform`). When it throws,
+ * they roll back together and the run stops at that step, with the reason.
+ */
+
+const WORKFLOWS_PER_EVENT_MAX = 100;
+const RESUME_BATCH = 100;
+const ADMINS_MAX = 50;
+const UNREAD_SCAN = 100;
+const NOT_READABLE = "Something went wrong in Agency Flow. Try again.";
+
+export const isOpenRun = (status: RunStatus): boolean => status === "running" || status === "waiting" || status === "paused";
+
+// ─── Starting ────────────────────────────────────────────────────────────────
+
+export type Enrollment = {
+  workflow: Doc<"workflows">;
+  versionId: Id<"workflowVersions">;
+  firstStepId: string | null;
+  task: Doc<"tasks">;
+  eventKey: string;
+  chain: Id<"workflows">[];
+};
+
+export async function lastRunOf(ctx: MutationCtx, workflowId: Id<"workflows">, taskId: Id<"tasks">): Promise<Doc<"workflowRuns"> | null> {
+  return await ctx.db
+    .query("workflowRuns")
+    .withIndex("by_workflowId_taskId_startedAt", (q) => q.eq("workflowId", workflowId).eq("taskId", taskId))
+    .order("desc")
+    .first();
+}
+
+export async function hasOpenRun(ctx: MutationCtx, workflowId: Id<"workflows">, taskId: Id<"tasks">): Promise<boolean> {
+  const run = await ctx.db
+    .query("workflowRuns")
+    .withIndex("by_workflowId_taskId_open", (q) => q.eq("workflowId", workflowId).eq("taskId", taskId).eq("open", true))
+    .first();
+  return run !== null;
+}
+
+/**
+ * Starts a run unless this record has one open or this event had its run. Both
+ * are index ranges read in the transaction that inserts, so two calls at the
+ * same moment cannot both start one.
+ */
+export async function enroll(ctx: MutationCtx, { workflow, task, ...start }: Enrollment): Promise<Id<"workflowRuns"> | null> {
+  if (await hasOpenRun(ctx, workflow._id, task._id)) return null;
+  const sameEvent = await ctx.db
+    .query("workflowRuns")
+    .withIndex("by_workflowId_taskId_eventKey", (q) => q.eq("workflowId", workflow._id).eq("taskId", task._id).eq("eventKey", start.eventKey))
+    .first();
+  if (sameEvent) return null;
+  const runId = await ctx.db.insert("workflowRuns", {
+    orgId: workflow.orgId,
+    workflowId: workflow._id,
+    versionId: start.versionId,
+    taskId: task._id,
+    taskKey: task.identifier,
+    taskTitle: task.title,
+    eventKey: start.eventKey,
+    chain: start.chain,
+    status: "running",
+    open: true,
+    nextStepId: start.firstStepId,
+    seq: 0,
+    baseline: baselineOf(task),
+    outputs: [],
+    startedAt: Date.now(),
+  });
+  await ctx.scheduler.runAfter(0, internal.workflows.engine.advance, { runId, seq: 0 });
+  return runId;
+}
+
+/** Whether a task is one this trigger looks at: not archived, a sub-task only when asked for, inside its conditions. */
+export async function inScope(ctx: MutationCtx, trigger: Trigger, task: Doc<"tasks">, today: string): Promise<boolean> {
+  if (task.archivedAt || (task.parentTaskId && !trigger.subtasks)) return false;
+  return trigger.scope.items.length === 0 || checkConditions(trigger.scope, await taskFacts(ctx, task, today)).ok;
+}
+
+/** The workflows whose changes led to an activity row, none when a person made it. Null = too many in a row, or unknown. */
+async function chainOf(ctx: MutationCtx, row: Doc<"activityLog">): Promise<Id<"workflows">[] | null> {
+  if (row.via?.kind !== "workflow") return [];
+  const run = await ctx.db.get(row.via.runId);
+  if (!run) return null;
+  const chain = [...run.chain, run.workflowId];
+  return chain.length > CHAIN_MAX ? null : chain;
+}
+
+/** Starts the workflows that listen to an activity row (hook.ts). */
+export const onActivity = internalMutation({
+  args: { activityId: v.id("activityLog") },
+  returns: v.null(),
+  handler: async (ctx, { activityId }) => {
+    const row = await ctx.db.get(activityId);
+    const triggerType = row && TRIGGER_OF_ACTIVITY[row.type];
+    if (!row || !triggerType) return null;
+    const task = await ctx.db.get(row.taskId);
+    const chain = await chainOf(ctx, row);
+    if (!task || task.orgId !== row.orgId || !chain) return null;
+    const workflows = await ctx.db
+      .query("workflows")
+      .withIndex("by_orgId_enabled_triggerType", (q) => q.eq("orgId", row.orgId).eq("enabled", true).eq("triggerType", triggerType))
+      .take(WORKFLOWS_PER_EVENT_MAX);
+    const today = await orgToday(ctx, row.orgId, row.createdAt);
+    for (const workflow of workflows) {
+      const version = workflow.liveVersionId ? await ctx.db.get(workflow.liveVersionId) : null;
+      const trigger = version?.definition.trigger;
+      if (!version || !trigger || chain.includes(workflow._id)) continue;
+      if (trigger.type === "task.status") {
+        // The row says where it went; by now it may be somewhere else.
+        const { toId, toCategory } = row.type === "status_changed" ? row.metadata : {};
+        if (!toId || !toCategory || !inTargets(trigger.to, toId, toCategory)) continue;
+      }
+      if (!(await inScope(ctx, trigger, task, today))) continue;
+      if (trigger.repeat.mode === "once" && (await lastRunOf(ctx, workflow._id, task._id))) continue;
+      const firstStepId = firstStep(version.definition.steps)?.id ?? null;
+      await enroll(ctx, { workflow, versionId: version._id, firstStepId, task, eventKey: `activity:${activityId}`, chain });
+    }
+    return null;
+  },
+});
+
+// ─── Moving ──────────────────────────────────────────────────────────────────
+
+type Run = Doc<"workflowRuns">;
+type StepRow = Pick<Doc<"workflowRunSteps">, "stepId" | "type" | "status" | "summary" | "text" | "checks">;
+
+async function logStep(ctx: MutationCtx, run: Run, row: StepRow): Promise<void> {
+  await ctx.db.insert("workflowRunSteps", { orgId: run.orgId, runId: run._id, at: Date.now(), ...row });
+}
+
+/** Closes a run. A failed one keeps its step, to go on from there. */
+export async function finishRun(ctx: MutationCtx, run: Run, status: "done" | "ended" | "stopped" | "failed", note?: string): Promise<void> {
+  await ctx.db.patch(run._id, {
+    status,
+    open: false,
+    seq: run.seq + 1,
+    wakeAt: undefined,
+    note,
+    finishedAt: Date.now(),
+    ...(status === "failed" ? {} : { nextStepId: null }),
+  });
+}
+
+/** Goes on with `stepId`, now or at `wakeAt`. */
+async function moveOn(ctx: MutationCtx, run: Run, stepId: string | null, wakeAt?: number): Promise<void> {
+  if (stepId === null && wakeAt === undefined) return await finishRun(ctx, run, "done");
+  const seq = run.seq + 1;
+  await ctx.db.patch(run._id, { status: wakeAt === undefined ? "running" : "waiting", nextStepId: stepId, seq, wakeAt });
+  await ctx.scheduler.runAt(wakeAt ?? Date.now(), internal.workflows.engine.advance, { runId: run._id, seq });
+}
+
+/** Whoever can mend it hears that a run got stuck: the owner, or every admin when the owner is none any more. One unread note per workflow. */
+async function tellStuck(ctx: MutationCtx, workflow: Doc<"workflows">, task: Doc<"tasks">, reason: string): Promise<void> {
+  const owner = await ctx.db.get(workflow.ownerId);
+  let recipients: Id<"users">[] = [workflow.ownerId];
+  if (!(await isAdminOf(ctx, workflow.orgId, owner))) {
+    const members = await ctx.db
+      .query("orgMembers")
+      .withIndex("by_orgId", (q) => q.eq("orgId", workflow.orgId))
+      .collect();
+    recipients = members.flatMap((m) => (m.role === "admin" && m.userId ? [m.userId] : [])).slice(0, ADMINS_MAX);
+  }
+  const events: Parameters<typeof createNotifications>[1]["events"] = [];
+  for (const recipientId of recipients) {
+    const unread = await ctx.db
+      .query("notifications")
+      .withIndex("by_recipient_org_state", (q) => q.eq("recipientId", recipientId).eq("orgId", workflow.orgId).eq("inboxState", "unread"))
+      .order("desc")
+      .take(UNREAD_SCAN);
+    if (unread.some((n) => n.type === "workflow_failed" && n.workflowId === workflow._id)) continue;
+    events.push({ recipientId, type: "workflow_failed", previewText: reason });
+  }
+  await createNotifications(ctx, {
+    orgId: workflow.orgId,
+    actorId: workflow.ownerId,
+    workflow: { id: workflow._id, name: workflow.name },
+    task,
+    events,
+  });
+}
+
+const performedValidator = v.object({
+  summary: v.string(),
+  text: v.optional(v.string()),
+  checks: v.optional(v.array(checkedValidator)),
+  /** Which way a condition went. */
+  ok: v.optional(v.boolean()),
+  waitMs: v.optional(v.number()),
+  outputs: v.optional(v.array(outputValidator)),
+  baseline: v.optional(baselineValidator),
+});
+type Performed = typeof performedValidator.type;
+
+/** The run's next step, all of it or nothing. Only `advance` calls it. */
+export const perform = internalMutation({
+  args: { runId: v.id("workflowRuns") },
+  returns: performedValidator,
+  handler: async (ctx, { runId }): Promise<Performed> => {
+    const run = (await ctx.db.get(runId))!;
+    const workflow = (await ctx.db.get(run.workflowId))!;
+    const version = (await ctx.db.get(run.versionId))!;
+    const task = (await ctx.db.get(run.taskId))!;
+    const step = findStep(version.definition.steps, run.nextStepId)!;
+    const auth = await ownerAuth(ctx, workflow, runId);
+    if (!auth) throw new ConvexError("The owner of this workflow is no longer an admin. Choose another owner.");
+    const facts = await taskFacts(ctx, task, await orgToday(ctx, run.orgId, Date.now()), run.baseline);
+    const scope = { task, facts, outputs: run.outputs, ownerId: workflow.ownerId };
+    const plan = await planStep(ctx, step, scope);
+    const effect = await performStep(ctx, plan, scope, { auth, workflow, stepId: step.id, baseline: run.baseline });
+    return {
+      summary: plan.summary,
+      text: plan.text,
+      checks: plan.checks,
+      ok: "ok" in plan ? plan.ok : undefined,
+      waitMs: plan.type === "wait" ? plan.ms : undefined,
+      ...effect,
+    };
+  },
+});
+
+/** Does the next step of a run. */
+export const advance = internalMutation({
+  args: { runId: v.id("workflowRuns"), seq: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { runId, seq }) => {
+    const run = await ctx.db.get(runId);
+    if (!run || run.seq !== seq || !isOpenRun(run.status)) return null;
+    const workflow = await ctx.db.get(run.workflowId);
+    const version = await ctx.db.get(run.versionId);
+    if (!workflow || workflow.deletedAt || !version) {
+      await finishRun(ctx, run, "stopped", "The workflow was deleted.");
+      return null;
+    }
+    if (!workflow.enabled) {
+      await ctx.db.patch(runId, { status: "paused", seq: seq + 1, wakeAt: undefined });
+      return null;
+    }
+    const task = await ctx.db.get(run.taskId);
+    if (!task || task.archivedAt) {
+      await finishRun(ctx, run, "ended", task ? "The task was archived." : "The task was deleted.");
+      return null;
+    }
+    const { steps } = version.definition;
+    const step = findStep(steps, run.nextStepId);
+    if (!step) {
+      await finishRun(ctx, run, "done");
+      return null;
+    }
+
+    let done: Performed;
+    try {
+      done = await ctx.runMutation(internal.workflows.engine.perform, { runId });
+    } catch (error) {
+      const readable = error instanceof ConvexError && typeof error.data === "string";
+      if (!readable) console.error(`[workflow] run ${runId} step ${step.id} failed`, error);
+      const reason = readable ? (error.data as string) : NOT_READABLE;
+      await logStep(ctx, run, { stepId: step.id, type: step.type, status: "failed", summary: reason });
+      await finishRun(ctx, run, "failed");
+      await tellStuck(ctx, workflow, task, reason);
+      return null;
+    }
+
+    const { summary, text, checks, ok, waitMs, outputs, baseline } = done;
+    const ends = step.type === "onlyIf" && !ok;
+    await logStep(ctx, run, { stepId: step.id, type: step.type, status: waitMs !== undefined ? "waiting" : ends ? "ended" : "ok", summary, text, checks });
+    if (outputs || baseline) {
+      await ctx.db.patch(runId, { ...(outputs ? { outputs: [...run.outputs, ...outputs] } : {}), ...(baseline ? { baseline } : {}) });
+    }
+    if (ends) await finishRun(ctx, run, "ended");
+    else if (step.type === "stop") await finishRun(ctx, run, "done");
+    else {
+      const next = step.type === "if" ? stepOfBranch(steps, step, ok ? "yes" : "no") : stepAfter(steps, step);
+      await moveOn(ctx, run, next?.id ?? null, waitMs === undefined ? undefined : Date.now() + waitMs);
+    }
+    return null;
+  },
+});
+
+// ─── By hand ─────────────────────────────────────────────────────────────────
+
+/** A failed run goes on from the step it stopped at, in the live version. */
+export async function retryFailed(ctx: MutationCtx, workflow: Doc<"workflows">, run: Run): Promise<void> {
+  if (run.status !== "failed") throw new ConvexError("Only a run that got stuck can be tried again.");
+  if (!workflow.enabled) throw new ConvexError("Turn the workflow on first.");
+  const live = workflow.liveVersionId ? await ctx.db.get(workflow.liveVersionId) : null;
+  const step = live && findStep(live.definition.steps, run.nextStepId);
+  if (!live || !step) throw new ConvexError("The step it stopped at is not in the live version any more.");
+  if (await hasOpenRun(ctx, workflow._id, run.taskId)) throw new ConvexError("Another run of this workflow is open for this task.");
+  await ctx.db.patch(run._id, { versionId: live._id, open: true, finishedAt: undefined });
+  await moveOn(ctx, run, step.id);
+}
+
+/** Runs that came to a step while the workflow was off go on. Those still waiting wake by themselves. */
+export const resumePaused = internalMutation({
+  args: { workflowId: v.id("workflows") },
+  returns: v.null(),
+  handler: async (ctx, { workflowId }) => {
+    const workflow = await ctx.db.get(workflowId);
+    if (!workflow?.enabled) return null;
+    const paused = await ctx.db
+      .query("workflowRuns")
+      .withIndex("by_workflowId_status", (q) => q.eq("workflowId", workflowId).eq("status", "paused"))
+      .take(RESUME_BATCH);
+    for (const run of paused) {
+      const seq = run.seq + 1;
+      await ctx.db.patch(run._id, { status: "running", seq });
+      await ctx.scheduler.runAfter(0, internal.workflows.engine.advance, { runId: run._id, seq });
+    }
+    if (paused.length === RESUME_BATCH) await ctx.scheduler.runAfter(0, internal.workflows.engine.resumePaused, { workflowId });
+    return null;
+  },
+});
+
+const PURGE_BATCH = 50;
+const STEPS_PER_RUN_READ = 200;
+
+/** Deletes a removed workflow with its runs and versions, a batch at a time. */
+export const purge = internalMutation({
+  args: { workflowId: v.id("workflows") },
+  returns: v.null(),
+  handler: async (ctx, { workflowId }) => {
+    const workflow = await ctx.db.get(workflowId);
+    if (!workflow?.deletedAt) return null;
+    const again = () => ctx.scheduler.runAfter(0, internal.workflows.engine.purge, { workflowId });
+    const runs = await ctx.db
+      .query("workflowRuns")
+      .withIndex("by_workflowId_startedAt", (q) => q.eq("workflowId", workflowId))
+      .take(PURGE_BATCH);
+    for (const run of runs) {
+      const rows = await ctx.db
+        .query("workflowRunSteps")
+        .withIndex("by_runId_at", (q) => q.eq("runId", run._id))
+        .take(STEPS_PER_RUN_READ);
+      for (const row of rows) await ctx.db.delete(row._id);
+      if (rows.length < STEPS_PER_RUN_READ) await ctx.db.delete(run._id);
+    }
+    if (runs.length > 0) {
+      await again();
+      return null;
+    }
+    const versions = await ctx.db
+      .query("workflowVersions")
+      .withIndex("by_workflowId_number", (q) => q.eq("workflowId", workflowId))
+      .take(PURGE_BATCH);
+    for (const version of versions) await ctx.db.delete(version._id);
+    if (versions.length === PURGE_BATCH) await again();
+    else await ctx.db.delete(workflowId);
+    return null;
+  },
+});

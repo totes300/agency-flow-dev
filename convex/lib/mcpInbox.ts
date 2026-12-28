@@ -203,8 +203,8 @@ export async function listInbox(ctx: QueryCtx, auth: McpAuthContext, args: Inbox
     }
     let text: { text: string; truncated: boolean; snapshot: boolean; deleted: boolean } | null = null;
     const said = page ? page.comment !== null : row.commentId !== undefined;
-    if (row.type === "agent_failed" || (row.runId && !said)) {
-      // About a run and not a comment: what the app wrote then.
+    if (row.type === "agent_failed" || row.workflowId || (row.runId && !said)) {
+      // About a run or from a workflow, and not a comment: what the app wrote then.
       text = row.previewText ? { text: row.previewText, truncated: false, snapshot: true, deleted: false } : null;
     } else if (page?.comment) {
       const capped = capText(await markdown.content(JSON.parse(page.comment.content)), CHANGE_COMMENT_TEXT_MAX);
@@ -225,7 +225,7 @@ export async function listInbox(ctx: QueryCtx, auth: McpAuthContext, args: Inbox
       unread: row.inboxState === "unread",
       type: row.type,
       at: row.createdAt,
-      actor: (await ownAgentOf(ctx, row)) ?? (await nameOf(row.actorId)),
+      actor: row.workflowName ?? (await ownAgentOf(ctx, row)) ?? (await nameOf(row.actorId)),
       task: task ? { identifier: task.identifier ?? task._id, title: task.title } : null,
       page: page ? { id: page.doc._id, title: docTitle(page.doc) } : null,
       commentId: page?.comment?._id ?? row.commentId ?? null,

@@ -68,7 +68,7 @@ export function NotificationRow<R extends InboxRowBase>({
               ))}
               {otherActors(group.actors.length)}
             </span>{" "}
-            <span className={group.latest.type === "agent_failed" ? "text-destructive" : "text-muted-foreground"}>{groupVerb(group)}</span>{" "}
+            <span className={group.latest.type === "agent_failed" || group.latest.type === "workflow_failed" ? "text-destructive" : "text-muted-foreground"}>{groupVerb(group)}</span>{" "}
             <span className="font-medium">{group.title}</span>
             {group.latest.parentTitle ? (
               <span className="text-muted-foreground"> {group.latest.parentTitle}</span>

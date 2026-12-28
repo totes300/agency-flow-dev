@@ -1,5 +1,6 @@
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
+import { deleteSitemap } from "../sitemap/links";
 
 /**
  * The delete guard shared by `projects.remove` and `clients.remove` (and so
@@ -71,7 +72,7 @@ export async function hasPages(ctx: QueryCtx | MutationCtx, orgId: string, rootK
   return page !== null;
 }
 
-/** Deletes a project that passed the guard, with its estimates and rate overrides. */
+/** Deletes a project that passed the guard, with its estimates, rate overrides and sitemap. */
 export async function deleteProjectRows(ctx: MutationCtx, projectId: Id<"projects">): Promise<void> {
   const [estimates, rateOverrides] = await Promise.all([
     ctx.db.query("projectCategoryEstimates").withIndex("by_projectId", (q) => q.eq("projectId", projectId)).collect(),
@@ -79,5 +80,7 @@ export async function deleteProjectRows(ctx: MutationCtx, projectId: Id<"project
   ]);
   for (const est of estimates) await ctx.db.delete(est._id);
   for (const override of rateOverrides) await ctx.db.delete(override._id);
+  const project = await ctx.db.get(projectId);
+  if (project) await deleteSitemap(ctx, project.orgId, projectId);
   await ctx.db.delete(projectId);
 }

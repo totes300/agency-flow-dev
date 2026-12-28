@@ -101,6 +101,15 @@ describe("T2: one writer for the task tables", () => {
     expect(violations).toEqual([]);
   });
 
+  it("no module outside convex/sitemap/ writes the sitemap tables", () => {
+    const own = (w: Write) => w.file.startsWith("convex/sitemap/");
+    expect(writes.some((w) => own(w) && w.tables.includes("sitemapPages"))).toBe(true);
+    const violations = writes
+      .filter((w) => !own(w) && w.tables.some((table) => table.startsWith("sitemap")))
+      .map((w) => `${w.file}:${w.line} ${w.method} [${w.tables.join(", ")}]`);
+    expect(violations).toEqual([]);
+  });
+
   it("every db write resolves to a concrete table", () => {
     const unresolved = writes
       .filter((w) => w.tables.includes("?"))

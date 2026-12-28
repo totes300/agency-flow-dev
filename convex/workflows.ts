@@ -16,6 +16,7 @@ import {
   isDaily,
   NAME_MAX,
   runStatusValidator,
+  sameContent,
   structureProblem,
   TEXT_MAX,
   VALUES_MAX,
@@ -82,15 +83,6 @@ function assertStorable({ trigger, steps }: Definition): void {
 
 const liveVersion = async (ctx: QueryCtx | MutationCtx, workflow: Doc<"workflows">): Promise<Doc<"workflowVersions"> | null> =>
   workflow.liveVersionId ? await ctx.db.get(workflow.liveVersionId) : null;
-
-/** Same content, whatever order the keys came in. */
-function sameContent(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
-  const [x, y] = [a as Record<string, unknown>, b as Record<string, unknown>];
-  const keys = Object.keys(x);
-  return keys.length === Object.keys(y).length && keys.every((key) => Object.hasOwn(y, key) && sameContent(x[key], y[key]));
-}
 
 const person = async (ctx: QueryCtx, id: Id<"users">) => {
   const user = await ctx.db.get(id);

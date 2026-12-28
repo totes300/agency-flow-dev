@@ -15,9 +15,9 @@ import { TASK_VIEW_PANEL_CLASS } from "@/components/task-view/task-view-skeleton
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useBreadcrumbTitle } from "@/lib/hooks/use-breadcrumb-title"
 import { WORKFLOW_VIEWS } from "@/lib/workflows/links"
+import { sameContent } from "@/convex/workflows/model"
 import { namesOf, type WorkspaceRefs } from "@/lib/workflows/names"
-import { placeProblems } from "@/lib/workflows/problems"
-import { sameContent } from "@/lib/workflows/same-content"
+import { readableProblems } from "@/lib/workflows/problems"
 import type { Selection } from "@/lib/workflows/selection"
 
 /** The editor and the runs of one loaded workflow, with the draft they share. */
@@ -34,7 +34,7 @@ export function WorkflowView({ workflow, refs }: { workflow: Workflow; refs: Wor
   const showsLive = wantsLive && hasChanges && live !== null
   const shown = showsLive ? live.definition : draft.definition
   // They are about the draft the server has, which is a moment behind.
-  const problems = useMemo(() => placeProblems(workflow.problems, workflow.draft), [workflow.problems, workflow.draft])
+  const problems = useMemo(() => readableProblems(workflow.problems, workflow.draft), [workflow.problems, workflow.draft])
 
   const names = useMemo(() => namesOf(refs), [refs])
   const context = useMemo(() => ({ refs, names, steps: shown.steps, stepLabel }), [refs, names, shown.steps])

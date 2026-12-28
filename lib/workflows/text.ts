@@ -1,4 +1,4 @@
-import { findStep, outputKey, STEP_OUTPUTS, stepsBefore, TASK_FIELD_KEYS, type Step, type StepType } from "@/convex/workflows/model"
+import { findStep, outputKey, STEP_OUTPUTS, stepsBefore, TASK_FIELD_KEYS, TEXT_FIELD, type Step, type StepType } from "@/convex/workflows/model"
 
 /**
  * Texts with fields as people see them. Stored: `{{title}}`, or
@@ -8,13 +8,10 @@ import { findStep, outputKey, STEP_OUTPUTS, stepsBefore, TASK_FIELD_KEYS, type S
 
 export type TextPart = { kind: "text"; text: string } | { kind: "field"; key: string; whenEmpty: string }
 
-/** The server's own pattern, which it does not export. A test holds the two together. */
-const TOKEN = /\{\{\s*([A-Za-z0-9.]+)\s*(?:\|([^}]*))?\}\}/g
-
 export function parseText(text: string): TextPart[] {
   const parts: TextPart[] = []
   let at = 0
-  for (const match of text.matchAll(TOKEN)) {
+  for (const match of text.matchAll(TEXT_FIELD)) {
     if (match.index > at) parts.push({ kind: "text", text: text.slice(at, match.index) })
     parts.push({ kind: "field", key: match[1], whenEmpty: match[2] ?? "" })
     at = match.index + match[0].length

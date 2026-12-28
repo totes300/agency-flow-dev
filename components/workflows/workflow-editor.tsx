@@ -19,9 +19,8 @@ import { useTest } from "@/components/workflows/use-test"
 import { useUndoKeys } from "@/components/workflows/use-undo-keys"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
-import { findStep, STEPS_MAX, type Definition, type Step, type Trigger } from "@/convex/workflows/model"
-import { problemOfStep, problemOfTrigger, type PlacedProblem } from "@/lib/workflows/problems"
-import { sameContent } from "@/lib/workflows/same-content"
+import { findStep, sameContent, STEPS_MAX, type Definition, type Step, type Trigger } from "@/convex/workflows/model"
+import { problemOfStep, problemOfTrigger, type Problem } from "@/lib/workflows/problems"
 import { validSelection, type Selection } from "@/lib/workflows/selection"
 import { blockOf, duplicateStep, insertStep, MAIN_WAY, newStepId, removeStep, replaceStep } from "@/lib/workflows/steps"
 
@@ -31,7 +30,7 @@ type Props = {
   /** The draft, or what is live to look at. */
   shown: Definition
   showsLive: boolean
-  problems: readonly PlacedProblem[]
+  problems: readonly Problem[]
   selection: Selection
   onSelect: (selection: Selection) => void
 }
@@ -170,7 +169,7 @@ export function WorkflowEditor({ workflow, draft, shown, showsLive, problems, se
   )
 }
 
-function selectionOf(at: PlacedProblem["at"]): Selection {
+function selectionOf(at: Problem["at"]): Selection {
   if (at === "trigger") return { kind: "trigger" }
   if (at === "steps") return { kind: "add", slot: { ...MAIN_WAY, beforeId: null } }
   return { kind: "step", id: at.stepId }

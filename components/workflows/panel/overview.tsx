@@ -15,7 +15,7 @@ import { Separator } from "@/components/ui/separator"
 import { NAME_MAX } from "@/convex/workflows/model"
 import { formatFullTimestamp } from "@/lib/format"
 import { toastError } from "@/lib/toast-helpers"
-import type { PlacedProblem } from "@/lib/workflows/problems"
+import type { Problem } from "@/lib/workflows/problems"
 
 /** The workflow itself: what it does in plain words, what is missing, its name and owner. */
 export function Overview({
@@ -31,8 +31,8 @@ export function Overview({
   /** What is live is shown, not the draft. */
   isLive: boolean
   words: string
-  problems: readonly PlacedProblem[]
-  onFix: (at: PlacedProblem["at"]) => void
+  problems: readonly Problem[]
+  onFix: (at: Problem["at"]) => void
   name: string
   onRename: (name: string) => void
 }) {

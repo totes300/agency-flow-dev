@@ -4,7 +4,7 @@ import type { FunctionReturnType } from "convex/server"
 import type { api } from "@/convex/_generated/api"
 
 /** What a step did, in a run or in a test. */
-export type StepStatus = FunctionReturnType<typeof api.workflows.test>[number]["status"]
+export type StepStatus = FunctionReturnType<typeof api.workflows.test>["steps"][number]["status"]
 
 export const STEP_STATUSES: Record<StepStatus, { label: string; icon: ComponentType<{ className?: string }>; className: string }> = {
   ok: { label: "Done", icon: CheckIcon, className: "tint tint-success" },

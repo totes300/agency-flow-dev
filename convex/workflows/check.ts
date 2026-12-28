@@ -25,8 +25,8 @@ import {
  * names another tenant's record.
  */
 
-/** `stepId` null = the trigger, or the workflow as a whole. */
-export type Problem = { stepId: string | null; message: string };
+/** On the trigger, on one step, or that there are no steps. */
+export type Problem = { at: "trigger" | "steps" | { stepId: string }; message: string };
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -162,11 +162,11 @@ export async function stepProblem(ctx: Ctx, orgId: string, steps: readonly Step[
 export async function problemsOf(ctx: Ctx, orgId: string, { trigger, steps }: Definition): Promise<Problem[]> {
   const problems: Problem[] = [];
   const problem = await triggerProblem(ctx, orgId, trigger);
-  if (problem) problems.push({ stepId: null, message: problem });
-  if (steps.length === 0) problems.push({ stepId: null, message: "Add a step" });
+  if (problem) problems.push({ at: "trigger", message: problem });
+  if (steps.length === 0) problems.push({ at: "steps", message: "Add a step" });
   for (const step of steps) {
     const message = await stepProblem(ctx, orgId, steps, step);
-    if (message) problems.push({ stepId: step.id, message });
+    if (message) problems.push({ at: { stepId: step.id }, message });
   }
   return problems;
 }

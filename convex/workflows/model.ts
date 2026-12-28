@@ -160,6 +160,15 @@ export const definitionValidator = v.object({
 export type Definition = Infer<typeof definitionValidator>;
 export const EMPTY_DEFINITION: Definition = { trigger: null, steps: [] };
 
+/** Same content, whatever order the keys came in: the database returns them sorted. */
+export function sameContent(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
+  const [x, y] = [a as Record<string, unknown>, b as Record<string, unknown>];
+  const keys = Object.keys(x);
+  return keys.length === Object.keys(y).length && keys.every((key) => Object.hasOwn(y, key) && sameContent(x[key], y[key]));
+}
+
 // ─── Runs ────────────────────────────────────────────────────────────────────
 
 export const runStatusValidator = v.union(
@@ -356,7 +365,7 @@ export const plural = (n: number, word: string): string => `${n} ${word}${n === 
 // ─── Texts with fields ───────────────────────────────────────────────────────
 
 /** `{{title}}`, or `{{client|no client}}` with the words for when it is empty. */
-const TOKEN = /\{\{\s*([A-Za-z0-9.]+)\s*(?:\|([^}]*))?\}\}/g;
+export const TEXT_FIELD = /\{\{\s*([A-Za-z0-9.]+)\s*(?:\|([^}]*))?\}\}/g;
 
 const TASK_FIELDS: Record<string, (facts: TaskFacts) => string> = {
   title: (f) => f.title,
@@ -378,7 +387,7 @@ export const outputKey = (stepId: string, name: string): string => `step.${stepI
 
 /** Fills a text in one pass, so a title that looks like a field stays what it is. */
 export function fillText(text: string, facts: TaskFacts, outputs: readonly Output[]): string {
-  return text.replace(TOKEN, (_, key: string, fallback: string | undefined) => {
+  return text.replace(TEXT_FIELD, (_, key: string, fallback: string | undefined) => {
     const value = Object.hasOwn(TASK_FIELDS, key) ? TASK_FIELDS[key](facts) : outputs.find((o) => o.key === key)?.value;
     return value || fallback || "";
   });
@@ -390,7 +399,7 @@ export function unknownFields(text: string, steps: readonly Step[], step: Step):
   for (const before of stepsBefore(steps, step)) {
     for (const name of STEP_OUTPUTS[before.type] ?? []) known.add(outputKey(before.id, name));
   }
-  return [...text.matchAll(TOKEN)].map((m) => m[1]).filter((key) => !known.has(key));
+  return [...text.matchAll(TEXT_FIELD)].map((m) => m[1]).filter((key) => !known.has(key));
 }
 
 // ─── When it starts ──────────────────────────────────────────────────────────

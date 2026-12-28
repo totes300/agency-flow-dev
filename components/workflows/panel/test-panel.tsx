@@ -4,12 +4,16 @@ import { FlaskConicalIcon, TriangleAlertIcon } from "lucide-react"
 import { useEditorContext } from "@/components/workflows/editor-context"
 import { PanelBody, PanelHeader } from "@/components/workflows/panel/panel"
 import { TaskPicker } from "@/components/workflows/panel/task-picker"
-import { StepLog, StepLogSkeleton } from "@/components/workflows/runs/step-log"
+import { StepLog, StepLogSkeleton, type LoggedStep } from "@/components/workflows/runs/step-log"
 import type { useTest } from "@/components/workflows/use-test"
 import { EmptyState } from "@/components/empty-state"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { findStep, plural } from "@/convex/workflows/model"
 import { extractErrorMessage } from "@/lib/toast-helpers"
+
+/** Whether the task would start it, as the first line of the log. */
+const startLog = (start: ReturnType<typeof useTest>["start"]): LoggedStep[] =>
+  start ? [{ key: "start", label: "Starts it", status: start.ok ? "ok" : "ended", summary: start.ok ? "This task fits" : "This task would not start it now", checks: start.checks }] : []
 
 export function TestPanel({ test, problemCount, onClose }: { test: ReturnType<typeof useTest>; problemCount: number; onClose: () => void }) {
   const { steps, stepLabel } = useEditorContext()
@@ -35,13 +39,16 @@ export function TestPanel({ test, problemCount, onClose }: { test: ReturnType<ty
             ) : test.steps ? (
               <>
                 <StepLog
-                  steps={test.steps.map(({ stepId, ...result }) => {
-                    const step = findStep(steps, stepId)
-                    return { ...result, key: stepId, label: step ? stepLabel(step.type) : "Deleted step" }
-                  })}
+                  steps={[
+                    ...startLog(test.start),
+                    ...test.steps.map(({ stepId, ...result }) => {
+                      const step = findStep(steps, stepId)
+                      return { ...result, key: stepId, label: step ? stepLabel(step.type) : "Deleted step" }
+                    }),
+                  ]}
                 />
                 <p className="text-xs text-muted-foreground">
-                  It shows the steps as if this task had started them. It does not check whether the trigger fits the task, and it does not stop at a wait.
+                  It goes through the steps even when this task would not start them, and it does not stop at a wait.
                 </p>
               </>
             ) : (

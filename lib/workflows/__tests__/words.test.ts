@@ -3,7 +3,7 @@ import { structureProblem, type Condition, type Definition, type Step } from "@/
 import type { Id } from "@/convex/_generated/dataModel"
 import { CONDITION_FIELDS, conditionsWords, conditionWords, fieldOf, placeOf, withWay } from "@/lib/workflows/conditions"
 import type { Names } from "@/lib/workflows/names"
-import { placeProblems, problemOfStep, problemOfTrigger } from "@/lib/workflows/problems"
+import { readableProblems, problemOfStep, problemOfTrigger } from "@/lib/workflows/problems"
 import { WORKFLOW_TEMPLATES } from "@/lib/workflows/templates"
 import { definitionWords, recipientWords, targetsWords } from "@/lib/workflows/words"
 
@@ -70,16 +70,16 @@ describe("a workflow in words", () => {
   })
 })
 
-describe("placeProblems", () => {
+describe("readableProblems", () => {
   it("puts them on the trigger, a step, or the missing first step", () => {
-    const empty = placeProblems([{ stepId: null, message: "Choose what starts it" }, { stepId: null, message: "Add a step" }], { trigger: null, steps: [] })
+    const empty = readableProblems([{ at: "trigger", message: "Choose what starts it" }, { at: "steps", message: "Add a step" }], { trigger: null, steps: [] })
     expect(empty.map((p) => p.at)).toEqual(["trigger", "steps"])
     expect(problemOfTrigger(empty.slice(1))).toBeNull()
   })
 
   it("names a field instead of its key", () => {
     const steps: Step[] = [{ id: "a", parentId: null, branch: null, type: "comment", text: "{{step.b.link}}" }]
-    const placed = placeProblems([{ stepId: "a", message: "The field “step.b.link” has no value here" }], { trigger: null, steps })
+    const placed = readableProblems([{ at: { stepId: "a" }, message: "The field “step.b.link” has no value here" }], { trigger: null, steps })
     expect(problemOfStep(placed, "a")).toBe("The field “from a deleted step” has no value here")
     expect(problemOfStep(placed, "b")).toBeNull()
   })

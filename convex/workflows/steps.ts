@@ -7,7 +7,7 @@ import { addDaysToDateString } from "../lib/todayPlan";
 import { createNotifications } from "../notifications";
 import { loadTaskForWrite } from "../tasks/access";
 import { PRIORITY_LABELS } from "../tasks/model";
-import { putOnTodayForAuth } from "../tasks/todayWrites";
+import { offTodayReason, putOnTodayForAuth } from "../tasks/todayWrites";
 import { postTask, updateTask, type TaskPatch } from "../tasks/write";
 import { cutText } from "../../lib/plain-line";
 import { baselineOf, recipientsOf, taskLink } from "./subject";
@@ -103,6 +103,8 @@ export async function planStep(ctx: QueryCtx | MutationCtx, step: Step, scope: S
     case "changeTask":
       return { type: "changeTask", ...(await changeOf(ctx, step, scope)) };
     case "today": {
+      const problem = offTodayReason(task);
+      if (problem) throw new ConvexError(problem);
       const to = await peopleFor(ctx, step.to, scope);
       return { type: "today", to, summary: `${task.identifier} is on Today of ${namesOf(to)}` };
     }

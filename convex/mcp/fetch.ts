@@ -3,7 +3,7 @@ import { query } from "../_generated/server";
 import { getMcpAuthContext } from "../lib/mcpAuth";
 import { createRefResolver, type RefCandidate } from "../lib/mcpRefs";
 import { buildRecord, orgClock } from "../lib/mcpRecords";
-import { agentPages } from "../lib/mcpDocs";
+import { agentPages, playbookPages } from "../lib/mcpDocs";
 import { listChanges } from "../lib/mcpChanges";
 import { readPlan } from "../lib/mcpPlan";
 import { listInbox } from "../lib/mcpInbox";
@@ -105,6 +105,7 @@ export const workspace = query({
       })),
       /** What people wrote for agents: the pages under "For agents". */
       agentPages: await agentPages(ctx, auth),
+      playbooks: await playbookPages(ctx, auth),
     };
   },
 });

@@ -250,3 +250,25 @@ in 2026" on a person's line counts working days only.
 "time_off_changed", "time_off_removed"]}})`. New time off on days with work, or a bar somebody moved
 past its due date, is worth a word to the person who plans. There is no webhook for the plan: ask
 on a schedule.
+
+---
+
+## 10. Starting a project
+
+The sitemap first, then one task per page and job. Playbooks say how work of one kind is done.
+
+```text
+1. fetch({"refs": ["ARLO"], "include": ["context", "sitemap"]}).
+2. Draw it: save_sitemap({"project": "ARLO", "markdown": "# Home\n- Hero\n\n## About\n- Team"}).
+   A heading is a page, its level the depth, bullets its sections.
+   To change one, send the whole Markdown back with every {#ref} and expectedVersion.
+   A page left out is removed; its tasks stay.
+3. Show it to the person. Only when they say yes (admins only):
+   save_sitemap({"project": "ARLO", "createTasks": true,
+                 "jobs": [{"job": "copy", "assignee": "<email>"}]})
+   Call again, with a new idempotencyKey, while remaining is above 0.
+   These tasks notify nobody and start no agent.
+```
+
+A single task from a playbook: `save_tasks({"items": [{"playbook": "<ref from workspace>", "project": "ARLO"}]})`.
+A new playbook: `save_docs({"items": [{"parent": "playbooks", "title": "…", "summary": "<when to use it>", "markdown": "…"}]})`.

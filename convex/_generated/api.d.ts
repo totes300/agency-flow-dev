@@ -128,6 +128,7 @@ import type * as lib_mcpSaveTasks from "../lib/mcpSaveTasks.js";
 import type * as lib_mcpSaveTimeEntries from "../lib/mcpSaveTimeEntries.js";
 import type * as lib_mcpSaveTimeOff from "../lib/mcpSaveTimeOff.js";
 import type * as lib_mcpSearch from "../lib/mcpSearch.js";
+import type * as lib_mcpSitemap from "../lib/mcpSitemap.js";
 import type * as lib_mcpTimer from "../lib/mcpTimer.js";
 import type * as lib_mcpToday from "../lib/mcpToday.js";
 import type * as lib_mcpUpdateRun from "../lib/mcpUpdateRun.js";
@@ -351,6 +352,7 @@ declare const fullApi: ApiFromModules<{
   "lib/mcpSaveTimeEntries": typeof lib_mcpSaveTimeEntries;
   "lib/mcpSaveTimeOff": typeof lib_mcpSaveTimeOff;
   "lib/mcpSearch": typeof lib_mcpSearch;
+  "lib/mcpSitemap": typeof lib_mcpSitemap;
   "lib/mcpTimer": typeof lib_mcpTimer;
   "lib/mcpToday": typeof lib_mcpToday;
   "lib/mcpUpdateRun": typeof lib_mcpUpdateRun;

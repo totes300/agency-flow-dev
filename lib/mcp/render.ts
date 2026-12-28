@@ -30,6 +30,7 @@ export type TaskRecord = Extract<FetchedRecord, { type: "task" }>;
 export type DocRecord = Extract<FetchedRecord, { type: "doc" }>;
 type ThreadRecord = DocRecord["threads"]["rows"][number];
 type PageContext = NonNullable<TaskRecord["context"]>;
+type Sitemap = NonNullable<Extract<FetchedRecord, { type: "project" }>["sitemap"]>;
 export type RefCandidates = Extract<RecordResult, { ok: false }>["candidates"];
 
 export type TaskPage = FunctionReturnType<typeof api.mcp.search.tasks>;
@@ -47,6 +48,7 @@ export type ChangesData = FunctionReturnType<typeof api.mcp.fetch.changes>;
 export type SaveTasksData = FunctionReturnType<typeof api.mcp.write.saveTasks>;
 export type SaveCommentsData = FunctionReturnType<typeof api.mcp.write.saveComments>;
 export type SaveDocsData = FunctionReturnType<typeof api.mcp.write.saveDocs>;
+export type SaveSitemapData = FunctionReturnType<typeof api.mcp.write.saveSitemap>;
 export type DeleteData = FunctionReturnType<typeof api.mcp.write.remove>;
 export type SaveTimeEntriesData = FunctionReturnType<typeof api.mcp.write.saveTimeEntries>;
 export type TimerData = FunctionReturnType<typeof api.mcp.timer.start>;
@@ -181,6 +183,16 @@ export function renderWorkspace(data: WorkspaceData): string {
         'Pages under "For agents" (title · ref): how people here want agents to work',
         data.agentPages.rows.map((p) => `- ${oneLine(p.title)} · ${p.id}`),
         data.agentPages.more ? " (more in the app)" : "",
+      ),
+    );
+  }
+
+  if (data.playbooks.rows.length > 0) {
+    parts.push(
+      section(
+        "Playbooks (title · ref · when to use it): save_tasks playbook copies one into a new task",
+        data.playbooks.rows.map((p) => `- ${fields(oneLine(p.title), p.id, p.summary && oneLine(p.summary), !p.usable && "admins only, cannot be copied")}`),
+        data.playbooks.more ? " (more in the app)" : "",
       ),
     );
   }
@@ -745,11 +757,12 @@ export function renderTaskRecord(record: TaskRecord, ctx: RenderContext): string
 }
 
 export function renderRecord(record: FetchedRecord, ctx: RenderContext): string {
-  const text = recordText(record, ctx);
+  const own = recordText(record, ctx);
+  const text = record.sitemapIgnored ? `${own}\n(include "sitemap" applies to projects)` : own;
   // `include` names task sections: said when it was passed for another record, never ignored silently.
   if (record.type === "task" || !record.includeIgnored) return text;
   if (record.type === "doc") return `${text}\n(a page takes include "transcript" only)`;
-  if ("context" in record && record.context) return `${text}\n(the other includes apply to tasks)`;
+  if (("context" in record && record.context) || ("sitemap" in record && record.sitemap)) return `${text}\n(the other includes apply to tasks)`;
   return `${text}\n(include applies to tasks; none for this record)`;
 }
 
@@ -760,6 +773,36 @@ function renderContext(context: PageContext, ctx: RenderContext): string {
   );
   const leftOut = context.leftOut.length > 0 ? [`Left out to keep this short: ${context.leftOut.map(oneLine).join("; ")}.`] : [];
   return ["### Context", ...(parts.length > 0 ? parts : ["Nothing is written about this yet."]), ...leftOut].join("\n\n");
+}
+
+/** A project's sitemap (include "sitemap"). The Markdown is always whole: what is missing from it is deleted when it is saved back. */
+function renderSitemap(sitemap: Sitemap, budget: number, ctx: RenderContext): string {
+  if (sitemap.state === "closed") return "### Sitemap\nOnly the project's team and admins can open its sitemap.";
+  if (sitemap.state === "none") {
+    return '### Sitemap\nThis project has none yet. Draw it with save_sitemap: {"project": "…", "markdown": "# Home\\n- Hero\\n\\n## About\\n- Team"}. A heading is a page, its level is how deep it is, bullets are its sections.';
+  }
+  const jobName = new Map(sitemap.jobs.map((job) => [job.key, job.name]));
+  const lines = sitemap.pages.map(({ name, removed, tasks }) => {
+    const cells = tasks.map(({ job, task }) => {
+      const label = jobName.get(job) ?? job;
+      if (!task) return `${label}: a task you cannot open`;
+      return `${label}: ${fields(`[${task.ref}](${taskLink(ctx.appOrigin, task.ref)})`, oneLine(task.status), task.assignees.length > 0 ? list(task.assignees) : "unassigned", task.archived && "archived")}`;
+    });
+    return `- ${oneLine(name)}${removed ? " (not in the sitemap any more)" : ""}: ${cells.length > 0 ? cells.join("; ") : "no tasks"}`;
+  });
+  const head = [
+    "### Sitemap",
+    `- Version: ${sitemap.version} (expectedVersion for save_sitemap)`,
+    `- Changed: ${formatTimestamp(sitemap.updatedAt, ctx.timezone)} by ${oneLine(sitemap.updatedBy)}`,
+    "",
+    userContent(sitemap.markdown),
+    "",
+    "#### Tasks by page",
+  ].join("\n");
+  let left = budget - head.length - 200;
+  const shown = lines.filter((line) => (left -= line.length + 1) >= 0);
+  const hidden = lines.length - shown.length;
+  return [head, ...shown, ...(hidden > 0 ? [`(The tasks of ${hidden} more ${hidden === 1 ? "page" : "pages"} are left out to keep this small: search tasks with this project.)`] : [])].join("\n");
 }
 
 const numbered = (text: string, first: number) =>
@@ -893,11 +936,13 @@ function recordText(record: FetchedRecord, ctx: RenderContext): string {
       ]
         .filter((line): line is string => typeof line === "string")
         .join("\n");
-      return [
+      const parts = [
         head,
         ...(record.terms && record.terms.billingType !== "non_billable" ? [renderProjectTerms(record.terms)] : []),
         ...(record.context ? [renderContext(record.context, ctx)] : []),
-      ].join("\n\n");
+      ];
+      if (record.sitemap) parts.push(renderSitemap(record.sitemap, (ctx.budget ?? Infinity) - parts.join("\n\n").length, ctx));
+      return parts.join("\n\n");
     }
     case "client": {
       const projects = record.projects.map(
@@ -1561,6 +1606,28 @@ export function renderSaveDocs(data: SaveDocsData, ctx: RenderContext): string {
       )}`,
   );
   return [writeHeader(`Saved ${data.items.length} ${data.items.length === 1 ? "page" : "pages"}`, data.replayed), ...lines].join("\n");
+}
+
+export function renderSaveSitemap(data: SaveSitemapData, ctx: RenderContext): string {
+  const { project, drawn, tasks } = data;
+  return [
+    writeHeader(`Sitemap of ${project.code} · ${oneLine(project.name)}`, data.replayed),
+    `- Link: ${projectLink(ctx.appOrigin, project.id)}`,
+    `- Version: ${data.version} · ${data.pages} ${data.pages === 1 ? "page" : "pages"}`,
+    ...(drawn
+      ? [
+          `- Added: ${list(drawn.added)}`,
+          `- Removed: ${drawn.removed.length > 0 ? drawn.removed.map((p) => `${oneLine(p.name)} (${p.tasks > 0 ? `its ${p.tasks} ${p.tasks === 1 ? "task stays" : "tasks stay"}` : "no tasks"})`).join(", ") : "none"}`,
+        ]
+      : []),
+    ...(tasks
+      ? [
+          `- Tasks created: ${tasks.created.length}, nobody was notified`,
+          ...tasks.created.map((t) => `  - [${t.identifier}](${taskLink(ctx.appOrigin, t.identifier)}) · ${oneLine(t.title)}`),
+          `- Remaining: ${tasks.remaining}${tasks.remaining > 0 ? '. Call again with {"createTasks": true} and a new idempotencyKey while remaining is above 0' : ""}`,
+        ]
+      : []),
+  ].join("\n");
 }
 
 /** Entry refs (IDs: time entries have no page) with their task's link. No rates or amounts (D1). */

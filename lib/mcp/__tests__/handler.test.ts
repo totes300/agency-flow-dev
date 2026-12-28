@@ -170,6 +170,7 @@ describe("MCP protocol", () => {
       "save_comments",
       "update_run",
       "save_docs",
+      "save_sitemap",
       "save_time_entries",
       "timer",
       "save_clients",
@@ -199,6 +200,7 @@ describe("MCP protocol", () => {
       "save_tasks",
       "save_comments",
       "save_docs",
+      "save_sitemap",
       "save_time_entries",
       "timer",
       "save_clients",
@@ -221,7 +223,7 @@ describe("MCP protocol", () => {
     expect(hints.search).toMatchObject({ readOnlyHint: true });
     expect(hints.fetch).toMatchObject({ readOnlyHint: true });
     // idempotentHint false is the spec default, so it is not advertised.
-    for (const name of ["save_tasks", "save_comments", "save_docs", "save_time_entries", "timer", "save_clients", "save_projects", "save_plan", "save_time_off", "save_today", "save_daily_notes"]) {
+    for (const name of ["save_tasks", "save_comments", "save_docs", "save_sitemap", "save_time_entries", "timer", "save_clients", "save_projects", "save_plan", "save_time_off", "save_today", "save_daily_notes"]) {
       expect(hints[name]).toEqual({ readOnlyHint: false, destructiveHint: false, openWorldHint: false });
     }
     expect(hints.mark_read).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true });

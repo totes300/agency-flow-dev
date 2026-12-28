@@ -48,7 +48,7 @@ const WORKSPACE: WorkspaceData = {
   workCategories: [],
   members: [],
   projects: [],
-  clients: [], agentPages: { rows: [], more: false },
+  clients: [], agentPages: { rows: [], more: false }, playbooks: { rows: [], more: false },
 };
 
 function taskRow(n: number): TaskPage["rows"][number] {
@@ -596,6 +596,35 @@ describe("write tools", () => {
       "## Saved 1 page\n- [Kickoff](https://localhost:3001/docs/d1) · updated · version 4 · ref d1 · found by granola:a1 · kept its text (pass ref to change it)",
     );
     expect((await tool("save_docs").execute({ items: [{ parent: "https://evil.test/docs/x", title: "x" }] }, ctx)).text).toMatch(/^Error: Item 1 parent: /);
+  });
+
+  it("save_sitemap sends its arguments, and says what came, what went and whether to call again", async () => {
+    const { ctx, calls } = fakeWrites(() => ({
+      tool: "save_sitemap",
+      replayed: false,
+      project: { id: "p1", code: "ARLO", name: "Arlow site" },
+      version: 3,
+      pages: 7,
+      drawn: { added: ["Jobs"], removed: [{ name: "Blog", tasks: 1 }] },
+      tasks: { created: [{ identifier: "ARLO-9", title: "Jobs · Copy" }], remaining: 2 },
+    }));
+    const input = { project: "ARLO", markdown: "# Home", expectedVersion: 2, createTasks: true, jobs: [{ job: "copy", playbook: null, assignee: "me" }], idempotencyKey: "k" };
+    const result = await tool("save_sitemap").execute(input, ctx);
+    expect(calls).toEqual([{ name: "mcp/write:saveSitemap", args: { ...input, clientName: "Claude" } }]);
+    expect(result.text).toBe(
+      [
+        "## Sitemap of ARLO · Arlow site",
+        "- Link: https://localhost:3001/projects/p1",
+        "- Version: 3 · 7 pages",
+        "- Added: Jobs",
+        "- Removed: Blog (its 1 task stays)",
+        "- Tasks created: 1, nobody was notified",
+        "  - [ARLO-9](https://localhost:3001/tasks/ARLO-9) · Jobs · Copy",
+        '- Remaining: 2. Call again with {"createTasks": true} and a new idempotencyKey while remaining is above 0',
+      ].join("\n"),
+    );
+    expect((await tool("save_sitemap").execute({ ...input, project: "https://evil.test/projects/x" }, ctx)).text).toMatch(/^Error: project: /);
+    await expect(tool("save_sitemap").execute({ ...input, jobs: [{ job: "seo" }] }, ctx)).rejects.toThrow();
   });
 
   it("says a replay wrote nothing, and passes Convex errors through", async () => {

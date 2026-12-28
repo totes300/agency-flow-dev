@@ -12,6 +12,7 @@ export const MCP_WRITE_TOOLS = [
   "save_tasks",
   "save_comments",
   "save_docs",
+  "save_sitemap",
   "delete",
   "save_time_entries",
   "timer",
@@ -168,6 +169,18 @@ export const saveDocsResultValidator = v.object({
       kept: v.optional(v.array(v.string())),
     }),
   ),
+});
+
+export const saveSitemapResultValidator = v.object({
+  tool: v.literal("save_sitemap"),
+  project: v.object({ id: v.id("projects"), code: v.string(), name: v.string() }),
+  /** The next change's expectedVersion. */
+  version: v.number(),
+  pages: v.number(),
+  /** With `markdown`: the pages that came, and those that went with how many tasks each still has. */
+  drawn: v.optional(v.object({ added: v.array(v.string()), removed: v.array(v.object({ name: v.string(), tasks: v.number() })) })),
+  /** With `createTasks`. */
+  tasks: v.optional(v.object({ created: v.array(v.object(namedTaskFields)), remaining: v.number() })),
 });
 
 export const deleteResultValidator = v.object({
@@ -462,6 +475,7 @@ export const mcpWriteResultValidator = v.union(
   saveTasksResultValidator,
   saveCommentsResultValidator,
   saveDocsResultValidator,
+  saveSitemapResultValidator,
   deleteResultValidator,
   saveTimeEntriesResultValidator,
   timerResultValidator,
@@ -481,6 +495,7 @@ export const mcpWriteResultValidator = v.union(
 export type SaveTasksResult = Infer<typeof saveTasksResultValidator>;
 export type SaveCommentsResult = Infer<typeof saveCommentsResultValidator>;
 export type SaveDocsResult = Infer<typeof saveDocsResultValidator>;
+export type SaveSitemapResult = Infer<typeof saveSitemapResultValidator>;
 export type DeleteResult = Infer<typeof deleteResultValidator>;
 export type SaveTimeEntriesResult = Infer<typeof saveTimeEntriesResultValidator>;
 export type TimerResult = Infer<typeof timerResultValidator>;

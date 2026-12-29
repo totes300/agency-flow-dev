@@ -1,3 +1,4 @@
+import { useRef, useState } from "react"
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { getFunctionName, type FunctionReference } from "convex/server"
@@ -25,7 +26,7 @@ const workflow: Workflow = {
   request: null,
 }
 const view = (saved: Promise<number | null>, revision = 4, onClose = vi.fn(), of: Trigger = trigger) => (
-  <PublishDialog workflow={{ ...workflow, revision }} toPublish={{ trigger: of, words: "What they read", saved }} name="New task" onRename={vi.fn()} flush={async () => revision} onClose={onClose} />
+  <PublishDialog workflow={{ ...workflow, revision }} toPublish={{ trigger: of, words: "What they read", saved }} name="New task" onRename={vi.fn()} flush={async () => revision} toolbar={{ current: null }} onClose={onClose} />
 )
 const turnOn = () => screen.getByRole<HTMLButtonElement>("button", { name: "Turn it on" })
 
@@ -46,6 +47,28 @@ describe("PublishDialog", () => {
     fireEvent.click(turnOn())
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(publish).toHaveBeenCalledWith({ id: "w1", revision: 7, includeExisting: false })
+  })
+
+  it("gives the focus to the toolbar once the Publish button is gone", async () => {
+    function Page() {
+      const toolbar = useRef<HTMLDivElement>(null)
+      const [step, setStep] = useState<"draft" | "asking" | "live">("draft")
+      return (
+        <>
+          <div ref={toolbar} tabIndex={-1} data-testid="toolbar">
+            {step === "live" ? null : <button onClick={() => setStep("asking")}>Publish</button>}
+          </div>
+          {step === "asking" ? <PublishDialog {...view(saved, 7).props} toolbar={toolbar} onClose={() => setStep("live")} /> : null}
+        </>
+      )
+    }
+    const saved = Promise.resolve(7)
+    render(<Page />)
+    screen.getByRole("button", { name: "Publish" }).focus()
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }))
+    await waitFor(() => expect(turnOn().disabled).toBe(false))
+    fireEvent.click(turnOn())
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("toolbar")))
   })
 
   it("does not publish what somebody else wrote while it was open", async () => {

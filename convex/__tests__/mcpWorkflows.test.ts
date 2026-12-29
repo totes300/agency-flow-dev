@@ -78,6 +78,19 @@ describe("a draft", () => {
     expect((await stored(id)).draft.steps).toHaveLength(2);
   });
 
+  it("leaves what it was not given exactly as a person left it, also half done", async () => {
+    const draft: Definition = {
+      trigger: { type: "task.status", to: [], scope: { join: "all", items: [{ kind: "title", contains: "" }] }, subtasks: false, repeat: { mode: "every" } },
+      steps: [{ id: "a", parentId: null, branch: null, type: "email", to: { kind: "clientContact" }, subject: "Hi", text: "Hello", ask: false }],
+    };
+    const id = await inApp("admin").mutation(api.workflows.create, { name: "Half", draft });
+    await save({ ref: id, expectedRevision: 0, trigger: LATE });
+    expect((await stored(id)).draft.steps).toEqual(draft.steps);
+    await save({ ref: id, expectedRevision: 1, steps: [{ id: "a", type: "email", to: "client", subject: "Hi", text: "Other words" }] });
+    expect((await stored(id)).draft.steps).toMatchObject([{ ask: true }]);
+    await expect(save({ ref: id, expectedRevision: 1, name: "Old name" })).rejects.toThrow("changed somewhere else");
+  });
+
   it("is written once for one key", async () => {
     const args = { name: "Late", trigger: LATE, steps: [NOTE], idempotencyKey: "k" };
     const { id } = await save(args);
@@ -95,8 +108,8 @@ describe("a draft", () => {
       const { draft } = (await ctx.db.get(id))!;
       await ctx.db.patch(id, { draft: { ...draft, steps: draft.steps.map((step) => (step.type === "slack" ? { ...step, to: channel } : step)) } });
     });
-    await save({ ref: id, expectedRevision: 0, steps: [{ type: "slack", channel: "design", text: "New" }] });
-    expect((await stored(id)).draft.steps).toMatchObject([{ to: channel, text: "New" }]);
+    await save({ ref: id, expectedRevision: 0, steps: [{ id: "s2", type: "slack", channel: "design", text: "New" }, { type: "slack", channel: "design", text: "Mine" }] });
+    expect((await stored(id)).draft.steps).toMatchObject([{ to: channel, text: "New" }, { to: null }]);
   });
 
   it.each([
@@ -137,7 +150,8 @@ describe("who may", () => {
 
 // ─── The format ──────────────────────────────────────────────────────────────
 
-const row = (id: string, name: string) => ({ id, name, keys: [id, name] });
+const row = (id: string, name: string, ...more: string[]) => ({ id, name, keys: [name, ...more] });
+const GONE = "k57aaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const NAMES: Names = { statuses: [row("st1", "In review")], projects: [row("p1", "ARLO")], clients: [row("c1", "client:KONV")], members: [row("u1", "alice@flow.test")], labels: [row("l1", "Bug")] };
 const again = (definition: Definition) => fromPlain(NAMES, JSON.parse(JSON.stringify(toPlain(NAMES, definition))), definition);
 
@@ -179,6 +193,20 @@ describe("the format", () => {
       ],
     };
     expect(again(definition)).toEqual(definition);
+  });
+
+  it("keeps a half done draft and a record that is gone, and never guesses between two of one name", () => {
+    const names: Names = { ...NAMES, members: [row("u1", "a@x.test", "Anna"), row("u2", "b@x.test", "Anna")], clients: [row("c1", "client:KONV"), row("c2", "client:KONV")] };
+    const to = (userId: string) => ({ kind: "user" as const, userId: userId as Id<"users"> });
+    const definition: Definition = {
+      trigger: { type: "task.status", to: [], scope: { join: "all", items: [{ kind: "choice", field: "client", op: "in", values: ["c2"] }, { kind: "choice", field: "label", op: "in", values: [] }] }, subtasks: false, repeat: { mode: "every" } },
+      steps: [{ id: "a", parentId: null, branch: null, type: "inbox", to: to(GONE), text: "" }, { id: "b", parentId: null, branch: null, type: "today", to: to("u2") }],
+    };
+    expect(fromPlain(names, toPlain(names, definition), definition)).toEqual(definition);
+    const today = (who: string) => fromPlain(names, { steps: [{ type: "today", to: who }] }, { trigger: null, steps: [] }).steps;
+    expect(today("b@x.test")).toMatchObject([{ to: to("u2") }]);
+    expect(() => today("Anna")).toThrow("more than one member");
+    expect(() => today(GONE)).toThrow("There is no member");
   });
 
   it("takes every trigger the guide shows", () => {

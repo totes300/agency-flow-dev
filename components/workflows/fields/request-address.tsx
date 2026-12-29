@@ -28,9 +28,13 @@ export function RequestAddress() {
   const { request, workflowId } = useEditorContext()
   const makeAddress = useAction(api.workflows.newAddress)
   const [isMaking, setIsMaking] = useState(false)
+  /** Made here, so the focus goes from its button to the address. */
+  const [isMine, setIsMine] = useState(false)
   const [isAsking, setIsAsking] = useState(false)
   const make = async () => {
+    if (isMaking) return
     setIsMaking(true)
+    setIsMine(true)
     try {
       await makeAddress({ id: workflowId })
     } catch (error) {
@@ -42,8 +46,8 @@ export function RequestAddress() {
   if (!request) {
     return (
       <div className="flex flex-col items-start gap-3">
-        <p className="text-ui text-muted-foreground">The workflow gets an address of its own. Whatever calls it starts the workflow.</p>
-        <Button size="sm" disabled={isMaking} onClick={() => void make()}>
+        <p className="text-ui text-muted-foreground">The workflow gets an address of its own. When another app or a server calls it, the workflow starts.</p>
+        <Button size="sm" aria-busy={isMaking} onClick={() => void make()}>
           {isMaking ? <Spinner /> : null}
           Create the address
         </Button>
@@ -55,14 +59,14 @@ export function RequestAddress() {
       <Field>
         <FieldLabel htmlFor={id}>Address</FieldLabel>
         <InputGroup className="bg-muted">
-          <InputGroupInput id={id} readOnly value={request.url} className="font-mono" onFocus={(event) => event.target.select()} />
+          <InputGroupInput id={id} autoFocus={isMine} readOnly value={request.url} className="font-mono" onFocus={(event) => event.target.select()} />
           <InputGroupAddon align="inline-end">
             <CopyButton key={request.url} text={request.url} />
           </InputGroupAddon>
         </InputGroup>
-        <FieldDescription>Whoever has this address can start the workflow, so share it with care.</FieldDescription>
+        <FieldDescription>For another app or a server. Whoever has it can start the workflow, so keep it out of web pages, where everybody could read it.</FieldDescription>
       </Field>
-      <Button variant="outline" size="sm" className="self-start" disabled={isMaking} onClick={() => setIsAsking(true)}>
+      <Button variant="outline" size="sm" className="self-start" aria-busy={isMaking} onClick={() => setIsAsking(true)}>
         {isMaking ? <Spinner /> : null}
         New address
       </Button>
@@ -109,12 +113,12 @@ function LastRequest({ request: { sample, receivedAt } }: { request: Request }) 
   return (
     <section aria-label="Last request" aria-live="polite" className="flex flex-col gap-2">
       <h3 className="text-sm font-medium">Last request</h3>
-      {sample === null || receivedAt === null ? (
+      {receivedAt === null ? (
         <p className="text-ui text-muted-foreground">Nothing has come in yet. Send one to see its fields here. It works before you publish too, and starts nothing then.</p>
       ) : (
         <>
           <p className="text-xs text-muted-foreground">Received {formatRelativeTime(receivedAt, Math.max(now, receivedAt))}</p>
-          {sample.length === 0 ? (
+          {!sample?.length ? (
             <p className="text-ui text-muted-foreground">It had no fields to use.</p>
           ) : (
             <dl className="flex max-h-60 flex-col gap-2 overflow-y-auto rounded-lg bg-muted-subtle p-3 text-ui">

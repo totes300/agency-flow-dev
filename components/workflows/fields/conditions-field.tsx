@@ -1,6 +1,6 @@
 "use client"
 
-import { useId } from "react"
+import { useEffect, useId, useRef } from "react"
 import { PlusIcon, XIcon } from "lucide-react"
 import { CONDITIONS_MAX, REQUEST_PREFIX, type Condition, type Conditions } from "@/convex/workflows/model"
 import { useEditorContext } from "@/components/workflows/editor-context"
@@ -21,6 +21,23 @@ export function ConditionsField({ value, onChange, where }: { value: Conditions;
   const { join, items } = value
   const { names } = useEditorContext()
   const fields = conditionFields(names.kind, where)
+  const list = useRef<HTMLUListElement>(null)
+  const addButton = useRef<HTMLButtonElement>(null)
+  const added = useRef(false)
+  const removed = useRef(false)
+  // The remove button of the last one goes with it; of any other, the next one's takes its place.
+  useEffect(() => {
+    if (removed.current && document.activeElement === document.body) addButton.current?.focus()
+    removed.current = false
+  }, [items.length])
+  const add = (field: ConditionField) => {
+    added.current = true
+    onChange({ join, items: [...items, field.ways[0].start] })
+  }
+  const remove = (at: number) => {
+    removed.current = true
+    onChange({ join, items: items.filter((_, i) => i !== at) })
+  }
   const replace = (at: number, next: Condition, typing?: string) =>
     onChange({ join, items: items.map((item, i) => (i === at ? next : item)) }, typing && `condition ${at} ${typing}`)
 
@@ -33,7 +50,7 @@ export function ConditionsField({ value, onChange, where }: { value: Conditions;
         </Segmented>
       ) : null}
       {items.length > 0 ? (
-        <ul className="flex flex-col gap-2">
+        <ul ref={list} className="flex flex-col gap-2">
           {items.map((item, i) => {
             // One from before another trigger stays to be seen, and taken out.
             const own = fields.find(({ id }) => id === placeOf(item).field)
@@ -53,7 +70,7 @@ export function ConditionsField({ value, onChange, where }: { value: Conditions;
                       ))}
                     </SelectContent>
                   </Select>
-                  <Button variant="quiet" size="icon-sm" aria-label={`Remove the condition on ${field.label.toLowerCase()}`} onClick={() => onChange({ join, items: items.filter((_, at) => at !== i) })}>
+                  <Button variant="quiet" size="icon-sm" aria-label={`Remove the condition on ${field.label.toLowerCase()}`} onClick={() => remove(i)}>
                     <XIcon />
                   </Button>
                 </div>
@@ -66,14 +83,21 @@ export function ConditionsField({ value, onChange, where }: { value: Conditions;
       {items.length < CONDITIONS_MAX ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="quiet" size="sm" className="self-start">
+            <Button ref={addButton} variant="quiet" size="sm" className="self-start">
               <PlusIcon data-icon="inline-start" />
               Add a condition
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent>
+          <DropdownMenuContent
+            onCloseAutoFocus={(event) => {
+              if (!added.current) return
+              added.current = false
+              event.preventDefault()
+              list.current?.querySelector<HTMLElement>("li:last-child [role=combobox]")?.focus()
+            }}
+          >
             {fields.map((field) => (
-              <DropdownMenuItem key={field.id} onSelect={() => onChange({ join, items: [...items, field.ways[0].start] })}>
+              <DropdownMenuItem key={field.id} onSelect={() => add(field)}>
                 {field.label}
               </DropdownMenuItem>
             ))}

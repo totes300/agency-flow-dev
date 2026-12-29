@@ -23,7 +23,7 @@ const PER_MINUTE_MAX = 60;
 type Field = { key: string; value: string };
 
 /** `{ customer: { name: "Anna" } }` as `data.customer.name`; what cannot be named in a text is left out. */
-export function fieldsOf(body: unknown): Field[] {
+export function fieldsOf(body: object): Field[] {
   const fields: Field[] = [];
   const visit = (value: unknown, path: string, depth: number): void => {
     if (fields.length >= FIELDS_MAX || value === null || value === undefined) return;
@@ -34,7 +34,7 @@ export function fieldsOf(body: unknown): Field[] {
     if (depth === DEPTH_MAX) return;
     for (const [name, inner] of Object.entries(value)) if (/^[A-Za-z0-9_-]{1,64}$/.test(name)) visit(inner, path === REQUEST_PREFIX ? path + name : `${path}.${name}`, depth + 1);
   };
-  if (typeof body === "object") visit(body, REQUEST_PREFIX, 0);
+  visit(body, REQUEST_PREFIX, 0);
   return fields;
 }
 
@@ -50,6 +50,7 @@ export const receive = httpAction(async (ctx, request) => {
   } catch {
     return answer(400, { error: "Send JSON." });
   }
+  if (typeof body !== "object" || body === null) return answer(400, { error: 'Send a JSON object, for example {"name": "Anna"}.' });
   const result = await ctx.runMutation(internal.workflows.request.start, { token, data: fieldsOf(body), key: request.headers.get("Idempotency-Key")?.slice(0, 200) ?? crypto.randomUUID() });
   if (result === "unknown") return answer(404, { error: "There is no workflow at this address." });
   if (result === "busy") return answer(429, { error: `Send at most ${PER_MINUTE_MAX} requests a minute.` });
@@ -58,7 +59,7 @@ export const receive = httpAction(async (ctx, request) => {
 
 const dataValidator = v.array(v.object({ key: v.string(), value: v.string() }));
 
-/** Keeps the request as the sample, and starts the workflow when it is on. */
+/** Keeps the request as the sample, unless it has no fields to offer, and starts the workflow when it is on. */
 export const start = internalMutation({
   args: { token: v.string(), data: dataValidator, key: v.string() },
   returns: v.union(v.literal("started"), v.literal("kept"), v.literal("busy"), v.literal("unknown")),
@@ -72,7 +73,7 @@ export const start = internalMutation({
     const now = Date.now();
     const isSameMinute = now - hook.minuteAt < MINUTE;
     if (isSameMinute && hook.count >= PER_MINUTE_MAX) return "busy";
-    await ctx.db.patch(hook._id, { sample: data, receivedAt: now, minuteAt: isSameMinute ? hook.minuteAt : now, count: isSameMinute ? hook.count + 1 : 1 });
+    await ctx.db.patch(hook._id, { ...(data.length > 0 || !hook.sample?.length ? { sample: data, receivedAt: now } : {}), minuteAt: isSameMinute ? hook.minuteAt : now, count: isSameMinute ? hook.count + 1 : 1 });
     const live = await liveOf(ctx, workflow._id);
     if (live?.trigger.type !== "request") return "kept";
     const subject = await loadSubject(ctx, workflow.orgId, { kind: "request", id: key, data }, await orgDay(ctx, workflow.orgId, now));

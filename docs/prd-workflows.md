@@ -61,7 +61,7 @@ For what is not about a task (slice 4):
 For agents (slice 5):
 
 - **A1 An agent drafts, a person publishes.** Over MCP an admin's agent reads workflows and saves drafts. There is no tool that publishes, turns on, approves, deletes or makes an address, and what runs does not change.
-- **A2 What an agent cannot decide:** an email to a client always asks for an OK, and only a person chooses a Slack channel.
+- **A2 What an agent cannot decide:** an email to a client that it writes or rewrites asks for an OK, and only a person chooses the Slack channel of a step.
 - **A3 Nobody's change is lost:** a draft is saved by the revision the agent read.
 
 ## Order
@@ -79,6 +79,7 @@ Each slice: tests, an independent review, and a try in the real app before the n
 - A due date moved into the past after a workflow went live counts from that past date, so "only new ones" may leave it out.
 - Runs and their steps are kept until their workflow is deleted; "only the first time" reads them.
 - A test takes the task as nobody else changes it, and does not check that it was moved or created.
+- A run that waits looks at its subject when the wait is over: until then it still says "Waiting", also when the invoice is paid.
 - A retainer already over its percent when the workflow goes live starts the next morning.
 - An hour that the clock change skips does not come: a workflow set to it misses that day.
 - A client whose weekly run still waits, for example for an OK, gets no second one the week after.

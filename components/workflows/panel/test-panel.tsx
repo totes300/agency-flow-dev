@@ -73,7 +73,7 @@ function RunTest({ onRun }: { onRun: () => void }) {
   return (
     <div className="flex flex-col items-start gap-2">
       <p className="text-ui text-muted-foreground">
-        {hasNoRequest ? "It is tested on the last request, and nothing has come in yet. Send one to its address first." : isRequest ? "It is tested on the last request that came in." : "It is tested as if its time had come now."}
+        {hasNoRequest ? "It is tested on the last request with fields, and none has come in yet. Send one to its address first." : isRequest ? "It is tested on the last request that came in." : "It is tested as if its time had come now."}
       </p>
       <Button variant="outline" size="sm" disabled={hasNoRequest} onClick={onRun}>
         Test it

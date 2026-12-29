@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useId, useState, type ReactNode } from "react"
+import { useEffect, useId, useState, type ReactNode, type RefObject } from "react"
 import { useMutation } from "convex/react"
 import { ClockIcon, HistoryIcon, TriangleAlertIcon, type LucideIcon } from "lucide-react"
 import { toast } from "sonner"
@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Skeleton } from "@/components/ui/skeleton"
 import { isLasting, NAME_MAX, plural, subjectKindOf, type Trigger } from "@/convex/workflows/model"
+import { useReturnFocus } from "@/lib/hooks/use-return-focus"
 import { useOptionalQuery } from "@/lib/hooks/use-optional-query"
 import { toastError } from "@/lib/toast-helpers"
 import { joinWords } from "@/lib/workflows/conditions"
@@ -24,10 +25,20 @@ import { NEW_WORKFLOW_NAME } from "@/lib/workflows/templates"
 /** What the person saw when they pressed Publish: that goes live, or nothing. `saved` is its revision, null when it could not be saved. */
 export type ToPublish = { trigger: Trigger; words: string; saved: Promise<number | null> }
 
-type Props = { workflow: Workflow; toPublish: ToPublish; name: string; onRename: (name: string) => void; flush: () => Promise<number | null>; onClose: () => void }
+type Props = {
+  workflow: Workflow
+  toPublish: ToPublish
+  name: string
+  onRename: (name: string) => void
+  flush: () => Promise<number | null>
+  /** Gets the focus once it is published: the Publish button is gone then. */
+  toolbar: RefObject<HTMLElement | null>
+  onClose: () => void
+}
 
 /** The last look before a draft goes live. Mounted while it is open. */
-export function PublishDialog({ workflow, toPublish: { trigger, words, saved }, name, onRename, flush, onClose }: Props) {
+export function PublishDialog({ workflow, toPublish: { trigger, words, saved }, name, onRename, flush, toolbar, onClose }: Props) {
+  const returnFocus = useReturnFocus(toolbar)
   const publish = useMutation(api.workflows.publish)
   const nameId = useId()
   // One clock and one question for as long as it is open.
@@ -54,7 +65,7 @@ export function PublishDialog({ workflow, toPublish: { trigger, words, saved }, 
   }
 
   return (
-    <FormModal open onOpenChange={(open) => !open && !isPublishing && onClose()} size="md">
+    <FormModal open onOpenChange={(open) => !open && !isPublishing && onClose()} size="md" {...returnFocus}>
       <form
         onSubmit={(event) => {
           event.preventDefault()

@@ -1,10 +1,11 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs"
 import { toast } from "sonner"
 import { EditorContext } from "@/components/workflows/editor-context"
 import { plainWords } from "@/components/workflows/plain-words"
+import { focusStep } from "@/components/workflows/flow/focus-step"
 import { PublishDialog, type ToPublish } from "@/components/workflows/publish-dialog"
 import { WorkflowRuns } from "@/components/workflows/runs/workflow-runs"
 import { stepLabel } from "@/components/workflows/steps/catalog"
@@ -24,6 +25,7 @@ import type { Selection } from "@/lib/workflows/selection"
 /** The editor and the runs of one loaded workflow, with the draft they share. */
 export function WorkflowView({ workflow, refs }: { workflow: Workflow; refs: WorkspaceRefs }) {
   const draft = useDraft(workflow)
+  const toolbar = useRef<HTMLDivElement>(null)
   const [{ view, run }, setUrl] = useQueryStates({ view: parseAsStringLiteral(WORKFLOW_VIEWS).withDefault("editor"), run: parseAsString })
   const [selection, setSelection] = useState<Selection>(null)
   const [wantsLive, setWantsLive] = useState(false)
@@ -47,6 +49,7 @@ export function WorkflowView({ workflow, refs }: { workflow: Workflow; refs: Wor
     <EditorContext value={context}>
       <div className={TASK_VIEW_PANEL_CLASS} data-full-bleed data-fill>
         <WorkflowToolbar
+          ref={toolbar}
           workflow={workflow}
           draft={draft}
           hasChanges={hasChanges}
@@ -83,12 +86,13 @@ export function WorkflowView({ workflow, refs }: { workflow: Workflow; refs: Wor
               setSelection({ kind: "step", id: stepId })
               setWantsLive(false)
               void setUrl({ view: null, run: null })
+              focusStep(stepId)
             }}
           />
         )}
       </div>
       {toPublish ? (
-        <PublishDialog workflow={workflow} toPublish={toPublish} name={draft.name} onRename={draft.rename} flush={draft.flush} onClose={() => setToPublish(null)} />
+        <PublishDialog workflow={workflow} toPublish={toPublish} name={draft.name} onRename={draft.rename} flush={draft.flush} toolbar={toolbar} onClose={() => setToPublish(null)} />
       ) : null}
     </EditorContext>
   )

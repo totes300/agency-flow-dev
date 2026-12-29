@@ -1,6 +1,6 @@
 "use client"
 
-import { useId } from "react"
+import { useId, useRef } from "react"
 import { AlarmClockIcon } from "lucide-react"
 import { NumberField } from "@/components/workflows/fields/number-field"
 import type { TriggerFormProps, TriggerKind, TriggerOf } from "@/components/workflows/kinds"
@@ -44,8 +44,14 @@ export const clock: TriggerKind<"clock"> = {
 
 function ClockForm({ trigger, onChange }: TriggerFormProps<"clock">) {
   const id = useId()
+  const each = useRef<HTMLButtonElement>(null)
   const { timezone, isReady } = useOrgTimezone()
   const hasCondition = trigger.scope.items.some((item) => item.kind === "filled" && item.field === "doneTasks")
+  const leaveOutQuiet = () => {
+    // The button goes away with this.
+    each.current?.focus()
+    onChange({ ...trigger, scope: { ...trigger.scope, items: [...trigger.scope.items, HAS_DONE_TASKS] } })
+  }
   return (
     <>
       <Segmented aria-label="How often" value={trigger.every} onValueChange={(every) => onChange({ ...trigger, every })}>
@@ -102,7 +108,7 @@ function ClockForm({ trigger, onChange }: TriggerFormProps<"clock">) {
       <Field>
         <FieldLabel htmlFor={`${id}-each`}>How many runs</FieldLabel>
         <Select value={trigger.each} onValueChange={(each) => onChange({ ...trigger, each: each === "client" ? "client" : "once" })}>
-          <SelectTrigger id={`${id}-each`}>
+          <SelectTrigger ref={each} id={`${id}-each`}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -115,7 +121,7 @@ function ClockForm({ trigger, onChange }: TriggerFormProps<"clock">) {
       {trigger.each === "client" && !hasCondition ? (
         <div className="flex flex-col items-start gap-2 rounded-lg bg-muted-subtle p-3 text-ui">
           <p>Clients you did nothing for get a run too. Leave out the quiet ones?</p>
-          <Button variant="outline" size="sm" onClick={() => onChange({ ...trigger, scope: { ...trigger.scope, items: [...trigger.scope.items, HAS_DONE_TASKS] } })}>
+          <Button variant="outline" size="sm" onClick={leaveOutQuiet}>
             Only clients with tasks done in the last 7 days
           </Button>
         </div>

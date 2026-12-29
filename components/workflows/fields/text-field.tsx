@@ -110,6 +110,7 @@ export function TextField({
           step={step}
           label={label}
           onInsert={insert}
+          onCancel={() => editor?.commands.focus()}
           onClosed={(event) => {
             if (!inserted.current) return
             inserted.current = false
@@ -123,7 +124,7 @@ export function TextField({
   )
 }
 
-function InsertField({ step, label, onInsert, onClosed }: { step: Step; label: string; onInsert: (key: string) => void; onClosed: (event: Event) => void }) {
+function InsertField({ step, label, onInsert, onCancel, onClosed }: { step: Step; label: string; onInsert: (key: string) => void; onCancel: () => void; onClosed: (event: Event) => void }) {
   const { definition, names, request, stepLabel } = useEditorContext()
   const { own, made } = fieldOptions(definition, step, request?.sample ?? [])
   const isRequest = names.kind === "request"
@@ -141,7 +142,10 @@ function InsertField({ step, label, onInsert, onClosed }: { step: Step; label: s
           setIsNaming(false)
           onInsert(key)
         }}
-        onCancel={() => setIsNaming(false)}
+        onCancel={() => {
+          setIsNaming(false)
+          onCancel()
+        }}
       />
     )
   }

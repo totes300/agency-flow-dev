@@ -90,15 +90,13 @@ export const save = mutation({
 
     const workflow = ref === undefined ? null : await requireWorkflow(ctx, auth, ref);
     const before = workflow?.draft ?? EMPTY_DEFINITION;
-    const names = await namesFor(ctx, auth);
-    const plain = toPlain(names, before);
     const isChanged = trigger !== undefined || steps !== undefined;
-    const definition = isChanged ? fromPlain(names, { trigger: trigger === undefined ? plain.trigger : trigger, steps: steps ?? plain.steps }, before) : before;
+    const definition = isChanged ? fromPlain(await namesFor(ctx, auth), { trigger, steps }, before) : before;
     let id = workflow?._id;
     let revision = workflow?.revision ?? 0;
     if (workflow) {
-      if (isChanged && expectedRevision === undefined) throw new ConvexError("Pass expectedRevision from fetch, so that nobody's change is lost.");
-      ({ revision } = await saveDraft(ctx, workflow, { name, draft: isChanged ? { definition, revision: expectedRevision! } : undefined }));
+      if (expectedRevision === undefined) throw new ConvexError("Pass expectedRevision from fetch, so that nobody's change is lost.");
+      ({ revision } = await saveDraft(ctx, workflow, { name, draft: { definition, revision: expectedRevision } }));
     } else {
       if (!name) throw new ConvexError("A new workflow needs a name.");
       id = await createWorkflow(ctx, { orgId: auth.orgId, userId: personIdOf(auth) }, name, definition);

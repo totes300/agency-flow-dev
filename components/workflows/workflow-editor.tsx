@@ -3,6 +3,7 @@
 import { useCallback } from "react"
 import { FlaskConicalIcon, Redo2Icon, Undo2Icon } from "lucide-react"
 import { useEditorContext } from "@/components/workflows/editor-context"
+import { DockButton } from "@/components/workflows/flow/dock"
 import { FlowCanvas } from "@/components/workflows/flow/flow-canvas"
 import { focusStep } from "@/components/workflows/flow/focus-step"
 import { StepPicker, TriggerPicker } from "@/components/workflows/panel/kind-picker"
@@ -135,12 +136,12 @@ export function WorkflowEditor({ workflow, draft, shown, showsLive, problems, se
   const dock = (
     <>
       <Separator orientation="vertical" className="mx-1 data-vertical:h-4 data-vertical:self-center" />
-      <Button variant="quiet" size="icon-sm" aria-label="Undo" title="Undo" disabled={!draft.undo} onClick={draft.undo ?? undefined}>
+      <DockButton label="Undo" onPress={draft.undo}>
         <Undo2Icon />
-      </Button>
-      <Button variant="quiet" size="icon-sm" aria-label="Redo" title="Redo" disabled={!draft.redo} onClick={draft.redo ?? undefined}>
+      </DockButton>
+      <DockButton label="Redo" onPress={draft.redo}>
         <Redo2Icon />
-      </Button>
+      </DockButton>
       <Separator orientation="vertical" className="mx-1 data-vertical:h-4 data-vertical:self-center" />
       <Button variant="ghost" size="sm" aria-pressed={selection?.kind === "test"} onClick={() => onSelect({ kind: "test" })}>
         <FlaskConicalIcon data-icon="inline-start" />

@@ -31,11 +31,15 @@ export const FieldChip = Node.create({
   addNodeView: () => ReactNodeViewRenderer(FieldChipView, { as: "span" }),
 })
 
-function FieldChipView({ node, selected, updateAttributes, deleteNode }: ReactNodeViewProps) {
+function FieldChipView({ editor, node, selected, updateAttributes, deleteNode }: ReactNodeViewProps) {
   const id = useId()
   const { definition } = useEditorContext()
   const { key, whenEmpty } = node.attrs as FieldNode["attrs"]
   const label = fieldLabel(key, definition)
+  const remove = () => {
+    deleteNode()
+    editor.commands.focus()
+  }
   return (
     <NodeViewWrapper as="span">
       <Popover>
@@ -53,7 +57,7 @@ function FieldChipView({ node, selected, updateAttributes, deleteNode }: ReactNo
             <FieldLabel htmlFor={id}>Write this when it is empty</FieldLabel>
             <Input id={id} inputSize="sm" placeholder="For example: not set yet" value={whenEmpty} onChange={(event) => updateAttributes({ whenEmpty: event.target.value.replace(/[{}|]/g, "") })} />
           </Field>
-          <Button variant="quiet-destructive" size="sm" className="self-start" onClick={deleteNode}>
+          <Button variant="quiet-destructive" size="sm" className="self-start" onClick={remove}>
             <Trash2Icon data-icon="inline-start" />
             Remove the field
           </Button>

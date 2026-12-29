@@ -11,7 +11,7 @@ import { Segmented, SegmentedItem } from "@/components/ui/segmented"
 import type { Names } from "@/lib/workflows/names"
 import { recipientWords } from "@/lib/workflows/words"
 
-const toWords = (to: StepOf<"slack">["to"], names: Names): string => (to === null ? "…" : to.kind === "channel" ? `#${to.name}` : recipientWords(to, names))
+const toWords = (to: StepOf<"slack">["to"], names: Names): string => (to === null ? "…" : to.kind === "channel" ? `#${to.name}${to.isShared ? " (shared with another company)" : ""}` : recipientWords(to, names))
 
 export const slack: StepKind<"slack"> = {
   label: "Write on Slack",

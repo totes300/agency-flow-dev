@@ -1,6 +1,6 @@
 "use client"
 
-import type { ReactNode } from "react"
+import type { ReactNode, RefObject } from "react"
 import type { DraftEditor, Workflow } from "@/components/workflows/use-draft"
 import { WorkflowMenu } from "@/components/workflows/workflow-menu"
 import { WorkflowSwitch } from "@/components/workflows/workflow-switch"
@@ -10,6 +10,7 @@ import { extractErrorMessage } from "@/lib/toast-helpers"
 import type { DraftSaveState } from "@/lib/workflows/draft-session"
 
 type Props = {
+  ref: RefObject<HTMLDivElement | null>
   workflow: Workflow
   draft: DraftEditor
   hasChanges: boolean
@@ -24,12 +25,17 @@ type Props = {
   children: ReactNode
 }
 
-export function WorkflowToolbar({ workflow, draft, hasChanges, problemCount, isEditing, showsLive, onShowLive, onDiscard, onPublish, children }: Props) {
+export function WorkflowToolbar({ ref, workflow, draft, hasChanges, problemCount, isEditing, showsLive, onShowLive, onDiscard, onPublish, children }: Props) {
   const { live, enabled } = workflow
+  // For the buttons that go away when pressed: the focus stays in the toolbar.
+  const andStay = (act: () => void) => () => {
+    ref.current?.focus()
+    act()
+  }
   return (
-    <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border-subtle px-3 py-2">
+    <div ref={ref} role="group" aria-label="Workflow" tabIndex={-1} className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border-subtle px-3 py-2 outline-none">
       {children}
-      <SaveStatus state={draft.saveState} onRetry={() => void draft.flush()} onReload={draft.reload} />
+      <SaveStatus state={draft.saveState} onRetry={andStay(() => void draft.flush())} onReload={andStay(draft.reload)} />
       <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
         {hasChanges && live && isEditing ? (
           <>
@@ -37,7 +43,7 @@ export function WorkflowToolbar({ workflow, draft, hasChanges, problemCount, isE
               <SegmentedItem value="draft">Your changes</SegmentedItem>
               <SegmentedItem value="live">Live now</SegmentedItem>
             </Segmented>
-            <Button variant="quiet" size="sm" onClick={onDiscard}>
+            <Button variant="quiet" size="sm" onClick={andStay(onDiscard)}>
               Discard
             </Button>
           </>

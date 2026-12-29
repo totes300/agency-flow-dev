@@ -85,7 +85,7 @@ async function aboutOf(ctx: Ctx, orgId: string, ref: SubjectRef): Promise<About 
     case "member":
       return await aboutMember(ctx, orgId, ref);
     case "moment":
-      return { ...NOTHING, record: { key: formatShortDate(ref.day), title: "Set time", path: null }, facts: async ({ today }) => ({ texts: { date: formatShortDate(today) }, choices: {} }) };
+      return { ...NOTHING, record: { key: "", title: formatShortDate(ref.day), path: null }, facts: async ({ today }) => ({ texts: { date: formatShortDate(today) }, choices: {} }) };
     case "request":
       return { ...NOTHING, record: { key: "Request", title: ref.data[0]?.value.slice(0, 60) ?? "Without data", path: null }, facts: async () => ({ texts: Object.fromEntries(ref.data.map(({ key, value }) => [key, value])), choices: {} }) };
   }

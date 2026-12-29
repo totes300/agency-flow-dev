@@ -117,6 +117,7 @@ function startOf(trigger: Trigger, subject: Subject, day: Day): { ok: boolean; c
   const { task, facts } = subject;
   const checks: Checked[] = [];
   if (task?.parentTaskId) checks.push({ ok: trigger.subtasks, text: "It is a sub-task" });
+  if (trigger.type === "invoice.paid") checks.push({ ok: true, text: "Taken as if it were paid" });
   if (isDaily(trigger)) {
     const isWatched = (trigger.type !== "task.stays" && trigger.type !== "task.late") || (task !== null && inTargets(dailyTargets(trigger), task.statusId, task.statusCategory));
     checks.push({ ok: isWatched && holds(trigger, subject, day) !== null, text: nowText(trigger, subject, day) });

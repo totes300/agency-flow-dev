@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { useMutation } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 import { toast } from "sonner"
@@ -17,13 +17,16 @@ type RunDetail = FunctionReturnType<typeof api.workflows.getRun>
 
 /** Where a run stands, and what to do about it. */
 export function RunActions({ run, workflow, hasChanges, onFixStep }: { run: RunDetail; workflow: Workflow; hasChanges: boolean; onFixStep: (stepId: string) => void }) {
+  // The buttons go away with the status; what is said in their place stays.
+  const box = useRef<HTMLDivElement>(null)
+  const focusBox = () => box.current?.focus()
   const words = noteOf(run, workflow, hasChanges)
   if (!words) return null
   return (
-    <div className="flex flex-col gap-3 rounded-lg bg-muted-subtle p-3 text-ui">
+    <div ref={box} tabIndex={-1} className="flex flex-col gap-3 rounded-lg bg-muted-subtle p-3 text-ui outline-none">
       <p className="break-words">{words}</p>
-      {isOpenRun(run.status) ? <StopButton run={run} /> : null}
-      {run.status === "failed" ? <FailedButtons run={run} workflow={workflow} onFixStep={onFixStep} /> : null}
+      {isOpenRun(run.status) ? <StopButton run={run} onStopped={focusBox} /> : null}
+      {run.status === "failed" ? <FailedButtons run={run} workflow={workflow} onFixStep={onFixStep} onAct={focusBox} /> : null}
     </div>
   )
 }
@@ -55,12 +58,13 @@ function noteOf(run: RunDetail, { enabled, live }: Workflow, hasChanges: boolean
   }
 }
 
-function StopButton({ run }: { run: RunDetail }) {
+function StopButton({ run, onStopped }: { run: RunDetail; onStopped: () => void }) {
   const stop = useMutation(api.workflows.stopRun)
   const [isAsking, setIsAsking] = useState(false)
   const stopIt = async () => {
     try {
       await stop({ runId: run._id })
+      onStopped()
     } catch (error) {
       toastError(error, "Could not stop the run")
     }
@@ -83,13 +87,14 @@ function StopButton({ run }: { run: RunDetail }) {
   )
 }
 
-function FailedButtons({ run, workflow, onFixStep }: { run: RunDetail; workflow: Workflow; onFixStep: (stepId: string) => void }) {
+function FailedButtons({ run, workflow, onFixStep, onAct }: { run: RunDetail; workflow: Workflow; onFixStep: (stepId: string) => void; onAct: () => void }) {
   const retry = useMutation(api.workflows.retryRun)
   const stop = useMutation(api.workflows.stopRun)
   const [isBusy, setIsBusy] = useState(false)
   const failed = run.steps.findLast((step) => step.status === "failed")
   const canFix = failed && findStep(workflow.draft.steps, failed.stepId)
   const act = async (send: typeof retry | typeof stop, done: string, problem: string) => {
+    onAct()
     setIsBusy(true)
     try {
       await send({ runId: run._id })

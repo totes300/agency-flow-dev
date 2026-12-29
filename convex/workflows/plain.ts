@@ -6,7 +6,7 @@ import type { AuthContext } from "../lib/auth";
 import { getWorkspaceRefsForAuth } from "../workspaceRefs";
 import { PRIORITY_NAMES } from "../../lib/mcp/limits";
 import { TASK_CATEGORIES, type TaskPriority } from "../tasks/model";
-import { REQUEST_PREFIX, type ChoiceField, type Condition, type Conditions, type Definition, type EmailRecipient, type Recipient, type StatusTarget, type Step, type Trigger } from "./model";
+import { REQUEST_PREFIX, sameContent, type ChoiceField, type Condition, type Conditions, type Definition, type EmailRecipient, type Recipient, type StatusTarget, type Step, type Trigger } from "./model";
 
 /**
  * A workflow as an agent reads and writes it over MCP: names instead of ids,
@@ -17,19 +17,20 @@ import { REQUEST_PREFIX, type ChoiceField, type Condition, type Conditions, type
 
 // ─── The shape ───────────────────────────────────────────────────────────────
 
-const words = z.array(z.string().min(1)).min(1);
+/** A draft may be half done, so what is not chosen yet may be empty; the check before going live asks for it. */
+const words = z.array(z.string());
 const conditionSchema = z.union(
   [
     z.strictObject({ field: z.enum(["status", "category", "priority", "project", "client", "assignee", "label"]), in: words }),
     z.strictObject({ field: z.enum(["status", "category", "priority", "project", "client", "assignee", "label"]), notIn: words }),
     z.strictObject({ field: z.enum(["project", "client", "assignee", "dueDate", "doneTasks"]), filled: z.boolean() }),
-    z.strictObject({ titleContains: z.string().min(1) }),
+    z.strictObject({ titleContains: z.string() }),
     z.strictObject({ daysLate: z.union([z.strictObject({ moreThan: z.number() }), z.strictObject({ lessThan: z.number() })]) }),
     z.strictObject({ dueWithin: z.number() }),
-    z.strictObject({ request: z.string().min(1), is: z.string() }),
-    z.strictObject({ request: z.string().min(1), isNot: z.string() }),
-    z.strictObject({ request: z.string().min(1), contains: z.string() }),
-    z.strictObject({ request: z.string().min(1), filled: z.literal(true) }),
+    z.strictObject({ request: z.string(), is: z.string() }),
+    z.strictObject({ request: z.string(), isNot: z.string() }),
+    z.strictObject({ request: z.string(), contains: z.string() }),
+    z.strictObject({ request: z.string(), filled: z.literal(true) }),
     z.strictObject({ unchanged: z.literal(true) }),
   ],
   { error: "not a condition; the forms are in fetch(\"workflows\")" },
@@ -46,7 +47,7 @@ const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "frida
 const triggerSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("task.status"), to: words, ...base }),
   z.strictObject({ type: z.literal("task.created"), ...base }),
-  z.strictObject({ type: z.literal("task.priority"), to: z.array(z.enum(PRIORITY_NAMES)).min(1), ...base }),
+  z.strictObject({ type: z.literal("task.priority"), to: z.array(z.enum(PRIORITY_NAMES)), ...base }),
   z.strictObject({ type: z.literal("task.stays"), in: words.optional(), days: z.number(), ...base }),
   z.strictObject({ type: z.literal("task.late"), days: z.number(), ...base }),
   z.strictObject({ type: z.literal("invoice.late"), days: z.number(), ...base }),
@@ -54,7 +55,7 @@ const triggerSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("retainer.used"), percent: z.number(), ...base }),
   z.strictObject({ type: z.literal("client.created"), ...base }),
   z.strictObject({ type: z.literal("time.missing"), hours: z.number(), ...base }),
-  z.strictObject({ type: z.literal("clock"), weekdays: z.array(z.enum(WEEKDAYS)).min(1).optional(), monthDay: z.number().optional(), hour: z.number(), each: z.enum(["once", "client"]).optional(), ...base }),
+  z.strictObject({ type: z.literal("clock"), weekdays: z.array(z.enum(WEEKDAYS)).optional(), monthDay: z.number().optional(), hour: z.number(), each: z.enum(["once", "client"]).optional(), ...base }),
   z.strictObject({ type: z.literal("request"), ...base }),
 ]);
 type PlainTrigger = z.infer<typeof triggerSchema>;
@@ -103,38 +104,52 @@ function parsed<T>(schema: z.ZodType<T>, value: unknown, name: string): T {
 
 type Table = "statuses" | "projects" | "clients" | "members" | "labels";
 /** `name`: how it is written for an agent; `keys`: every way it may be named. */
-type Row = { id: string; name: string; keys: string[] };
+type Row = { id: string; name: string; keys: string[]; archived?: boolean };
 export type Names = Record<Table, Row[]>;
 
 export async function namesFor(ctx: QueryCtx, auth: Pick<AuthContext, "orgId" | "userId">): Promise<Names> {
   const { refs } = await getWorkspaceRefsForAuth(ctx, auth);
-  // Archived ones last: a name in use wins.
   const rows = <T extends { _id: string }>(list: readonly T[], keysOf: (row: T) => (string | null)[]): Row[] =>
-    [...list]
-      .sort((a, b) => Number("archived" in a && a.archived) - Number("archived" in b && b.archived))
-      .map((row) => {
-        const keys = keysOf(row).filter((key): key is string => key !== null);
-        return { id: row._id, name: keys[0] ?? row._id, keys: [row._id, ...keys] };
-      });
+    list.map((row) => {
+      const keys = keysOf(row).filter((key): key is string => key !== null);
+      return { id: row._id, name: keys[0] ?? row._id, keys, archived: "archived" in row && row.archived === true };
+    });
   return {
     statuses: rows(refs.statuses, ({ name }) => [name]),
     projects: rows(refs.projects, ({ code, name }) => [code, name]),
     clients: rows(refs.clients, ({ prefix, name }) => [prefix && `client:${prefix}`, name]),
-    members: rows(refs.members.filter(({ isAgent }) => !isAgent), ({ email, name }) => [email, name]),
+    members: rows(refs.members, ({ email, name }) => [email, name]),
     labels: rows(refs.labels, ({ name }) => [name]),
   };
 }
 
 const NOUN: Record<Table, string> = { statuses: "status", projects: "project", clients: "client", members: "member", labels: "label" };
 
-function idOf(names: Names, table: Table, value: string): string {
+/** Who a name may mean; one in use wins over an archived one. */
+function meant(names: Names, table: Table, value: string): Row[] {
   const wanted = value.trim().toLowerCase();
-  const row = names[table].find(({ keys }) => keys.some((key) => key.toLowerCase() === wanted));
-  if (!row) throw new ConvexError(`There is no ${NOUN[table]} “${value}”. The exact names are in fetch("workspace").`);
-  return row.id;
+  const found = names[table].filter(({ keys }) => keys.some((key) => key.toLowerCase() === wanted));
+  const inUse = found.filter(({ archived }) => !archived);
+  return inUse.length > 0 ? inUse : found;
 }
-/** A deleted one keeps its id, which the check before going live then asks about. */
-const nameOf = (names: Names, table: Table, value: string): string => names[table].find((row) => row.id === value)?.name ?? value;
+
+const RECORD_ID = /^[a-z0-9]{20,64}$/;
+
+/** Never guesses. An id counts when it is the org's, or was in the draft before: a deleted one stays until a person replaces it. */
+function idOf({ names, before }: Source, table: Table, value: string): string {
+  if (names[table].some(({ id }) => id === value) || (RECORD_ID.test(value) && JSON.stringify(before).includes(`"${value}"`))) return value;
+  const found = meant(names, table, value);
+  if (found.length === 1) return found[0].id;
+  if (found.length === 0) throw new ConvexError(`There is no ${NOUN[table]} “${value}”. The exact names are in fetch("workspace").`);
+  throw new ConvexError(`“${value}” may be more than one ${NOUN[table]}. Use an id: ${found.map(({ id, keys }) => `${id} (${keys.join(", ")})`).join("; ")}.`);
+}
+
+/** Its name where that means only it, else its id. */
+function nameOf(names: Names, table: Table, value: string): string {
+  const name = names[table].find(({ id }) => id === value)?.name;
+  const found = name === undefined ? [] : meant(names, table, name);
+  return found.length === 1 && found[0].id === value ? name! : value;
+}
 
 const CATEGORY = "category:";
 const TABLE_OF: Partial<Record<ChoiceField, Table>> = { status: "statuses", project: "projects", client: "clients", assignee: "members", label: "labels" };
@@ -270,7 +285,10 @@ export const toPlain = (names: Names, { trigger, steps }: Definition): PlainWork
 
 // ─── Writing ─────────────────────────────────────────────────────────────────
 
-function conditionFrom(names: Names, plain: PlainCondition): Condition {
+/** What a plain workflow is read with: the org's names, and the draft it replaces. */
+type Source = { names: Names; before: Definition };
+
+function conditionFrom(source: Source, plain: PlainCondition): Condition {
   if ("request" in plain) {
     const field = plain.request.startsWith(REQUEST_PREFIX) ? plain.request : REQUEST_PREFIX + plain.request;
     if ("is" in plain) return { kind: "request", field, op: "is", value: plain.is };
@@ -284,12 +302,12 @@ function conditionFrom(names: Names, plain: PlainCondition): Condition {
   if ("filled" in plain) return { kind: "filled", field: plain.field, filled: plain.filled };
   const { field } = plain;
   const [op, given] = "in" in plain ? (["in", plain.in] as const) : (["notIn", plain.notIn] as const);
-  return { kind: "choice", field, op, values: given.map((value) => choiceFrom(names, field, value)) };
+  return { kind: "choice", field, op, values: given.map((value) => choiceFrom(source, field, value)) };
 }
 
-function choiceFrom(names: Names, field: ChoiceField, value: string): string {
+function choiceFrom(source: Source, field: ChoiceField, value: string): string {
   const table = TABLE_OF[field];
-  if (table) return idOf(names, table, value);
+  if (table) return idOf(source, table, value);
   if (field === "priority") {
     const priority = (PRIORITY_NAMES as readonly string[]).indexOf(value.toLowerCase());
     if (priority === -1) throw new ConvexError(`There is no priority “${value}”. Use ${PRIORITY_NAMES.join(", ")}.`);
@@ -304,29 +322,29 @@ function categoryFrom(value: string) {
   return category;
 }
 
-const conditionsFrom = (names: Names, plain: { conditions?: PlainCondition[]; match?: "all" | "any" }): Conditions => ({ join: plain.match ?? "all", items: (plain.conditions ?? []).map((item) => conditionFrom(names, item)) });
+const conditionsFrom = (source: Source, plain: { conditions?: PlainCondition[]; match?: "all" | "any" }): Conditions => ({ join: plain.match ?? "all", items: (plain.conditions ?? []).map((item) => conditionFrom(source, item)) });
 
-const targetsFrom = (names: Names, plain: readonly string[]): StatusTarget[] =>
+const targetsFrom = (source: Source, plain: readonly string[]): StatusTarget[] =>
   plain.map((value) =>
     value.toLowerCase().startsWith(CATEGORY)
       ? { kind: "category", category: categoryFrom(value.slice(CATEGORY.length).trim()) }
-      : { kind: "status", statusId: idOf(names, "statuses", value) as Id<"statuses"> },
+      : { kind: "status", statusId: idOf(source, "statuses", value) as Id<"statuses"> },
   );
 
-function triggerFrom(names: Names, plain: PlainTrigger): Trigger {
+function triggerFrom(source: Source, plain: PlainTrigger): Trigger {
   const { repeat } = plain;
   const rest = {
-    scope: conditionsFrom(names, plain),
+    scope: conditionsFrom(source, plain),
     subtasks: plain.subtasks ?? false,
     repeat: repeat === "once" ? { mode: "once" as const } : typeof repeat === "object" ? { mode: "afterDays" as const, days: repeat.afterDays } : { mode: "every" as const },
   };
   switch (plain.type) {
     case "task.status":
-      return { type: plain.type, to: targetsFrom(names, plain.to), ...rest };
+      return { type: plain.type, to: targetsFrom(source, plain.to), ...rest };
     case "task.priority":
       return { type: plain.type, to: plain.to.map((name) => PRIORITY_NAMES.indexOf(name) as TaskPriority), ...rest };
     case "task.stays":
-      return { type: plain.type, in: targetsFrom(names, plain.in ?? []), days: plain.days, ...rest };
+      return { type: plain.type, in: targetsFrom(source, plain.in ?? []), days: plain.days, ...rest };
     case "task.late":
     case "invoice.late":
       return { type: plain.type, days: plain.days, ...rest };
@@ -346,26 +364,26 @@ function triggerFrom(names: Names, plain: PlainTrigger): Trigger {
 }
 
 /** Empty: nobody chosen yet, which the check before going live asks about. */
-function recipientFrom(names: Names, value: string | undefined): Recipient | null {
+function recipientFrom(source: Source, value: string | undefined): Recipient | null {
   if (!value) return null;
   if (value === "assignees" || value === "owner") return { kind: value };
-  return { kind: "user", userId: idOf(names, "members", value) as Id<"users"> };
+  return { kind: "user", userId: idOf(source, "members", value) as Id<"users"> };
 }
 
-function emailRecipientFrom(names: Names, value: string): EmailRecipient | null {
-  return value === "client" ? { kind: "clientContact" } : value === "client billing" ? { kind: "clientBilling" } : recipientFrom(names, value);
+function emailRecipientFrom(source: Source, value: string): EmailRecipient | null {
+  return value === "client" ? { kind: "clientContact" } : value === "client billing" ? { kind: "clientBilling" } : recipientFrom(source, value);
 }
 
-/** The step as `before` has it, if it is a channel by that name: only a person sees who reads a new one. */
-function channelFrom(before: readonly Step[], name: string) {
-  for (const { to } of before.filter((step) => step.type === "slack")) if (to?.kind === "channel" && to.name === name.replace(/^#/, "")) return to;
-  return null;
+/** A part that is not given stays exactly as it is in `before`, the draft it replaces. */
+export function fromPlain(names: Names, given: { trigger?: unknown; steps?: unknown }, before: Definition): Definition {
+  const source = { names, before };
+  return {
+    trigger: given.trigger === undefined ? before.trigger : given.trigger === null ? null : triggerFrom(source, parsed(triggerSchema, given.trigger, "trigger")),
+    steps: given.steps === undefined ? before.steps : stepsFrom(source, parsed(z.array(stepSchema), given.steps, "steps")),
+  };
 }
 
-/** `before`: the draft it replaces. */
-export function fromPlain(names: Names, given: { trigger: unknown; steps: unknown }, before: Definition): Definition {
-  const trigger = given.trigger === null ? null : triggerFrom(names, parsed(triggerSchema, given.trigger, "trigger"));
-  const plain = parsed(z.array(stepSchema), given.steps, "steps");
+function stepsFrom(source: Source, plain: readonly PlainStep[]): Step[] {
   const taken = new Set<string>();
   const collect = (list: readonly PlainStep[]): void => {
     for (const step of list) {
@@ -385,7 +403,7 @@ export function fromPlain(names: Names, given: { trigger: unknown; steps: unknow
   const add = (list: readonly PlainStep[], parentId: string | null, branch: "yes" | "no" | null): void => {
     for (const step of list) {
       const place = { id: step.id ?? newId(), parentId, branch };
-      steps.push({ ...place, ...contentFrom(names, step, before) });
+      steps.push({ ...place, ...contentFrom(source, step) });
       if (step.type === "if") {
         add(step.yes ?? [], place.id, "yes");
         add(step.no ?? [], place.id, "no");
@@ -393,35 +411,41 @@ export function fromPlain(names: Names, given: { trigger: unknown; steps: unknow
     }
   };
   add(plain, null, null);
-  return { trigger, steps };
+  return steps;
 }
 
 type Content = Step extends infer S ? (S extends Step ? Omit<S, "id" | "parentId" | "branch"> : never) : never;
 
-function contentFrom(names: Names, step: PlainStep, before: Definition): Content {
+/** What only a person decides is taken from the same step in `before`, or left open: the channel, and that an email needs no OK. */
+function contentFrom(source: Source, step: PlainStep): Content {
+  const was = source.before.steps.find(({ id }) => id === step.id);
   switch (step.type) {
     case "inbox":
-      return { type: step.type, to: recipientFrom(names, step.to), text: step.text };
-    case "email":
-      return { type: step.type, to: emailRecipientFrom(names, step.to), subject: step.subject, text: step.text, ask: true };
-    case "slack":
-      return { type: step.type, to: step.channel ? channelFrom(before.steps, step.channel) : recipientFrom(names, step.to), text: step.text };
+      return { type: step.type, to: recipientFrom(source, step.to), text: step.text };
+    case "email": {
+      const email = { type: step.type, to: emailRecipientFrom(source, step.to), subject: step.subject, text: step.text };
+      return { ...email, ask: !(was?.type === "email" && !was.ask && sameContent(was, { ...was, ...email })) };
+    }
+    case "slack": {
+      const channel = was?.type === "slack" && was.to?.kind === "channel" && was.to.name === step.channel?.replace(/^#/, "") ? was.to : null;
+      return { type: step.type, to: step.channel ? channel : recipientFrom(source, step.to), text: step.text };
+    }
     case "createTask":
-      return { type: step.type, title: step.title, assignee: recipientFrom(names, step.assignee), dueInDays: step.dueInDays ?? null, sameProject: step.sameProject ?? true, onToday: step.today ?? false };
+      return { type: step.type, title: step.title, assignee: recipientFrom(source, step.assignee), dueInDays: step.dueInDays ?? null, sameProject: step.sameProject ?? true, onToday: step.today ?? false };
     case "changeTask": {
       const { status, priority, assignee } = step;
       if ([status, priority, assignee].filter((value) => value !== undefined).length !== 1) throw new ConvexError("A changeTask step changes one of status, priority or assignee. Use a step for each.");
       if (priority !== undefined) return { type: step.type, change: { field: "priority", priority: PRIORITY_NAMES.indexOf(priority) as TaskPriority } };
-      if (status !== undefined) return { type: step.type, change: { field: "status", statusId: status ? (idOf(names, "statuses", status) as Id<"statuses">) : null } };
-      return { type: step.type, change: { field: "assignee", userId: assignee ? (idOf(names, "members", assignee) as Id<"users">) : null } };
+      if (status !== undefined) return { type: step.type, change: { field: "status", statusId: status ? (idOf(source, "statuses", status) as Id<"statuses">) : null } };
+      return { type: step.type, change: { field: "assignee", userId: assignee ? (idOf(source, "members", assignee) as Id<"users">) : null } };
     }
     case "today":
-      return { type: step.type, to: recipientFrom(names, step.to) };
+      return { type: step.type, to: recipientFrom(source, step.to) };
     case "comment":
       return { type: step.type, text: step.text };
     case "onlyIf":
     case "if":
-      return { type: step.type, conditions: conditionsFrom(names, step) };
+      return { type: step.type, conditions: conditionsFrom(source, step) };
     case "wait": {
       if ((step.days === undefined) === (step.hours === undefined)) throw new ConvexError("A wait step needs days or hours, one of them.");
       return { type: step.type, amount: (step.days ?? step.hours)!, unit: step.days === undefined ? "hours" : "days" };

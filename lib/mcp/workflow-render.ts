@@ -59,7 +59,7 @@ const GUIDE = [
   '  - {"type": "inbox", "to", "text"}, {"type": "email", "to", "subject", "text"}, {"type": "slack", "channel": "#general" or "to", "text"}, {"type": "comment", "text"}, {"type": "today", "to"}',
   '  - {"type": "createTask", "title", "assignee", "dueInDays", "sameProject", "today"}, {"type": "changeTask", "status" or "priority" or "assignee"}',
   '  - {"type": "wait", "days" or "hours"}, {"type": "onlyIf", "conditions"} (else it ends), {"type": "if", "conditions", "yes": [steps], "no": [steps]}, {"type": "stop"}',
-  '- to: "assignees", "owner" or a member email; for an email also "client" (its main contact) and "client billing". An email to a client in a draft you change waits for an admin\'s OK in the app; no tool gives it. Only a person can choose a Slack channel that another company reads.',
+  '- to: "assignees", "owner" or a member email; for an email also "client" (the client\'s main contact, not the project\'s) and "client billing". In a draft you change, each email to a client waits for its own OK by an admin in the app; no tool gives it. Only a person can choose a Slack channel that another company reads.',
   "- conditions, by trigger:",
   ...conditionLines,
   "- texts may use {{field}} or {{field|words when it is empty}}. By trigger:",
@@ -73,8 +73,8 @@ const GUIDE = [
   "- comment, today and changeTask need a task trigger. An email to a client cannot have a link into the app.",
 ].join("\n");
 
-export function renderWorkflows({ workflows, connections }: ListData, ctx: RenderContext): string {
-  const lines = workflows.map((workflow) => `- ${[link(ctx, workflow), workflow.state, workflow.trigger ?? "no trigger yet", workflow.lastRun && `last run ${workflow.lastRun}`, `ref workflow:${workflow.id}`].filter(Boolean).join(" · ")}`);
+export function renderWorkflows({ workflows, timezone, connections }: ListData, ctx: RenderContext): string {
+  const lines = workflows.map((workflow) => `- ${[link(ctx, workflow), workflow.state, workflow.trigger ?? "no trigger yet", workflow.lastRun && `last run ${workflow.lastRun}`, `made ${formatTimestamp(workflow.createdAt, timezone)}`, `ref workflow:${workflow.id}`].filter(Boolean).join(" · ")}`);
   const cannotSend = Object.values(connections).filter((problem) => problem !== null);
   return [`## Workflows · ${workflows.length}`, ...(lines.length > 0 ? lines : ["None yet."]), ...cannotSend.map((problem) => `- ${problem} (a person does that).`), "", GUIDE, `- Then test_workflow on a real record, and give the person the link. ${PUBLISHING}`].join("\n");
 }
@@ -86,6 +86,7 @@ export function renderWorkflow(data: WorkflowData, ctx: RenderContext): string {
     `## Workflow ${link(ctx, data)}`,
     `- State: ${data.state}${data.state !== "draft" && data.hasChanges ? ", with a draft that is not published" : ""}`,
     `- Owner: ${oneLine(data.owner.name)} (${data.owner.isYou ? "you" : "not you"})`,
+    `- Made: ${formatTimestamp(data.createdAt, data.timezone)}`,
     `- Revision: ${data.revision} (expectedRevision for save_workflow and publish)`,
     ...problemLines(data.problems),
     "",
@@ -146,7 +147,7 @@ export function renderControlWorkflow(data: ControlData, ctx: RenderContext): st
   return [
     `## ${DONE[action]}${data.replayed ? " (already done by the first call with this key)" : ""}`,
     action === "delete" ? `- ${oneLine(data.name)}` : `- ${link(ctx, data)} · ${isOn ? "on" : "off"} · ref workflow:${data.id}`,
-    ...(asks ? ["- Its emails to a client wait for an admin's OK in the app."] : []),
+    ...(asks ? ["- Each email to a client waits for its own OK by an admin in the app; no tool gives it."] : []),
     ...(leftOut && leftOut.count > 0 ? [`- Its trigger already holds for ${leftOut.count}${leftOut.isCapped ? "+" : ""} (before conditions); those that did not start before are left out. To start for them too, publish again with includeExisting.`] : []),
     ...(overlaps.length > 0 ? [`- These also email the client about the same thing, so the client may get two: ${overlaps.map(oneLine).join(", ")}. Tell the user.`] : []),
     ...(action === "turn_off" ? ["- Open runs stop before their next step until it is on again."] : []),

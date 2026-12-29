@@ -212,7 +212,7 @@ describe("trying and following", () => {
     expect((await agentOf("admin").query(api.mcp.workflows.get, { ref: id })).runs).toMatchObject([{ isGone: true }]);
     expect(shown.live).toContain("{{key}} is late");
     expect(shown.workflow).toContain("New words");
-    expect(await agentOf("admin").query(api.mcp.workflows.list, {})).toMatchObject({ workflows: [{ lastRun: "failed" }], connections: { slack: expect.stringContaining("not connected") } });
+    expect(await agentOf("admin").query(api.mcp.workflows.list, {})).toMatchObject({ workflows: [{ lastRun: "failed", createdAt: expect.any(Number) }], connections: { slack: expect.stringContaining("not connected") } });
   });
 });
 

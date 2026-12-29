@@ -66,7 +66,7 @@ describe("the format", () => {
     expect(() => today(GONE)).toThrow("There is no member");
   });
 
-  const guide = renderWorkflows({ workflows: [], connections: { slack: null, email: null } }, { appOrigin: "https://flow.test" });
+  const guide = renderWorkflows({ workflows: [], timezone: "UTC", connections: { slack: null, email: null } }, { appOrigin: "https://flow.test" });
 
   it("takes every trigger the guide shows", () => {
     const shown = [...guide.slice(0, guide.indexOf("- steps, in order")).matchAll(/\{"type": .*?\}/g)].map(([text]) => JSON.parse(text) as { type: Trigger["type"] });

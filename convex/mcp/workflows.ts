@@ -48,17 +48,18 @@ export const list = query({
       .withIndex("by_orgId_deletedAt", (q) => q.eq("orgId", auth.orgId).eq("deletedAt", undefined))
       .take(WORKFLOWS_PER_ORG_MAX);
     const rows = await Promise.all(
-      workflows.map(async ({ _id, name, enabled, liveVersionId, draft }) => {
+      workflows.map(async ({ _id, name, enabled, liveVersionId, draft, createdAt }) => {
         const last = await ctx.db
           .query("workflowRuns")
           .withIndex("by_workflowId_startedAt", (q) => q.eq("workflowId", _id))
           .order("desc")
           .first();
-        return { id: _id, name, state: enabled ? ("on" as const) : liveVersionId ? ("off" as const) : ("draft" as const), trigger: draft.trigger?.type ?? null, lastRun: last?.status ?? null };
+        return { id: _id, name, state: enabled ? ("on" as const) : liveVersionId ? ("off" as const) : ("draft" as const), trigger: draft.trigger?.type ?? null, lastRun: last?.status ?? null, createdAt };
       }),
     );
     return {
       workflows: rows.sort((a, b) => a.name.localeCompare(b.name)),
+      timezone: await orgTimezone(ctx, auth.orgId),
       /** Why a step of that kind cannot send now, or null. */
       connections: { slack: await connectionProblem(ctx, auth.orgId, "slack"), email: await connectionProblem(ctx, auth.orgId, "email") },
     };
@@ -77,7 +78,7 @@ export const get = query({
   handler: async (ctx, { ref }) => {
     const auth = await getMcpAuthContext(ctx);
     assertAdmin(auth, ADMINS_ONLY);
-    const { _id, name, enabled, liveVersionId, draft, revision, ownerId } = await requireWorkflow(ctx, auth, ref);
+    const { _id, name, enabled, liveVersionId, draft, revision, ownerId, createdAt } = await requireWorkflow(ctx, auth, ref);
     const live = liveVersionId ? await ctx.db.get(liveVersionId) : null;
     const names = await namesFor(ctx, auth);
     const hasChanges = !live || !sameContent(live.definition, draft);
@@ -98,6 +99,7 @@ export const get = query({
       state: enabled ? ("on" as const) : live ? ("off" as const) : ("draft" as const),
       hasChanges,
       owner: { name: (await ctx.db.get(ownerId))?.name ?? "Former member", isYou: ownerId === personIdOf(auth) },
+      createdAt,
       revision,
       /** JSON, so that its shape is one thing for reading and writing. */
       workflow: JSON.stringify(toPlain(names, draft), null, 2),

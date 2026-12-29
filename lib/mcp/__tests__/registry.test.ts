@@ -627,7 +627,7 @@ describe("write tools", () => {
     const { ctx, calls } = fakeWrites(() => ({ tool: "control_workflow", id, name: "Late", action: "publish", isOn: true, overlaps: ["Weekly email"], leftOut: { count: 4, isCapped: false }, asks: true, replayed: false }));
     const { text } = await tool("control_workflow").execute({ ref: `workflow:${id}`, action: "publish", expectedRevision: 2 }, ctx);
     expect(calls).toEqual([{ name: "mcp/workflows:control", args: { ref: id, action: "publish", expectedRevision: 2, clientName: "Claude" } }]);
-    expect(text).toMatch(/^## Published\n[\s\S]*· on ·[\s\S]*wait for an admin's OK[\s\S]*already holds for 4 [\s\S]*Weekly email/);
+    expect(text).toMatch(/^## Published\n[\s\S]*· on ·[\s\S]*waits for its own OK[\s\S]*already holds for 4 [\s\S]*Weekly email/);
     expect((await tool("control_workflow").execute({ ref: "https://evil.test/workflows/x", action: "delete" }, ctx)).text).toMatch(/^Error: ref: /);
   });
 

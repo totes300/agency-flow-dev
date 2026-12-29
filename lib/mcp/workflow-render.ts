@@ -57,7 +57,7 @@ const GUIDE = [
   '  - {"type": "inbox", "to", "text"}, {"type": "email", "to", "subject", "text"}, {"type": "slack", "to", "text"}, {"type": "comment", "text"}, {"type": "today", "to"}',
   '  - {"type": "createTask", "title", "assignee", "dueInDays", "sameProject", "today"}, {"type": "changeTask", "status" or "priority" or "assignee"}',
   '  - {"type": "wait", "days" or "hours"}, {"type": "onlyIf", "conditions"} (else it ends), {"type": "if", "conditions", "yes": [steps], "no": [steps]}, {"type": "stop"}',
-  '- to: "assignees", "owner" or a member email; for an email also "client" (its main contact) and "client billing". An email to a client always waits for an admin\'s OK. A person chooses Slack channels: leave to out, and keep the id of a step that has one.',
+  '- to: "assignees", "owner" or a member email; for an email also "client" (its main contact) and "client billing". An email to a client in a draft you change waits for an admin\'s OK. A person chooses Slack channels: leave to out, and keep the id of a step that has one.',
   "- conditions, by trigger:",
   ...conditionLines,
   "- texts may use {{field}} or {{field|words when it is empty}}. By trigger:",
@@ -91,6 +91,7 @@ export function renderSaveWorkflow(data: SaveData, ctx: RenderContext): string {
     `## ${data.action === "created" ? "Created a draft" : "Saved the draft"}${data.replayed ? " (already done by the first call with this key)" : ""}`,
     `- ${link(ctx, data)} · ref workflow:${data.id} · revision ${data.revision}`,
     ...problemLines(data.problems),
+    ...(data.asksAgain ? ["- Its emails to a client went without an OK. After this change they wait for one again; a person can switch that off."] : []),
     `- ${data.isOn ? "Its name counts at once; the published version goes on running unchanged. " : ""}${ONLY_PEOPLE}`,
   ].join("\n");
 }

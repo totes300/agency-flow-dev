@@ -192,6 +192,8 @@ export const saveWorkflowResultValidator = v.object({
   revision: v.number(),
   /** Its published version is running; the draft changes nothing in it. */
   isOn: v.boolean(),
+  /** A person had let its emails to a client go without an OK; this change took that back. */
+  asksAgain: v.boolean(),
   /** What a person or the next call still has to fill in. */
   problems: v.array(v.string()),
 });

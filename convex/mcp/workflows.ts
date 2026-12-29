@@ -6,8 +6,8 @@ import { getMcpAuthContext, personIdOf, type McpAuthContext } from "../lib/mcpAu
 import { mcpActor, recordWrite, replayIdempotent, requestFingerprint } from "../lib/mcpWrites";
 import { problemsOf } from "../workflows/check";
 import { EMPTY_DEFINITION, sameContent, WORKFLOWS_PER_ORG_MAX, type Definition } from "../workflows/model";
-import { fromPlain, namesFor, toPlain } from "../workflows/plain";
-import { createWorkflow, saveDraft } from "../workflows";
+import { fromPlain, goesUnread, namesFor, toPlain } from "../workflows/plain";
+import { assertRevision, createWorkflow, saveDraft } from "../workflows";
 
 /**
  * Workflows over MCP (docs/prd-workflows.md, slice 5): an admin's agent reads
@@ -90,13 +90,15 @@ export const save = mutation({
 
     const workflow = ref === undefined ? null : await requireWorkflow(ctx, auth, ref);
     const before = workflow?.draft ?? EMPTY_DEFINITION;
-    const isChanged = trigger !== undefined || steps !== undefined;
-    const definition = isChanged ? fromPlain(await namesFor(ctx, auth), { trigger, steps }, before) : before;
+    const hasDraft = trigger !== undefined || steps !== undefined;
+    const definition = hasDraft ? fromPlain(await namesFor(ctx, auth), { trigger, steps }, before) : before;
     let id = workflow?._id;
     let revision = workflow?.revision ?? 0;
     if (workflow) {
       if (expectedRevision === undefined) throw new ConvexError("Pass expectedRevision from fetch, so that nobody's change is lost.");
-      ({ revision } = await saveDraft(ctx, workflow, { name, draft: { definition, revision: expectedRevision } }));
+      assertRevision(workflow, expectedRevision);
+      // A name alone is no new draft: whoever is editing goes on undisturbed.
+      ({ revision } = await saveDraft(ctx, workflow, { name, draft: hasDraft ? { definition, revision: expectedRevision } : undefined }));
     } else {
       if (!name) throw new ConvexError("A new workflow needs a name.");
       id = await createWorkflow(ctx, { orgId: auth.orgId, userId: personIdOf(auth) }, name, definition);
@@ -108,6 +110,7 @@ export const save = mutation({
       action: workflow ? ("updated" as const) : ("created" as const),
       revision,
       isOn: workflow?.enabled ?? false,
+      asksAgain: before.steps.some((was) => goesUnread(was) && definition.steps.some((step) => step.id === was.id && step.type === "email" && step.ask)),
       problems: await openProblems(ctx, auth.orgId, definition),
     };
     await recordWrite(ctx, auth, "save_workflow", args.idempotencyKey, fingerprint, result, now);

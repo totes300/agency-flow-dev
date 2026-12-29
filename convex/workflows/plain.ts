@@ -6,7 +6,7 @@ import type { AuthContext } from "../lib/auth";
 import { getWorkspaceRefsForAuth } from "../workspaceRefs";
 import { PRIORITY_NAMES } from "../../lib/mcp/limits";
 import { TASK_CATEGORIES, type TaskPriority } from "../tasks/model";
-import { REQUEST_PREFIX, sameContent, type ChoiceField, type Condition, type Conditions, type Definition, type EmailRecipient, type Recipient, type StatusTarget, type Step, type Trigger } from "./model";
+import { isClientRecipient, REQUEST_PREFIX, sameContent, type ChoiceField, type Condition, type Conditions, type Definition, type EmailRecipient, type Recipient, type StatusTarget, type Step, type Trigger } from "./model";
 
 /**
  * A workflow as an agent reads and writes it over MCP: names instead of ids,
@@ -374,14 +374,23 @@ function emailRecipientFrom(source: Source, value: string): EmailRecipient | nul
   return value === "client" ? { kind: "clientContact" } : value === "client billing" ? { kind: "clientBilling" } : recipientFrom(source, value);
 }
 
-/** A part that is not given stays exactly as it is in `before`, the draft it replaces. */
+/**
+ * A part that is not given stays as it is in `before`, the draft it replaces.
+ * But any change may be what an email to a client says, or when it goes, so
+ * after one a person has to say again that it needs no OK.
+ */
 export function fromPlain(names: Names, given: { trigger?: unknown; steps?: unknown }, before: Definition): Definition {
   const source = { names, before };
-  return {
+  const definition: Definition = {
     trigger: given.trigger === undefined ? before.trigger : given.trigger === null ? null : triggerFrom(source, parsed(triggerSchema, given.trigger, "trigger")),
     steps: given.steps === undefined ? before.steps : stepsFrom(source, parsed(z.array(stepSchema), given.steps, "steps")),
   };
+  if (sameContent(definition, before)) return before;
+  return { ...definition, steps: definition.steps.map((step) => (goesUnread(step) ? { ...step, ask: true } : step)) };
 }
+
+/** An email to a client that nobody reads first. */
+export const goesUnread = (step: Step): boolean => step.type === "email" && !step.ask && step.to !== null && isClientRecipient(step.to);
 
 function stepsFrom(source: Source, plain: readonly PlainStep[]): Step[] {
   const taken = new Set<string>();
@@ -416,16 +425,14 @@ function stepsFrom(source: Source, plain: readonly PlainStep[]): Step[] {
 
 type Content = Step extends infer S ? (S extends Step ? Omit<S, "id" | "parentId" | "branch"> : never) : never;
 
-/** What only a person decides is taken from the same step in `before`, or left open: the channel, and that an email needs no OK. */
+/** What only a person decides is taken from the same step in `before`: the channel, else left open, and whether an email asks for an OK. */
 function contentFrom(source: Source, step: PlainStep): Content {
   const was = source.before.steps.find(({ id }) => id === step.id);
   switch (step.type) {
     case "inbox":
       return { type: step.type, to: recipientFrom(source, step.to), text: step.text };
-    case "email": {
-      const email = { type: step.type, to: emailRecipientFrom(source, step.to), subject: step.subject, text: step.text };
-      return { ...email, ask: !(was?.type === "email" && !was.ask && sameContent(was, { ...was, ...email })) };
-    }
+    case "email":
+      return { type: step.type, to: emailRecipientFrom(source, step.to), subject: step.subject, text: step.text, ask: was?.type === "email" ? was.ask : true };
     case "slack": {
       const channel = was?.type === "slack" && was.to?.kind === "channel" && was.to.name === step.channel?.replace(/^#/, "") ? was.to : null;
       return { type: step.type, to: step.channel ? channel : recipientFrom(source, step.to), text: step.text };

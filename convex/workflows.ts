@@ -300,7 +300,7 @@ export const create = mutation({
 });
 
 /** A draft is saved whole, so it is refused when it is not the one the caller was looking at. */
-function assertRevision(workflow: Doc<"workflows">, revision: number): void {
+export function assertRevision(workflow: Doc<"workflows">, revision: number): void {
   if (workflow.revision !== revision) throw new ConvexError("This workflow was changed somewhere else. Reload it to see how it is now.");
 }
 

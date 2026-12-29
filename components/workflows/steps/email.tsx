@@ -27,7 +27,7 @@ export const email: StepKind<"email"> = {
   tone: "neutral",
   start: ({ hasClient, people }) => ({ type: "email", to: { kind: hasClient ? "clientContact" : people ? "assignees" : "owner" }, subject: "", text: "", ask: true }),
   summary: ({ to, subject }, names) => `To ${to ? recipientWords(to, names) : "…"}: ${subject || "…"}`,
-  phrase: ({ to, ask }, names) => `email ${to ? recipientWords(to, names) : "…"}${to && isClientRecipient(to) && ask ? " after an OK" : ""}`,
+  phrase: ({ to, ask }, names) => `email ${to ? recipientWords(to, names) : "…"}${to && isClientRecipient(to) ? (ask ? " after an OK" : " without an OK") : ""}`,
   Form: EmailForm,
 }
 

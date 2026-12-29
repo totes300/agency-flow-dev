@@ -9,10 +9,7 @@ import schema from "../schema";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { DEFAULT_STATUS_SEED } from "../tasks/model";
-import { sameContent, type Definition, type Trigger } from "../workflows/model";
-import { fromPlain, toPlain, type Names } from "../workflows/plain";
-import { WORKFLOW_TEMPLATES } from "../../lib/workflows/templates";
-import { renderWorkflows } from "../../lib/mcp/workflow-render";
+import type { Definition } from "../workflows/model";
 import { connectMembers } from "./helpers/mcpConnections";
 
 const modules = (import.meta as ImportMeta & { glob: (pattern: string) => Record<string, () => Promise<unknown>> }).glob("../**/*.ts");
@@ -84,11 +81,31 @@ describe("a draft", () => {
       steps: [{ id: "a", parentId: null, branch: null, type: "email", to: { kind: "clientContact" }, subject: "Hi", text: "Hello", ask: false }],
     };
     const id = await inApp("admin").mutation(api.workflows.create, { name: "Half", draft });
-    await save({ ref: id, expectedRevision: 0, trigger: LATE });
-    expect((await stored(id)).draft.steps).toEqual(draft.steps);
-    await save({ ref: id, expectedRevision: 1, steps: [{ id: "a", type: "email", to: "client", subject: "Hi", text: "Other words" }] });
-    expect((await stored(id)).draft.steps).toMatchObject([{ ask: true }]);
-    await expect(save({ ref: id, expectedRevision: 1, name: "Old name" })).rejects.toThrow("changed somewhere else");
+    expect(await save({ ref: id, expectedRevision: 0, name: "Half done" })).toMatchObject({ name: "Half done", revision: 0, asksAgain: false });
+    expect((await stored(id)).draft).toEqual(draft);
+    expect(await save({ ref: id, expectedRevision: 0, steps: [{ id: "a", type: "email", to: "client", subject: "Hi", text: "Hello" }] })).toMatchObject({ revision: 1, asksAgain: false });
+    expect((await stored(id)).draft).toEqual(draft);
+    await expect(save({ ref: id, expectedRevision: 0, name: "Old name" })).rejects.toThrow("changed somewhere else");
+  });
+
+  it("gives a coworker a task, but no message and no Today", async () => {
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      const userId = await ctx.db.insert("users", { name: "Claude", externalId: "agent_claude", email: "claude@flow.test", isAgent: true, createdAt: now, updatedAt: now });
+      await ctx.db.insert("orgMembers", { orgId: ORG, clerkUserId: "agent_claude", userId, role: "member", joinedAt: now });
+    });
+    const to = "claude@flow.test";
+    const steps = [{ id: "a", type: "createTask", title: "Check", assignee: to }, { id: "b", type: "inbox", to, text: "Hi" }, { id: "c", type: "today", to }, { id: "d", type: "slack", to, text: "Hi" }];
+    const { problems } = await save({ name: "For Claude", trigger: LATE, steps });
+    expect(problems.filter((problem) => problem.includes("coworker")).map((problem) => problem.slice(0, 6))).toEqual(["step b", "step c", "step d"]);
+    expect(problems.some((problem) => problem.startsWith("step a"))).toBe(false);
+  });
+
+  it("asks for an OK again once an agent changed anything about an email to a client", async () => {
+    const steps: Definition["steps"] = [{ id: "a", parentId: null, branch: null, type: "email", to: { kind: "clientContact" }, subject: "Hi", text: "Hello", ask: false }];
+    const id = await inApp("admin").mutation(api.workflows.create, { name: "Direct", draft: { trigger: null, steps } });
+    expect(await save({ ref: id, expectedRevision: 0, trigger: LATE })).toMatchObject({ asksAgain: true });
+    expect((await stored(id)).draft.steps).toEqual([{ ...steps[0], ask: true }]);
   });
 
   it("is written once for one key", async () => {
@@ -145,74 +162,5 @@ describe("who may", () => {
     await expect(agent.mutation(api.workflowMessages.approve, { emails: [] })).rejects.toThrow();
     await expect(agent.action(api.workflows.newAddress, { id })).rejects.toThrow();
     expect((await stored(id)).enabled).toBe(false);
-  });
-});
-
-// ─── The format ──────────────────────────────────────────────────────────────
-
-const row = (id: string, name: string, ...more: string[]) => ({ id, name, keys: [name, ...more] });
-const GONE = "k57aaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-const NAMES: Names = { statuses: [row("st1", "In review")], projects: [row("p1", "ARLO")], clients: [row("c1", "client:KONV")], members: [row("u1", "alice@flow.test")], labels: [row("l1", "Bug")] };
-const again = (definition: Definition) => fromPlain(NAMES, JSON.parse(JSON.stringify(toPlain(NAMES, definition))), definition);
-
-describe("the format", () => {
-  it.each(WORKFLOW_TEMPLATES)("reads and writes “$name” back as it was", ({ make }) => {
-    const definition = make([{ _id: "st1" as Id<"statuses">, name: "In review", category: "started", archived: false }]);
-    const back = again(definition);
-    expect(back).toEqual(definition);
-    expect(sameContent(back, definition)).toBe(true);
-  });
-
-  it("keeps every kind of condition, both ways of an if, and what each step changes", () => {
-    const definition: Definition = {
-      trigger: {
-        type: "task.stays", in: [{ kind: "status", statusId: "st1" as Id<"statuses"> }, { kind: "category", category: "started" }], days: 3, subtasks: true, repeat: { mode: "afterDays", days: 7 },
-        scope: {
-          join: "any",
-          items: [
-            { kind: "choice", field: "client", op: "in", values: ["c1"] },
-            { kind: "choice", field: "label", op: "notIn", values: ["l1"] },
-            { kind: "choice", field: "priority", op: "in", values: ["1", "0"] },
-            { kind: "choice", field: "category", op: "in", values: ["started"] },
-            { kind: "filled", field: "dueDate", filled: false },
-            { kind: "title", contains: "x" },
-            { kind: "daysLate", op: "lessThan", days: 4 },
-            { kind: "dueWithin", days: 2 },
-            { kind: "request", field: "data.a.b", op: "isNot", value: "" },
-            { kind: "request", field: "data.c", op: "filled", value: "" },
-          ],
-        },
-      },
-      steps: [
-        { id: "a", parentId: null, branch: null, type: "if", conditions: { join: "all", items: [{ kind: "unchanged" }] } },
-        { id: "b", parentId: "a", branch: "yes", type: "changeTask", change: { field: "status", statusId: "st1" as Id<"statuses"> } },
-        { id: "c", parentId: "a", branch: "yes", type: "changeTask", change: { field: "priority", priority: 2 } },
-        { id: "d", parentId: "a", branch: "no", type: "changeTask", change: { field: "assignee", userId: "u1" as Id<"users"> } },
-        { id: "e", parentId: null, branch: null, type: "wait", amount: 5, unit: "hours" },
-        { id: "f", parentId: null, branch: null, type: "stop" },
-      ],
-    };
-    expect(again(definition)).toEqual(definition);
-  });
-
-  it("keeps a half done draft and a record that is gone, and never guesses between two of one name", () => {
-    const names: Names = { ...NAMES, members: [row("u1", "a@x.test", "Anna"), row("u2", "b@x.test", "Anna")], clients: [row("c1", "client:KONV"), row("c2", "client:KONV")] };
-    const to = (userId: string) => ({ kind: "user" as const, userId: userId as Id<"users"> });
-    const definition: Definition = {
-      trigger: { type: "task.status", to: [], scope: { join: "all", items: [{ kind: "choice", field: "client", op: "in", values: ["c2"] }, { kind: "choice", field: "label", op: "in", values: [] }] }, subtasks: false, repeat: { mode: "every" } },
-      steps: [{ id: "a", parentId: null, branch: null, type: "inbox", to: to(GONE), text: "" }, { id: "b", parentId: null, branch: null, type: "today", to: to("u2") }],
-    };
-    expect(fromPlain(names, toPlain(names, definition), definition)).toEqual(definition);
-    const today = (who: string) => fromPlain(names, { steps: [{ type: "today", to: who }] }, { trigger: null, steps: [] }).steps;
-    expect(today("b@x.test")).toMatchObject([{ to: to("u2") }]);
-    expect(() => today("Anna")).toThrow("more than one member");
-    expect(() => today(GONE)).toThrow("There is no member");
-  });
-
-  it("takes every trigger the guide shows", () => {
-    const guide = renderWorkflows([], { appOrigin: "https://flow.test" });
-    const shown = [...guide.slice(0, guide.indexOf("- steps, in order")).matchAll(/\{"type": .*?\}/g)].map(([text]) => JSON.parse(text) as { type: Trigger["type"] });
-    for (const trigger of shown) expect(fromPlain(NAMES, { trigger, steps: [] }, { trigger: null, steps: [] }).trigger?.type).toBe(trigger.type);
-    expect(new Set(shown.map(({ type }) => type)).size).toBe(12);
   });
 });

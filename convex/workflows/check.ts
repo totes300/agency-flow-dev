@@ -140,6 +140,13 @@ async function recipientProblem(ctx: Ctx, orgId: string, to: Recipient | null, t
   return to.kind === "user" && !(await isMember(ctx, orgId, to.userId)) ? "The person it is for is no longer in the workspace" : null;
 }
 
+/** Messages and Today are for people; only a task can be given to a coworker. */
+async function personProblem(ctx: Ctx, orgId: string, to: Recipient | null, trigger: Trigger | null): Promise<string | null> {
+  const problem = await recipientProblem(ctx, orgId, to, trigger);
+  if (problem || to?.kind !== "user") return problem;
+  return (await ctx.db.get(to.userId))?.isAgent ? "A coworker cannot get this, choose a person" : null;
+}
+
 function textProblem(text: string, missing: string, definition: Definition, step: Step): string | null {
   if (!text.trim()) return missing;
   const [unknown] = unknownFields(text, definition, step);
@@ -157,7 +164,7 @@ export async function stepProblem(ctx: Ctx, orgId: string, definition: Definitio
   if (isUnreachable(steps, step)) return "Nothing gets here, every way stops before it";
   switch (step.type) {
     case "inbox":
-      return (await recipientProblem(ctx, orgId, step.to, trigger)) ?? textProblem(step.text, "Write the message", definition, step);
+      return (await personProblem(ctx, orgId, step.to, trigger)) ?? textProblem(step.text, "Write the message", definition, step);
     case "createTask":
       if (step.dueInDays !== null && (!Number.isInteger(step.dueInDays) || step.dueInDays < 0 || step.dueInDays > DAYS_MAX)) {
         return `Use a whole number of days between 0 and ${DAYS_MAX}`;
@@ -173,7 +180,7 @@ export async function stepProblem(ctx: Ctx, orgId: string, definition: Definitio
       return change.field === "assignee" && !(change.userId && (await isMember(ctx, orgId, change.userId))) ? "Choose a person" : null;
     }
     case "today":
-      return await recipientProblem(ctx, orgId, step.to, trigger);
+      return await personProblem(ctx, orgId, step.to, trigger);
     case "comment":
       return textProblem(step.text, "Write the comment", definition, step);
     case "email": {
@@ -182,14 +189,14 @@ export async function stepProblem(ctx: Ctx, orgId: string, definition: Definitio
       if (toClient && about && !about.hasClient) return `There is no client: this workflow is about ${about.noun}`;
       if (toClient && [step.subject, step.text].some((text) => appLinksIn(text).length > 0)) return "A client cannot open a link to a task";
       return (
-        (toClient ? null : await recipientProblem(ctx, orgId, step.to as Recipient, trigger)) ??
+        (toClient ? null : await personProblem(ctx, orgId, step.to as Recipient, trigger)) ??
         textProblem(step.subject, "Write the subject", definition, step) ??
         textProblem(step.text, "Write the email", definition, step)
       );
     }
     case "slack":
       if (step.to?.kind !== "channel") {
-        const problem = await recipientProblem(ctx, orgId, step.to, trigger);
+        const problem = await personProblem(ctx, orgId, step.to, trigger);
         if (problem) return problem;
       }
       return textProblem(step.text, "Write the message", definition, step);

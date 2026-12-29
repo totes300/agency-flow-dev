@@ -6,7 +6,7 @@ import { requireAdmin, validateStringLength } from "./lib/auth";
 import { buildKeyMask, decryptSecret, encryptSecret, SecretCryptoUnavailableError } from "./lib/secretCrypto";
 import { appOrigin } from "./webhooks";
 import { connectionKindValidator, isEmailAddress, type ConnectionKind } from "./workflows/model";
-import { senderOf, checkResend, finishSlackInstall, revokeSlack, sendEmail, sendSlack, slackChannels, SLACK_SCOPES, type Outcome, type SlackChannel } from "./workflows/providers";
+import { senderOf, checkResend, finishSlackInstall, revokeSlack, sendEmail, sendSlack, slackChannels, SLACK_SCOPES, UNREADABLE, type Outcome, type SlackChannel } from "./workflows/providers";
 
 /**
  * The org's Slack workspace and email account (docs/prd-workflows.md M7, M8):
@@ -37,6 +37,9 @@ export async function connectionProblem(ctx: QueryCtx | MutationCtx, orgId: stri
   if (!connection) return `${name} is not connected. Connect it in Settings, Integrations`;
   return connection.problem ? `${name} does not work any more. Connect it again in Settings, Integrations` : null;
 }
+
+/** Null when this server cannot read it any more. */
+const readSecret = (ciphertext: string): Promise<string | null> => decryptSecret(ciphertext).catch(() => null);
 
 /** The app's own Slack credentials; without them Slack cannot be offered. */
 function slackApp(): { clientId: string; clientSecret: string; redirectUri: string } | null {
@@ -144,7 +147,8 @@ export const listSlackChannels = action({
   handler: async (ctx): Promise<{ ok: true; channels: SlackChannel[] } | { ok: false; error: string }> => {
     const row = await ctx.runQuery(internal.connections.ownConnection, { kind: "slack" });
     if (!row) return { ok: false, error: "Slack is not connected." };
-    const answer = await slackChannels(await decryptSecret(row.ciphertext));
+    const token = await readSecret(row.ciphertext);
+    const answer = token ? await slackChannels(token) : UNREADABLE;
     if (answer.ok) return answer;
     if (answer.isDisconnected) await ctx.runMutation(internal.connections.reportProblem, { kind: "slack", connectedAt: row.connectedAt, problem: answer.reason });
     return { ok: false, error: answer.reason };
@@ -155,10 +159,10 @@ export const listSlackChannels = action({
 
 async function storedKey(ctx: ActionCtx): Promise<string | null> {
   const row = await ctx.runQuery(internal.connections.ownConnection, { kind: "email" });
-  return row && (await decryptSecret(row.ciphertext));
+  return row && (await readSecret(row.ciphertext));
 }
 
-/** Without `key` the stored one stays. */
+/** Without `key` the stored one stays, if it can still be read. */
 export const saveEmail = action({
   args: { key: v.optional(v.string()), fromName: v.string(), fromEmail: v.string(), replyTo: v.optional(v.string()) },
   handler: async (ctx, args): Promise<Result> => {
@@ -212,7 +216,7 @@ async function unusedToken(ctx: MutationCtx, gone: Doc<"connections"> | null): P
 
 /** Best effort: one that cannot be read any more is forgotten all the same. */
 async function revoke(ciphertext: string): Promise<void> {
-  const token = await decryptSecret(ciphertext).catch(() => null);
+  const token = await readSecret(ciphertext);
   if (token) await revokeSlack(token);
 }
 
@@ -255,10 +259,11 @@ export const sendTest = action({
     const row = await ctx.runQuery(internal.connections.ownConnection, { kind });
     if (!row) return { ok: false, error: "It is not connected." };
     if (!row.me.email) return { ok: false, error: "Your account has no email address." };
-    const secret = await decryptSecret(row.ciphertext);
+    const secret = await readSecret(row.ciphertext);
     const text = "This is a test from Agency Flow. Messages from your workflows arrive like this.";
-    const outcome: Outcome =
-      kind === "slack"
+    const outcome: Outcome = !secret
+      ? UNREADABLE
+      : kind === "slack"
         ? await sendSlack(secret, { kind: "member", name: row.me.name, email: row.me.email }, text)
         : await sendEmail(secret, { from: senderOf(row.fromName ?? "", row.account), replyTo: row.replyTo, to: row.me.email, subject: "Test from Agency Flow", text }, crypto.randomUUID());
     if (outcome.ok) return outcome;

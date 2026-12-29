@@ -23,8 +23,8 @@ import { Separator } from "@/components/ui/separator"
 import { findStep, sameContent, STEPS_MAX, type Definition, type Step, type Trigger } from "@/convex/workflows/model"
 import { problemOfStep, problemOfTrigger, type Problem } from "@/lib/workflows/problems"
 import { fitScope } from "@/lib/workflows/subjects"
-import { validSelection, type Selection } from "@/lib/workflows/selection"
-import { blockOf, duplicateStep, insertStep, MAIN_WAY, newStepId, removeStep, replaceStep } from "@/lib/workflows/steps"
+import { selectionOf, validSelection, type Selection } from "@/lib/workflows/selection"
+import { blockOf, duplicateStep, insertStep, newStepId, removeStep, replaceStep } from "@/lib/workflows/steps"
 
 type Props = {
   workflow: Workflow
@@ -170,10 +170,4 @@ export function WorkflowEditor({ workflow, draft, shown, showsLive, problems, se
       </Panel>
     </div>
   )
-}
-
-function selectionOf(at: Problem["at"]): Selection {
-  if (at === "trigger") return { kind: "trigger" }
-  if (at === "steps") return { kind: "add", slot: { ...MAIN_WAY, beforeId: null } }
-  return { kind: "step", id: at.stepId }
 }

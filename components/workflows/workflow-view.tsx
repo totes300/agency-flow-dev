@@ -20,7 +20,7 @@ import { sameContent } from "@/convex/workflows/model"
 import { namesOf, type WorkspaceRefs } from "@/lib/workflows/names"
 import { readableProblems } from "@/lib/workflows/problems"
 import { kindOf } from "@/lib/workflows/subjects"
-import type { Selection } from "@/lib/workflows/selection"
+import { selectionOf, type Selection } from "@/lib/workflows/selection"
 
 /** The editor and the runs of one loaded workflow, with the draft they share. */
 export function WorkflowView({ workflow, refs }: { workflow: Workflow; refs: WorkspaceRefs }) {
@@ -54,6 +54,11 @@ export function WorkflowView({ workflow, refs }: { workflow: Workflow; refs: Wor
           draft={draft}
           hasChanges={hasChanges}
           problemCount={problems.length}
+          onFinish={() => {
+            setWantsLive(false)
+            setSelection(selectionOf(problems[0].at))
+            void setUrl({ view: "editor", run: null })
+          }}
           isEditing={view === "editor"}
           showsLive={showsLive}
           onShowLive={setWantsLive}

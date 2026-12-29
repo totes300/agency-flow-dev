@@ -15,6 +15,8 @@ type Props = {
   draft: DraftEditor
   hasChanges: boolean
   problemCount: number
+  /** Opens the first thing to finish. */
+  onFinish: () => void
   /** The editor's own controls make no sense beside the runs. */
   isEditing: boolean
   showsLive: boolean
@@ -25,7 +27,7 @@ type Props = {
   children: ReactNode
 }
 
-export function WorkflowToolbar({ ref, workflow, draft, hasChanges, problemCount, isEditing, showsLive, onShowLive, onDiscard, onPublish, children }: Props) {
+export function WorkflowToolbar({ ref, workflow, draft, hasChanges, problemCount, onFinish, isEditing, showsLive, onShowLive, onDiscard, onPublish, children }: Props) {
   const { live, enabled } = workflow
   // For the buttons that go away when pressed: the focus stays in the toolbar.
   const andStay = (act: () => void) => () => {
@@ -51,9 +53,9 @@ export function WorkflowToolbar({ ref, workflow, draft, hasChanges, problemCount
           <span className="text-ui text-muted-foreground max-sm:hidden">{live ? "Unpublished changes" : "Draft"}</span>
         ) : null}
         {hasChanges && problemCount > 0 ? (
-          <span id="workflow-to-finish" className="text-ui text-warning">
+          <Button id="workflow-to-finish" variant="link" size="sm" className="px-1 text-warning" onClick={onFinish}>
             {problemCount} to finish
-          </span>
+          </Button>
         ) : null}
         {hasChanges ? (
           <Button size="sm" disabled={problemCount > 0 || draft.saveState.status === "conflict"} aria-describedby={problemCount > 0 ? "workflow-to-finish" : undefined} onClick={onPublish}>

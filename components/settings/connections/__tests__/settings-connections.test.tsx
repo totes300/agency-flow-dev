@@ -54,6 +54,13 @@ describe("SettingsConnections", () => {
     expect(call).toHaveBeenCalledWith("saveEmail", { key: undefined, fromName: "Arlo Studio", fromEmail: "hello@example.com", replyTo: undefined })
   })
 
+  it("wants a new key when the old one stopped working", () => {
+    show({ email: { ...email, problem: "The saved key cannot be read." } })
+    fireEvent.click(card("Email").getByRole("button", { name: "Connect again" }))
+    expect(screen.getByLabelText<HTMLInputElement>("Resend API key").required).toBe(true)
+    expect(screen.queryByText(/keep the key you have/)).toBeNull()
+  })
+
   it("keeps the form open with the reason when Resend refuses the key", async () => {
     call.mockResolvedValue({ ok: false, error: "Resend does not accept this key." })
     show({ email })

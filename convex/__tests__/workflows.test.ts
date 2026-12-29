@@ -601,6 +601,17 @@ describe("a test says whether the task would start it", () => {
     expect(start?.ok).toBe(ok);
   });
 
+  it.each<[Trigger, string[]]>([
+    [toDone, ["It is in Inbox now, taken as if it had just moved"]],
+    [{ type: "task.priority", to: [1], ...base }, ["Its priority is Low now, taken as if it had just changed"]],
+    [{ type: "task.priority", to: [4], ...base }, []],
+  ])("and what it takes as given", async (trigger, texts) => {
+    const taskId = await newTask({ priority: 4 });
+    const id = await as(t, "admin").mutation(api.workflows.create, { name: "x", draft: { trigger, steps: steps(inbox()) } });
+    const { start } = await as(t, "admin").query(api.workflows.test, { id, recordId: taskId, now: Date.now() });
+    expect(start).toEqual({ ok: true, checks: texts.map((text) => ({ ok: true, text })) });
+  });
+
   it("and that a closed task cannot go on Today, as the run would", async () => {
     const taskId = await newTask();
     await move(taskId, "Done");

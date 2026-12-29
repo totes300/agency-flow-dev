@@ -61,6 +61,9 @@ export function emailHtml(text: string): string {
   return `<div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;line-height:1.5">${linked.replace(/\r?\n/g, "<br>")}</div>`;
 }
 
+/** The stored key or token is there, but this server cannot read it. */
+export const UNREADABLE = { ok: false, reason: "The saved key cannot be read.", isDisconnected: true } as const satisfies Outcome;
+
 /** `Name <address>`, with a name that may hold a comma. */
 export const senderOf = (name: string, address: string): string => `"${name}" <${address}>`;
 

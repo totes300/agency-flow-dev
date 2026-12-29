@@ -643,6 +643,17 @@ describe("M8: connections", () => {
     expect(await as("admin").action(api.connections.sendTest, { kind: "email" })).toMatchObject({ ok: false });
     expect((await as("admin").query(api.connections.get, {})).email?.problem).toContain("does not accept the key");
   });
+
+  it("a key this server cannot read is said in words, and an edit asks for a new one", async () => {
+    await t.run(async (ctx) => {
+      for (const { _id } of await ctx.db.query("connections").collect()) await ctx.db.patch(_id, { ciphertext: "v1:broken" });
+    });
+    const unreadable = { ok: false, error: "The saved key cannot be read." };
+    expect(await as("admin").action(api.connections.sendTest, { kind: "email" })).toEqual(unreadable);
+    expect(await as("admin").action(api.connections.listSlackChannels, {})).toEqual(unreadable);
+    expect((await as("admin").query(api.connections.get, {})).slack?.problem).toBe(unreadable.error);
+    expect(await as("admin").action(api.connections.saveEmail, { fromName: "Flow", fromEmail: "hi@flow.test" })).toEqual({ ok: false, error: "Paste a Resend API key." });
+  });
 });
 
 describe("texts as they leave", () => {

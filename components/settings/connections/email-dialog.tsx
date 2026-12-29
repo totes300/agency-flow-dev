@@ -16,6 +16,8 @@ import { extractErrorMessage } from "@/lib/toast-helpers"
 export function EmailDialog({ email, onClose }: { email: Connections["email"]; onClose: () => void }) {
   const id = useId()
   const saveEmail = useAction(api.connections.saveEmail)
+  // One that stopped working is no use to keep.
+  const keepsKey = email !== null && !email.problem
   const [key, setKey] = useState("")
   const [fromName, setFromName] = useState(email?.fromName ?? "")
   const [fromEmail, setFromEmail] = useState(email?.fromEmail ?? "")
@@ -49,7 +51,7 @@ export function EmailDialog({ email, onClose }: { email: Connections["email"]; o
         }}
       >
         <FormModalHeader>
-          <FormModalTitle>{email ? "Edit email" : "Connect email"}</FormModalTitle>
+          <FormModalTitle>{keepsKey ? "Edit email" : email ? "Connect email again" : "Connect email"}</FormModalTitle>
           <FormModalDescription>
             Emails leave through your own Resend account. Make a key at{" "}
             <a href="https://resend.com/api-keys" target="_blank" rel="noreferrer noopener" className="font-medium text-foreground underline-offset-2 hover:underline">
@@ -61,8 +63,8 @@ export function EmailDialog({ email, onClose }: { email: Connections["email"]; o
         <FormModalBody>
           <Field>
             <FieldLabel htmlFor={`${id}-key`}>Resend API key</FieldLabel>
-            <Input id={`${id}-key`} type="password" autoComplete="off" placeholder={email?.keyMask || "re_…"} required={!email} value={key} onChange={(event) => setKey(event.target.value)} />
-            {email ? <FieldDescription>Leave it empty to keep the key you have.</FieldDescription> : null}
+            <Input id={`${id}-key`} type="password" autoComplete="off" placeholder={email?.keyMask || "re_…"} required={!keepsKey} value={key} onChange={(event) => setKey(event.target.value)} />
+            {email ? <FieldDescription>{keepsKey ? "Leave it empty to keep the key you have." : "The one you had does not work any more. Paste a new one."}</FieldDescription> : null}
           </Field>
           <Field>
             <FieldLabel htmlFor={`${id}-name`}>Sender name</FieldLabel>
@@ -86,7 +88,7 @@ export function EmailDialog({ email, onClose }: { email: Connections["email"]; o
           </Button>
           <Button type="submit" disabled={isSaving}>
             {isSaving ? <Spinner /> : null}
-            {email ? "Save" : "Connect"}
+            {keepsKey ? "Save" : "Connect"}
           </Button>
         </FormModalFooter>
       </form>

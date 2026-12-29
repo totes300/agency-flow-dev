@@ -1,5 +1,6 @@
 import { findStep, type Definition } from "@/convex/workflows/model"
-import { slotExists, type Slot } from "@/lib/workflows/steps"
+import type { Problem } from "@/lib/workflows/problems"
+import { MAIN_WAY, slotExists, type Slot } from "@/lib/workflows/steps"
 
 /** What the details panel of the editor shows; null is the workflow itself. */
 export type Selection =
@@ -9,6 +10,13 @@ export type Selection =
   | { kind: "add"; slot: Slot }
   | { kind: "test" }
   | null
+
+/** Where a problem is put right. */
+export function selectionOf(at: Problem["at"]): Selection {
+  if (at === "trigger") return { kind: "trigger" }
+  if (at === "steps") return { kind: "add", slot: { ...MAIN_WAY, beforeId: null } }
+  return { kind: "step", id: at.stepId }
+}
 
 /** Null for something that is gone, for example after an undo. */
 export function validSelection(selection: Selection, { trigger, steps }: Definition): Selection {

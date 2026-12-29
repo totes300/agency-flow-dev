@@ -112,12 +112,21 @@ async function refOf(ctx: QueryCtx, { _id, draft: { trigger } }: Doc<"workflows"
   }
 }
 
-/** Whether the subject fits the trigger now. That it is moved or created is what a test takes as given. */
+/** What the test takes as given: the change that would start it. Said where the task is not there now. */
+function asIfText(trigger: Trigger, { task, facts: { texts } }: Subject): string | null {
+  if (!task) return trigger.type === "invoice.paid" ? "Taken as if it were paid" : null;
+  if (trigger.type === "task.status" && !inTargets(trigger.to, task.statusId, task.statusCategory)) return `It is in ${texts.status} now, taken as if it had just moved`;
+  if (trigger.type === "task.priority" && !trigger.to.includes(task.priority)) return `Its priority is ${texts.priority} now, taken as if it had just changed`;
+  return null;
+}
+
+/** Whether the subject fits the trigger now. */
 function startOf(trigger: Trigger, subject: Subject, day: Day): { ok: boolean; checks: Checked[] } {
   const { task, facts } = subject;
   const checks: Checked[] = [];
   if (task?.parentTaskId) checks.push({ ok: trigger.subtasks, text: "It is a sub-task" });
-  if (trigger.type === "invoice.paid") checks.push({ ok: true, text: "Taken as if it were paid" });
+  const asIf = asIfText(trigger, subject);
+  if (asIf) checks.push({ ok: true, text: asIf });
   if (isDaily(trigger)) {
     const isWatched = (trigger.type !== "task.stays" && trigger.type !== "task.late") || (task !== null && inTargets(dailyTargets(trigger), task.statusId, task.statusCategory));
     checks.push({ ok: isWatched && holds(trigger, subject, day) !== null, text: nowText(trigger, subject, day) });

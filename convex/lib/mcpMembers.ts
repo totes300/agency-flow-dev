@@ -1,6 +1,7 @@
 import { ConvexError } from "convex/values";
 import type { MutationCtx } from "../_generated/server";
 import { assertAdmin } from "./auth";
+import { isEmailAddress } from "./emails";
 import { asPerson, type McpAuthContext } from "./mcpAuth";
 import type { InviteMembersResult } from "./mcpWriteResults";
 import { INVITE_EMAIL_MAX_LENGTH, type InviteRole } from "../../lib/mcp/limits";
@@ -21,13 +22,10 @@ const MEMBER_READ_CAP = 500;
 
 export type InviteItem = { email: string; role: InviteRole };
 
-/** A plain mailbox@domain.tld shape (one `@`, a dot in the domain, no spaces or control characters). */
-const EMAIL_SHAPE = /^[^\s@\p{Cc}]+@[^\s@\p{Cc}]+\.[^\s@\p{Cc}]+$/u;
-
 /** The lowercased email, or a model-actionable error naming the item. */
 export function normalizeInviteEmail(raw: string, index: number): string {
   const email = raw.trim().toLowerCase();
-  if (email.length === 0 || email.length > INVITE_EMAIL_MAX_LENGTH || !EMAIL_SHAPE.test(email)) {
+  if (email.length === 0 || email.length > INVITE_EMAIL_MAX_LENGTH || !isEmailAddress(email)) {
     throw new ConvexError(`Item ${index + 1}: "${raw.trim().slice(0, 80)}" is not an email address. Nothing was sent.`);
   }
   return email;

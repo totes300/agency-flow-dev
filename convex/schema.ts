@@ -12,7 +12,7 @@ import {
 import { mcpWriteResultValidator } from "./lib/mcpWriteResults";
 import { layoutPreferencesValidator } from "./lib/layoutPreferences";
 import { planLogValidator } from "./lib/planLog";
-import { clientColorValidator, timeOffKindValidator } from "./lib/validators";
+import { clientColorValidator, defaultRatesValidator, timeOffKindValidator } from "./lib/validators";
 import { billingActionValidator, billingCommitResultValidator, billingParamsValidator } from "./lib/mcpBillingResults";
 
 export default defineSchema({
@@ -81,6 +81,10 @@ export default defineSchema({
     defaultPaymentTermsDays: v.optional(v.number()),
     paymentInstructions: v.optional(v.string()),
     invoiceMessageTemplate: v.optional(v.string()),
+    // What an hour is billed at and costs when nothing closer is set (docs/prd-onboarding.md).
+    // The currency is stored with the numbers: they apply to projects in it and to no other.
+    // Admins only: `visibleOrgSettings` keeps them from members.
+    defaultRates: v.optional(defaultRatesValidator),
     // AI integration — BYOK Anthropic key (Phase 9). Ciphertext is
     // AES-GCM-encrypted with `AI_KEY_ENCRYPTION_KEK` env var; see
     // `convex/lib/secretCrypto.ts`. The mask (e.g. `sk-ant-a…wxyz`) is

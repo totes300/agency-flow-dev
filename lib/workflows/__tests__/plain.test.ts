@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Id } from "@/convex/_generated/dataModel";
-import { sameContent, type Definition, type Trigger } from "@/convex/workflows/model";
+import { sameContent, unknownFields, type Definition, type Step, type Trigger } from "@/convex/workflows/model";
 import { fromPlain, toPlain, type Names } from "@/convex/workflows/plain";
 import { renderWorkflows } from "@/lib/mcp/workflow-render";
 import { WORKFLOW_TEMPLATES } from "@/lib/workflows/templates";
@@ -66,10 +66,20 @@ describe("the format", () => {
     expect(() => today(GONE)).toThrow("There is no member");
   });
 
+  const guide = renderWorkflows({ workflows: [], connections: { slack: null, email: null } }, { appOrigin: "https://flow.test" });
+
   it("takes every trigger the guide shows", () => {
-    const guide = renderWorkflows([], { appOrigin: "https://flow.test" });
     const shown = [...guide.slice(0, guide.indexOf("- steps, in order")).matchAll(/\{"type": .*?\}/g)].map(([text]) => JSON.parse(text) as { type: Trigger["type"] });
     for (const trigger of shown) expect(fromPlain(NAMES, { trigger, steps: [] }, { trigger: null, steps: [] }).trigger?.type).toBe(trigger.type);
     expect(new Set(shown.map(({ type }) => type)).size).toBe(12);
+  });
+
+  it("names every kind of step in the guide, and its example can be saved", () => {
+    const kinds: Record<Step["type"], true> = { inbox: true, email: true, slack: true, comment: true, today: true, createTask: true, changeTask: true, wait: true, onlyIf: true, if: true, stop: true };
+    for (const kind of Object.keys(kinds)) expect(guide).toContain(`{"type": "${kind}"`);
+    const [, example] = /^- Example: (.*)$/m.exec(guide)!;
+    const slack = { ok: true as const, channels: [{ id: "C1", name: "team", isPrivate: false, isShared: false }] };
+    const { trigger, steps } = fromPlain(NAMES, JSON.parse(example), { trigger: null, steps: [] }, slack);
+    expect(steps.flatMap((step) => ("text" in step ? unknownFields(step.text, { trigger, steps }, step) : []))).toEqual([]);
   });
 });

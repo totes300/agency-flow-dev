@@ -194,6 +194,8 @@ export const saveWorkflowResultValidator = v.object({
   isOn: v.boolean(),
   /** A person had let its emails to a client go without an OK; this change took that back. */
   asksAgain: v.boolean(),
+  /** Why the Slack channels it names could not be looked up; those steps are still open. */
+  slackProblem: v.optional(v.string()),
   /** What a person or the next call still has to fill in. */
   problems: v.array(v.string()),
 });
@@ -512,6 +514,7 @@ export type SaveTasksResult = Infer<typeof saveTasksResultValidator>;
 export type SaveCommentsResult = Infer<typeof saveCommentsResultValidator>;
 export type SaveDocsResult = Infer<typeof saveDocsResultValidator>;
 export type SaveSitemapResult = Infer<typeof saveSitemapResultValidator>;
+export type SaveWorkflowResult = Infer<typeof saveWorkflowResultValidator>;
 export type DeleteResult = Infer<typeof deleteResultValidator>;
 export type SaveTimeEntriesResult = Infer<typeof saveTimeEntriesResultValidator>;
 export type TimerResult = Infer<typeof timerResultValidator>;

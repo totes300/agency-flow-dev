@@ -60,9 +60,10 @@ For what is not about a task (slice 4):
 
 For agents (slice 5):
 
-- **A1 An agent drafts, a person publishes.** Over MCP an admin's agent reads workflows and saves drafts. There is no tool that publishes, turns on, approves, deletes or makes an address, and what runs does not change.
-- **A2 What an agent cannot decide:** once it changed a draft, every email to a client in it asks for an OK until a person switches that off, and only a person chooses the Slack channel of a step.
+- **A1 An agent drafts, a person publishes.** Over MCP an admin's agent reads workflows and how they ran, saves drafts and tests them on a real record. There is no tool that publishes, turns on, approves, deletes or makes an address, and what runs does not change.
+- **A2 What an agent cannot decide:** once it changed a draft, every email to a client in it asks for an OK until a person switches that off, and only a person chooses a Slack channel that another company reads.
 - **A3 Nobody's change is lost:** a draft is saved by the revision the agent read.
+- **A4 Agents build most workflows** (owner, 2026-12-29), so whatever the editor can put in a draft, `save_workflow` can too. `convex/workflows/plain.ts` and the guide in `lib/mcp/workflow-render.ts` grow with every new trigger, condition and step; a test fails when the guide leaves one out.
 
 ## Order
 

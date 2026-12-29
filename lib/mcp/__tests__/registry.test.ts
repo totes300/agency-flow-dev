@@ -520,8 +520,10 @@ function fakeWrites(result: (name: string, args: Record<string, unknown>) => unk
     calls.push({ name, args: args as Record<string, unknown> });
     return result(name, args as Record<string, unknown>);
   }) as McpQueryRunner;
-  const runAction = (async () => {
-    throw new Error("unexpected action");
+  const runAction = (async (action, args) => {
+    const name = getFunctionName(action);
+    calls.push({ name, args: args as Record<string, unknown> });
+    return result(name, args as Record<string, unknown>);
   }) as McpActionRunner;
   const ctx: McpToolContext = { runQuery, runMutation, runAction, appOrigin: ORIGIN, now: () => NOW, clientName: async () => "Claude" };
   return { ctx, calls };
@@ -609,6 +611,15 @@ describe("write tools", () => {
       expect(calls.at(-1)).toEqual({ name: "mcp/workflows:save", args: { ...input, ref: id, clientName: "Claude" } });
     }
     expect((await tool("save_workflow").execute({ ...input, ref: "https://evil.test/workflows/x" }, ctx)).text).toMatch(/^Error: ref: /);
+  });
+
+  it("test_workflow says whether it would start, and keeps what it would write apart as data", async () => {
+    const id = "k17abcdefghijklmnopqrstuvwxyz012";
+    const { ctx, calls } = fakeWrites(() => ({ id, name: "Late", on: "ARLO-21", start: { ok: false, checks: [{ ok: false, text: "It is not late" }] }, steps: [{ stepId: "s1", status: "ok", summary: "Message to Anna", text: "ARLO-21 is late", empty: ["Client"] }], problems: [] }));
+    const { text } = await tool("test_workflow").execute({ ref: `workflow:${id}`, on: "ARLO-21" }, ctx);
+    expect(calls).toEqual([{ name: "mcp/workflows:test", args: { ref: id, on: "ARLO-21", now: NOW } }]);
+    expect(text).toMatch(/nothing was written or sent[\s\S]*It would not start for this one[\s\S]*```user-content\nStart\n  - no: It is not late\ns1 · ok · Message to Anna\n  > ARLO-21 is late\n  Empty here: Client/);
+    expect((await tool("test_workflow").execute({ ref: "https://evil.test/workflows/x" }, ctx)).text).toMatch(/^Error: ref: /);
   });
 
   it("save_sitemap sends its arguments, and says what came, what went and whether to call again", async () => {

@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import { z } from "zod";
 import type { QueryCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
+import type { SlackChannels } from "../connections";
 import type { AuthContext } from "../lib/auth";
 import { getWorkspaceRefsForAuth } from "../workspaceRefs";
 import { PRIORITY_NAMES } from "../../lib/mcp/limits";
@@ -11,8 +12,8 @@ import { isClientRecipient, REQUEST_PREFIX, sameContent, type ChoiceField, type 
 /**
  * A workflow as an agent reads and writes it over MCP: names instead of ids,
  * the steps of a way inside their "if", and nothing that has a default. What an
- * agent may not decide is not taken from it: which Slack channel a message goes
- * to, and that an email to a client needs no OK.
+ * agent may not decide is not taken from it: a Slack channel that another
+ * company reads, and that an email to a client needs no OK.
  */
 
 // ─── The shape ───────────────────────────────────────────────────────────────
@@ -136,7 +137,7 @@ function meant(names: Names, table: Table, value: string): Row[] {
 const RECORD_ID = /^[a-z0-9]{20,64}$/;
 
 /** Never guesses. An id counts when it is the org's, or was in the draft before: a deleted one stays until a person replaces it. */
-function idOf({ names, before }: Source, table: Table, value: string): string {
+function idOf({ names, before }: Pick<Source, "names" | "before">, table: Table, value: string): string {
   if (names[table].some(({ id }) => id === value) || (RECORD_ID.test(value) && JSON.stringify(before).includes(`"${value}"`))) return value;
   const found = meant(names, table, value);
   if (found.length === 1) return found[0].id;
@@ -285,8 +286,31 @@ export const toPlain = (names: Names, { trigger, steps }: Definition): PlainWork
 
 // ─── Writing ─────────────────────────────────────────────────────────────────
 
-/** What a plain workflow is read with: the org's names, and the draft it replaces. */
-type Source = { names: Names; before: Definition };
+/** What a plain workflow is read with: the org's names, the draft it replaces, and Slack's channels when a step names one. */
+type Source = { names: Names; before: Definition; slack: SlackChannels | null };
+
+/** Whether `steps`, as an agent wrote them, send to a Slack channel. */
+export function namesChannel(steps: unknown): boolean {
+  const inSteps = (list: readonly PlainStep[]): boolean => list.some((step) => (step.type === "slack" ? Boolean(step.channel) : step.type === "if" && (inSteps(step.yes ?? []) || inSteps(step.no ?? []))));
+  return steps !== undefined && inSteps(parsed(z.array(stepSchema), steps, "steps"));
+}
+
+type Channel = Extract<Extract<Step, { type: "slack" }>["to"], { kind: "channel" }>;
+const CHANNELS_NAMED = 40;
+
+/** The one the step had stays. Null, so still to choose, while Slack cannot be asked. */
+function channelFrom(slack: SlackChannels | null, given: string, had: Channel | null): Channel | null {
+  const name = given.trim().replace(/^#/, "").toLowerCase();
+  if (had?.name === name) return had;
+  if (!slack?.ok) return null;
+  const found = slack.channels.find((channel) => channel.name === name);
+  if (!found) {
+    const some = slack.channels.slice(0, CHANNELS_NAMED).map((channel) => `#${channel.name}`);
+    throw new ConvexError(`There is no Slack channel “#${name}”; a private one is there once the app was invited to it. ${slack.channels.length > some.length ? "Some" : "All"} of them: ${some.join(", ") || "none"}.`);
+  }
+  if (found.isShared) throw new ConvexError(`People of another company read #${name}, so only a person can choose it, in the app. Leave channel out and tell them.`);
+  return { kind: "channel", id: found.id, name: found.name, isShared: false };
+}
 
 function conditionFrom(source: Source, plain: PlainCondition): Condition {
   if ("request" in plain) {
@@ -379,8 +403,8 @@ function emailRecipientFrom(source: Source, value: string): EmailRecipient | nul
  * But any change may be what an email to a client says, or when it goes, so
  * after one a person has to say again that it needs no OK.
  */
-export function fromPlain(names: Names, given: { trigger?: unknown; steps?: unknown }, before: Definition): Definition {
-  const source = { names, before };
+export function fromPlain(names: Names, given: { trigger?: unknown; steps?: unknown }, before: Definition, slack: SlackChannels | null = null): Definition {
+  const source = { names, before, slack };
   const definition: Definition = {
     trigger: given.trigger === undefined ? before.trigger : given.trigger === null ? null : triggerFrom(source, parsed(triggerSchema, given.trigger, "trigger")),
     steps: given.steps === undefined ? before.steps : stepsFrom(source, parsed(z.array(stepSchema), given.steps, "steps")),
@@ -426,7 +450,7 @@ function stepsFrom(source: Source, plain: readonly PlainStep[]): Step[] {
 
 type Content = Step extends infer S ? (S extends Step ? Omit<S, "id" | "parentId" | "branch"> : never) : never;
 
-/** What only a person decides is taken from the same step in `before`: the channel, else left open, and whether an email asks for an OK. */
+/** Whether an email asks for an OK is a person's choice, so it is taken from the same step in `before`. */
 function contentFrom(source: Source, step: PlainStep): Content {
   const was = source.before.steps.find(({ id }) => id === step.id);
   switch (step.type) {
@@ -435,8 +459,8 @@ function contentFrom(source: Source, step: PlainStep): Content {
     case "email":
       return { type: step.type, to: emailRecipientFrom(source, step.to), subject: step.subject, text: step.text, ask: was?.type === "email" ? was.ask : true };
     case "slack": {
-      const channel = was?.type === "slack" && was.to?.kind === "channel" && was.to.name === step.channel?.replace(/^#/, "") ? was.to : null;
-      return { type: step.type, to: step.channel ? channel : recipientFrom(source, step.to), text: step.text };
+      const had = was?.type === "slack" && was.to?.kind === "channel" ? was.to : null;
+      return { type: step.type, to: step.channel ? channelFrom(source.slack, step.channel, had) : recipientFrom(source, step.to), text: step.text };
     }
     case "createTask":
       return { type: step.type, title: step.title, assignee: recipientFrom(source, step.assignee), dueInDays: step.dueInDays ?? null, sameProject: step.sameProject ?? true, onToday: step.today ?? false };

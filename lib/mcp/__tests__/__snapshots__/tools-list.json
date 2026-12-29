@@ -869,6 +869,31 @@
     }
   },
   {
+    "name": "test_workflow",
+    "title": "Test an Agency Flow workflow",
+    "description": "Admins: what the draft of a workflow would do with a real record: whether it starts, each step, the words it would send. Writes and sends nothing. Example: {\"ref\": \"workflow:<id>\", \"on\": \"ARLO-21\"}",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string",
+          "description": "workflow:<id>"
+        },
+        "on": {
+          "description": "What it would run for: a task, invoice, project, client or member. Not for clock (once) and request.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
     "name": "save_time_entries",
     "title": "Log or fix Agency Flow time",
     "description": "Log time on tasks, or edit an entry by its ref. Your own time; admins anyone's. Entries in a closed period or on an invoice are refused with how to unblock. Amounts are never shown. Live timing: timer. All-or-nothing; omitted fields stay, null clears. Example: {\"items\": [{\"task\": \"ARLO-21\", \"minutes\": 90, \"date\": \"2026-10-24\", \"note\": \"Hero mockups\"}]}",

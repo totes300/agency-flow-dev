@@ -3,11 +3,12 @@
 // Workflows over MCP (docs/prd-workflows.md, slice 5): an admin's agent reads
 // them in names and writes drafts; what runs changes only when a person publishes.
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { convexTest } from "convex-test";
 import schema from "../schema";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import { encryptSecret } from "../lib/secretCrypto";
 import { DEFAULT_STATUS_SEED } from "../tasks/model";
 import type { Definition } from "../workflows/model";
 import { connectMembers } from "./helpers/mcpConnections";
@@ -43,9 +44,22 @@ beforeEach(async () => {
   });
 });
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+/** Connects Slack, which answers with these channels, or with an error. */
+async function connectSlack(answer: Record<string, unknown>) {
+  vi.stubEnv("AI_KEY_ENCRYPTION_KEK", btoa("k".repeat(32)));
+  vi.stubGlobal("fetch", async () => new Response(JSON.stringify(answer)));
+  const ciphertext = await encryptSecret("secret-token");
+  await t.run(async (ctx) => void (await ctx.db.insert("connections", { orgId: ORG, kind: "slack", account: "Flow team", ciphertext, connectedBy: admin, connectedAt: Date.now() })));
+}
+
 const LATE = { type: "task.late", days: 1, conditions: [{ field: "assignee", filled: true }] };
 const NOTE = { type: "inbox", to: "assignees", text: "{{key}} is late" };
-const save = (args: Record<string, unknown>, caller: Caller = "admin") => agentOf(caller).mutation(api.mcp.workflows.save, args);
+const save = (args: Record<string, unknown>, caller: Caller = "admin") => agentOf(caller).action(api.mcp.workflows.save, args);
 const stored = (id: Id<"workflows">) => t.run(async (ctx) => (await ctx.db.get(id))!);
 
 describe("a draft", () => {
@@ -114,10 +128,10 @@ describe("a draft", () => {
     const args = { name: "Late", trigger: LATE, steps: [NOTE], idempotencyKey: "k" };
     const { id } = await save(args);
     expect(await save(args)).toMatchObject({ id, replayed: true });
-    expect(await agentOf("admin").query(api.mcp.workflows.list, {})).toHaveLength(1);
+    expect((await agentOf("admin").query(api.mcp.workflows.list, {})).workflows).toHaveLength(1);
   });
 
-  it("asks for an OK before a client gets an email, and leaves the choice of a channel to a person", async () => {
+  it("asks for an OK before a client gets an email, and leaves a channel open while Slack is not connected", async () => {
     const { id } = await save({ name: "x", trigger: LATE, steps: [{ type: "email", to: "client", subject: "Hi", text: "Hello" }, { type: "slack", channel: "general", text: "x" }] });
     expect((await stored(id)).draft.steps).toMatchObject([{ to: { kind: "clientContact" }, ask: true }, { to: null }]);
     await expect(save({ name: "x", trigger: LATE, steps: [{ type: "email", to: "client", subject: "Hi", text: "Hello", ask: false }] })).rejects.toThrow("ask");
@@ -129,6 +143,23 @@ describe("a draft", () => {
     });
     await save({ ref: id, expectedRevision: 0, steps: [{ id: "s2", type: "slack", channel: "design", text: "New" }, { type: "slack", channel: "design", text: "Mine" }] });
     expect((await stored(id)).draft.steps).toMatchObject([{ to: channel, text: "New" }, { to: null }]);
+  });
+
+  it("takes a Slack channel by its name, but not one that another company reads", async () => {
+    await connectSlack({ ok: true, channels: [{ id: "C1", name: "design" }, { id: "C2", name: "halden", is_ext_shared: true }] });
+    const write = (channel: string) => save({ name: "x", trigger: LATE, steps: [{ type: "if", conditions: [{ field: "client", filled: true }], yes: [{ type: "slack", channel, text: "x" }] }] });
+    const { id, problems, slackProblem } = await write("#Design");
+    expect([problems, slackProblem]).toEqual([[], undefined]);
+    expect((await stored(id)).draft.steps[1]).toMatchObject({ to: { kind: "channel", id: "C1", name: "design", isShared: false } });
+    await expect(write("halden")).rejects.toThrow("only a person can choose it");
+    await expect(write("desing")).rejects.toThrow("All of them: #design, #halden");
+  });
+
+  it("is saved with the channel open when Slack does not answer", async () => {
+    await connectSlack({ ok: false, error: "token_revoked" });
+    const { slackProblem, problems } = await save({ name: "x", trigger: LATE, steps: [{ type: "slack", channel: "design", text: "x" }] });
+    expect(slackProblem).toMatch(/Slack/);
+    expect(problems).toHaveLength(1);
   });
 
   it.each([
@@ -144,6 +175,49 @@ describe("a draft", () => {
   });
 });
 
+describe("trying and following", () => {
+  const task = () =>
+    t.run(async (ctx) => {
+      const now = Date.now();
+      const status = (await ctx.db.query("statuses").collect()).find(({ orgId, category }) => orgId === ORG && category === "started")!;
+      return await ctx.db.insert("tasks", { orgId: ORG, title: "Homepage", identifier: "KTD-1", statusId: status._id, statusCategory: "started", priority: 0, assigneeIds: [admin], labelIds: [], dueDate: "2026-01-05", billable: true, position: "a", createdAt: now, updatedAt: now, createdBy: admin } as never);
+    });
+
+  it("shows what a draft would do with a real record, and writes nothing", async () => {
+    await task();
+    const { id } = await save({ name: "Late", trigger: LATE, steps: [NOTE, { type: "inbox", to: "", text: "" }] });
+    const test = (on?: string) => agentOf("admin").query(api.mcp.workflows.test, { ref: id, on, now: Date.parse("2026-01-08T10:00:00Z") });
+    expect(await test("KTD-1")).toMatchObject({ start: { ok: true }, steps: [{ stepId: "s1", status: "ok", text: "KTD-1 is late" }, { stepId: "s2", status: "unfinished" }] });
+    await expect(test()).rejects.toThrow("a task, such as");
+    await expect(test("client:KONV")).rejects.toThrow();
+    expect(await t.run(async (ctx) => (await ctx.db.query("notifications").collect()).length)).toBe(0);
+  });
+
+  it("needs no record for a set time", async () => {
+    const { id } = await save({ name: "Friday", trigger: { type: "clock", weekdays: ["friday"], hour: 9 }, steps: [{ type: "inbox", to: "owner", text: "It is {{date}}" }] });
+    expect(await agentOf("admin").query(api.mcp.workflows.test, { ref: id, now: Date.parse("2026-01-08T10:00:00Z") })).toMatchObject({ on: null, start: { ok: true }, steps: [{ status: "ok" }] });
+  });
+
+  it("shows what runs beside the draft, and why the last run got stuck", async () => {
+    const taskId = await task();
+    const { id } = await save({ name: "Late", trigger: LATE, steps: [NOTE] });
+    await inApp("admin").mutation(api.workflows.publish, { id, revision: 0 });
+    expect(await agentOf("admin").query(api.mcp.workflows.get, { ref: id })).toMatchObject({ live: null, runs: [], lastSteps: [] });
+    await save({ ref: id, expectedRevision: 0, steps: [{ ...NOTE, text: "New words" }] });
+    await t.run(async (ctx) => {
+      const { liveVersionId } = (await ctx.db.get(id))!;
+      const run = { orgId: ORG, workflowId: id, versionId: liveVersionId!, subject: { kind: "task" as const, id: taskId }, subjectId: taskId, record: { key: "KTD-1", title: "Homepage", path: null }, eventKey: "e", chain: [], status: "failed" as const, open: false, nextStepId: "s1", seq: 1, stamp: "", outputs: [], startedAt: 5 };
+      const runId = await ctx.db.insert("workflowRuns", run);
+      await ctx.db.insert("workflowRunSteps", { orgId: ORG, runId, stepId: "s1", type: "inbox", status: "failed", summary: "Nobody is assigned", at: 6 });
+    });
+    const shown = await agentOf("admin").query(api.mcp.workflows.get, { ref: id });
+    expect(shown).toMatchObject({ runs: [{ key: "KTD-1", status: "failed" }], lastSteps: [{ stepId: "s1", status: "failed", summary: "Nobody is assigned" }] });
+    expect(shown.live).toContain("{{key}} is late");
+    expect(shown.workflow).toContain("New words");
+    expect(await agentOf("admin").query(api.mcp.workflows.list, {})).toMatchObject({ workflows: [{ lastRun: "failed" }], connections: { slack: expect.stringContaining("not connected") } });
+  });
+});
+
 describe("who may", () => {
   it("only admins, and only their own org's", async () => {
     const { id } = await save({ name: "Late", trigger: LATE, steps: [NOTE] });
@@ -152,7 +226,9 @@ describe("who may", () => {
     await expect(agentOf("alice").query(api.mcp.workflows.get, { ref: id })).rejects.toThrow("for admins");
     await expect(agentOf("other").query(api.mcp.workflows.get, { ref: id })).rejects.toThrow("not found");
     await expect(save({ ref: id, name: "Mine" }, "other")).rejects.toThrow("not found");
-    expect(await agentOf("other").query(api.mcp.workflows.list, {})).toEqual([]);
+    expect((await agentOf("other").query(api.mcp.workflows.list, {})).workflows).toEqual([]);
+    await expect(agentOf("other").query(api.mcp.workflows.test, { ref: id, on: "ARLO-1", now: 0 })).rejects.toThrow("not found");
+    await expect(agentOf("alice").query(api.mcp.workflows.test, { ref: id, on: "ARLO-1", now: 0 })).rejects.toThrow("for admins");
   });
 
   it("no agent can publish, turn on, approve or delete", async () => {

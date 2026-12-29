@@ -44,7 +44,7 @@ import {
   type ReportKind,
 } from "./limits";
 import { renderPlan } from "./plan-render";
-import { renderSaveWorkflow, renderWorkflow, renderWorkflows } from "./workflow-render";
+import { renderSaveWorkflow, renderTestWorkflow, renderWorkflow, renderWorkflows } from "./workflow-render";
 import { parseRef, parseRefs } from "./refs";
 import {
   renderAttachFile,
@@ -1204,7 +1204,7 @@ const saveWorkflowInput = z.object({
   idempotencyKey,
 });
 
-const saveWorkflowOperations = { save: mutationOperation(api.mcp.workflows.save, renderSaveWorkflow) };
+const saveWorkflowOperations = { save: actionOperation(api.mcp.workflows.save, renderSaveWorkflow) };
 
 const saveWorkflowTool: McpTool = {
   name: "save_workflow",
@@ -1218,11 +1218,50 @@ const saveWorkflowTool: McpTool = {
   operations: saveWorkflowOperations,
   execute: async (raw, ctx) => {
     const { ref: given, ...input } = saveWorkflowInput.parse(raw);
-    const parsed = given === undefined ? null : parseRef(given, { appOrigin: ctx.appOrigin });
-    if (parsed && !parsed.ok) return { text: `Error: ref: ${parsed.error}`, isError: true };
-    // A bare record ID is one too; Convex checks that it is a workflow of the org.
-    const id = parsed && (parsed.ref.kind === "workflow" || parsed.ref.kind === "id") ? parsed.ref.id : given;
-    return await runWrite(saveWorkflowOperations.save, ctx, (clientName) => ({ ...input, ref: id, clientName }));
+    const problem = refInputProblem([["ref", given]], ctx.appOrigin);
+    if (problem) return { text: `Error: ${problem}`, isError: true };
+    try {
+      const data = await ctx.runAction(saveWorkflowOperations.save.action, { ...input, ref: given && workflowId(given, ctx), clientName: await ctx.clientName() });
+      return { text: saveWorkflowOperations.save.render(data, { appOrigin: ctx.appOrigin }), isError: false };
+    } catch (error) {
+      return { text: `Error: ${mcpErrorMessage(error, "save_workflow")}`, isError: true };
+    }
+  },
+};
+
+/** The ID in a link or a ref. A bare one is taken as it is; Convex checks that it is a workflow of the org. */
+function workflowId(given: string, ctx: McpToolContext): string {
+  const parsed = parseRef(given, { appOrigin: ctx.appOrigin });
+  return parsed.ok && (parsed.ref.kind === "workflow" || parsed.ref.kind === "id") ? parsed.ref.id : given;
+}
+
+const testWorkflowInput = z.object({
+  ref: ref.describe("workflow:<id>"),
+  on: ref.optional().describe("What it would run for: a task, invoice, project, client or member. Not for clock (once) and request."),
+});
+
+const testWorkflowOperations = { test: queryOperation(api.mcp.workflows.test, renderTestWorkflow) };
+
+const testWorkflowTool: McpTool = {
+  name: "test_workflow",
+  title: "Test an Agency Flow workflow",
+  description: [
+    "Admins: what the draft of a workflow would do with a real record: whether it starts, each step, the words it would send. Writes and sends nothing.",
+    'Example: {"ref": "workflow:<id>", "on": "ARLO-21"}',
+  ].join(" "),
+  inputSchema: testWorkflowInput,
+  annotations: { readOnlyHint: true, openWorldHint: false },
+  operations: testWorkflowOperations,
+  execute: async (raw, ctx) => {
+    const input = testWorkflowInput.parse(raw);
+    const problem = refInputProblem([["ref", input.ref], ["on", input.on]], ctx.appOrigin);
+    if (problem) return { text: `Error: ${problem}`, isError: true };
+    try {
+      const data = await retryRead(() => runOperation(testWorkflowOperations.test, ctx, { ref: workflowId(input.ref, ctx), on: input.on, now: ctx.now() }));
+      return { text: testWorkflowOperations.test.render(data, { appOrigin: ctx.appOrigin }), isError: false };
+    } catch (error) {
+      return { text: `Error: ${mcpErrorMessage(error, "test_workflow")}`, isError: true };
+    }
   },
 };
 
@@ -2257,6 +2296,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
   saveDocsTool,
   saveSitemapTool,
   saveWorkflowTool,
+  testWorkflowTool,
   saveTimeEntriesTool,
   timerTool,
   saveClientsTool,

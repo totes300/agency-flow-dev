@@ -69,8 +69,10 @@ async function toolsList(): Promise<{ raw: string; tools: ListedTool[] }> {
  * (docs/prd-project-start.md §6) added save_sitemap and playbooks: 36,600.
  * Workflows (docs/prd-workflows.md, slice 5) added save_workflow, whose forms
  * are read with fetch("workflows") to keep them out of this list: 37,700.
+ * Agents build most workflows (owner, 2026-12-29), so test_workflow lets them
+ * check their own draft: 38,300.
  */
-const TOOLS_LIST_MAX_CHARS = 37_700;
+const TOOLS_LIST_MAX_CHARS = 38_300;
 
 describe("tools/list", () => {
   it("matches the committed snapshot", async () => {
@@ -80,7 +82,7 @@ describe("tools/list", () => {
 
   it("stays within its size budget", async () => {
     const { raw, tools } = await toolsList();
-    expect(tools).toHaveLength(24);
+    expect(tools).toHaveLength(25);
     expect(raw.length).toBeLessThanOrEqual(TOOLS_LIST_MAX_CHARS);
   });
 

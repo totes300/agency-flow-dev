@@ -141,17 +141,24 @@ export const takeState = internalMutation({
   },
 });
 
-/** For the channel picker, straight from Slack. */
+export type SlackChannels = { ok: true; channels: SlackChannel[] } | { ok: false; error: string };
+
+/** The channels straight from Slack. `onBroken` hears that the connection does not work any more. */
+export async function readSlackChannels(connection: { ciphertext: string } | null, onBroken: (problem: string) => Promise<unknown>): Promise<SlackChannels> {
+  if (!connection) return { ok: false, error: "Slack is not connected." };
+  const token = await readSecret(connection.ciphertext);
+  const answer = token ? await slackChannels(token) : UNREADABLE;
+  if (answer.ok) return answer;
+  if (answer.isDisconnected) await onBroken(answer.reason);
+  return { ok: false, error: answer.reason };
+}
+
+/** For the channel picker. */
 export const listSlackChannels = action({
   args: {},
-  handler: async (ctx): Promise<{ ok: true; channels: SlackChannel[] } | { ok: false; error: string }> => {
+  handler: async (ctx): Promise<SlackChannels> => {
     const row = await ctx.runQuery(internal.connections.ownConnection, { kind: "slack" });
-    if (!row) return { ok: false, error: "Slack is not connected." };
-    const token = await readSecret(row.ciphertext);
-    const answer = token ? await slackChannels(token) : UNREADABLE;
-    if (answer.ok) return answer;
-    if (answer.isDisconnected) await ctx.runMutation(internal.connections.reportProblem, { kind: "slack", connectedAt: row.connectedAt, problem: answer.reason });
-    return { ok: false, error: answer.reason };
+    return await readSlackChannels(row, (problem) => ctx.runMutation(internal.connections.reportProblem, { kind: "slack", connectedAt: row!.connectedAt, problem }));
   },
 });
 

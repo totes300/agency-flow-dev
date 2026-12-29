@@ -1,18 +1,25 @@
 import { ConvexError, v } from "convex/values";
-import { mutation, query, type QueryCtx } from "../_generated/server";
+import { internal } from "../_generated/api";
+import { action, internalMutation, internalQuery, query, type ActionCtx, type QueryCtx } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
+import { connectionOf, connectionProblem, readSlackChannels, type SlackChannels } from "../connections";
 import { assertAdmin } from "../lib/auth";
 import { getMcpAuthContext, personIdOf, type McpAuthContext } from "../lib/mcpAuth";
+import { createRefResolver, type RefType, type Resolved } from "../lib/mcpRefs";
+import type { SaveWorkflowResult } from "../lib/mcpWriteResults";
 import { mcpActor, recordWrite, replayIdempotent, requestFingerprint } from "../lib/mcpWrites";
 import { problemsOf } from "../workflows/check";
-import { EMPTY_DEFINITION, sameContent, WORKFLOWS_PER_ORG_MAX, type Definition } from "../workflows/model";
-import { fromPlain, goesUnread, isClientEmail, namesFor, toPlain } from "../workflows/plain";
+import { EMPTY_DEFINITION, sameContent, subjectKindOf, WORKFLOWS_PER_ORG_MAX, type Definition, type SubjectKind } from "../workflows/model";
+import { fromPlain, goesUnread, isClientEmail, namesChannel, namesFor, toPlain } from "../workflows/plain";
+import { orgTimezone } from "../workflows/subject";
+import { testRun } from "../workflows/testRun";
 import { assertRevision, createWorkflow, saveDraft } from "../workflows";
 
 /**
  * Workflows over MCP (docs/prd-workflows.md, slice 5): an admin's agent reads
- * them and writes drafts. Publishing, turning on and off, approving an email
- * and deleting stay with a person in the app, so there is no function for them.
+ * them and how they ran, writes drafts and tests them on real records.
+ * Publishing, turning on and off, approving an email and deleting stay with a
+ * person in the app, so there is no function for them.
  */
 
 const ADMINS_ONLY = "Workflows are for admins, as in the app.";
@@ -39,13 +46,28 @@ export const list = query({
       .query("workflows")
       .withIndex("by_orgId_deletedAt", (q) => q.eq("orgId", auth.orgId).eq("deletedAt", undefined))
       .take(WORKFLOWS_PER_ORG_MAX);
-    return workflows
-      .map(({ _id, name, enabled, liveVersionId, draft }) => ({ id: _id, name, state: enabled ? ("on" as const) : liveVersionId ? ("off" as const) : ("draft" as const), trigger: draft.trigger?.type ?? null }))
-      .sort((a, b) => a.name.localeCompare(b.name));
+    const rows = await Promise.all(
+      workflows.map(async ({ _id, name, enabled, liveVersionId, draft }) => {
+        const last = await ctx.db
+          .query("workflowRuns")
+          .withIndex("by_workflowId_startedAt", (q) => q.eq("workflowId", _id))
+          .order("desc")
+          .first();
+        return { id: _id, name, state: enabled ? ("on" as const) : liveVersionId ? ("off" as const) : ("draft" as const), trigger: draft.trigger?.type ?? null, lastRun: last?.status ?? null };
+      }),
+    );
+    return {
+      workflows: rows.sort((a, b) => a.name.localeCompare(b.name)),
+      /** Why a step of that kind cannot send now, or null. */
+      connections: { slack: await connectionProblem(ctx, auth.orgId, "slack"), email: await connectionProblem(ctx, auth.orgId, "email") },
+    };
   },
 });
 
-/** `fetch("workflow:<id>")`: its draft, as save_workflow takes it. */
+const RUNS_SHOWN = 10;
+const RUN_STEPS_SHOWN = 50;
+
+/** `fetch("workflow:<id>")`: its draft, as save_workflow takes it, what runs now, and how its last runs went. */
 export const get = query({
   args: { ref: v.string() },
   handler: async (ctx, { ref }) => {
@@ -53,33 +75,128 @@ export const get = query({
     assertAdmin(auth, ADMINS_ONLY);
     const { _id, name, enabled, liveVersionId, draft, revision, ownerId } = await requireWorkflow(ctx, auth, ref);
     const live = liveVersionId ? await ctx.db.get(liveVersionId) : null;
+    const names = await namesFor(ctx, auth);
+    const hasChanges = !live || !sameContent(live.definition, draft);
+    const runs = await ctx.db
+      .query("workflowRuns")
+      .withIndex("by_workflowId_startedAt", (q) => q.eq("workflowId", _id))
+      .order("desc")
+      .take(RUNS_SHOWN);
+    const lastSteps = runs[0]
+      ? await ctx.db
+          .query("workflowRunSteps")
+          .withIndex("by_runId_at", (q) => q.eq("runId", runs[0]._id))
+          .take(RUN_STEPS_SHOWN)
+      : [];
     return {
       id: _id,
       name,
       state: enabled ? ("on" as const) : live ? ("off" as const) : ("draft" as const),
-      hasChanges: !live || !sameContent(live.definition, draft),
+      hasChanges,
       owner: (await ctx.db.get(ownerId))?.name ?? "Former member",
       revision,
       /** JSON, so that its shape is one thing for reading and writing. */
-      workflow: JSON.stringify(toPlain(await namesFor(ctx, auth), draft), null, 2),
+      workflow: JSON.stringify(toPlain(names, draft), null, 2),
+      /** The published one, when the draft is not it. */
+      live: live && hasChanges ? JSON.stringify(toPlain(names, live.definition), null, 2) : null,
       problems: await openProblems(ctx, auth.orgId, draft),
+      timezone: await orgTimezone(ctx, auth.orgId),
+      runs: runs.map(({ record: { key, title }, status, note, startedAt }) => ({ key, title, status, note: note ?? null, startedAt })),
+      lastSteps: lastSteps.map(({ stepId, type, status, summary }) => ({ stepId, type, status, summary })),
     };
   },
 });
 
-/** Writes a draft. Without `ref` a new workflow, owned by the caller, off. */
-export const save = mutation({
-  args: {
-    ref: v.optional(v.string()),
-    expectedRevision: v.optional(v.number()),
-    name: v.optional(v.string()),
-    /** Checked against its shape in workflows/plain.ts, which can say what is wrong. */
-    trigger: v.optional(v.any()),
-    steps: v.optional(v.any()),
-    idempotencyKey: v.optional(v.string()),
-    clientName: v.optional(v.string()),
+/** What `on` names, for each kind of thing a workflow is about; null when it runs for no record. */
+const TESTED_ON: Record<SubjectKind, { type: RefType; example: string } | null> = {
+  task: { type: "task", example: "a task, such as ARLO-21" },
+  invoice: { type: "invoice", example: "an invoice, such as INV-007" },
+  project: { type: "project", example: "a retainer project, such as ARLO" },
+  client: { type: "client", example: "a client, such as client:KONV" },
+  member: { type: "member", example: "a member's email" },
+  moment: null,
+  request: null,
+};
+
+function recordIdOf(resolved: Resolved): string | null {
+  switch (resolved.type) {
+    case "task":
+      return resolved.access.task._id;
+    case "invoice":
+      return resolved.invoice._id;
+    case "project":
+      return resolved.project._id;
+    case "client":
+      return resolved.client._id;
+    case "member":
+      return resolved.user._id;
+    default:
+      return null;
+  }
+}
+
+/** What the draft would do with a real record. A query, so it can neither write nor send (W10). `now` is the caller's clock. */
+export const test = query({
+  args: { ref: v.string(), on: v.optional(v.string()), now: v.number() },
+  handler: async (ctx, { ref, on, now }) => {
+    const auth = await getMcpAuthContext(ctx);
+    assertAdmin(auth, ADMINS_ONLY);
+    const workflow = await requireWorkflow(ctx, auth, ref);
+    const { trigger } = workflow.draft;
+    const wanted = TESTED_ON[trigger ? subjectKindOf(trigger) : "task"];
+    if (wanted && on === undefined) throw new ConvexError(`Pass on: ${wanted.example}. This workflow runs for one.`);
+    const recordId = wanted ? recordIdOf(await createRefResolver(ctx, auth).require(on!, wanted.type)) : null;
+    return { id: workflow._id, name: workflow.name, on: wanted ? on! : null, ...(await testRun(ctx, workflow, recordId, now)), problems: await openProblems(ctx, auth.orgId, workflow.draft) };
   },
-  handler: async (ctx, args) => {
+});
+
+const draftArgs = {
+  ref: v.optional(v.string()),
+  expectedRevision: v.optional(v.number()),
+  name: v.optional(v.string()),
+  /** Checked against its shape in workflows/plain.ts, which can say what is wrong. */
+  trigger: v.optional(v.any()),
+  steps: v.optional(v.any()),
+  idempotencyKey: v.optional(v.string()),
+  clientName: v.optional(v.string()),
+};
+
+type Saved = SaveWorkflowResult & { replayed: boolean };
+
+/** Writes a draft. Without `ref` a new workflow, owned by the caller, off. An action, because only Slack knows its channels. */
+export const save = action({
+  args: draftArgs,
+  handler: async (ctx, args): Promise<Saved> => {
+    assertAdmin(await getMcpAuthContext(ctx), ADMINS_ONLY);
+    const slack = namesChannel(args.steps) ? await channelsOf(ctx) : null;
+    return await ctx.runMutation(internal.mcp.workflows.write, { ...args, slack });
+  },
+});
+
+async function channelsOf(ctx: ActionCtx): Promise<SlackChannels> {
+  // A broken connection is marked by the next message or by the picker in the app.
+  return await readSlackChannels(await ctx.runQuery(internal.mcp.workflows.slackConnection, {}), async () => {});
+}
+
+export const slackConnection = internalQuery({
+  args: {},
+  handler: async (ctx): Promise<{ ciphertext: string } | null> => {
+    const auth = await getMcpAuthContext(ctx);
+    assertAdmin(auth, ADMINS_ONLY);
+    const connection = await connectionOf(ctx, auth.orgId, "slack");
+    return connection && { ciphertext: connection.ciphertext };
+  },
+});
+
+const slackChannelsValidator = v.union(
+  v.object({ ok: v.literal(true), channels: v.array(v.object({ id: v.string(), name: v.string(), isPrivate: v.boolean(), isShared: v.boolean() })) }),
+  v.object({ ok: v.literal(false), error: v.string() }),
+);
+
+/** The write half of `save`, as the action's caller. */
+export const write = internalMutation({
+  args: { ...draftArgs, slack: v.union(slackChannelsValidator, v.null()) },
+  handler: async (ctx, { slack, ...args }): Promise<Saved> => {
     const auth = mcpActor(await getMcpAuthContext(ctx), args.clientName);
     assertAdmin(auth, ADMINS_ONLY);
     const now = Date.now();
@@ -91,7 +208,7 @@ export const save = mutation({
     const workflow = ref === undefined ? null : await requireWorkflow(ctx, auth, ref);
     const before = workflow?.draft ?? EMPTY_DEFINITION;
     const hasDraft = trigger !== undefined || steps !== undefined;
-    const definition = hasDraft ? fromPlain(await namesFor(ctx, auth), { trigger, steps }, before) : before;
+    const definition = hasDraft ? fromPlain(await namesFor(ctx, auth), { trigger, steps }, before, slack) : before;
     let id = workflow?._id;
     let revision = workflow?.revision ?? 0;
     if (workflow) {
@@ -111,6 +228,7 @@ export const save = mutation({
       revision,
       isOn: workflow?.enabled ?? false,
       asksAgain: definition !== before && before.steps.some(goesUnread) && definition.steps.some(isClientEmail),
+      ...(slack?.ok === false && definition.steps.some((step) => step.type === "slack" && !step.to) ? { slackProblem: slack.error } : {}),
       problems: await openProblems(ctx, auth.orgId, definition),
     };
     await recordWrite(ctx, auth, "save_workflow", args.idempotencyKey, fingerprint, result, now);

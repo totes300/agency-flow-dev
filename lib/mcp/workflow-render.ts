@@ -2,12 +2,13 @@ import type { FunctionReturnType } from "convex/server";
 import type { api } from "@/convex/_generated/api";
 import { REQUEST_PREFIX, SUBJECTS, type SubjectKind } from "@/convex/workflows/model";
 import { oneLine } from "./markdown-text";
-import { linkText, userContent, type RenderContext } from "./render";
+import { formatTimestamp, linkText, userContent, type RenderContext } from "./render";
 
 /** Workflows as markdown, and how an agent writes one (convex/workflows/plain.ts). */
 
 type ListData = FunctionReturnType<typeof api.mcp.workflows.list>;
 type WorkflowData = FunctionReturnType<typeof api.mcp.workflows.get>;
+type TestData = FunctionReturnType<typeof api.mcp.workflows.test>;
 type SaveData = FunctionReturnType<typeof api.mcp.workflows.save>;
 
 const link = (ctx: RenderContext, { id, name }: { id: string; name: string }): string => `[${linkText(name)}](${ctx.appOrigin}/workflows/${id})`;
@@ -54,22 +55,25 @@ const GUIDE = [
   '  - {"type": "clock", "weekdays": ["friday"], "hour": 15, "each": "client"} (each: once by default; monthDay instead of weekdays), {"type": "request"} (another app calls it)',
   '  - any of them may have conditions, match "any" (default all), subtasks true, repeat "once" (the first time only; task.*, invoice.late) or {"afterDays": 7} (task.stays, task.late, invoice.late)',
   "- steps, in order:",
-  '  - {"type": "inbox", "to", "text"}, {"type": "email", "to", "subject", "text"}, {"type": "slack", "to", "text"}, {"type": "comment", "text"}, {"type": "today", "to"}',
+  '  - {"type": "inbox", "to", "text"}, {"type": "email", "to", "subject", "text"}, {"type": "slack", "channel": "#general" or "to", "text"}, {"type": "comment", "text"}, {"type": "today", "to"}',
   '  - {"type": "createTask", "title", "assignee", "dueInDays", "sameProject", "today"}, {"type": "changeTask", "status" or "priority" or "assignee"}',
   '  - {"type": "wait", "days" or "hours"}, {"type": "onlyIf", "conditions"} (else it ends), {"type": "if", "conditions", "yes": [steps], "no": [steps]}, {"type": "stop"}',
-  '- to: "assignees", "owner" or a member email; for an email also "client" (its main contact) and "client billing". An email to a client in a draft you change waits for an admin\'s OK. A person chooses Slack channels: leave to out, and keep the id of a step that has one.',
+  '- to: "assignees", "owner" or a member email; for an email also "client" (its main contact) and "client billing". An email to a client in a draft you change waits for an admin\'s OK. Only a person can choose a Slack channel that another company reads.',
   "- conditions, by trigger:",
   ...conditionLines,
   "- texts may use {{field}} or {{field|words when it is empty}}. By trigger:",
   ...fieldLines,
   '  - of a createTask step with "id": "s1": {{step.s1.title}} {{step.s1.key}} {{step.s1.link}}',
+  '- An assignee of createTask or changeTask may be a coworker agent, which then does the task: {"type": "createTask", "title": "Write the monthly report for {{client}}", "assignee": "its email"}.',
   "- A step keeps its id when you send it back.",
+  '- Example: {"trigger": {"type": "task.stays", "in": ["category:started"], "days": 3}, "steps": [{"type": "if", "conditions": [{"field": "priority", "in": ["urgent"]}], "yes": [{"type": "slack", "channel": "#team", "text": "{{key}} waits: {{link}}"}], "no": [{"type": "inbox", "to": "assignees", "text": "{{title}} has been in {{status}} for {{daysInStatus}} days"}]}]}',
   "- comment, today and changeTask need a task trigger. An email to a client cannot have a link into the app.",
 ].join("\n");
 
-export function renderWorkflows(data: ListData, ctx: RenderContext): string {
-  const lines = data.map((workflow) => `- ${link(ctx, workflow)} · ${workflow.state} · ${workflow.trigger ?? "no trigger yet"} · ref workflow:${workflow.id}`);
-  return [`## Workflows · ${data.length}`, ...(lines.length > 0 ? lines : ["None yet."]), "", GUIDE].join("\n");
+export function renderWorkflows({ workflows, connections }: ListData, ctx: RenderContext): string {
+  const lines = workflows.map((workflow) => `- ${[link(ctx, workflow), workflow.state, workflow.trigger ?? "no trigger yet", workflow.lastRun && `last run ${workflow.lastRun}`, `ref workflow:${workflow.id}`].filter(Boolean).join(" · ")}`);
+  const cannotSend = Object.values(connections).filter((problem) => problem !== null);
+  return [`## Workflows · ${workflows.length}`, ...(lines.length > 0 ? lines : ["None yet."]), ...cannotSend.map((problem) => `- ${problem} (a person does that).`), "", GUIDE, `- Then test_workflow on a real record, and give the person the link. ${ONLY_PEOPLE}`].join("\n");
 }
 
 const problemLines = (problems: readonly string[]): string[] => (problems.length > 0 ? ["- Still needed before it can go live:", ...problems.map((problem) => `  - ${oneLine(problem)}`)] : ["- Nothing is missing."]);
@@ -82,7 +86,35 @@ export function renderWorkflow(data: WorkflowData, ctx: RenderContext): string {
     `- Revision: ${data.revision} (expectedRevision for save_workflow)`,
     ...problemLines(data.problems),
     "",
+    data.live === null ? "### Workflow" : "### Draft",
     userContent(data.workflow),
+    ...(data.live === null ? [] : ["### Published, what runs now", userContent(data.live)]),
+    ...runLines(data),
+  ].join("\n");
+}
+
+function runLines({ runs, lastSteps, timezone }: WorkflowData): string[] {
+  if (runs.length === 0) return [];
+  const lines = runs.map(({ key, title, status, note, startedAt }) => [formatTimestamp(startedAt, timezone), status, oneLine(`${key} ${title}`), note && oneLine(note)].filter(Boolean).join(" · "));
+  return ["### Last runs, newest first", userContent(lines.join("\n")), "### Steps of the newest", userContent(lastSteps.map(({ stepId, type, status, summary }) => `${stepId} ${type} · ${status} · ${oneLine(summary)}`).join("\n") || "None yet.")];
+}
+
+/** What each step would do, in order, with the words it would send. */
+export function renderTestWorkflow(data: TestData, ctx: RenderContext): string {
+  const { start, steps } = data;
+  const checks = (list: readonly { ok: boolean; text: string }[] = []): string[] => list.map(({ ok, text }) => `  - ${ok ? "yes" : "no"}: ${text}`);
+  const tested = steps.flatMap(({ stepId, status, summary, subject, text, checks: found, empty }) => [
+    `${stepId} · ${status} · ${summary}`,
+    ...checks(found),
+    ...(subject ? [`  Subject: ${subject}`] : []),
+    ...(text ? text.split("\n").map((line) => `  > ${line}`) : []),
+    ...(empty?.length ? [`  Empty here: ${empty.join(", ")}`] : []),
+  ]);
+  return [
+    `## Test of ${link(ctx, data)}${data.on ? ` on ${oneLine(data.on)}` : ""}: nothing was written or sent`,
+    `- ${start === null ? "It has no trigger yet." : start.ok ? "It would start." : "It would not start for this one; the steps are shown as if it did."}`,
+    ...problemLines(data.problems),
+    userContent([...(start?.checks.length ? ["Start", ...checks(start.checks)] : []), ...tested].join("\n") || "No steps."),
   ].join("\n");
 }
 
@@ -90,6 +122,7 @@ export function renderSaveWorkflow(data: SaveData, ctx: RenderContext): string {
   return [
     `## ${data.action === "created" ? "Created a draft" : "Saved the draft"}${data.replayed ? " (already done by the first call with this key)" : ""}`,
     `- ${link(ctx, data)} · ref workflow:${data.id} · revision ${data.revision}`,
+    ...(data.slackProblem ? [`- Its Slack channel is still open: ${oneLine(data.slackProblem)}`] : []),
     ...problemLines(data.problems),
     ...(data.asksAgain ? ["- Its emails to a client went without an OK. After this change they wait for one again; a person can switch that off."] : []),
     `- ${data.isOn ? "Its name counts at once; the published version goes on running unchanged. " : ""}${ONLY_PEOPLE}`,

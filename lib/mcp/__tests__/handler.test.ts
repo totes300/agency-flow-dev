@@ -172,6 +172,7 @@ describe("MCP protocol", () => {
       "save_docs",
       "save_sitemap",
       "save_workflow",
+      "test_workflow",
       "save_time_entries",
       "timer",
       "save_clients",

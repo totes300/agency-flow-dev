@@ -24,6 +24,8 @@ import {
   type BillingEntry,
   type CloseContext,
 } from "./closeData";
+import { getOrgSettings } from "../orgHelpers";
+import { defaultRatesFor } from "../rates";
 import { autoCloseDate, closesAutomatically } from "./autoClose";
 import { formatInvoiceNumber, monthLabel } from "./labels";
 import { toMinor } from "./money";
@@ -452,7 +454,11 @@ function periodSpans(
   return [...byStart.values()].sort((a, b) => (a.start < b.start ? -1 : 1));
 }
 
-/** The project's T&M rate span over its categories' effective rates (override ?? org default). */
+/**
+ * The project's T&M rate span: its categories' effective rates (override ??
+ * category default) and the workspace default, which time without a category
+ * or on a category without a rate is billed at (`resolveRateSnapshot`).
+ */
 async function rateRange(
   ctx: Reader,
   orgId: string,
@@ -470,7 +476,8 @@ async function rateRange(
   const rates = new Map<string, number>();
   for (const r of defaults) if (r.currency === currency) rates.set(r.workCategoryId, r.defaultBillRate);
   for (const o of overrides) if (o.orgId === orgId) rates.set(o.workCategoryId, o.billableRate);
-  const values = [...rates.values()].filter((r) => r > 0).map((r) => toMinor(r, currency));
+  const workspace = defaultRatesFor(await getOrgSettings(ctx, orgId), currency);
+  const values = [...rates.values(), ...(workspace ? [workspace.billRate] : [])].filter((r) => r > 0).map((r) => toMinor(r, currency));
   return values.length > 0 ? { min: Math.min(...values), max: Math.max(...values) } : null;
 }
 

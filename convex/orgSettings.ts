@@ -1,11 +1,9 @@
 import { query, mutation } from "./_generated/server";
-import { v, ConvexError } from "convex/values";
+import { v, ConvexError, type Infer } from "convex/values";
 import { getAuthContextOptional, requireAdmin, validateStringLength } from "./lib/auth";
 import { visibleOrgSettings } from "./lib/moneyVisibility";
-import { currencyValidator, roundingValidator, statusColorValidator, categoryColorValidator } from "./lib/validators";
-import { isTimezone } from "./lib/timer";
-import { taskCategoryValidator } from "./tasks/model";
-import { seedOrgStatuses } from "./statuses";
+import { BRAND_FIELD_MAX_LENGTH, assertTimezone, defaultRatesProblem } from "./lib/orgSettingsRules";
+import { currencyValidator, defaultRatesValidator, roundingValidator } from "./lib/validators";
 
 export const get = query({
   args: {},
@@ -47,101 +45,13 @@ export const get = query({
   },
 });
 
-function assertTimezone(timezone: string): void {
-  validateStringLength(timezone, 100, "Timezone");
-  if (!isTimezone(timezone)) throw new ConvexError("This timezone is not known. Choose one from the list.");
-}
-
-export const create = mutation({
-  args: {
-    defaultCurrency: currencyValidator,
-    timezone: v.string(),
-    roundingMinutes: roundingValidator,
-    statuses: v.array(
-      v.object({
-        name: v.string(),
-        color: statusColorValidator,
-        category: taskCategoryValidator,
-      })
-    ),
-    workCategories: v.array(
-      v.object({
-        name: v.string(),
-        color: categoryColorValidator,
-        defaultBillRate: v.optional(v.number()),
-      })
-    ),
-  },
-  handler: async (ctx, args) => {
-    const { orgId, userId } = await requireAdmin(ctx);
-
-    // Validate timezone
-    assertTimezone(args.timezone);
-
-    // Prevent duplicate creation
-    const existing = await ctx.db
-      .query("orgSettings")
-      .withIndex("by_orgId", (q) => q.eq("orgId", orgId))
-      .unique();
-    if (existing) {
-      throw new ConvexError("Organization settings already exist");
-    }
-
-    const now = Date.now();
-    const settingsId = await ctx.db.insert("orgSettings", {
-      orgId,
-      defaultCurrency: args.defaultCurrency,
-      timezone: args.timezone,
-      roundingMinutes: args.roundingMinutes,
-      createdAt: now,
-      updatedAt: now,
-      createdBy: userId,
-    });
-
-    // Statuses by category (§4.1); the first of each category is its default.
-    await seedOrgStatuses(ctx, { orgId, createdBy: userId, drafts: args.statuses });
-
-    // Insert work categories. Bill rates land in categoryRates only,
-    // keyed by the org's default currency (the only currency available
-    // during onboarding).
-    for (let i = 0; i < args.workCategories.length; i++) {
-      const c = args.workCategories[i];
-      const trimmedName = c.name.trim();
-      if (!trimmedName) {
-        throw new ConvexError("Category name is required");
-      }
-      validateStringLength(trimmedName, 200, "Category name");
-      const catId = await ctx.db.insert("workCategories", {
-        orgId,
-        name: trimmedName,
-        color: c.color,
-        sortOrder: i,
-        createdAt: now,
-        updatedAt: now,
-        createdBy: userId,
-      });
-
-      if (c.defaultBillRate !== undefined && c.defaultBillRate >= 0) {
-        await ctx.db.insert("categoryRates", {
-          orgId,
-          workCategoryId: catId,
-          currency: args.defaultCurrency,
-          defaultBillRate: c.defaultBillRate,
-          createdAt: now,
-          updatedAt: now,
-        });
-      }
-    }
-
-    return settingsId;
-  },
-});
-
 export const update = mutation({
   args: {
     defaultCurrency: v.optional(currencyValidator),
     timezone: v.optional(v.string()),
     roundingMinutes: v.optional(roundingValidator),
+    /** `null` removes them. Entries keep the rates they were logged with. */
+    defaultRates: v.optional(v.union(defaultRatesValidator, v.null())),
     brandName: v.optional(v.string()),
     brandAddress: v.optional(v.string()),
     brandTaxId: v.optional(v.string()),
@@ -169,20 +79,24 @@ export const update = mutation({
     if (args.timezone !== undefined) {
       assertTimezone(args.timezone);
     }
+    if (args.defaultRates) {
+      const problem = defaultRatesProblem(args.defaultRates);
+      if (problem) throw new ConvexError(problem.message);
+    }
     if (args.brandName !== undefined) {
-      validateStringLength(args.brandName, 500, "Brand name");
+      validateStringLength(args.brandName, BRAND_FIELD_MAX_LENGTH, "Brand name");
     }
     if (args.brandAddress !== undefined) {
-      validateStringLength(args.brandAddress, 500, "Brand address");
+      validateStringLength(args.brandAddress, BRAND_FIELD_MAX_LENGTH, "Brand address");
     }
     if (args.brandTaxId !== undefined) {
-      validateStringLength(args.brandTaxId, 500, "Brand tax ID");
+      validateStringLength(args.brandTaxId, BRAND_FIELD_MAX_LENGTH, "Brand tax ID");
     }
     if (args.brandEmail !== undefined) {
-      validateStringLength(args.brandEmail, 500, "Brand email");
+      validateStringLength(args.brandEmail, BRAND_FIELD_MAX_LENGTH, "Brand email");
     }
     if (args.brandPhone !== undefined) {
-      validateStringLength(args.brandPhone, 500, "Brand phone");
+      validateStringLength(args.brandPhone, BRAND_FIELD_MAX_LENGTH, "Brand phone");
     }
 
     // Validate invoicing fields
@@ -229,6 +143,7 @@ export const update = mutation({
       defaultCurrency: typeof args.defaultCurrency;
       timezone: string;
       roundingMinutes: typeof args.roundingMinutes;
+      defaultRates: Infer<typeof defaultRatesValidator> | undefined;
       brandName: string;
       brandAddress: string;
       brandTaxId: string;
@@ -245,6 +160,7 @@ export const update = mutation({
     if (args.defaultCurrency !== undefined) patch.defaultCurrency = args.defaultCurrency;
     if (args.timezone !== undefined) patch.timezone = args.timezone;
     if (args.roundingMinutes !== undefined) patch.roundingMinutes = args.roundingMinutes;
+    if (args.defaultRates !== undefined) patch.defaultRates = args.defaultRates ?? undefined;
     if (args.brandName !== undefined) patch.brandName = args.brandName;
     if (args.brandAddress !== undefined) patch.brandAddress = args.brandAddress;
     if (args.brandTaxId !== undefined) patch.brandTaxId = args.brandTaxId;

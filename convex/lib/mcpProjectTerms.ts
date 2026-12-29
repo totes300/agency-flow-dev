@@ -5,6 +5,8 @@ import { getProjectForAuth } from "../projects";
 import { listProjectCategoryEstimatesForAuth } from "../projectCategoryEstimates";
 import { listProjectRateOverridesForAuth } from "../projectRateOverrides";
 import { listCategoryRatesForAuth } from "../categoryRates";
+import { getOrgSettings } from "./orgHelpers";
+import { defaultRatesFor } from "./rates";
 import { listWorkCategoriesForAuth } from "../workCategories";
 
 /**
@@ -21,13 +23,15 @@ import { listWorkCategoriesForAuth } from "../workCategories";
  * - t_and_m: per work category the rate;
  * - non_billable: no terms.
  *
- * A category's rate is the project's override, else the workspace default
- * for the project's currency, else unset (the Rates / Budget & Rates
- * settings). Active categories are listed in their order; an archived one
+ * A category's rate is the one `resolveRateSnapshot` uses: the project's
+ * override, else the category's default for the project's currency, else the
+ * workspace default rate in that currency, else unset. Where a workspace
+ * default applies it is also given on its own: it is the rate of billable
+ * time without a category. Active categories are listed in their order; an archived one
  * only while it still has an estimate or override.
  *
  * Read budget: the project and client, the org's work categories and
- * default rates, the project's overrides and estimates (plus one read per
+ * default rates, the org settings, the project's overrides and estimates (plus one read per
  * estimate's category) — a handful of ranges, bounded by the org's
  * category count.
  */
@@ -39,10 +43,14 @@ export type CategoryTerm = {
   estimateMinutes: number | null;
   /** The effective hourly rate; null = no rate set. */
   rate: number | null;
-  rateSource: "project" | "default" | "none";
-  /** The workspace default for the project's currency; null = none. */
+  /** Where `rate` comes from: this project, the category's default, or the workspace default. */
+  rateSource: "project" | "default" | "workspace" | "none";
+  /** The category's default for the project's currency; null = none. */
   defaultRate: number | null;
 };
+
+/** The rates of a fixed fee or T&M project; `workspaceRate` only when the workspace has a default in the project's currency. */
+type RateTerms = { categories: CategoryTerm[]; workspaceRate?: number };
 
 export async function projectTermsForAuth(ctx: QueryCtx, auth: AuthContext, projectId: Id<"projects">) {
   if (!auth.isAdmin) return null;
@@ -68,13 +76,13 @@ export async function projectTermsForAuth(ctx: QueryCtx, auth: AuthContext, proj
         billingType: "fixed" as const,
         currency,
         fixedFee: project.fixedPrice ?? null,
-        categories: await categoryTerms(ctx, auth, projectId, currency, true),
+        ...(await categoryTerms(ctx, auth, projectId, currency, true)),
       };
     case "t_and_m":
       return {
         billingType: "t_and_m" as const,
         currency,
-        categories: await categoryTerms(ctx, auth, projectId, currency, false),
+        ...(await categoryTerms(ctx, auth, projectId, currency, false)),
       };
     case "non_billable":
       return { billingType: "non_billable" as const, currency };
@@ -87,7 +95,8 @@ async function categoryTerms(
   projectId: Id<"projects">,
   currency: string,
   withEstimates: boolean,
-): Promise<CategoryTerm[]> {
+): Promise<RateTerms> {
+  const workspaceRate = defaultRatesFor(await getOrgSettings(ctx, auth.orgId), currency)?.billRate;
   const categories = await listWorkCategoriesForAuth(ctx, auth, true);
   const defaults = new Map(
     (await listCategoryRatesForAuth(ctx, auth))
@@ -112,10 +121,11 @@ async function categoryTerms(
       category: category.name,
       archived,
       estimateMinutes: estimate ?? null,
-      rate: override ?? defaultRate,
-      rateSource: override !== undefined ? "project" : defaultRate !== null ? "default" : "none",
+      rate: override ?? defaultRate ?? workspaceRate ?? null,
+      rateSource:
+        override !== undefined ? "project" : defaultRate !== null ? "default" : workspaceRate !== undefined ? "workspace" : "none",
       defaultRate,
     });
   }
-  return rows;
+  return { categories: rows, ...(workspaceRate !== undefined ? { workspaceRate } : {}) };
 }

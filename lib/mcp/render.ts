@@ -1020,11 +1020,33 @@ function moneyMajor(amount: number, currency: string): string {
   return /^[A-Z]{3}$/.test(currency) ? formatCurrencyPrecise(amount, currency) : `${amount.toFixed(2)} ${currency}`;
 }
 
-function categoryRate(row: Extract<ProjectTerms, { categories: unknown }>["categories"][number], currency: string): string {
+type RateTerms = Extract<ProjectTerms, { categories: unknown }>;
+
+/**
+ * The rate time on a category is billed at, and whose it is. A workspace with
+ * a default rate has two kinds of default, so each is then named in full.
+ */
+function categoryRate(row: RateTerms["categories"][number], { currency, workspaceRate }: RateTerms): string {
   if (row.rate === null) return "no rate set";
-  const rate = `${moneyMajor(row.rate, currency)}/h`;
-  if (row.rateSource === "default") return `${rate} (workspace default)`;
-  return `${rate} (project rate; ${row.defaultRate !== null ? `default ${moneyMajor(row.defaultRate, currency)}/h` : "no default"})`;
+  const hourly = (amount: number) => `${moneyMajor(amount, currency)}/h`;
+  const named = workspaceRate !== undefined;
+  switch (row.rateSource) {
+    case "default":
+      return `${hourly(row.rate)} (${named ? "category default" : "workspace default"})`;
+    case "workspace":
+      return `${hourly(row.rate)} (workspace default; the category has no rate)`;
+    default: {
+      let fallback = "no default";
+      if (row.defaultRate !== null) fallback = `${named ? "category default" : "default"} ${hourly(row.defaultRate)}`;
+      else if (named) fallback = `workspace default ${hourly(workspaceRate)}`;
+      return `${hourly(row.rate)} (project rate; ${fallback})`;
+    }
+  }
+}
+
+/** What billable time without a category is billed at; without a workspace default it is refused, so nothing is said. */
+function uncategorizedRate({ currency, workspaceRate }: RateTerms): string[] {
+  return workspaceRate === undefined ? [] : [`  - time without a category · ${moneyMajor(workspaceRate, currency)}/h (workspace default)`];
 }
 
 /**
@@ -1058,18 +1080,20 @@ function renderProjectTerms(terms: Exclude<ProjectTerms, { billingType: "non_bil
                   oneLine(c.category),
                   c.archived && "archived",
                   c.estimateMinutes !== null ? `estimate ${formatDuration(c.estimateMinutes)}` : "no estimate",
-                  categoryRate(c, terms.currency),
+                  categoryRate(c, terms),
                 )}`,
             )
           : ["  - none (no work categories)"]),
+        ...uncategorizedRate(terms),
       );
       break;
     case "t_and_m":
       lines.push(
         "- rates per work category:",
         ...(terms.categories.length > 0
-          ? terms.categories.map((c) => `  - ${fields(oneLine(c.category), c.archived && "archived", categoryRate(c, terms.currency))}`)
+          ? terms.categories.map((c) => `  - ${fields(oneLine(c.category), c.archived && "archived", categoryRate(c, terms))}`)
           : ["  - none (no work categories)"]),
+        ...uncategorizedRate(terms),
       );
       break;
   }

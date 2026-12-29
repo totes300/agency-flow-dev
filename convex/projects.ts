@@ -174,7 +174,7 @@ const billingTermArgs = {
   overageRate: v.optional(v.number()),
 };
 
-type BillingTermsInput = ObjectType<typeof billingTermArgs> & { billingType: Doc<"projects">["billingType"] };
+export type BillingTermsInput = ObjectType<typeof billingTermArgs> & { billingType: Doc<"projects">["billingType"] };
 
 /** The project document fields that hold a billing type's terms. */
 type BillingTermFields = Pick<
@@ -206,49 +206,58 @@ export const BILLING_TYPE_LABEL: Record<Doc<"projects">["billingType"], string> 
   non_billable: "non-billable",
 };
 
-/** The New Project form's validation of a billing type's terms (also run by a type change). */
-function validateBillingTerms(args: BillingTermsInput): void {
-  // Fixed validation
+/** The term a problem is about; an estimate also says whose. */
+export type BillingTermProblem = { message: string } & (
+  | { term: "fixedPrice" | "includedMinutesPerMonth" | "startDate" | "cycleLength" | "monthlyFee" | "overageRate" }
+  | { term: "categoryEstimates"; workCategoryId: Id<"workCategories"> }
+);
+
+/** A finite number, so NaN and Infinity fail every check below. */
+const isAbove0 = (value: number | undefined): value is number => value !== undefined && Number.isFinite(value) && value > 0;
+const isAtLeast0 = (value: number) => Number.isFinite(value) && value >= 0;
+
+/** The New Project form's validation of a billing type's terms (also run by a type change): the first problem, or null. */
+export function findBillingTermProblem(args: BillingTermsInput): BillingTermProblem | null {
   if (args.billingType === "fixed") {
-    if (args.fixedPrice === undefined || args.fixedPrice <= 0) {
-      throw new ConvexError("Fixed fee is required and must be greater than zero");
+    if (!isAbove0(args.fixedPrice)) {
+      return { term: "fixedPrice", message: "Fixed fee is required and must be greater than zero" };
     }
-    // Per-row guard: the per-category upsert mutation rejects negatives
-    // (projectCategoryEstimates.ts:46). The create path must match that
-    // invariant — a bad client shouldn't be able to seed negative estimates.
-    if (args.categoryEstimates) {
-      for (const est of args.categoryEstimates) {
-        if (est.estimatedMinutes < 0) {
-          throw new ConvexError("Estimated minutes cannot be negative");
-        }
-      }
+    // The same rule as the per-category upsert (projectCategoryEstimates.ts).
+    const estimate = args.categoryEstimates?.find((e) => !isAtLeast0(e.estimatedMinutes));
+    if (estimate) {
+      return { term: "categoryEstimates", workCategoryId: estimate.workCategoryId, message: "Estimated minutes cannot be negative" };
     }
   }
 
-  // Retainer validation
   if (args.billingType === "retainer") {
-    if (!args.includedMinutesPerMonth || args.includedMinutesPerMonth <= 0) {
-      throw new ConvexError("Monthly hours is required for retainer projects");
+    if (!isAbove0(args.includedMinutesPerMonth)) {
+      return { term: "includedMinutesPerMonth", message: "Monthly hours is required for retainer projects" };
     }
     if (!args.startDate || !DATE_REGEX.test(args.startDate)) {
-      throw new ConvexError("Start date is required (YYYY-MM-DD)");
+      return { term: "startDate", message: "Start date is required (YYYY-MM-DD)" };
     }
     const [y, m, d] = args.startDate.split("-").map(Number);
     const testDate = new Date(y, m - 1, d);
     if (testDate.getFullYear() !== y || testDate.getMonth() !== m - 1 || testDate.getDate() !== d) {
-      throw new ConvexError("Invalid date");
+      return { term: "startDate", message: "Invalid date" };
     }
     const cycleLen = args.cycleLength ?? 1;
     if (cycleLen < 1 || cycleLen > 12 || !Number.isInteger(cycleLen)) {
-      throw new ConvexError("Cycle length must be 1-12 months");
+      return { term: "cycleLength", message: "Cycle length must be 1-12 months" };
     }
-    if (args.monthlyFee !== undefined && args.monthlyFee < 0) {
-      throw new ConvexError("Monthly fee cannot be negative");
+    if (args.monthlyFee !== undefined && !isAtLeast0(args.monthlyFee)) {
+      return { term: "monthlyFee", message: "Monthly fee cannot be negative" };
     }
-    if (args.overageRate === undefined || args.overageRate <= 0) {
-      throw new ConvexError("Overage rate is required for retainer projects and must be greater than zero");
+    if (!isAbove0(args.overageRate)) {
+      return { term: "overageRate", message: "Overage rate is required for retainer projects and must be greater than zero" };
     }
   }
+  return null;
+}
+
+function validateBillingTerms(args: BillingTermsInput): void {
+  const problem = findBillingTermProblem(args);
+  if (problem) throw new ConvexError(problem.message);
 }
 
 /**
@@ -308,6 +317,14 @@ async function seedFixedEstimates(
   }
 }
 
+/** A project's name as stored; refuses an empty or too long one. */
+export function normalizeProjectName(raw: string): string {
+  const name = raw.trim();
+  if (!name) throw new ConvexError("Project name is required");
+  validateStringLength(name, 100, "Project name");
+  return name;
+}
+
 const createProjectArgs = {
   clientId: v.id("clients"),
   name: v.string(),
@@ -332,9 +349,7 @@ export async function createProjectForAuth(
   assertAdmin(auth);
   const { orgId, userId } = auth;
 
-  const name = args.name.trim();
-  if (!name) throw new ConvexError("Project name is required");
-  validateStringLength(name, 100, "Project name");
+  const name = normalizeProjectName(args.name);
 
   // Validate client exists and belongs to org — currency is derived from client
   // at read time, not stored on the project (see D1 invariant in schema.ts).
@@ -386,8 +401,8 @@ export async function createProjectForAuth(
     await seedFixedEstimates(ctx, auth, projectId, args.categoryEstimates, now);
   }
 
-  // No auto-seeding of projectRateOverrides — the resolution chain
-  // falls back to categoryRates when no project override exists.
+  // No auto-seeding of projectRateOverrides — the resolution chain falls back
+  // to categoryRates, then the workspace default, when no override exists.
   // Overrides are only created when a user explicitly sets a different rate.
 
   return projectId;
@@ -472,10 +487,7 @@ export async function updateProjectForAuth(
   }
 
   if (args.name !== undefined) {
-    const name = args.name.trim();
-    if (!name) throw new ConvexError("Project name is required");
-    validateStringLength(name, 100, "Project name");
-    updates.name = name;
+    updates.name = normalizeProjectName(args.name);
   }
 
   let codeRename: string | undefined;

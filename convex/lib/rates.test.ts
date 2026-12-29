@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveRate, type RateContext } from "./rates";
+import { defaultRatesFor, resolveRate, type RateContext } from "./rates";
 
 describe("resolveRate", () => {
   const base: RateContext = {
@@ -158,5 +158,19 @@ describe("resolveRate", () => {
       ok: true,
       snapshot: { costRate: 0, billableRate: 0, rateCurrency: "USD" },
     });
+  });
+});
+
+describe("defaultRatesFor", () => {
+  const defaultRates = { currency: "EUR" as const, billRate: 80, costRate: 0 };
+
+  it("gives both rates for their own currency, 0 included", () => {
+    expect(defaultRatesFor({ defaultRates }, "EUR")).toEqual({ billRate: 80, costRate: 0 });
+  });
+
+  it("gives nothing for another currency, without defaults or without settings", () => {
+    expect(defaultRatesFor({ defaultRates }, "HUF")).toBeNull();
+    expect(defaultRatesFor({}, "EUR")).toBeNull();
+    expect(defaultRatesFor(null, "EUR")).toBeNull();
   });
 });

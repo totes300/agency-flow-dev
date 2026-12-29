@@ -134,7 +134,7 @@ describe("money is for admins", () => {
     expect(leaked(await asMember(m.w).query(query, args as never))).toEqual([]);
   });
 
-  it("a member gets the agency's settings without its invoicing record", async () => {
+  it("a member gets the agency's settings without its invoicing record and default rates", async () => {
     const m = await moneyWorld();
     const invoicing = {
       brandTaxId: "SECRET agency tax",
@@ -143,6 +143,7 @@ describe("money is for admins", () => {
       defaultPaymentTermsDays: 70009,
       paymentInstructions: "SECRET bank account",
       invoiceMessageTemplate: "SECRET template",
+      defaultRates: { currency: "EUR" as const, billRate: 70010, costRate: 70011 },
     };
     await m.w.t.run(async (ctx) => {
       const settings = await ctx.db.query("orgSettings").first();
@@ -150,6 +151,7 @@ describe("money is for admins", () => {
     });
     const member = await asMember(m.w).query(api.orgSettings.get, {});
     expect(member).toMatchObject({ timezone: "UTC", defaultCurrency: "EUR", brandName: "Test Agency" });
+    expect(member).not.toHaveProperty("defaultRates");
     expect(leaked(member)).toEqual([]);
     expect(await asAdmin(m.w).query(api.orgSettings.get, {})).toMatchObject(invoicing);
   });

@@ -834,6 +834,31 @@ describe("fetch project: billing terms", () => {
     expect((await project(t, "admin", "NB")).terms).toEqual({ billingType: "non_billable", currency: "EUR" });
   });
 
+  it("with a workspace default rate: a category without a rate shows it, and so does time without a category", async () => {
+    const t = createT();
+    await setup(t);
+    const setDefault = (currency: "EUR" | "USD") =>
+      t.run(async (ctx) => {
+        const settings = await ctx.db.query("orgSettings").withIndex("by_orgId", (q) => q.eq("orgId", ORG)).unique();
+        await ctx.db.patch(settings!._id, { defaultRates: { currency, billRate: 65, costRate: 30 } });
+      });
+    await setDefault("EUR");
+    expect((await project(t, "admin", "ARLO")).terms).toMatchObject({
+      workspaceRate: 65,
+      categories: [
+        { category: "Design", rate: 80, rateSource: "project", defaultRate: 70 },
+        { category: "Development", rate: 90, rateSource: "default", defaultRate: 90 },
+        { category: "Copywriting", rate: 65, rateSource: "workspace", defaultRate: null },
+        { category: "Old", rate: 60, rateSource: "project", defaultRate: null },
+      ],
+    });
+    await setDefault("USD");
+    const other = (await project(t, "admin", "ARLO")).terms;
+    expect(other).not.toHaveProperty("workspaceRate");
+    expect(other).toMatchObject({ categories: [{}, {}, { category: "Copywriting", rate: null, rateSource: "none" }, {}] });
+    expect((await project(t, "alice", "ARLO")).terms).toBeNull();
+  });
+
   it("members get no billing data at all", async () => {
     const t = createT();
     await setup(t);

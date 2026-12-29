@@ -8,7 +8,8 @@ import { api } from "@/convex/_generated/api"
 import { StepIcons } from "@/components/workflows/list/step-icons"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Tag } from "@/components/ui/tag"
-import { EMPTY_DEFINITION, type Definition, type Step } from "@/convex/workflows/model"
+import { EMPTY_DEFINITION, type ConnectionKind, type Definition, type Step } from "@/convex/workflows/model"
+import { useOptionalQuery } from "@/lib/hooks/use-optional-query"
 import { toastError } from "@/lib/toast-helpers"
 import { workflowHref } from "@/lib/workflows/links"
 import type { WorkspaceRefs } from "@/lib/workflows/names"
@@ -62,8 +63,13 @@ export function NewWorkflowDialog({ statuses, onClose }: { statuses: WorkspaceRe
   )
 }
 
-/** What has to be connected in Settings before it can send. */
+const CONNECTION_NAMES: Record<ConnectionKind, string> = { slack: "Slack", email: "email" }
+
+/** What still has to be connected in Settings before it can send. */
 function Needs({ steps }: { steps: readonly Step[] }) {
-  const needs = [...new Set(steps.flatMap(({ type }) => (type === "slack" ? ["Slack"] : type === "email" ? ["email"] : [])))]
+  const { data: connections } = useOptionalQuery(api.connections.get, {})
+  if (!connections) return null
+  const kinds = new Set(steps.flatMap(({ type }) => (type === "slack" || type === "email" ? [type] : [])))
+  const needs = [...kinds].filter((kind) => !connections[kind] || connections[kind].problem).map((kind) => CONNECTION_NAMES[kind])
   return needs.length > 0 ? <Tag className="mt-1">Needs {needs.join(" and ")}</Tag> : null
 }

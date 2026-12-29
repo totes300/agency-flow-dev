@@ -34,6 +34,12 @@ describe("ChannelField", () => {
     expect(onChange).toHaveBeenCalledWith({ kind: "channel", id: "C1", name: "design", isShared: false })
   })
 
+  it("lets one type a name as soon as the channels are there", async () => {
+    show()
+    const search = await screen.findByLabelText("Search channels")
+    expect(document.activeElement).toBe(search)
+  })
+
   it("takes one that another company reads only after a yes", async () => {
     const onChange = show()
     expect(await screen.findByText("Shared with another company")).toBeTruthy()

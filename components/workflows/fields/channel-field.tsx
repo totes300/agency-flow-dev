@@ -80,7 +80,8 @@ function ChannelList({ slack: { channels, error, isLoading, load }, chosenId, on
   }
   return (
     <Command>
-      <CommandInput placeholder="Search channels…" aria-label="Search channels" />
+      {/* The list arrives after the popover took the focus. */}
+      <CommandInput autoFocus placeholder="Search channels…" aria-label="Search channels" />
       <CommandList aria-busy={isLoading}>
         <CommandEmpty>No channels found</CommandEmpty>
         <CommandGroup>

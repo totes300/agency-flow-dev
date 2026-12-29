@@ -9,11 +9,14 @@ import {
   dailyTargets,
   DAYS_MAX,
   inTargets,
+  conditionFits,
   isClientRecipient,
-  isDaily,
+  isLasting,
   isDayCount,
   isUnreachable,
   unknownFields,
+  subjectKindOf,
+  SUBJECTS,
   WORKFLOWS_PER_ORG_MAX,
   type ChoiceField,
   type Conditions,
@@ -63,9 +66,10 @@ async function valueExists(ctx: Ctx, orgId: string, field: ChoiceField, value: s
   return (await ownRow(ctx, orgId, TABLE_OF[field]!, value)) !== null;
 }
 
-async function conditionsProblem(ctx: Ctx, orgId: string, { items }: Conditions, where: "trigger" | "step"): Promise<string | null> {
+async function conditionsProblem(ctx: Ctx, orgId: string, { items }: Conditions, trigger: Trigger | null, where: "trigger" | "step"): Promise<string | null> {
   if (where === "step" && items.length === 0) return "Add a condition";
   for (const item of items) {
+    if (trigger && !conditionFits(subjectKindOf(trigger), item)) return `A condition does not fit ${SUBJECTS[subjectKindOf(trigger)].noun}`;
     switch (item.kind) {
       case "choice":
         if (item.values.length === 0) return "Finish the condition";
@@ -79,6 +83,9 @@ async function conditionsProblem(ctx: Ctx, orgId: string, { items }: Conditions,
       case "daysLate":
       case "dueWithin":
         if (!Number.isInteger(item.days) || item.days < 0 || item.days > DAYS_MAX) return `Use a whole number of days between 0 and ${DAYS_MAX}`;
+        break;
+      case "request":
+        if (!item.field || (item.op !== "filled" && !item.value.trim())) return "Finish the condition";
         break;
       case "unchanged":
         if (where === "trigger") return "Nothing can have changed before it starts";
@@ -111,37 +118,52 @@ async function triggerProblem(ctx: Ctx, orgId: string, trigger: Trigger | null):
     const problem = await targetsProblem(ctx, orgId, trigger.in);
     if (problem) return problem;
   }
-  if (isDaily(trigger) && !isDayCount(trigger.days)) return DAYS_WANTED;
+  if (isLasting(trigger) && !isDayCount(trigger.days)) return DAYS_WANTED;
+  if (trigger.type === "retainer.used" && !isWhole(trigger.percent, 1, 1000)) return "Use a whole percent between 1 and 1000";
+  if (trigger.type === "time.missing" && !(trigger.hours > 0 && trigger.hours <= 24)) return "Use a number of hours up to 24";
+  if (trigger.type === "clock") {
+    if (!isWhole(trigger.hour, 0, 23)) return "Choose an hour";
+    if (trigger.every === "week" && (trigger.weekdays.length === 0 || !trigger.weekdays.every((day) => isWhole(day, 0, 6)))) return "Choose a day";
+    if (trigger.every === "month" && !isWhole(trigger.monthDay, 1, 31)) return "Choose a day of the month";
+  }
+  if (trigger.repeat.mode === "once" && !isLasting(trigger) && subjectKindOf(trigger) !== "task") return "This trigger starts each time";
   if (trigger.repeat.mode === "afterDays") {
-    if (!isDaily(trigger)) return "This trigger cannot repeat after some days";
+    if (!isLasting(trigger)) return "This trigger cannot repeat after some days";
     if (!isDayCount(trigger.repeat.days)) return DAYS_WANTED;
   }
-  return await conditionsProblem(ctx, orgId, trigger.scope, "trigger");
+  return await conditionsProblem(ctx, orgId, trigger.scope, trigger, "trigger");
 }
 
-async function recipientProblem(ctx: Ctx, orgId: string, to: Recipient | null): Promise<string | null> {
+async function recipientProblem(ctx: Ctx, orgId: string, to: Recipient | null, trigger: Trigger | null): Promise<string | null> {
   if (!to) return "Choose who it is for";
+  if (to.kind === "assignees" && trigger && !SUBJECTS[subjectKindOf(trigger)].people) return `Nobody is assigned to ${SUBJECTS[subjectKindOf(trigger)].noun}, choose a person`;
   return to.kind === "user" && !(await isMember(ctx, orgId, to.userId)) ? "The person it is for is no longer in the workspace" : null;
 }
 
-function textProblem(text: string, missing: string, steps: readonly Step[], step: Step): string | null {
+function textProblem(text: string, missing: string, definition: Definition, step: Step): string | null {
   if (!text.trim()) return missing;
-  const [unknown] = unknownFields(text, steps, step);
+  const [unknown] = unknownFields(text, definition, step);
   return unknown === undefined ? null : `The field “${unknown}” has no value here`;
 }
 
+const NEEDS_TASK: ReadonlySet<Step["type"]> = new Set(["changeTask", "today", "comment"]);
+const isWhole = (n: number, min: number, max: number): boolean => Number.isInteger(n) && n >= min && n <= max;
+
 /** What one step still needs, or null. */
-export async function stepProblem(ctx: Ctx, orgId: string, steps: readonly Step[], step: Step): Promise<string | null> {
+export async function stepProblem(ctx: Ctx, orgId: string, definition: Definition, step: Step): Promise<string | null> {
+  const { trigger, steps } = definition;
+  const about = trigger && SUBJECTS[subjectKindOf(trigger)];
+  if (about && trigger && subjectKindOf(trigger) !== "task" && NEEDS_TASK.has(step.type)) return `This step needs a task, and this workflow is about ${about.noun}`;
   if (isUnreachable(steps, step)) return "Nothing gets here, every way stops before it";
   switch (step.type) {
     case "inbox":
-      return (await recipientProblem(ctx, orgId, step.to)) ?? textProblem(step.text, "Write the message", steps, step);
+      return (await recipientProblem(ctx, orgId, step.to, trigger)) ?? textProblem(step.text, "Write the message", definition, step);
     case "createTask":
       if (step.dueInDays !== null && (!Number.isInteger(step.dueInDays) || step.dueInDays < 0 || step.dueInDays > DAYS_MAX)) {
         return `Use a whole number of days between 0 and ${DAYS_MAX}`;
       }
       if (step.onToday && !step.assignee) return "Choose whose Today it goes on";
-      return textProblem(step.title, "Give the task a title", steps, step) ?? (step.assignee ? await recipientProblem(ctx, orgId, step.assignee) : null);
+      return textProblem(step.title, "Give the task a title", definition, step) ?? (step.assignee ? await recipientProblem(ctx, orgId, step.assignee, trigger) : null);
     case "changeTask": {
       const { change } = step;
       if (change.field === "status") {
@@ -151,28 +173,29 @@ export async function stepProblem(ctx: Ctx, orgId: string, steps: readonly Step[
       return change.field === "assignee" && !(change.userId && (await isMember(ctx, orgId, change.userId))) ? "Choose a person" : null;
     }
     case "today":
-      return await recipientProblem(ctx, orgId, step.to);
+      return await recipientProblem(ctx, orgId, step.to, trigger);
     case "comment":
-      return textProblem(step.text, "Write the comment", steps, step);
+      return textProblem(step.text, "Write the comment", definition, step);
     case "email": {
       if (!step.to) return "Choose who it is for";
       const toClient = isClientRecipient(step.to);
+      if (toClient && about && !about.hasClient) return `There is no client: this workflow is about ${about.noun}`;
       if (toClient && [step.subject, step.text].some((text) => appLinksIn(text).length > 0)) return "A client cannot open a link to a task";
       return (
-        (toClient ? null : await recipientProblem(ctx, orgId, step.to as Recipient)) ??
-        textProblem(step.subject, "Write the subject", steps, step) ??
-        textProblem(step.text, "Write the email", steps, step)
+        (toClient ? null : await recipientProblem(ctx, orgId, step.to as Recipient, trigger)) ??
+        textProblem(step.subject, "Write the subject", definition, step) ??
+        textProblem(step.text, "Write the email", definition, step)
       );
     }
     case "slack":
       if (step.to?.kind !== "channel") {
-        const problem = await recipientProblem(ctx, orgId, step.to);
+        const problem = await recipientProblem(ctx, orgId, step.to, trigger);
         if (problem) return problem;
       }
-      return textProblem(step.text, "Write the message", steps, step);
+      return textProblem(step.text, "Write the message", definition, step);
     case "onlyIf":
     case "if":
-      return await conditionsProblem(ctx, orgId, step.conditions, "step");
+      return await conditionsProblem(ctx, orgId, step.conditions, trigger, "step");
     case "wait": {
       const max = step.unit === "days" ? DAYS_MAX : DAYS_MAX * 24;
       return Number.isInteger(step.amount) && step.amount >= 1 && step.amount <= max ? null : `Use a whole number of ${step.unit} between 1 and ${max}`;
@@ -183,13 +206,14 @@ export async function stepProblem(ctx: Ctx, orgId: string, steps: readonly Step[
 }
 
 /** What a draft still needs; a test does not ask for the connection, it sends nothing. */
-export async function problemsOf(ctx: Ctx, orgId: string, { trigger, steps }: Definition): Promise<Problem[]> {
+export async function problemsOf(ctx: Ctx, orgId: string, definition: Definition): Promise<Problem[]> {
+  const { trigger, steps } = definition;
   const problems: Problem[] = [];
   const problem = await triggerProblem(ctx, orgId, trigger);
   if (problem) problems.push({ at: "trigger", message: problem });
   if (steps.length === 0) problems.push({ at: "steps", message: "Add a step" });
   for (const step of steps) {
-    const message = (await stepProblem(ctx, orgId, steps, step)) ?? (step.type === "slack" || step.type === "email" ? await connectionProblem(ctx, orgId, step.type) : null);
+    const message = (await stepProblem(ctx, orgId, definition, step)) ?? (step.type === "slack" || step.type === "email" ? await connectionProblem(ctx, orgId, step.type) : null);
     if (message) problems.push({ at: { stepId: step.id }, message });
   }
   return problems;
@@ -200,9 +224,9 @@ const emailsClient = ({ steps }: Definition): boolean => steps.some((step) => st
 /** Whether one event can start both. Their conditions may still keep them apart. */
 async function canStartTogether(ctx: Ctx, orgId: string, a: Trigger, b: Trigger): Promise<boolean> {
   if (a.type === "task.priority" && b.type === "task.priority") return a.to.some((priority) => b.to.includes(priority));
-  const [x, y] = [a, b].map((trigger) => (trigger.type === "task.status" ? trigger.to : isDaily(trigger) ? dailyTargets(trigger) : []));
+  const [x, y] = [a, b].map((trigger) => (trigger.type === "task.status" ? trigger.to : trigger.type === "task.stays" || trigger.type === "task.late" ? dailyTargets(trigger) : null));
   if (a.type !== b.type) return false;
-  if (a.type === "task.created") return true;
+  if (!x || !y) return true;
   const statuses = await ctx.db
     .query("statuses")
     .withIndex("by_orgId", (q) => q.eq("orgId", orgId))

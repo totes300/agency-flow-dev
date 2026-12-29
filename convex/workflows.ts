@@ -1,12 +1,13 @@
 import { ConvexError, v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
 import { internal } from "./_generated/api";
-import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { action, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireAdmin, validateStringLength, type AuthContext } from "./lib/auth";
-import { getDateInTimezone } from "./lib/timer";
+import { newSecret } from "./webhooks";
+import { REQUEST_PATH } from "./workflows/request";
 import { problemsOf, sameClientEmails } from "./workflows/check";
-import { holds, tasksIn } from "./workflows/daily";
+import { holdsForTask, openInvoices, tasksIn } from "./workflows/daily";
 import { finishRun, retryFailed } from "./workflows/engine";
 import {
   CONDITIONS_MAX,
@@ -14,7 +15,9 @@ import {
   DEFINITION_MAX,
   definitionValidator,
   EMPTY_DEFINITION,
+  daysBetween,
   isDaily,
+  isLasting,
   isOpenRun,
   NAME_MAX,
   runStatusValidator,
@@ -28,7 +31,7 @@ import {
   type Definition,
 } from "./workflows/model";
 import { messagesOf } from "./workflows/messages";
-import { isAdminOf, orgDay, orgTimezone } from "./workflows/subject";
+import { isAdminOf, orgDay } from "./workflows/subject";
 import { testRun } from "./workflows/testRun";
 
 /**
@@ -66,6 +69,7 @@ function assertConditionsFit({ items }: Conditions): void {
   for (const item of items) {
     if (item.kind === "choice" && item.values.length > VALUES_MAX) throw new ConvexError(`Use at most ${VALUES_MAX} values in a condition.`);
     if (item.kind === "title") validateStringLength(item.contains, NAME_MAX, "The words of a condition");
+    if (item.kind === "request") validateStringLength(item.field + item.value, 2 * NAME_MAX, "The words of a condition");
   }
 }
 
@@ -138,8 +142,14 @@ export const get = query({
     const auth = await requireAdmin(ctx);
     const workflow = await ownWorkflow(ctx, auth, id);
     const live = await liveVersion(ctx, workflow);
+    const hook = await ctx.db
+      .query("workflowHooks")
+      .withIndex("by_workflowId", (q) => q.eq("workflowId", id))
+      .unique();
     return {
       _id: workflow._id,
+      /** Where something outside starts it, and what came last. */
+      request: hook && { url: `${process.env.CONVEX_SITE_URL}${REQUEST_PATH}${hook.token}`, sample: hook.sample ?? null, receivedAt: hook.receivedAt ?? null },
       name: workflow.name,
       enabled: workflow.enabled,
       owner: await person(ctx, workflow.ownerId),
@@ -162,9 +172,12 @@ export const matchesNow = query({
   handler: async (ctx, { id, now }) => {
     const auth = await requireAdmin(ctx);
     const { trigger } = (await ownWorkflow(ctx, auth, id)).draft;
-    if (!trigger || !isDaily(trigger)) return null;
-    const timezone = await orgTimezone(ctx, auth.orgId);
-    const today = getDateInTimezone(now, timezone);
+    if (!trigger || !isLasting(trigger)) return null;
+    const day = await orgDay(ctx, auth.orgId, now);
+    if (trigger.type === "invoice.late") {
+      const invoices = await openInvoices(ctx, auth.orgId).take(MATCH_SCAN);
+      return { count: invoices.filter(({ dueDate }) => dueDate !== undefined && daysBetween(dueDate, day.today) >= trigger.days).length, isCapped: invoices.length === MATCH_SCAN };
+    }
     const found = new Set<Id<"tasks">>();
     let left = MATCH_SCAN;
     for (const target of dailyTargets(trigger)) {
@@ -173,7 +186,7 @@ export const matchesNow = query({
       left -= tasks.length;
       for (const task of tasks) {
         if (task.archivedAt || (task.parentTaskId && !trigger.subtasks)) continue;
-        if (holds(trigger, task, task.statusChangedAt ?? task.createdAt, today, timezone)) found.add(task._id);
+        if (holdsForTask(trigger, task, day)) found.add(task._id);
       }
     }
     return { count: found.size, isCapped: left === 0 };
@@ -191,10 +204,10 @@ export const emailOverlaps = query({
 
 /** What the draft would do with a real task. Nothing is written or sent. `now` is the caller's clock, for the dates it shows. */
 export const test = query({
-  args: { id: v.id("workflows"), taskId: v.id("tasks"), now: v.number() },
-  handler: async (ctx, { id, taskId, now }) => {
+  args: { id: v.id("workflows"), /** What to test it on, of the kind the trigger is about; null for a set time or a request. */ recordId: v.union(v.string(), v.null()), now: v.number() },
+  handler: async (ctx, { id, recordId, now }) => {
     const auth = await requireAdmin(ctx);
-    return await testRun(ctx, await ownWorkflow(ctx, auth, id), taskId, now);
+    return await testRun(ctx, await ownWorkflow(ctx, auth, id), recordId, now);
   },
 });
 
@@ -203,7 +216,7 @@ const runRow = (run: Doc<"workflowRuns">) => ({
   workflowId: run.workflowId,
   status: run.status,
   /** What it ran for, as it was called at the start. */
-  record: { key: run.taskKey, title: run.taskTitle },
+  record: run.record,
   startedAt: run.startedAt,
   finishedAt: run.finishedAt ?? null,
   wakeAt: run.wakeAt ?? null,
@@ -375,6 +388,13 @@ async function resume(ctx: MutationCtx, workflowId: Id<"workflows">): Promise<vo
   await ctx.scheduler.runAfter(0, internal.workflows.messages.resumeHeld, { workflowId });
 }
 
+/** Gives it an address for incoming requests; called again, a new one, and the old one stops. */
+export const newAddress = action({
+  args: { id: v.id("workflows") },
+  returns: v.null(),
+  handler: async (ctx, { id }): Promise<null> => await ctx.runMutation(internal.workflows.request.saveHook, { workflowId: id, token: newSecret() }),
+});
+
 /** Off: nothing starts, and open runs stop before their next step until it is on again. */
 export const setEnabled = mutation({
   args: { id: v.id("workflows"), enabled: v.boolean() },
@@ -426,7 +446,7 @@ export const stopRun = mutation({
     const auth = await requireAdmin(ctx);
     const { run } = await ownRun(ctx, auth, runId);
     if (!isOpenRun(run.status) && run.status !== "failed") throw new ConvexError("This run has already ended.");
-    await finishRun(ctx, run, "stopped", `${auth.user.name} ${run.status === "failed" ? "dismissed" : "stopped"} it.`);
+    await finishRun(ctx, run, "stopped", `${auth.user.name} stopped it.`);
     return null;
   },
 });

@@ -1,12 +1,13 @@
 "use client"
 
 import { MailIcon } from "lucide-react"
+import { useEditorContext } from "@/components/workflows/editor-context"
 import { ConnectionNotice } from "@/components/workflows/fields/connection-notice"
 import { RecipientField } from "@/components/workflows/fields/recipient-field"
 import { SwitchField } from "@/components/workflows/fields/switch-field"
 import { TextField } from "@/components/workflows/fields/text-field"
 import type { StepFormProps, StepKind } from "@/components/workflows/kinds"
-import { isClientRecipient, type EmailRecipient } from "@/convex/workflows/model"
+import { isClientRecipient, SUBJECTS, type EmailRecipient } from "@/convex/workflows/model"
 import { recipientWords } from "@/lib/workflows/words"
 
 type ClientRecipient = Extract<EmailRecipient, { kind: "clientContact" | "clientBilling" }>
@@ -24,18 +25,19 @@ export const email: StepKind<"email"> = {
   group: "Tell somebody",
   icon: MailIcon,
   tone: "neutral",
-  start: () => ({ type: "email", to: { kind: "clientContact" }, subject: "", text: "", ask: true }),
+  start: ({ hasClient, people }) => ({ type: "email", to: { kind: hasClient ? "clientContact" : people ? "assignees" : "owner" }, subject: "", text: "", ask: true }),
   summary: ({ to, subject }, names) => `To ${to ? recipientWords(to, names) : "…"}: ${subject || "…"}`,
   phrase: ({ to, ask }, names) => `email ${to ? recipientWords(to, names) : "…"}${to && isClientRecipient(to) && ask ? " after an OK" : ""}`,
   Form: EmailForm,
 }
 
 function EmailForm({ step, onChange }: StepFormProps<"email">) {
+  const { names } = useEditorContext()
   const toClient = step.to !== null && isClientRecipient(step.to)
   return (
     <>
       <ConnectionNotice kind="email" />
-      <RecipientField label="To" others={CLIENT} value={step.to} onChange={(to) => onChange({ ...step, to })} />
+      <RecipientField label="To" others={SUBJECTS[names.kind].hasClient ? CLIENT : undefined} value={step.to} onChange={(to) => onChange({ ...step, to })} />
       <TextField label="Subject" placeholder="What is it about?" step={step} value={step.subject} onChange={(subject) => onChange({ ...step, subject }, "subject")} />
       <TextField
         label="Text"

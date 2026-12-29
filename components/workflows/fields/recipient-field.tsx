@@ -1,7 +1,7 @@
 "use client"
 
 import { useId } from "react"
-import type { Recipient } from "@/convex/workflows/model"
+import { SUBJECTS, type Recipient } from "@/convex/workflows/model"
 import { useEditorContext } from "@/components/workflows/editor-context"
 import { PersonItems } from "@/components/workflows/fields/person-items"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 const NOBODY = "nobody"
 const idOf = (to: Recipient | { kind: string }) => ("userId" in to ? to.userId : to.kind)
 
-/** Who a message, a task or a Today list is for. `others` are not on the team: the client of the task. */
+/** Who a message, a task or a Today list is for. `others` are not on the team: the client. */
 export function RecipientField<Other extends { kind: string } = never>({
   label,
   value,
@@ -29,7 +29,10 @@ export function RecipientField<Other extends { kind: string } = never>({
   withAgents?: boolean
 }) {
   const id = useId()
-  const { refs } = useEditorContext()
+  const { refs, names } = useEditorContext()
+  const { people } = SUBJECTS[names.kind]
+  // Somebody the workflow does not have any more, after another trigger, shows as not chosen.
+  const isOffered = value !== null && (value.kind === "assignees" ? people !== null : value.kind === "owner" || value.kind === "user" || Boolean(others?.options.some(({ to }) => to.kind === value.kind)))
   const pick = (picked: string) => {
     if (picked === NOBODY) onChange(null)
     else if (picked === "assignees" || picked === "owner") onChange({ kind: picked })
@@ -43,7 +46,7 @@ export function RecipientField<Other extends { kind: string } = never>({
   return (
     <Field>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Select value={value ? idOf(value) : nobody ? NOBODY : ""} onValueChange={pick}>
+      <Select value={value ? (isOffered ? idOf(value) : "") : nobody ? NOBODY : ""} onValueChange={pick}>
         <SelectTrigger id={id}>
           <SelectValue placeholder="Choose…" />
         </SelectTrigger>
@@ -61,7 +64,7 @@ export function RecipientField<Other extends { kind: string } = never>({
           <SelectGroup>
             {others ? <SelectLabel>The team</SelectLabel> : null}
             {nobody ? <SelectItem value={NOBODY}>{nobody}</SelectItem> : null}
-            <SelectItem value="assignees">The assignee</SelectItem>
+            {people ? <SelectItem value="assignees">{people}</SelectItem> : null}
             <SelectItem value="owner">The workflow’s owner</SelectItem>
           </SelectGroup>
           <SelectGroup>

@@ -18,6 +18,7 @@ const workflow: Workflow = {
   problems: [],
   hasChanges: true,
   live: null,
+  request: null,
 }
 const withStop: Definition = { trigger: null, steps: [{ id: "a", parentId: null, branch: null, type: "stop" }] }
 

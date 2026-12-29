@@ -1,17 +1,19 @@
 import type { FunctionReturnType } from "convex/server"
 import type { api } from "@/convex/_generated/api"
-import type { Definition, Step } from "@/convex/workflows/model"
-import { fieldLabel } from "@/lib/workflows/text"
+import { fieldLabel, SUBJECTS, type Definition } from "@/convex/workflows/model"
 
 export type Problem = FunctionReturnType<typeof api.workflows.get>["problems"][number]
 
 /** What a draft still needs, in words for a person. */
-export const readableProblems = (problems: readonly Problem[], { steps }: Definition): Problem[] =>
-  problems.map(({ at, message }) => ({ at, message: withFieldNames(message, steps) }))
+export const readableProblems = (problems: readonly Problem[], definition: Definition): Problem[] =>
+  problems.map(({ at, message }) => ({ at, message: withFieldNames(message, definition) }))
+
+/** What a field of another trigger was called: its text stays when the trigger changes. */
+const formerLabel = (key: string): string | undefined => Object.values(SUBJECTS).find(({ fields }) => Object.hasOwn(fields, key))?.fields[key]
 
 /** A message names a field by its key, which means nothing to a person. */
-const withFieldNames = (message: string, steps: readonly Step[]): string =>
-  message.replace(/“(step\.[\w.]+)”/, (_, key: string) => `“${fieldLabel(key, steps) ?? "from a deleted step"}”`)
+const withFieldNames = (message: string, definition: Definition): string =>
+  message.replace(/The field “([\w.-]+)”/, (_, key: string) => `The field “${fieldLabel(key, definition) ?? formerLabel(key) ?? (key.startsWith("step.") ? "from a deleted step" : key)}”`)
 
 export const problemOfStep = (problems: readonly Problem[], stepId: string): string | null =>
   problems.find(({ at }) => typeof at === "object" && at.stepId === stepId)?.message ?? null

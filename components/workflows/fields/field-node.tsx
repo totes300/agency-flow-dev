@@ -9,8 +9,9 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { fieldLabel } from "@/convex/workflows/model"
 import { cn } from "@/lib/utils"
-import { fieldLabel, fieldToken, type FieldNode } from "@/lib/workflows/text"
+import { fieldToken, type FieldNode } from "@/lib/workflows/text"
 
 /** A field in a text (`{{title}}`): one chip with its name that moves and goes as one letter. */
 export const FieldChip = Node.create({
@@ -32,9 +33,9 @@ export const FieldChip = Node.create({
 
 function FieldChipView({ node, selected, updateAttributes, deleteNode }: ReactNodeViewProps) {
   const id = useId()
-  const { steps } = useEditorContext()
+  const { definition } = useEditorContext()
   const { key, whenEmpty } = node.attrs as FieldNode["attrs"]
-  const label = fieldLabel(key, steps)
+  const label = fieldLabel(key, definition)
   return (
     <NodeViewWrapper as="span">
       <Popover>

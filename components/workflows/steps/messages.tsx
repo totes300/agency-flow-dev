@@ -12,7 +12,7 @@ export const inbox: StepKind<"inbox"> = {
   group: "Tell somebody",
   icon: InboxIcon,
   tone: "neutral",
-  start: () => ({ type: "inbox", to: { kind: "assignees" }, text: "" }),
+  start: ({ people }) => ({ type: "inbox", to: { kind: people ? "assignees" : "owner" }, text: "" }),
   summary: ({ to, text }, names) => `To ${to ? recipientWords(to, names) : "…"}: ${text || "…"}`,
   phrase: ({ to }, names) => `notify ${to ? recipientWords(to, names) : "…"}`,
   Form: InboxForm,
@@ -37,6 +37,7 @@ export const comment: StepKind<"comment"> = {
   summary: ({ text }) => text || "…",
   phrase: () => "write a comment on the task",
   Form: CommentForm,
+  needsTask: true,
 }
 
 function CommentForm({ step, onChange }: StepFormProps<"comment">) {

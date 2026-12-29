@@ -33,6 +33,12 @@ function grouped(rows: InboxRowBase[]) {
   return groupInbox([...rows].sort((a, b) => b.createdAt - a.createdAt), TZ, NOW)
 }
 
+it("groups what a workflow says about something else by what it is about", () => {
+  const about = (_id: string, title: string, workflowId = "w1") => row({ _id, createdAt: NOW, type: "workflow", taskId: null, taskTitle: "", workflowId, about: { title, path: null } })
+  const [{ groups }] = grouped([about("a", "INV-7"), about("b", "INV-7"), about("c", "INV-8"), about("d", "INV-7", "w2")])
+  expect(groups.map(({ title, memberIds }) => [title, memberIds.length])).toEqual([["INV-7", 2], ["INV-8", 1], ["INV-7", 1]])
+})
+
 describe("typeClass", () => {
   it("collapses the comment family, keeps the rest", () => {
     const cases: Array<[NotificationType, string]> = [

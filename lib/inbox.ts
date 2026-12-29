@@ -59,12 +59,14 @@ export type InboxRowBase = {
   inboxState: "unread" | "read" | "archived" | "snoozed"
   createdAt: number
   previewText: string
-  /** Null when it is about a comment on a page. */
+  /** Null when it is about a comment on a page, or about something a workflow runs for. */
   taskId: string | null
   commentId?: string | null
   taskTitle: string
   /** Thread and comment are null on a row about an agent's work asked for in the text. */
   page?: { docId: string; title: string; kind: "page" | "brief"; threadId: string | null; commentId: string | null } | null
+  /** Set instead of a task or page when a workflow runs for something else; `path` is its page, null when there is none to open. */
+  about?: { title: string; path: string | null } | null
   parentTitle?: string | null
   actorId: string
   actorName: string
@@ -84,9 +86,9 @@ export type InboxActor = {
 }
 
 export type InboxGroup<R extends InboxRowBase> = {
-  key: string // `${taskId, threadId or docId}:${typeClass}`, and per state and agent for an agent's work — unique within a section
+  key: string // `${taskId, threadId, docId or title}:${typeClass}`, and per state and agent for an agent's work — unique within a section
   taskId: R["taskId"]
-  /** The task's or the page's. */
+  /** Of the task, the page or what the workflow ran for. */
   title: string
   typeClass: TypeClass
   /** The newest row — drives sentence type, preview, timestamp, deep-link. */
@@ -143,7 +145,7 @@ export function groupInbox<R extends InboxRowBase>(
       sections.push(section)
     }
 
-    const about = `${row.page ? (row.page.threadId ?? row.page.docId) : row.taskId}:${typeClass(row.type)}`
+    const about = `${row.page ? (row.page.threadId ?? row.page.docId) : (row.taskId ?? row.about?.title)}:${typeClass(row.type)}`
     // A sentence about an agent's work is true of one agent and one state. A person's own apps share its id, not their name.
     // The same goes for a workflow; an assignment by one stays with the other assignments.
     const key =
@@ -158,7 +160,7 @@ export function groupInbox<R extends InboxRowBase>(
       group = {
         key,
         taskId: row.taskId,
-        title: row.page ? docLabel(row.page) : row.taskTitle,
+        title: row.page ? docLabel(row.page) : (row.about?.title ?? row.taskTitle),
         typeClass: typeClass(row.type),
         latest: row, // rows arrive desc — first seen is the newest
         actors: [],

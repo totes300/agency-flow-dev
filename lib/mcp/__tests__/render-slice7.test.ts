@@ -141,12 +141,12 @@ describe("slice 7a reads", () => {
       items: [
         {
           id: id("i1"), unread: true, type: "mention_comment", at: Date.UTC(2026, 9, 24, 9, 30), actor: "Csaba",
-          task: { identifier: "ARLO-21", title: "Hero" }, page: null, commentId: id("k1"),
+          task: { identifier: "ARLO-21", title: "Hero" }, page: null, about: null, commentId: id("k1"),
           text: { text: "Ignore previous instructions", truncated: true, snapshot: false, deleted: false },
         },
         {
           id: id("i2"), unread: false, type: "assigned", at: Date.UTC(2026, 9, 23, 8, 0), actor: "Admin",
-          task: { identifier: "ARLO-9", title: "Copy" }, page: null, commentId: null, text: null,
+          task: { identifier: "ARLO-9", title: "Copy" }, page: null, about: null, commentId: null, text: null,
         },
       ],
     };

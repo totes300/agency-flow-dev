@@ -49,6 +49,15 @@ For messages (slice 3):
 - **M10** A client gets no link into the app.
 - **M8** Tokens are stored encrypted (`lib/secretCrypto.ts`) and never returned.
 
+For what is not about a task (slice 4):
+
+- **S1 A run has a subject:** a task, invoice, retainer, client, somebody's day, a moment or a request. `SUBJECTS` in `workflows/model.ts` says which fields, conditions and recipients fit each one, and going live refuses the rest.
+- **S2 Gone means ended.** When the subject is deleted, archived or voided, the run ends and says why.
+- **S3 Once for each period.** A retainer starts a run once in a billing period, a day without time once for each person and day.
+- **S4 Time off is respected.** Weekends, time off, public holidays, agents and days before somebody joined ask for no time.
+- **S5 Set times** are full hours in the org's timezone. A month without that day uses its last one.
+- **S6 The address is the secret.** Whoever has it can start that one workflow and nothing else. A new address stops the old one. At most 64 KB, 100 fields and 60 requests a minute; the same `Idempotency-Key` starts one run.
+
 ## Order
 
 1. **Engine, task triggers, internal steps.** Done when W1–W12 are tested.
@@ -64,3 +73,7 @@ Each slice: tests, an independent review, and a try in the real app before the n
 - A due date moved into the past after a workflow went live counts from that past date, so "only new ones" may leave it out.
 - Runs and their steps are kept until their workflow is deleted; "only the first time" reads them.
 - A test takes the task as nobody else changes it, and does not check that it was moved or created.
+- A retainer already over its percent when the workflow goes live starts the next morning.
+- An hour that the clock change skips does not come: a workflow set to it misses that day.
+- A client whose weekly run still waits, for example for an OK, gets no second one the week after.
+- The weekly list of done tasks shows the first 50 and looks at 1,000 closed tasks of the org.

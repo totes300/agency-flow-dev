@@ -46,10 +46,13 @@ export function extractLinks(content: unknown): Array<{ href: string; domain: st
   return links
 }
 
+/** Nobody can read the app from outside, so its own pages have no preview. */
+const isOwnPage = (href: string) => typeof window !== "undefined" && new URL(href).origin === window.location.origin
+
 // ─── Component ──────────────────────────────────────────────────────────────────
 
 export function CommentLinkPreview({ content }: { content: unknown }) {
-  const links = useMemo(() => extractLinks(content), [content])
+  const links = useMemo(() => extractLinks(content).filter(({ href }) => !isOwnPage(href)), [content])
   const urls = useMemo(() => links.map((l) => l.href), [links])
 
   // Resolve cached previews

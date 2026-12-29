@@ -2,25 +2,27 @@
 // text fields, and when a daily trigger starts again.
 
 import { describe, expect, it } from "vitest";
-import type { Id } from "../_generated/dataModel";
 import {
   checkCondition,
   checkConditions,
   dailyEventKey,
-  dailyMatch,
+  lastingMatch,
   fillText,
   findStep,
   firstStep,
+  isClockTime,
   isDayCount,
+  levelMatch,
   isUnreachable,
   stepAfter,
   stepOfBranch,
   structureProblem,
   unknownFields,
   type Condition,
-  type DailyTrigger,
+  type LastingTrigger,
   type Step,
-  type TaskFacts,
+  type Facts,
+  type Trigger,
 } from "../workflows/model";
 
 const ANY = { join: "all" as const, items: [] };
@@ -29,21 +31,20 @@ const say = (...place: Parameters<typeof at>): Step => ({ ...at(...place), type:
 const fork = (...place: Parameters<typeof at>): Step => ({ ...at(...place), type: "if", conditions: ANY });
 const stop = (...place: Parameters<typeof at>): Step => ({ ...at(...place), type: "stop" });
 
-const facts: TaskFacts = {
-  title: "Logo v2",
-  key: "ARLO-1",
-  link: "https://flow.test/tasks/ARLO-1",
-  status: { id: "s1" as Id<"statuses">, name: "Client review" },
-  category: "started",
-  priority: 1,
-  project: { id: "p1" as Id<"projects">, name: "Arlow site" },
-  client: null,
-  contact: null,
-  assignees: [{ id: "u1" as Id<"users">, name: "Alice" }],
-  labels: [],
+const facts: Facts = {
+  texts: { title: "Logo v2", key: "ARLO-1", status: "Client review", project: "Arlow site", client: "", assignee: "Alice", due: "Jul 1", "data.plan": "Pro yearly" },
+  choices: {
+    status: [{ id: "s1", name: "Client review" }],
+    category: [{ id: "started", name: "started" }],
+    priority: [{ id: "1", name: "Urgent" }],
+    project: [{ id: "p1", name: "Arlow site" }],
+    client: [],
+    assignee: [{ id: "u1", name: "Alice" }],
+    label: [],
+  },
   dueDate: "2026-07-01",
   daysLate: 3,
-  daysInStatus: 2,
+  level: null,
   today: "2026-07-04",
   unchanged: true,
 };
@@ -106,6 +107,11 @@ describe("conditions", () => {
     [{ kind: "daysLate", op: "moreThan", days: 2 }, true],
     [{ kind: "dueWithin", days: 7 }, false],
     [{ kind: "unchanged" }, true],
+    [{ kind: "request", field: "data.plan", op: "is", value: "pro YEARLY" }, true],
+    [{ kind: "request", field: "data.plan", op: "contains", value: "month" }, false],
+    [{ kind: "request", field: "data.plan", op: "isNot", value: "Free" }, true],
+    [{ kind: "request", field: "data.plan", op: "filled", value: "" }, true],
+    [{ kind: "request", field: "data.phone", op: "filled", value: "" }, false],
   ])("%o is %s", (condition, ok) => {
     expect(checkCondition(condition, facts).ok).toBe(ok);
   });
@@ -125,29 +131,58 @@ describe("text fields", () => {
   });
 
   it("does not fill a field that a title brings along", () => {
-    expect(fillText("{{title}}", { ...facts, title: "{{key}} $& $1" }, [])).toBe("{{key}} $& $1");
+    expect(fillText("{{title}}", { ...facts, texts: { ...facts.texts, title: "{{key}} $& $1" } }, [])).toBe("{{key}} $& $1");
   });
 
   it("knows only outputs of steps that ran for certain", () => {
     const make = (id: string, parentId: string | null, branch: "yes" | null): Step => ({
       ...at(id, parentId, branch), type: "createTask", title: "x", assignee: null, dueInDays: null, sameProject: true, onToday: false,
     });
+    const trigger: Trigger = { type: "task.created", scope: ANY, subtasks: false, repeat: { mode: "every" } };
     const steps = [make("a", null, null), fork("b"), make("c", "b", "yes"), say("d")];
-    expect(unknownFields("{{step.a.link}} {{title}}", steps, steps[3])).toEqual([]);
-    expect(unknownFields("{{step.c.link}} {{constructor}}", steps, steps[3])).toEqual(["step.c.link", "constructor"]);
+    expect(unknownFields("{{step.a.link}} {{title}}", { trigger, steps }, steps[3])).toEqual([]);
+    expect(unknownFields("{{step.c.link}} {{constructor}}", { trigger, steps }, steps[3])).toEqual(["step.c.link", "constructor"]);
+  });
+
+  it("knows the fields of what the trigger is about", () => {
+    const about = (trigger: Trigger) => unknownFields("{{number}} {{data.customer.name}} {{title}}", { trigger, steps: [say("a")] }, say("a"));
+    expect(about({ type: "invoice.paid", scope: ANY, subtasks: false, repeat: { mode: "every" } })).toEqual(["data.customer.name", "title"]);
+    expect(about({ type: "request", scope: ANY, subtasks: false, repeat: { mode: "every" } })).toEqual(["number", "title"]);
   });
 });
 
 describe("days", () => {
-  const trigger = (type: DailyTrigger["type"], days: number): DailyTrigger =>
-    ({ type, days, ...(type === "task.stays" ? { in: [] } : {}), scope: ANY, subtasks: false, repeat: { mode: "every" } }) as DailyTrigger;
+  const trigger = (type: "task.stays" | "task.late", days: number): LastingTrigger =>
+    ({ type, days, ...(type === "task.stays" ? { in: [] } : {}), scope: ANY, subtasks: false, repeat: { mode: "every" } }) as LastingTrigger;
 
   it("counts calendar days, and passes a missed day", () => {
     const task = { statusSince: "2026-07-01", statusChangedAt: 5, dueDate: undefined };
-    expect(dailyMatch(trigger("task.stays", 3), task, "2026-07-03")).toBeNull();
-    expect(dailyMatch(trigger("task.stays", 3), task, "2026-07-04")).toEqual({ daysPast: 0, episode: "stays:5" });
-    expect(dailyMatch(trigger("task.stays", 3), task, "2026-07-06")).toEqual({ daysPast: 2, episode: "stays:5" });
-    expect(dailyMatch(trigger("task.late", 1), task, "2026-07-06")).toBeNull();
+    expect(lastingMatch(trigger("task.stays", 3), task, "2026-07-03")).toBeNull();
+    expect(lastingMatch(trigger("task.stays", 3), task, "2026-07-04")).toEqual({ daysPast: 0, episode: "stays:5" });
+    expect(lastingMatch(trigger("task.stays", 3), task, "2026-07-06")).toEqual({ daysPast: 2, episode: "stays:5" });
+    expect(lastingMatch(trigger("task.late", 1), task, "2026-07-06")).toBeNull();
+  });
+
+  it("matches a used-up retainer and a day with too little time, once for each period", () => {
+    const rest = { scope: ANY, subtasks: false, repeat: { mode: "every" as const } };
+    const used = { type: "retainer.used" as const, percent: 80, ...rest };
+    expect(levelMatch(used, { value: 79, of: "2026-07-01" })).toBeNull();
+    expect(levelMatch(used, { value: 80, of: "2026-07-01" })).toEqual({ daysPast: 0, episode: "retainer.used:2026-07-01" });
+    expect(levelMatch(used, null)).toBeNull();
+    const missing = { type: "time.missing" as const, hours: 1, ...rest };
+    expect(levelMatch(missing, { value: 60, of: "2026-07-01" })).toBeNull();
+    expect(levelMatch(missing, { value: 59, of: "2026-07-01" })).not.toBeNull();
+  });
+
+  it("knows its hour, its weekdays, and the last day of a short month", () => {
+    const clock = { type: "clock" as const, every: "week" as const, weekdays: [5], monthDay: 31, hour: 15, each: "once" as const, scope: ANY, subtasks: false, repeat: { mode: "every" as const } };
+    expect(isClockTime(clock, "2026-07-03", 15)).toBe(true);
+    expect(isClockTime(clock, "2026-07-03", 14)).toBe(false);
+    expect(isClockTime(clock, "2026-07-02", 15)).toBe(false);
+    const monthly = { ...clock, every: "month" as const };
+    expect(isClockTime(monthly, "2027-02-28", 15)).toBe(true);
+    expect(isClockTime(monthly, "2027-02-27", 15)).toBe(false);
+    expect(isClockTime(monthly, "2026-07-30", 15)).toBe(false);
   });
 
   it("takes whole numbers from 1", () => {

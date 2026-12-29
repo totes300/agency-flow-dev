@@ -30,7 +30,7 @@ export const listAsking = query({
       const workflow = await ctx.db.get(workflowId);
       const run = await ctx.db.get(runId);
       if (!workflow || workflow.deletedAt || !run || content.kind !== "email") continue;
-      page.push({ _id, content, revision, createdAt, runId, workflowId, workflowName: workflow.name, record: { key: run.taskKey, title: run.taskTitle }, ...(await aboutAsking(ctx, message)) });
+      page.push({ _id, content, revision, createdAt, runId, workflowId, workflowName: workflow.name, record: run.record, ...(await aboutAsking(ctx, message)) });
     }
     return { ...result, page };
   },

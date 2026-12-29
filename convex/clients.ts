@@ -1,3 +1,4 @@
+import { scheduleWorkflowsFor } from "./workflows/hook";
 import { v, ConvexError, type ObjectType } from "convex/values";
 import { query, mutation, type MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
@@ -197,7 +198,7 @@ export async function createClientForAuth(
     );
 
   const now = Date.now();
-  return await ctx.db.insert("clients", {
+  const clientId = await ctx.db.insert("clients", {
     orgId,
     name,
     currency,
@@ -217,6 +218,8 @@ export async function createClientForAuth(
     updatedAt: now,
     createdBy: userId,
   });
+  await scheduleWorkflowsFor(ctx, { orgId, type: "client.created", subject: { kind: "client", id: clientId }, eventKey: "created" });
+  return clientId;
 }
 
 export const create = mutation({

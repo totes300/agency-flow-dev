@@ -1,7 +1,7 @@
 import { v, type Infer } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import { formatShortDate } from "../../lib/format";
-import { taskCategoryValidator, taskPriorityValidator, PRIORITY_LABELS, type TaskCategory, type TaskPriority } from "../tasks/model";
+import { taskCategoryValidator, taskPriorityValidator, type TaskCategory } from "../tasks/model";
 
 /**
  * Pure workflow domain (docs/prd-workflows.md): what a workflow is made of,
@@ -43,13 +43,15 @@ export const conditionValidator = v.union(
   v.object({ kind: v.literal("choice"), field: choiceFieldValidator, op: v.union(v.literal("in"), v.literal("notIn")), values: v.array(v.string()) }),
   v.object({
     kind: v.literal("filled"),
-    field: v.union(v.literal("project"), v.literal("client"), v.literal("assignee"), v.literal("dueDate")),
+    field: v.union(v.literal("project"), v.literal("client"), v.literal("assignee"), v.literal("dueDate"), v.literal("doneTasks")),
     filled: v.boolean(),
   }),
   v.object({ kind: v.literal("title"), contains: v.string() }),
   v.object({ kind: v.literal("daysLate"), op: v.union(v.literal("moreThan"), v.literal("lessThan")), days: v.number() }),
   v.object({ kind: v.literal("dueWithin"), days: v.number() }),
-  /** Nobody moved the task or its due date since the run started. Only for steps, never for the trigger. */
+  /** A field of an incoming request. */
+  v.object({ kind: v.literal("request"), field: v.string(), op: v.union(v.literal("is"), v.literal("isNot"), v.literal("contains"), v.literal("filled")), value: v.string() }),
+  /** It stands as it did when the run started: nobody moved the task or its due date, or paid the invoice. Only for steps, never for the trigger. */
   v.object({ kind: v.literal("unchanged") }),
 );
 export type Condition = Infer<typeof conditionValidator>;
@@ -95,6 +97,28 @@ export const triggerValidator = v.union(
   /** `in` empty = any planned or started status. */
   v.object({ type: v.literal("task.stays"), in: v.array(statusTargetValidator), days: v.number(), ...triggerBase }),
   v.object({ type: v.literal("task.late"), days: v.number(), ...triggerBase }),
+  /** Sent, not paid, and this many days past its due date. */
+  v.object({ type: v.literal("invoice.late"), days: v.number(), ...triggerBase }),
+  v.object({ type: v.literal("invoice.paid"), ...triggerBase }),
+  /** This much of the hours of its period is used; once each period. */
+  v.object({ type: v.literal("retainer.used"), percent: v.number(), ...triggerBase }),
+  v.object({ type: v.literal("client.created"), ...triggerBase }),
+  /** Somebody tracked less than this on their last working day. */
+  v.object({ type: v.literal("time.missing"), hours: v.number(), ...triggerBase }),
+  /** At a full hour of the org's day; a month without `monthDay` takes its last day. */
+  v.object({
+    type: v.literal("clock"),
+    every: v.union(v.literal("week"), v.literal("month")),
+    /** 0 = Sunday. */
+    weekdays: v.array(v.number()),
+    monthDay: v.number(),
+    hour: v.number(),
+    /** One run, or one for each client. */
+    each: v.union(v.literal("once"), v.literal("client")),
+    ...triggerBase,
+  }),
+  /** Something outside calls the workflow's own address. */
+  v.object({ type: v.literal("request"), ...triggerBase }),
 );
 export type Trigger = Infer<typeof triggerValidator>;
 export type TriggerType = Trigger["type"];
@@ -104,10 +128,152 @@ export const triggerTypeValidator = v.union(
   v.literal("task.priority"),
   v.literal("task.stays"),
   v.literal("task.late"),
+  v.literal("invoice.late"),
+  v.literal("invoice.paid"),
+  v.literal("retainer.used"),
+  v.literal("client.created"),
+  v.literal("time.missing"),
+  v.literal("clock"),
+  v.literal("request"),
 );
-/** Triggers the morning check looks for; the others start from an activity row. */
-export type DailyTrigger = Extract<Trigger, { type: "task.stays" | "task.late" }>;
-export const isDaily = (trigger: Trigger): trigger is DailyTrigger => trigger.type === "task.stays" || trigger.type === "task.late";
+
+/** Triggers the morning check looks for: they have no event of their own. */
+export const DAILY_TYPES = ["task.stays", "task.late", "invoice.late", "retainer.used", "time.missing"] as const;
+export type DailyTrigger = Extract<Trigger, { type: (typeof DAILY_TYPES)[number] }>;
+export const isDaily = (trigger: Trigger): trigger is DailyTrigger => (DAILY_TYPES as readonly TriggerType[]).includes(trigger.type);
+/** The ones that count days, so one may hold for long and start again while it does. */
+export type LastingTrigger = Extract<Trigger, { type: "task.stays" | "task.late" | "invoice.late" }>;
+export const isLasting = (trigger: Trigger): trigger is LastingTrigger => trigger.type === "task.stays" || trigger.type === "task.late" || trigger.type === "invoice.late";
+
+// ─── What a run is about ─────────────────────────────────────────────────────
+
+export const subjectRefValidator = v.union(
+  v.object({ kind: v.literal("task"), id: v.id("tasks") }),
+  v.object({ kind: v.literal("invoice"), id: v.id("invoices") }),
+  /** A retainer, in the period of the day it started. */
+  v.object({ kind: v.literal("project"), id: v.id("projects") }),
+  v.object({ kind: v.literal("client"), id: v.id("clients") }),
+  /** Somebody and the day they tracked too little on. */
+  v.object({ kind: v.literal("member"), id: v.id("users"), day: v.string() }),
+  v.object({ kind: v.literal("moment"), id: v.string() }),
+  v.object({ kind: v.literal("request"), id: v.string(), data: v.array(v.object({ key: v.string(), value: v.string() })) }),
+);
+export type SubjectRef = Infer<typeof subjectRefValidator>;
+export type SubjectKind = SubjectRef["kind"];
+
+export function subjectKindOf(trigger: Trigger): SubjectKind {
+  switch (trigger.type) {
+    case "invoice.late":
+    case "invoice.paid":
+      return "invoice";
+    case "retainer.used":
+      return "project";
+    case "client.created":
+      return "client";
+    case "time.missing":
+      return "member";
+    case "clock":
+      return trigger.each === "client" ? "client" : "moment";
+    case "request":
+      return "request";
+    default:
+      return "task";
+  }
+}
+
+type SubjectInfo = {
+  /** "This workflow is about …" */
+  noun: string;
+  /** What a text may use, and what a person calls it. */
+  fields: Record<string, string>;
+  /** The conditions that make sense for it. */
+  choices: readonly ChoiceField[];
+  filled: readonly Extract<Condition, { kind: "filled" }>["field"][];
+  others: readonly Exclude<Condition["kind"], "choice" | "filled">[];
+  hasClient: boolean;
+  hasProject: boolean;
+  /** Who "assignees" are; null when it has nobody. */
+  people: string | null;
+};
+
+const CLIENT_FIELDS = { client: "Client", contact: "Client contact" };
+
+export const SUBJECTS: Record<SubjectKind, SubjectInfo> = {
+  task: {
+    noun: "a task",
+    fields: {
+      title: "Task title",
+      key: "Task number",
+      link: "Link to the task",
+      status: "Status",
+      priority: "Priority",
+      project: "Project",
+      ...CLIENT_FIELDS,
+      assignee: "Assignee",
+      due: "Due date",
+      daysLate: "Days late",
+      daysInStatus: "Days in this status",
+    },
+    choices: ["status", "category", "priority", "project", "client", "assignee", "label"],
+    filled: ["project", "client", "assignee", "dueDate"],
+    others: ["title", "daysLate", "dueWithin", "unchanged"],
+    hasClient: true,
+    hasProject: true,
+    people: "Its assignees",
+  },
+  invoice: {
+    noun: "an invoice",
+    fields: { number: "Invoice number", amount: "Amount", due: "Due date", daysLate: "Days late", ...CLIENT_FIELDS, project: "Project", link: "Link to the invoice" },
+    choices: ["client", "project"],
+    filled: [],
+    others: ["daysLate", "unchanged"],
+    hasClient: true,
+    hasProject: true,
+    people: null,
+  },
+  project: {
+    noun: "a retainer",
+    fields: { project: "Project", ...CLIENT_FIELDS, period: "Period", used: "Hours used", included: "Hours included", left: "Hours left", percent: "Percent used", link: "Link to the project" },
+    choices: ["client", "project"],
+    filled: [],
+    others: [],
+    hasClient: true,
+    hasProject: true,
+    people: null,
+  },
+  client: {
+    noun: "a client",
+    fields: { ...CLIENT_FIELDS, doneTasks: "Tasks done in the last 7 days", link: "Link to the client" },
+    choices: ["client"],
+    filled: ["doneTasks"],
+    others: [],
+    hasClient: true,
+    hasProject: false,
+    people: null,
+  },
+  member: {
+    noun: "somebody’s day",
+    fields: { person: "Person", day: "Day", tracked: "Time tracked", link: "Link to their time" },
+    choices: ["assignee"],
+    filled: [],
+    others: [],
+    hasClient: false,
+    hasProject: false,
+    people: "The person",
+  },
+  moment: { noun: "a set time", fields: { date: "Date" }, choices: [], filled: [], others: [], hasClient: false, hasProject: false, people: null },
+  request: { noun: "an incoming request", fields: {}, choices: [], filled: [], others: ["request"], hasClient: false, hasProject: false, people: null },
+};
+
+/** `{{data.customer.name}}`: what an incoming request brought. */
+export const REQUEST_PREFIX = "data.";
+
+export function conditionFits(kind: SubjectKind, condition: Condition): boolean {
+  const { choices, filled, others } = SUBJECTS[kind];
+  if (condition.kind === "choice") return choices.includes(condition.field);
+  if (condition.kind === "filled") return filled.includes(condition.field);
+  return others.includes(condition.kind);
+}
 
 // ─── Steps ───────────────────────────────────────────────────────────────────
 
@@ -254,14 +420,6 @@ export const runStatusValidator = v.union(
 );
 export type RunStatus = Infer<typeof runStatusValidator>;
 
-/** What "nothing has changed" compares with. */
-export const baselineValidator = v.object({
-  statusId: v.id("statuses"),
-  statusChangedAt: v.optional(v.number()),
-  dueDate: v.optional(v.string()),
-});
-export type Baseline = Infer<typeof baselineValidator>;
-
 /** `{{step.<id>.link}}` and the like: what a step left for the ones after it. */
 export const outputValidator = v.object({ key: v.string(), value: v.string() });
 export type Output = Infer<typeof outputValidator>;
@@ -340,28 +498,20 @@ export function daysBetween(from: string, to: string): number {
 
 export const isDayCount = (n: number): boolean => Number.isInteger(n) && n >= 1 && n <= DAYS_MAX;
 
-// ─── The facts of a task ─────────────────────────────────────────────────────
+// ─── The facts ───────────────────────────────────────────────────────────────
 
-type Named<T extends string> = { id: T; name: string };
+export type Named<T extends string = string> = { id: T; name: string };
 
-/** A task as conditions and texts see it, names joined (subject.ts). */
-export type TaskFacts = {
-  title: string;
-  key: string;
-  link: string;
-  status: Named<Id<"statuses">>;
-  category: TaskCategory;
-  priority: TaskPriority;
-  project: Named<Id<"projects">> | null;
-  client: Named<Id<"clients">> | null;
-  /** The name of the client's main contact. */
-  contact: string | null;
-  assignees: Named<Id<"users">>[];
-  labels: Named<Id<"labels">>[];
+/** What a run is about, as conditions and texts see it (subject.ts). */
+export type Facts = {
+  /** By the names in `SUBJECTS`; empty when it has none. */
+  texts: Record<string, string>;
+  choices: Partial<Record<ChoiceField, readonly Named[]>>;
   dueDate: string | null;
-  /** 0 when it is not late, has no due date or is closed. */
+  /** 0 when it is not late, has no due date, or is closed or paid. */
   daysLate: number;
-  daysInStatus: number;
+  /** The percent a retainer used, or the minutes somebody tracked; what period or day that is of. */
+  level: { value: number; of: string } | null;
   /** The org's calendar day. */
   today: string;
   /** Null outside a run (the trigger's own conditions). */
@@ -377,42 +527,23 @@ const CHOICE_LABELS: Record<ChoiceField, string> = {
   assignee: "Assignee",
   label: "Label",
 };
-const FILLED_LABELS = { project: "a project", client: "a client", assignee: "an assignee", dueDate: "a due date" } as const;
+const FILLED_LABELS = { project: "a project", client: "a client", assignee: "an assignee", dueDate: "a due date", doneTasks: "tasks done in the last 7 days" } as const;
 
-function valuesOf(field: ChoiceField, facts: TaskFacts): { ids: string[]; names: string } {
-  const named = (list: readonly Named<string>[]) => ({ ids: list.map((x) => x.id), names: list.map((x) => x.name).join(", ") || "empty" });
-  switch (field) {
-    case "status":
-      return named([facts.status]);
-    case "category":
-      return { ids: [facts.category], names: facts.category };
-    case "priority":
-      return { ids: [String(facts.priority)], names: PRIORITY_LABELS[facts.priority] };
-    case "project":
-      return named(facts.project ? [facts.project] : []);
-    case "client":
-      return named(facts.client ? [facts.client] : []);
-    case "assignee":
-      return named(facts.assignees);
-    case "label":
-      return named(facts.labels);
-  }
-}
-
-/** One condition on a task, and what a person reads about it in the run. */
-export function checkCondition(condition: Condition, facts: TaskFacts): Checked {
+/** One condition, and what a person reads about it in the run. */
+export function checkCondition(condition: Condition, facts: Facts): Checked {
   switch (condition.kind) {
     case "choice": {
-      const { ids, names } = valuesOf(condition.field, facts);
-      const isIn = ids.some((id) => condition.values.includes(id));
-      return { ok: condition.op === "in" ? isIn : !isIn, text: `${CHOICE_LABELS[condition.field]} is ${names}` };
+      const has = facts.choices[condition.field] ?? [];
+      const isIn = has.some(({ id }) => condition.values.includes(id));
+      return { ok: condition.op === "in" ? isIn : !isIn, text: `${CHOICE_LABELS[condition.field]} is ${has.map(({ name }) => name).join(", ") || "empty"}` };
     }
     case "filled": {
-      const has = condition.field === "assignee" ? facts.assignees.length > 0 : facts[condition.field] !== null;
+      const { field } = condition;
+      const has = field === "dueDate" ? facts.dueDate !== null : field === "doneTasks" ? Boolean(facts.texts.doneTasks) : (facts.choices[field]?.length ?? 0) > 0;
       return { ok: has === condition.filled, text: `It has ${has ? "" : "not got "}${FILLED_LABELS[condition.field]}` };
     }
     case "title": {
-      const ok = facts.title.toLowerCase().includes(condition.contains.toLowerCase());
+      const ok = (facts.texts.title ?? "").toLowerCase().includes(condition.contains.toLowerCase());
       return { ok, text: `The title ${ok ? "contains" : "does not contain"} “${condition.contains}”` };
     }
     case "daysLate":
@@ -424,13 +555,19 @@ export function checkCondition(condition: Condition, facts: TaskFacts): Checked 
       const left = facts.dueDate === null ? null : daysBetween(facts.today, facts.dueDate);
       return { ok: left !== null && left >= 0 && left <= condition.days, text: facts.dueDate === null ? "It has no due date" : `It is due on ${formatShortDate(facts.dueDate)}` };
     }
+    case "request": {
+      const value = facts.texts[condition.field] ?? "";
+      const same = value.toLowerCase() === condition.value.trim().toLowerCase();
+      const ok = { is: same, isNot: !same, contains: value.toLowerCase().includes(condition.value.trim().toLowerCase()), filled: value !== "" }[condition.op];
+      return { ok, text: `${condition.field.slice(REQUEST_PREFIX.length)} is ${value ? `“${value.length > 100 ? `${value.slice(0, 100)}…` : value}”` : "empty"}` };
+    }
     case "unchanged":
       return { ok: facts.unchanged === true, text: facts.unchanged === true ? "Nothing has changed since it started" : "Something has changed since it started" };
   }
 }
 
 /** No conditions at all = true. */
-export function checkConditions({ join, items }: Conditions, facts: TaskFacts): { ok: boolean; checks: Checked[] } {
+export function checkConditions({ join, items }: Conditions, facts: Facts): { ok: boolean; checks: Checked[] } {
   const checks = items.map((item) => checkCondition(item, facts));
   const ok = checks.length === 0 || (join === "any" ? checks.some((c) => c.ok) : checks.every((c) => c.ok));
   return { ok, checks };
@@ -441,23 +578,7 @@ export const plural = (n: number, word: string): string => `${n} ${word}${n === 
 // ─── Texts with fields ───────────────────────────────────────────────────────
 
 /** `{{title}}`, or `{{client|no client}}` with the words for when it is empty. */
-export const TEXT_FIELD = /\{\{\s*([A-Za-z0-9.]+)\s*(?:\|([^}]*))?\}\}/g;
-
-const TASK_FIELDS: Record<string, { label: string; read: (facts: TaskFacts) => string }> = {
-  title: { label: "Task title", read: (f) => f.title },
-  key: { label: "Task number", read: (f) => f.key },
-  link: { label: "Link to the task", read: (f) => f.link },
-  status: { label: "Status", read: (f) => f.status.name },
-  priority: { label: "Priority", read: (f) => PRIORITY_LABELS[f.priority] },
-  project: { label: "Project", read: (f) => f.project?.name ?? "" },
-  client: { label: "Client", read: (f) => f.client?.name ?? "" },
-  contact: { label: "Client contact", read: (f) => f.contact ?? "" },
-  assignee: { label: "Assignee", read: (f) => f.assignees.map((a) => a.name).join(", ") },
-  due: { label: "Due date", read: (f) => (f.dueDate ? formatShortDate(f.dueDate) : "") },
-  daysLate: { label: "Days late", read: (f) => String(f.daysLate) },
-  daysInStatus: { label: "Days in this status", read: (f) => String(f.daysInStatus) },
-};
-export const TASK_FIELD_KEYS: readonly string[] = Object.keys(TASK_FIELDS);
+export const TEXT_FIELD = /\{\{\s*([A-Za-z0-9._-]+)\s*(?:\|([^}]*))?\}\}/g;
 
 /** What each kind of step leaves behind, and what a person calls it. */
 export const STEP_OUTPUTS: Partial<Record<StepType, Record<string, string>>> = {
@@ -466,11 +587,16 @@ export const STEP_OUTPUTS: Partial<Record<StepType, Record<string, string>>> = {
 export const outputKey = (stepId: string, name: string): string => `step.${stepId}.${name}`;
 
 /** What a person calls a field; null for one that nothing gives a value to. */
-export function fieldLabel(key: string, steps: readonly Step[]): string | null {
-  if (Object.hasOwn(TASK_FIELDS, key)) return TASK_FIELDS[key].label;
+export function fieldLabel(key: string, { trigger, steps }: Definition): string | null {
   const [, stepId, name] = key.split(".");
-  const step = findStep(steps, stepId ?? null);
-  return (step && name && STEP_OUTPUTS[step.type]?.[name]) || null;
+  if (key.startsWith("step.")) {
+    const step = findStep(steps, stepId ?? null);
+    return (step && name && STEP_OUTPUTS[step.type]?.[name]) || null;
+  }
+  // Before one is chosen the steps are written for a task, the most common start.
+  const kind = trigger ? subjectKindOf(trigger) : "task";
+  if (kind === "request") return key.startsWith(REQUEST_PREFIX) && key.length > REQUEST_PREFIX.length ? key.slice(REQUEST_PREFIX.length) : null;
+  return Object.hasOwn(SUBJECTS[kind].fields, key) ? SUBJECTS[kind].fields[key] : null;
 }
 
 /** The fields that lead into the app, where a client cannot go. */
@@ -478,26 +604,23 @@ export function appLinksIn(text: string): string[] {
   return [...text.matchAll(TEXT_FIELD)].map((m) => m[1]).filter((key) => key === "link" || key.endsWith(".link"));
 }
 
-const fieldValue = (key: string, facts: TaskFacts, outputs: readonly Output[]): string =>
-  (Object.hasOwn(TASK_FIELDS, key) ? TASK_FIELDS[key].read(facts) : outputs.find((o) => o.key === key)?.value) ?? "";
+const fieldValue = (key: string, facts: Facts, outputs: readonly Output[]): string =>
+  (Object.hasOwn(facts.texts, key) ? facts.texts[key] : outputs.find((o) => o.key === key)?.value) ?? "";
 
 /** Fills a text in one pass, so a title that looks like a field stays what it is. */
-export function fillText(text: string, facts: TaskFacts, outputs: readonly Output[]): string {
+export function fillText(text: string, facts: Facts, outputs: readonly Output[]): string {
   return text.replace(TEXT_FIELD, (_, key: string, fallback: string | undefined) => fieldValue(key, facts, outputs) || fallback || "");
 }
 
 /** The fields that leave a hole in a text: empty here, with no words for that case. */
-export function emptyFields(text: string, facts: TaskFacts, outputs: readonly Output[]): string[] {
+export function emptyFields(text: string, facts: Facts, outputs: readonly Output[]): string[] {
   return [...text.matchAll(TEXT_FIELD)].filter(([, key, fallback]) => !fallback?.trim() && !fieldValue(key, facts, outputs)).map(([, key]) => key);
 }
 
 /** The fields of a text that would have no value at `step`. */
-export function unknownFields(text: string, steps: readonly Step[], step: Step): string[] {
-  const known = new Set(TASK_FIELD_KEYS);
-  for (const before of stepsBefore(steps, step)) {
-    for (const name of Object.keys(STEP_OUTPUTS[before.type] ?? {})) known.add(outputKey(before.id, name));
-  }
-  return [...text.matchAll(TEXT_FIELD)].map((m) => m[1]).filter((key) => !known.has(key));
+export function unknownFields(text: string, definition: Definition, step: Step): string[] {
+  const made = new Set(stepsBefore(definition.steps, step).map(({ id }) => id));
+  return [...text.matchAll(TEXT_FIELD)].map((m) => m[1]).filter((key) => fieldLabel(key, definition) === null || (key.startsWith("step.") && !made.has(key.split(".")[1])));
 }
 
 // ─── When it starts ──────────────────────────────────────────────────────────
@@ -514,26 +637,41 @@ export const STAYS_ANYWHERE: readonly StatusTarget[] = [
 const LATE_ANYWHERE: readonly StatusTarget[] = [{ kind: "category", category: "backlog" }, ...STAYS_ANYWHERE];
 
 /** The statuses whose tasks the morning check reads. */
-export function dailyTargets(trigger: DailyTrigger): readonly StatusTarget[] {
+export function dailyTargets(trigger: Extract<Trigger, { type: "task.stays" | "task.late" }>): readonly StatusTarget[] {
   if (trigger.type === "task.late") return LATE_ANYWHERE;
   return trigger.in.length > 0 ? trigger.in : STAYS_ANYWHERE;
 }
 
+/** `daysPast`: how long it has held already. */
+export type DailyMatch = { daysPast: number; episode: string };
+
+/** Whether a retainer used this much, or somebody tracked too little. Once for each period or day. */
+export function levelMatch(trigger: Extract<Trigger, { type: "retainer.used" | "time.missing" }>, level: Facts["level"]): DailyMatch | null {
+  if (!level) return null;
+  const holds = trigger.type === "retainer.used" ? level.value >= trigger.percent : level.value < trigger.hours * 60;
+  return holds ? { daysPast: 0, episode: `${trigger.type}:${level.of}` } : null;
+}
+
+/** Whether a set time comes up at this hour of this day. */
+export function isClockTime(trigger: Extract<Trigger, { type: "clock" }>, day: string, hour: number): boolean {
+  if (trigger.hour !== hour) return false;
+  const date = new Date(`${day}T00:00:00Z`);
+  if (trigger.every === "week") return trigger.weekdays.includes(date.getUTCDay());
+  const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
+  return date.getUTCDate() === Math.min(trigger.monthDay, lastDay);
+}
+
 /**
- * Whether a daily trigger holds for a task today. `since` is the day it began
+ * Whether a trigger that counts days holds today. `since` is the day it began
  * to hold; `episode` names this one time it got stuck or late, so that moving
  * the task or its due date counts as a new one.
  */
-export function dailyMatch(
-  trigger: DailyTrigger,
-  task: { statusSince: string; statusChangedAt: number; dueDate: string | undefined },
-  today: string,
-): { daysPast: number; episode: string } | null {
-  const start = trigger.type === "task.stays" ? task.statusSince : task.dueDate;
+export function lastingMatch(trigger: LastingTrigger, record: { statusSince: string; statusChangedAt: number; dueDate: string | undefined }, today: string): DailyMatch | null {
+  const start = trigger.type === "task.stays" ? record.statusSince : record.dueDate;
   if (start === undefined) return null;
   const daysPast = daysBetween(start, today) - trigger.days;
   if (daysPast < 0) return null;
-  return { daysPast, episode: trigger.type === "task.stays" ? `stays:${task.statusChangedAt}` : `late:${start}` };
+  return { daysPast, episode: trigger.type === "task.stays" ? `stays:${record.statusChangedAt}` : `late:${start}` };
 }
 
 /**

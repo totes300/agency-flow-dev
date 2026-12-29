@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import { findStep, sameContent, STEPS_MAX, type Definition, type Step, type Trigger } from "@/convex/workflows/model"
 import { problemOfStep, problemOfTrigger, type Problem } from "@/lib/workflows/problems"
+import { fitScope } from "@/lib/workflows/subjects"
 import { validSelection, type Selection } from "@/lib/workflows/selection"
 import { blockOf, duplicateStep, insertStep, MAIN_WAY, newStepId, removeStep, replaceStep } from "@/lib/workflows/steps"
 
@@ -43,10 +44,10 @@ export function WorkflowEditor({ workflow, draft, shown, showsLive, problems, se
   const valid = validSelection(picked, shown)
   // What is live can only be looked at.
   const selection = showsLive && valid?.kind !== "step" && valid?.kind !== "trigger" ? null : valid
-  const test = useTest(workflow._id, selection?.kind === "test")
+  const test = useTest(workflow._id, names.kind, selection?.kind === "test")
   useUndoKeys(draft, !showsLive)
 
-  const setTrigger = (next: Trigger, typing?: string) => draft.change({ steps, trigger: next }, typing && `trigger ${typing}`)
+  const setTrigger = (next: Trigger, typing?: string) => draft.change({ steps, trigger: fitScope(next) }, typing && `trigger ${typing}`)
   const setSteps = (next: Step[], typing?: string) => draft.change({ trigger, steps: next }, typing)
   const close = () => {
     onSelect(null)
@@ -76,11 +77,12 @@ export function WorkflowEditor({ workflow, draft, shown, showsLive, problems, se
         const { slot } = selection
         return (
           <StepPicker
+            kind={names.kind}
             inBranch={slot.parentId !== null}
             isFull={steps.length >= STEPS_MAX}
             onClose={close}
             onPick={(type) => {
-              const step = newStep(type, newStepId(), slot)
+              const step = newStep(type, newStepId(), slot, names.kind)
               setSteps(insertStep(steps, step, slot))
               onSelect({ kind: "step", id: step.id })
             }}

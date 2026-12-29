@@ -7,7 +7,8 @@ import { PlusIcon } from "lucide-react"
 import { api } from "@/convex/_generated/api"
 import { StepIcons } from "@/components/workflows/list/step-icons"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { EMPTY_DEFINITION, type Definition } from "@/convex/workflows/model"
+import { Tag } from "@/components/ui/tag"
+import { EMPTY_DEFINITION, type Definition, type Step } from "@/convex/workflows/model"
 import { toastError } from "@/lib/toast-helpers"
 import { workflowHref } from "@/lib/workflows/links"
 import type { WorkspaceRefs } from "@/lib/workflows/names"
@@ -47,6 +48,7 @@ export function NewWorkflowDialog({ statuses, onClose }: { statuses: WorkspaceRe
               <StepIcons steps={draft.steps} />
               <span className="mt-2 text-sm font-medium">{name}</span>
               <span className="text-ui text-muted-foreground">{description}</span>
+              <Needs steps={draft.steps} />
             </button>
           ))}
           <button type="button" disabled={isCreating} className={`${CARD_CLASS} border-dashed`} onClick={() => void start(NEW_WORKFLOW_NAME, EMPTY_DEFINITION)}>
@@ -58,4 +60,10 @@ export function NewWorkflowDialog({ statuses, onClose }: { statuses: WorkspaceRe
       </DialogContent>
     </Dialog>
   )
+}
+
+/** What has to be connected in Settings before it can send. */
+function Needs({ steps }: { steps: readonly Step[] }) {
+  const needs = [...new Set(steps.flatMap(({ type }) => (type === "slack" ? ["Slack"] : type === "email" ? ["email"] : [])))]
+  return needs.length > 0 ? <Tag className="mt-1">Needs {needs.join(" and ")}</Tag> : null
 }

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useId, useRef } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import { PlusIcon } from "lucide-react"
 import Placeholder from "@tiptap/extension-placeholder"
 import { Node as ProseMirrorNode, Slice } from "@tiptap/pm/model"
@@ -11,10 +11,12 @@ import { useEditorContext } from "@/components/workflows/editor-context"
 import { FieldChip } from "@/components/workflows/fields/field-node"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { Input } from "@/components/ui/input"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { useLatest } from "@/lib/hooks/use-latest"
+import { SUBJECT_WORDS } from "@/lib/workflows/subjects"
 import { cn } from "@/lib/utils"
-import { docToText, fieldOptions, textToDoc, type FieldNode, type FieldOption, type TextDoc } from "@/lib/workflows/text"
+import { docToText, fieldOptions, requestKey, textToDoc, type FieldNode, type FieldOption, type TextDoc } from "@/lib/workflows/text"
 
 /** Lines, words and fields. No formatting: a message is plain text. */
 const PLAIN_TEXT = StarterKit.configure({
@@ -122,14 +124,27 @@ export function TextField({
 }
 
 function InsertField({ step, label, onInsert, onClosed }: { step: Step; label: string; onInsert: (key: string) => void; onClosed: (event: Event) => void }) {
-  const { steps, stepLabel } = useEditorContext()
-  const { task, made } = fieldOptions(steps, step)
+  const { definition, names, request, stepLabel } = useEditorContext()
+  const { own, made } = fieldOptions(definition, step, request?.sample ?? [])
+  const isRequest = names.kind === "request"
+  const [isNaming, setIsNaming] = useState(false)
   const items = (options: readonly FieldOption[]) =>
     options.map((option) => (
       <DropdownMenuItem key={option.key} onSelect={() => onInsert(option.key)}>
         {option.label}
       </DropdownMenuItem>
     ))
+  if (isNaming) {
+    return (
+      <NameField
+        onDone={(key) => {
+          setIsNaming(false)
+          onInsert(key)
+        }}
+        onCancel={() => setIsNaming(false)}
+      />
+    )
+  }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -140,8 +155,9 @@ function InsertField({ step, label, onInsert, onClosed }: { step: Step; label: s
       </DropdownMenuTrigger>
       <DropdownMenuContent className="max-h-80" onCloseAutoFocus={onClosed}>
         <DropdownMenuGroup>
-          <DropdownMenuLabel>From the task that starts it</DropdownMenuLabel>
-          {items(task)}
+          <DropdownMenuLabel>{own.length > 0 ? `From the ${SUBJECT_WORDS[names.kind]} that starts it` : isRequest ? "No request yet, so no fields to pick" : "Choose what starts it first"}</DropdownMenuLabel>
+          {items(own)}
+          {isRequest ? <DropdownMenuItem onSelect={() => setIsNaming(true)}>Write its name…</DropdownMenuItem> : null}
         </DropdownMenuGroup>
         {made.map(({ step: before, options }) => (
           <DropdownMenuGroup key={before.id}>
@@ -151,5 +167,33 @@ function InsertField({ step, label, onInsert, onClosed }: { step: Step; label: s
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+/** A field of the request that the last one did not have. */
+function NameField({ onDone, onCancel }: { onDone: (key: string) => void; onCancel: () => void }) {
+  const [name, setName] = useState("")
+  const key = requestKey(name)
+  return (
+    <div
+      className="flex items-center gap-1 p-1"
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault()
+          if (key) onDone(key)
+        } else if (event.key === "Escape") {
+          event.preventDefault()
+          onCancel()
+        }
+      }}
+    >
+      <Input inputSize="sm" autoFocus autoCapitalize="none" spellCheck={false} aria-label="Name of the field" placeholder="customer.name" value={name} onChange={(event) => setName(event.target.value)} />
+      <Button size="sm" disabled={!key} onClick={() => key && onDone(key)}>
+        Insert
+      </Button>
+      <Button variant="quiet" size="sm" onClick={onCancel}>
+        Cancel
+      </Button>
+    </div>
   )
 }

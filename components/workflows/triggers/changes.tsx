@@ -7,14 +7,15 @@ import type { TriggerFormProps, TriggerKind } from "@/components/workflows/kinds
 import { prioritiesWords, targetsWords } from "@/lib/workflows/words"
 
 /** Triggers that start the moment somebody does something. */
-const AT_ONCE = { group: "Something happens", tone: "info", when: "Runs as soon as it happens" } as const
+export const AT_ONCE = { tone: "info", when: "Runs as soon as it happens" } as const
+const TASKS = { ...AT_ONCE, group: "Tasks" } as const
 const EVERY_OR_ONCE = [
   { mode: "every", label: "Every time it happens" },
   { mode: "once", label: "Only the first time" },
 ] as const
 
 export const statusChanges: TriggerKind<"task.status"> = {
-  ...AT_ONCE,
+  ...TASKS,
   label: "A task’s status changes",
   hint: "For example, it moves to Done",
   icon: SquareCheckBigIcon,
@@ -29,7 +30,7 @@ function StatusForm({ trigger, onChange }: TriggerFormProps<"task.status">) {
 }
 
 export const getsPriority: TriggerKind<"task.priority"> = {
-  ...AT_ONCE,
+  ...TASKS,
   label: "A task’s priority changes",
   hint: "It becomes urgent, or is created as urgent",
   icon: FlagIcon,
@@ -44,7 +45,7 @@ function PriorityForm({ trigger, onChange }: TriggerFormProps<"task.priority">) 
 }
 
 export const created: TriggerKind<"task.created"> = {
-  ...AT_ONCE,
+  ...TASKS,
   label: "A task is created",
   hint: "Whoever creates it, and wherever",
   icon: SquarePlusIcon,

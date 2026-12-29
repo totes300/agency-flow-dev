@@ -1,5 +1,6 @@
 import type { ComponentType } from "react"
 import type { Repeat, Step, StepType, Trigger, TriggerType } from "@/convex/workflows/model"
+import type { SubjectInfo } from "@/lib/workflows/subjects"
 import type { Names } from "@/lib/workflows/names"
 
 /**
@@ -32,12 +33,15 @@ type KindBase = {
 }
 
 export type StepKind<T extends StepType> = KindBase & {
-  start: () => StepStart<T>
+  /** `about`: what the workflow is about, so that nothing starts with somebody it does not have. */
+  start: (about: SubjectInfo) => StepStart<T>
   /** The line on its card. It may hold fields (`{{title}}`), which show as their names. */
   summary: (step: StepOf<T>, names: Names) => string
   /** The same inside a sentence: “notify the assignee”. */
   phrase: (step: StepOf<T>, names: Names) => string
   Form: ComponentType<StepFormProps<T>>
+  /** Only a workflow about a task can do it. */
+  needsTask?: boolean
   /** Pointless in the main way. */
   onlyInBranch?: boolean
 }
@@ -48,7 +52,7 @@ export type TriggerKind<T extends TriggerType> = KindBase & {
   summary: (trigger: TriggerOf<T>, names: Names) => string
   /** When it looks. */
   when: string
-  /** What may happen again for the same task; empty when it cannot. */
+  /** What may happen again for the same record; empty when it cannot. */
   repeats: readonly { mode: Repeat["mode"]; label: string }[]
   Form?: ComponentType<TriggerFormProps<T>>
 }

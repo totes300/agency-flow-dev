@@ -18,6 +18,7 @@ import { WORKFLOW_VIEWS } from "@/lib/workflows/links"
 import { sameContent } from "@/convex/workflows/model"
 import { namesOf, type WorkspaceRefs } from "@/lib/workflows/names"
 import { readableProblems } from "@/lib/workflows/problems"
+import { kindOf } from "@/lib/workflows/subjects"
 import type { Selection } from "@/lib/workflows/selection"
 
 /** The editor and the runs of one loaded workflow, with the draft they share. */
@@ -36,8 +37,10 @@ export function WorkflowView({ workflow, refs }: { workflow: Workflow; refs: Wor
   // They are about the draft the server has, which is a moment behind.
   const problems = useMemo(() => readableProblems(workflow.problems, workflow.draft), [workflow.problems, workflow.draft])
 
-  const names = useMemo(() => namesOf(refs), [refs])
-  const context = useMemo(() => ({ refs, names, steps: shown.steps, stepLabel }), [refs, names, shown.steps])
+  const kind = kindOf(shown.trigger)
+  const names = useMemo(() => namesOf(refs, kind), [refs, kind])
+  const { _id: workflowId, request } = workflow
+  const context = useMemo(() => ({ refs, names, definition: shown, workflowId, request, stepLabel }), [refs, names, shown, workflowId, request])
 
   const { trigger } = draft.definition
   return (

@@ -82,7 +82,8 @@ export function NotificationRow<R extends InboxRowBase>({
             ) : null}
           </p>
           {group.latest.previewText && (
-            <p className="line-clamp-2 text-xs text-muted-foreground">
+            // One that leads nowhere is read here, whole.
+            <p className={cn("text-xs break-words text-muted-foreground", (!group.latest.about || group.latest.about.path) && "line-clamp-2")}>
               {group.latest.previewText}
             </p>
           )}

@@ -5,10 +5,11 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { createNotifications } from "../notifications";
 import type { ActivityVia } from "../tasks/model";
 import { TRIGGERS_OF_ACTIVITY } from "./hook";
-import { baselineValidator, CHAIN_MAX, checkConditions, checkedValidator, findStep, firstStep, inTargets, isOpenRun, isSendingRun, messageTo, outputValidator, stepAfter, stepOfBranch, WORKFLOWS_PER_ORG_MAX, type Step, type Trigger } from "./model";
+import { CHAIN_MAX, checkConditions, checkedValidator, findStep, firstStep, inTargets, isOpenRun, isSendingRun, messageTo, outputValidator, stepAfter, stepOfBranch, subjectKindOf, subjectRefValidator, triggerTypeValidator, WORKFLOWS_PER_ORG_MAX, type Definition, type Step, type Trigger } from "./model";
 import { dropUnsent, isUnsent, messagesOf } from "./messages";
 import { performStep, planStep } from "./steps";
-import { baselineOf, isAdminOf, orgDay, ownerAuth, taskFacts, type Day } from "./subject";
+import { ensureStatusChangedAt } from "../tasks/write";
+import { isAdminOf, loadSubject, noteAbout, orgDay, ownerAuth, taskStamp, type Subject } from "./subject";
 
 /**
  * The engine (docs/prd-workflows.md): starts runs and moves them.
@@ -30,27 +31,28 @@ const NOT_READABLE = "Something went wrong in Agency Flow. Try again.";
 
 // ─── Starting ────────────────────────────────────────────────────────────────
 
-export type Enrollment = {
-  workflow: Doc<"workflows">;
-  versionId: Id<"workflowVersions">;
-  firstStepId: string | null;
-  task: Doc<"tasks">;
-  eventKey: string;
-  chain: Id<"workflows">[];
-};
+/** A workflow that is on, with the version new runs use. */
+export type Live = { workflow: Doc<"workflows">; versionId: Id<"workflowVersions">; definition: Definition; trigger: Trigger };
 
-export async function lastRunOf(ctx: MutationCtx, workflowId: Id<"workflows">, taskId: Id<"tasks">): Promise<Doc<"workflowRuns"> | null> {
+export async function liveOf(ctx: MutationCtx, workflowId: Id<"workflows">): Promise<Live | null> {
+  const workflow = await ctx.db.get(workflowId);
+  const version = workflow?.enabled && workflow.liveVersionId ? await ctx.db.get(workflow.liveVersionId) : null;
+  const trigger = version?.definition.trigger;
+  return workflow && version && trigger ? { workflow, versionId: version._id, definition: version.definition, trigger } : null;
+}
+
+export async function lastRunOf(ctx: MutationCtx, workflowId: Id<"workflows">, subjectId: string): Promise<Doc<"workflowRuns"> | null> {
   return await ctx.db
     .query("workflowRuns")
-    .withIndex("by_workflowId_taskId_startedAt", (q) => q.eq("workflowId", workflowId).eq("taskId", taskId))
+    .withIndex("by_workflowId_subjectId_startedAt", (q) => q.eq("workflowId", workflowId).eq("subjectId", subjectId))
     .order("desc")
     .first();
 }
 
-export async function hasOpenRun(ctx: MutationCtx, workflowId: Id<"workflows">, taskId: Id<"tasks">): Promise<boolean> {
+export async function hasOpenRun(ctx: MutationCtx, workflowId: Id<"workflows">, subjectId: string): Promise<boolean> {
   const run = await ctx.db
     .query("workflowRuns")
-    .withIndex("by_workflowId_taskId_open", (q) => q.eq("workflowId", workflowId).eq("taskId", taskId).eq("open", true))
+    .withIndex("by_workflowId_subjectId_open", (q) => q.eq("workflowId", workflowId).eq("subjectId", subjectId).eq("open", true))
     .first();
   return run !== null;
 }
@@ -60,27 +62,28 @@ export async function hasOpenRun(ctx: MutationCtx, workflowId: Id<"workflows">, 
  * are index ranges read in the transaction that inserts, so two calls at the
  * same moment cannot both start one.
  */
-export async function enroll(ctx: MutationCtx, { workflow, task, ...start }: Enrollment): Promise<Id<"workflowRuns"> | null> {
-  if (await hasOpenRun(ctx, workflow._id, task._id)) return null;
+export async function startRun(ctx: MutationCtx, { workflow, versionId, definition }: Live, { ref, record, stamp, task }: Subject, eventKey: string, chain: Id<"workflows">[]): Promise<Id<"workflowRuns"> | null> {
+  if (await hasOpenRun(ctx, workflow._id, ref.id)) return null;
   const sameEvent = await ctx.db
     .query("workflowRuns")
-    .withIndex("by_workflowId_taskId_eventKey", (q) => q.eq("workflowId", workflow._id).eq("taskId", task._id).eq("eventKey", start.eventKey))
+    .withIndex("by_workflowId_subjectId_eventKey", (q) => q.eq("workflowId", workflow._id).eq("subjectId", ref.id).eq("eventKey", eventKey))
     .first();
   if (sameEvent) return null;
   const runId = await ctx.db.insert("workflowRuns", {
     orgId: workflow.orgId,
     workflowId: workflow._id,
-    versionId: start.versionId,
-    taskId: task._id,
-    taskKey: task.identifier,
-    taskTitle: task.title,
-    eventKey: start.eventKey,
-    chain: start.chain,
+    versionId,
+    subject: ref,
+    subjectId: ref.id,
+    record,
+    eventKey,
+    chain,
     status: "running",
     open: true,
-    nextStepId: start.firstStepId,
+    nextStepId: firstStep(definition.steps)?.id ?? null,
     seq: 0,
-    baseline: baselineOf(task),
+    // An older task gets the field now, so that nobody fills it in while the run waits.
+    stamp: task ? taskStamp({ ...task, statusChangedAt: await ensureStatusChangedAt(ctx, task) }) : stamp,
     outputs: [],
     startedAt: Date.now(),
   });
@@ -88,11 +91,8 @@ export async function enroll(ctx: MutationCtx, { workflow, task, ...start }: Enr
   return runId;
 }
 
-/** Whether a task is one this trigger looks at: not archived, a sub-task only when asked for, inside its conditions. */
-export async function inScope(ctx: MutationCtx, trigger: Trigger, task: Doc<"tasks">, day: Day): Promise<boolean> {
-  if (task.archivedAt || (task.parentTaskId && !trigger.subtasks)) return false;
-  return trigger.scope.items.length === 0 || checkConditions(trigger.scope, await taskFacts(ctx, task, day)).ok;
-}
+/** Whether a trigger looks at this: inside its conditions, a sub-task only when asked for. */
+export const inScope = (trigger: Trigger, { task, facts }: Subject): boolean => !(task?.parentTaskId && !trigger.subtasks) && checkConditions(trigger.scope, facts).ok;
 
 /** The workflows whose changes led to a write, oldest first; none when a person made it. */
 export async function chainOf(ctx: MutationCtx, via: ActivityVia | undefined): Promise<Id<"workflows">[]> {
@@ -137,17 +137,43 @@ export const startFromActivity = internalMutation({
   returns: v.null(),
   handler: async (ctx, { workflowId, activityId }) => {
     const row = await ctx.db.get(activityId);
-    const workflow = await ctx.db.get(workflowId);
-    const version = workflow?.enabled && workflow.liveVersionId ? await ctx.db.get(workflow.liveVersionId) : null;
-    const trigger = version?.definition.trigger;
-    if (!row || !workflow || !version || !trigger || workflow.orgId !== row.orgId) return null;
+    const live = await liveOf(ctx, workflowId);
+    if (!row || live?.workflow.orgId !== row.orgId) return null;
+    const { trigger } = live;
     const task = await ctx.db.get(row.taskId);
     const chain = await chainOf(ctx, row.via);
-    if (!task || task.orgId !== row.orgId || !isFor(trigger, row, task) || !mayFollow(chain, workflowId)) return null;
-    if (!(await inScope(ctx, trigger, task, await orgDay(ctx, row.orgId, row.createdAt)))) return null;
+    if (!task || !isFor(trigger, row, task) || !mayFollow(chain, workflowId)) return null;
+    const subject = await loadSubject(ctx, row.orgId, { kind: "task", id: task._id }, await orgDay(ctx, row.orgId, row.createdAt));
+    if (typeof subject === "string" || !inScope(trigger, subject)) return null;
     if (trigger.repeat.mode === "once" && (await lastRunOf(ctx, workflowId, task._id))) return null;
-    const firstStepId = firstStep(version.definition.steps)?.id ?? null;
-    await enroll(ctx, { workflow, versionId: version._id, firstStepId, task, eventKey: `activity:${activityId}`, chain });
+    await startRun(ctx, live, subject, `activity:${activityId}`, chain);
+    return null;
+  },
+});
+
+/** The same for what has no activity row (hook.ts). */
+export const onEvent = internalMutation({
+  args: { orgId: v.string(), type: triggerTypeValidator, subject: subjectRefValidator, eventKey: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { orgId, type, subject, eventKey }) => {
+    const workflows = await ctx.db
+      .query("workflows")
+      .withIndex("by_orgId_enabled_triggerType", (q) => q.eq("orgId", orgId).eq("enabled", true).eq("triggerType", type))
+      .take(WORKFLOWS_PER_ORG_MAX);
+    for (const { _id } of workflows) await ctx.scheduler.runAfter(0, internal.workflows.engine.startFromEvent, { workflowId: _id, subject, eventKey });
+    return null;
+  },
+});
+
+export const startFromEvent = internalMutation({
+  args: { workflowId: v.id("workflows"), subject: subjectRefValidator, eventKey: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { workflowId, subject: ref, eventKey }) => {
+    const live = await liveOf(ctx, workflowId);
+    if (!live || subjectKindOf(live.trigger) !== ref.kind) return null;
+    const { orgId } = live.workflow;
+    const subject = await loadSubject(ctx, orgId, ref, await orgDay(ctx, orgId, Date.now()));
+    if (typeof subject !== "string" && inScope(live.trigger, subject)) await startRun(ctx, live, subject, eventKey, []);
     return null;
   },
 });
@@ -184,7 +210,7 @@ async function moveOn(ctx: MutationCtx, run: Run, stepId: string | null, wakeAt?
 }
 
 /** Whoever can help hears that a run got stuck or waits for an OK: the owner, or every admin when the owner is none any more. One unread note of a kind per workflow. */
-async function tellAdmin(ctx: MutationCtx, workflow: Doc<"workflows">, task: Doc<"tasks">, type: "workflow_failed" | "workflow_ask", previewText: string): Promise<void> {
+async function tellAdmin(ctx: MutationCtx, workflow: Doc<"workflows">, run: Run, type: "workflow_failed" | "workflow_ask", previewText: string): Promise<void> {
   const owner = await ctx.db.get(workflow.ownerId);
   let recipients: Id<"users">[] = [workflow.ownerId];
   if (!(await isAdminOf(ctx, workflow.orgId, owner))) {
@@ -194,6 +220,7 @@ async function tellAdmin(ctx: MutationCtx, workflow: Doc<"workflows">, task: Doc
       .collect();
     recipients = members.flatMap((m) => (m.role === "admin" && m.userId ? [m.userId] : [])).slice(0, ADMINS_MAX);
   }
+  const task = run.subject.kind === "task" ? await ctx.db.get(run.subject.id) : null;
   const events: Parameters<typeof createNotifications>[1]["events"] = [];
   for (const recipientId of recipients) {
     const unread = await ctx.db
@@ -208,23 +235,24 @@ async function tellAdmin(ctx: MutationCtx, workflow: Doc<"workflows">, task: Doc
     orgId: workflow.orgId,
     actorId: workflow.ownerId,
     workflow,
-    task,
+    ...noteAbout({ ref: run.subject, record: run.record, task }),
     events,
   });
 }
 
-async function getStuck(ctx: MutationCtx, run: Run, step: Step, { workflow, task, reason }: { workflow: Doc<"workflows">; task: Doc<"tasks">; reason: string }): Promise<void> {
+async function getStuck(ctx: MutationCtx, run: Run, step: Step, { workflow, reason }: { workflow: Doc<"workflows">; reason: string }): Promise<void> {
   await logStep(ctx, run, { stepId: step.id, type: step.type, status: "failed", summary: reason });
   await finishRun(ctx, run, "failed");
-  await tellAdmin(ctx, workflow, task, "workflow_failed", reason);
+  await tellAdmin(ctx, workflow, run, "workflow_failed", reason);
 }
 
-const endWithoutTask = (ctx: MutationCtx, run: Run, task: Doc<"tasks"> | null): Promise<void> =>
-  finishRun(ctx, run, "ended", task ? "The task was archived." : "The task was deleted.");
+/** What the run is about, as it is now, or why there is nothing left to run for. A client's week is the one it started in. */
+const subjectOf = async (ctx: MutationCtx, run: Run): Promise<Subject | string> =>
+  await loadSubject(ctx, run.orgId, run.subject, await orgDay(ctx, run.orgId, run.subject.kind === "client" ? run.startedAt : Date.now()), run.stamp);
 
 const performedValidator = v.object({
-  /** "send": it wrote messages, and is done when they left. */
-  type: v.union(v.literal("send"), v.literal("skip"), v.literal("other")),
+  /** "send": it wrote messages, and is done when they left. "gone": there is nothing left to run for. */
+  type: v.union(v.literal("send"), v.literal("gone"), v.literal("skip"), v.literal("other")),
   summary: v.string(),
   subject: v.optional(v.string()),
   text: v.optional(v.string()),
@@ -233,7 +261,7 @@ const performedValidator = v.object({
   ok: v.optional(v.boolean()),
   wakeAt: v.optional(v.number()),
   outputs: v.optional(v.array(outputValidator)),
-  baseline: v.optional(baselineValidator),
+  stamp: v.optional(v.string()),
 });
 type Performed = typeof performedValidator.type;
 
@@ -245,14 +273,14 @@ export const perform = internalMutation({
     const run = (await ctx.db.get(runId))!;
     const workflow = (await ctx.db.get(run.workflowId))!;
     const version = (await ctx.db.get(run.versionId))!;
-    const task = (await ctx.db.get(run.taskId))!;
     const step = findStep(version.definition.steps, run.nextStepId)!;
     const auth = await ownerAuth(ctx, workflow, runId);
     if (!auth) throw new ConvexError("The owner of this workflow is no longer an admin. Choose another owner.");
     const now = Date.now();
-    const day = await orgDay(ctx, run.orgId, now);
-    const facts = await taskFacts(ctx, task, day, run.baseline);
-    const scope = { steps: version.definition.steps, task, facts, outputs: run.outputs, ownerId: workflow.ownerId, now, timezone: day.timezone };
+    const subject = await subjectOf(ctx, run);
+    if (typeof subject === "string") return { type: "gone", summary: subject };
+    const { timezone } = await orgDay(ctx, run.orgId, now);
+    const scope = { orgId: run.orgId, definition: version.definition, subject, outputs: run.outputs, ownerId: workflow.ownerId, now, timezone };
     const plan = await planStep(ctx, step, scope);
     const effect = await performStep(ctx, plan, scope, { auth, run, stepId: step.id });
     return {
@@ -292,11 +320,6 @@ export const advance = internalMutation({
       return null;
     }
 
-    const task = await ctx.db.get(run.taskId);
-    if (!task || task.archivedAt) {
-      await endWithoutTask(ctx, run, task);
-      return null;
-    }
     let done: Performed;
     try {
       done = await ctx.runMutation(internal.workflows.engine.perform, { runId });
@@ -304,7 +327,11 @@ export const advance = internalMutation({
       const readable = error instanceof ConvexError && typeof error.data === "string";
       if (!readable) console.error(`[workflow] run ${runId} step ${step.id} failed`, error);
       const reason = readable ? (error.data as string) : NOT_READABLE;
-      await getStuck(ctx, run, step, { workflow, task, reason });
+      await getStuck(ctx, run, step, { workflow, reason });
+      return null;
+    }
+    if (done.type === "gone") {
+      await finishRun(ctx, run, "ended", done.summary);
       return null;
     }
     if (done.type === "send") {
@@ -313,11 +340,11 @@ export const advance = internalMutation({
       return null;
     }
 
-    const { summary, text, checks, ok, wakeAt, outputs, baseline } = done;
+    const { summary, text, checks, ok, wakeAt, outputs, stamp } = done;
     const ends = step.type === "onlyIf" && !ok;
     await logStep(ctx, run, { stepId: step.id, type: step.type, status: done.type === "skip" ? "skipped" : wakeAt !== undefined ? "waiting" : ends ? "ended" : "ok", summary, text, checks });
-    if (outputs || baseline) {
-      await ctx.db.patch(runId, { ...(outputs ? { outputs: [...run.outputs, ...outputs] } : {}), ...(baseline ? { baseline } : {}) });
+    if (outputs || stamp !== undefined) {
+      await ctx.db.patch(runId, { ...(outputs ? { outputs: [...run.outputs, ...outputs] } : {}), ...(stamp !== undefined ? { stamp } : {}) });
     }
     if (ends) await finishRun(ctx, run, "ended");
     else if (step.type === "stop") await finishRun(ctx, run, "done");
@@ -343,9 +370,9 @@ export const settle = internalMutation({
     const workflow = await ctx.db.get(run.workflowId);
     const version = await ctx.db.get(run.versionId);
     if (!workflow || workflow.deletedAt || !version) return null;
-    const task = await ctx.db.get(run.taskId);
-    if (!task || task.archivedAt) {
-      await endWithoutTask(ctx, run, task);
+    const subject = await subjectOf(ctx, run);
+    if (typeof subject === "string") {
+      await finishRun(ctx, run, "ended", subject);
       return null;
     }
     const messages = (await messagesOf(ctx, runId, stepId)).filter(({ status }) => status !== "dropped");
@@ -354,7 +381,7 @@ export const settle = internalMutation({
       const status = asking ? "asking" : "sending";
       if (run.status === status) return null;
       await ctx.db.patch(runId, { status });
-      if (asking?.content.kind === "email" && asking.turn === 0) await tellAdmin(ctx, workflow, task, "workflow_ask", `To ${messageTo(asking.content)}: ${asking.content.subject}`);
+      if (asking?.content.kind === "email" && asking.turn === 0) await tellAdmin(ctx, workflow, run, "workflow_ask", `To ${messageTo(asking.content)}: ${asking.content.subject}`);
       return null;
     }
 
@@ -363,7 +390,7 @@ export const settle = internalMutation({
     const failed = messages.filter(({ status }) => status === "failed");
     if (failed.length > 0) {
       const reasons = [...new Set(failed.map(({ error }) => error))].join(" ");
-      await getStuck(ctx, run, step, { workflow, task, reason: failed.length < messages.length ? `Not sent to ${failed.map(({ content }) => messageTo(content)).join(", ")}. ${reasons}` : reasons });
+      await getStuck(ctx, run, step, { workflow, reason: failed.length < messages.length ? `Not sent to ${failed.map(({ content }) => messageTo(content)).join(", ")}. ${reasons}` : reasons });
       return null;
     }
     const sent = messages.filter(({ status }) => status === "sent");
@@ -392,7 +419,7 @@ export async function retryFailed(ctx: MutationCtx, workflow: Doc<"workflows">, 
   const live = workflow.liveVersionId ? await ctx.db.get(workflow.liveVersionId) : null;
   const step = live && findStep(live.definition.steps, run.nextStepId);
   if (!live || !step) throw new ConvexError("The step it stopped at is not in the live version any more.");
-  if (await hasOpenRun(ctx, workflow._id, run.taskId)) throw new ConvexError("Another run of this workflow is open for this task.");
+  if (await hasOpenRun(ctx, workflow._id, run.subjectId)) throw new ConvexError(`Another run of this workflow is open for ${run.record.key || run.record.title}.`);
   await ctx.db.patch(run._id, { versionId: live._id, open: true, finishedAt: undefined });
   await moveOn(ctx, run, step.id);
 }
@@ -456,8 +483,16 @@ export const purge = internalMutation({
       .withIndex("by_workflowId_number", (q) => q.eq("workflowId", workflowId))
       .take(PURGE_BATCH);
     for (const version of versions) await ctx.db.delete(version._id);
-    if (versions.length === PURGE_BATCH) await again();
-    else await ctx.db.delete(workflowId);
+    if (versions.length === PURGE_BATCH) {
+      await again();
+      return null;
+    }
+    const hook = await ctx.db
+      .query("workflowHooks")
+      .withIndex("by_workflowId", (q) => q.eq("workflowId", workflowId))
+      .unique();
+    if (hook) await ctx.db.delete(hook._id);
+    await ctx.db.delete(workflowId);
     return null;
   },
 });

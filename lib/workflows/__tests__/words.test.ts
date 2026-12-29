@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest"
 import { structureProblem, type Condition, type Definition, type Step } from "@/convex/workflows/model"
 import type { Id } from "@/convex/_generated/dataModel"
-import { CONDITION_FIELDS, conditionsWords, conditionWords, fieldOf, placeOf, withWay } from "@/lib/workflows/conditions"
+import { CONDITION_FIELDS, conditionFields, conditionsWords, conditionWords, fieldOf, placeOf, withWay } from "@/lib/workflows/conditions"
 import type { Names } from "@/lib/workflows/names"
 import { readableProblems, problemOfStep, problemOfTrigger } from "@/lib/workflows/problems"
 import { WORKFLOW_TEMPLATES } from "@/lib/workflows/templates"
 import { definitionWords, recipientWords, targetsWords } from "@/lib/workflows/words"
 
 const name = (id: string) => id.toUpperCase()
-const NAMES: Names = { status: name, person: name, project: name, client: name, label: name }
+const NAMES: Names = { kind: "task", status: name, person: name, project: name, client: name, label: name }
 
 describe("conditions", () => {
   it("shows every stored shape as the field and way it was started from", () => {
@@ -25,6 +25,25 @@ describe("conditions", () => {
     expect(withWay(is, "notIn")).toEqual({ ...is, op: "notIn" })
     expect(withWay(is, "empty")).toEqual({ kind: "filled", field: "client", filled: false })
     expect(withWay({ kind: "daysLate", op: "moreThan", days: 4 }, "lessThan")).toEqual({ kind: "daysLate", op: "lessThan", days: 4 })
+  })
+
+  it("offers only what fits what the workflow is about", () => {
+    const ids = (...args: Parameters<typeof conditionFields>) => conditionFields(...args).map(({ id }) => id)
+    expect(ids("invoice", "trigger")).toEqual(["project", "client", "daysLate"])
+    expect(ids("invoice", "step")).toEqual(["project", "client", "daysLate", "unchanged"])
+    expect(conditionFields("invoice", "step").find(({ id }) => id === "client")?.ways.map(({ id }) => id)).toEqual(["in", "notIn"])
+    expect(ids("client", "trigger")).toEqual(["client", "doneTasks"])
+    expect(ids("request", "trigger")).toEqual(["request"])
+    expect(ids("moment", "step")).toEqual([])
+    expect(conditionFields("member", "trigger").map(({ label }) => label)).toEqual(["Person"])
+  })
+
+  it("keeps the field and the value of a request when it compares in another way", () => {
+    const is: Condition = { kind: "request", field: "data.plan", op: "is", value: "pro" }
+    expect(withWay(is, "contains")).toEqual({ ...is, op: "contains" })
+    expect(conditionWords(is, NAMES)).toBe("plan is “pro”")
+    expect(conditionWords({ ...is, op: "filled" }, NAMES)).toBe("plan is filled in")
+    expect(conditionWords({ ...is, field: "", value: "" }, NAMES)).toBe("… is “…”")
   })
 
   it("reads as a sentence", () => {
@@ -82,6 +101,8 @@ describe("readableProblems", () => {
     const placed = readableProblems([{ at: { stepId: "a" }, message: "The field “step.b.link” has no value here" }], { trigger: null, steps })
     expect(problemOfStep(placed, "a")).toBe("The field “from a deleted step” has no value here")
     expect(problemOfStep(placed, "b")).toBeNull()
+    const message = "The field “daysInStatus” has no value here"
+    expect(readableProblems([{ at: { stepId: "a" }, message }], { trigger: null, steps })[0].message).toBe("The field “Days in this status” has no value here")
   })
 })
 

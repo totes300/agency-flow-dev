@@ -1,7 +1,8 @@
 "use client"
 
+import { useId } from "react"
 import { PlusIcon, XIcon } from "lucide-react"
-import { CONDITIONS_MAX, type Condition, type Conditions } from "@/convex/workflows/model"
+import { CONDITIONS_MAX, REQUEST_PREFIX, type Condition, type Conditions } from "@/convex/workflows/model"
 import { useEditorContext } from "@/components/workflows/editor-context"
 import { MultiPicker } from "@/components/workflows/fields/multi-picker"
 import { NumberField } from "@/components/workflows/fields/number-field"
@@ -11,14 +12,15 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from "@/components/ui/input"
 import { Segmented, SegmentedItem } from "@/components/ui/segmented"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { CONDITION_FIELDS, fieldOf, placeOf, withWay } from "@/lib/workflows/conditions"
+import { conditionFields, fieldOf, placeOf, withWay, type ConditionField } from "@/lib/workflows/conditions"
 
 type Change = (conditions: Conditions, typing?: string) => void
 
 /** A list of conditions, all or any of them. */
 export function ConditionsField({ value, onChange, where }: { value: Conditions; onChange: Change; where: "trigger" | "step" }) {
   const { join, items } = value
-  const fields = CONDITION_FIELDS.filter((field) => where === "step" || !field.onlyInSteps)
+  const { names } = useEditorContext()
+  const fields = conditionFields(names.kind, where)
   const replace = (at: number, next: Condition, typing?: string) =>
     onChange({ join, items: items.map((item, i) => (i === at ? next : item)) }, typing && `condition ${at} ${typing}`)
 
@@ -32,28 +34,33 @@ export function ConditionsField({ value, onChange, where }: { value: Conditions;
       ) : null}
       {items.length > 0 ? (
         <ul className="flex flex-col gap-2">
-          {items.map((item, i) => (
-            <li key={i} className="flex flex-col gap-1.5 rounded-lg bg-muted-subtle p-2">
-              <div className="flex items-center gap-1.5">
-                <Select value={placeOf(item).field} onValueChange={(id) => replace(i, fields.find((field) => field.id === id)!.ways[0].start)}>
-                  <SelectTrigger aria-label="What to look at" className="min-w-0">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {fields.map((field) => (
-                      <SelectItem key={field.id} value={field.id}>
-                        {field.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Button variant="quiet" size="icon-sm" aria-label={`Remove the condition on ${fieldOf(item).label.toLowerCase()}`} onClick={() => onChange({ join, items: items.filter((_, at) => at !== i) })}>
-                  <XIcon />
-                </Button>
-              </div>
-              <Comparison condition={item} onChange={(next, typing) => replace(i, next, typing)} />
-            </li>
-          ))}
+          {items.map((item, i) => {
+            // One from before another trigger stays to be seen, and taken out.
+            const own = fields.find(({ id }) => id === placeOf(item).field)
+            const field = own ?? fieldOf(item)
+            return (
+              <li key={i} className="flex flex-col gap-1.5 rounded-lg bg-muted-subtle p-2">
+                <div className="flex items-center gap-1.5">
+                  <Select value={placeOf(item).field} onValueChange={(id) => replace(i, fields.find((other) => other.id === id)!.ways[0].start)}>
+                    <SelectTrigger aria-label="What to look at" className="min-w-0">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(own ? fields : [field, ...fields]).map(({ id, label }) => (
+                        <SelectItem key={id} value={id}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button variant="quiet" size="icon-sm" aria-label={`Remove the condition on ${field.label.toLowerCase()}`} onClick={() => onChange({ join, items: items.filter((_, at) => at !== i) })}>
+                    <XIcon />
+                  </Button>
+                </div>
+                <Comparison condition={item} field={field} onChange={(next, typing) => replace(i, next, typing)} />
+              </li>
+            )
+          })}
         </ul>
       ) : null}
       {items.length < CONDITIONS_MAX ? (
@@ -78,38 +85,70 @@ export function ConditionsField({ value, onChange, where }: { value: Conditions;
 }
 
 /** “is one of these”: how the field compares, and with what. */
-function Comparison({ condition, onChange }: { condition: Condition; onChange: (condition: Condition, typing?: string) => void }) {
-  const { ways } = fieldOf(condition)
-  const value = <ConditionValue condition={condition} onChange={onChange} />
+function Comparison({ condition, field: { label, ways }, onChange }: { condition: Condition; field: ConditionField; onChange: (condition: Condition, typing?: string) => void }) {
+  const value = <ConditionValue label={label} condition={condition} onChange={onChange} />
   if (condition.kind === "unchanged") return null
+  if (condition.kind === "request") return <RequestComparison condition={condition} ways={ways} onChange={onChange} />
   return (
     <div className="flex flex-col gap-1.5">
-      {ways.length > 1 ? (
-        <Select value={placeOf(condition).way} onValueChange={(way) => onChange(withWay(condition, way))}>
-          <SelectTrigger aria-label="How it compares">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {ways.map((way) => (
-              <SelectItem key={way.id} value={way.id}>
-                {way.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      ) : null}
+      {ways.length > 1 ? <WaySelect condition={condition} ways={ways} onChange={onChange} /> : null}
       {value}
     </div>
   )
 }
 
-function ConditionValue({ condition, onChange }: { condition: Condition; onChange: (condition: Condition, typing?: string) => void }) {
+function WaySelect({ condition, ways, onChange }: { condition: Condition; ways: ConditionField["ways"]; onChange: (condition: Condition) => void }) {
+  return (
+    <Select value={placeOf(condition).way} onValueChange={(way) => onChange(withWay(condition, way))}>
+      <SelectTrigger aria-label="How it compares">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {ways.map((way) => (
+          <SelectItem key={way.id} value={way.id}>
+            {way.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
+/** One field of an incoming request: one the last request had, or any other by its name. */
+function RequestComparison({ condition, ways, onChange }: { condition: Extract<Condition, { kind: "request" }>; ways: ConditionField["ways"]; onChange: (condition: Condition, typing?: string) => void }) {
+  const listId = useId()
+  const { request } = useEditorContext()
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Input
+        aria-label="Name of the field"
+        placeholder="For example customer.name"
+        list={listId}
+        autoCapitalize="none"
+        spellCheck={false}
+        value={condition.field.slice(REQUEST_PREFIX.length)}
+        onChange={(event) => onChange({ ...condition, field: event.target.value && REQUEST_PREFIX + event.target.value.replace(/\s/g, "") }, "field")}
+      />
+      <datalist id={listId}>
+        {request?.sample?.map(({ key }) => (
+          <option key={key} value={key.slice(REQUEST_PREFIX.length)} />
+        ))}
+      </datalist>
+      <WaySelect condition={condition} ways={ways} onChange={onChange} />
+      {condition.op === "filled" ? null : (
+        <Input aria-label="Value" placeholder="This value" value={condition.value} onChange={(event) => onChange({ ...condition, value: event.target.value }, "value")} />
+      )}
+    </div>
+  )
+}
+
+function ConditionValue({ label, condition, onChange }: { label: string; condition: Condition; onChange: (condition: Condition, typing?: string) => void }) {
   const { refs } = useEditorContext()
   switch (condition.kind) {
     case "choice":
       return (
         <MultiPicker
-          label={fieldOf(condition).label}
+          label={label}
           placeholder="Choose…"
           groups={choiceOptions(condition.field, refs)}
           values={condition.values}
@@ -129,6 +168,7 @@ function ConditionValue({ condition, onChange }: { condition: Condition; onChang
     case "dueWithin":
       return <NumberField label="Days" hideLabel min={0} value={condition.days} onTyping="days" onChange={(days, typing) => onChange({ ...condition, days }, typing)} />
     case "filled":
+    case "request":
     case "unchanged":
       return null
   }

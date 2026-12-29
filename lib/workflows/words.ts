@@ -1,4 +1,4 @@
-import type { Definition, EmailRecipient, StatusTarget, Step, Trigger } from "@/convex/workflows/model"
+import { SUBJECTS, type Definition, type EmailRecipient, type StatusTarget, type Step, type Trigger } from "@/convex/workflows/model"
 import { CATEGORY_LABELS, PRIORITY_LABELS, type TaskPriority } from "@/convex/tasks/model"
 import { conditionsWords, joinWords } from "@/lib/workflows/conditions"
 import type { Names } from "@/lib/workflows/names"
@@ -13,7 +13,7 @@ export function recipientWords(to: EmailRecipient, names: Names): string {
     case "clientBilling":
       return "the client’s billing address"
     case "assignees":
-      return "the assignee"
+      return lowerFirst(SUBJECTS[names.kind].people ?? "…")
     case "owner":
       return "the workflow’s owner"
     case "user":
@@ -44,6 +44,7 @@ export function changeWords(change: Change, names: Names): { field: string; valu
   }
 }
 
+const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1)
 export const upperFirst = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
 
 type Phrases = { trigger: (trigger: Trigger) => string; step: (step: Step) => string }

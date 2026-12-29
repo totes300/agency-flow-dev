@@ -26,7 +26,7 @@ function OnlyIfForm({ step, onChange }: StepFormProps<"onlyIf">) {
   return (
     <>
       <ConditionsField where="step" value={step.conditions} onChange={(conditions, typing) => onChange({ ...step, conditions }, typing)} />
-      <FieldDescription>It looks at the task as it is at that moment, not as it was at the start.</FieldDescription>
+      <FieldDescription>It looks at how things are at that moment, not at the start.</FieldDescription>
     </>
   )
 }

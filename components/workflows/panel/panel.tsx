@@ -40,12 +40,12 @@ export function Panel({ label, focusKey, onEscape, children }: { label: string; 
   )
 }
 
-export function PanelHeader({ icon, title, description, actions, onClose }: { icon?: ReactNode; title: string; description?: ReactNode; actions?: ReactNode; onClose?: () => void }) {
+export function PanelHeader({ icon, title, description, actions, onClose }: { icon?: ReactNode; title: ReactNode; description?: ReactNode; actions?: ReactNode; onClose?: () => void }) {
   return (
     <header className="sticky top-0 z-10 flex min-h-13 shrink-0 items-center gap-2.5 rounded-t-xl bg-card px-4 py-3">
       {icon}
       <div className="min-w-0 flex-1">
-        <h2 className="text-sm font-semibold">{title}</h2>
+        <h2 className="text-sm font-semibold break-words">{title}</h2>
         {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
       </div>
       {actions}

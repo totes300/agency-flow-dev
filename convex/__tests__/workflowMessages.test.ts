@@ -337,7 +337,7 @@ describe("M3: who a client email goes to, and no holes", () => {
   it("a test shows the email and sends nothing", async () => {
     const id = await live(steps(email(), slack()));
     const taskId = await t.run((ctx) => createTask(ctx, f.auth, { title: "Logo", projectId: f.project }, { notify: false }));
-    const tested = await as("admin").query(api.workflows.test, { id, taskId, now: Date.now() });
+    const tested = await as("admin").query(api.workflows.test, { id, recordId: taskId, now: Date.now() });
     expect(tested.steps).toMatchObject([
       { status: "ok", subject: "Logo is ready", summary: "To Anna (anna@arlow.test)" },
       { status: "ok", summary: "To #design" },
@@ -438,7 +438,7 @@ describe("D6: the OK", () => {
     const taskId = await done();
     expect((await asking())[0]).toMatchObject({ blocked: null, warnings: [] });
     await t.run(async (ctx) => updateTask(ctx, await loadTaskForWrite(ctx, taskId, f.auth), { statusId: f.status["In progress"] }));
-    expect((await asking())[0].warnings).toEqual(["The task has changed since this was written."]);
+    expect((await asking())[0].warnings).toEqual(["ARLO-1 has changed since this was written."]);
     await t.run((ctx) => ctx.db.patch(f.mainContact, { email: "new@arlow.test" }));
     expect((await asking())[0].warnings).toContain("Arlow does not use this address any more.");
     await approveAll();
@@ -459,12 +459,24 @@ describe("M4: off, stopped and deleted", () => {
     await as("admin").mutation(api.workflows.setEnabled, { id, enabled: false });
     await pass(MINUTE);
     expect(emails()).toHaveLength(0);
-    expect(await as("admin").query(api.workflowMessages.countOf, { workflowId: id })).toBe(1);
+    expect(await as("admin").query(api.workflowMessages.countOf, { workflowId: id })).toBe(2);
     await expect(as("admin").mutation(api.workflowMessages.approve, { emails: [second] })).rejects.toThrow("The workflow is off");
     await as("admin").mutation(api.workflows.setEnabled, { id, enabled: true });
     await pass(MINUTE);
-    expect(emails()).toHaveLength(1);
-    expect(await seen()).toEqual([second]);
+    expect(emails()).toHaveLength(0);
+    // The yes was for then: it asks again.
+    expect(await asking()).toHaveLength(2);
+    await approveAll();
+    await pass(MINUTE);
+    expect(emails()).toHaveLength(2);
+  });
+
+  it("says so before the yes when email does not work", async () => {
+    await live(steps(email()));
+    await done();
+    await as("admin").action(api.connections.disconnect, { kind: "email" });
+    expect((await asking())[0].blocked).toContain("Email is not connected");
+    await expect(approveAll()).rejects.toThrow("Email is not connected");
   });
 
   it("a stopped run and a deleted workflow send nothing", async () => {

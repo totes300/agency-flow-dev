@@ -10,7 +10,6 @@ import {
   taskViewSurfaceValidator,
 } from "./tasks/model";
 import {
-  baselineValidator,
   checkedValidator,
   connectionKindValidator,
   definitionValidator,
@@ -18,6 +17,7 @@ import {
   messageStatusValidator,
   outputValidator,
   runStatusValidator,
+  subjectRefValidator,
   triggerTypeValidator,
 } from "./workflows/model";
 import { mcpWriteResultValidator } from "./lib/mcpWriteResults";
@@ -1135,6 +1135,8 @@ export default defineSchema({
     // Set when a workflow wrote the row; the name as it was then.
     workflowId: v.optional(v.id("workflows")),
     workflowName: v.optional(v.string()),
+    // Set instead of a task or page when that workflow runs for something else.
+    about: v.optional(v.object({ title: v.string(), path: v.union(v.string(), v.null()) })),
     // About a task, or about a comment on a page (docId, docThreadId and docCommentId).
     taskId: v.optional(v.id("tasks")),
     commentId: v.optional(v.id("comments")),
@@ -1563,7 +1565,23 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_orgId_deletedAt", ["orgId", "deletedAt"])
-    .index("by_orgId_enabled_triggerType", ["orgId", "enabled", "triggerType"]),
+    .index("by_orgId_enabled_triggerType", ["orgId", "enabled", "triggerType"])
+    .index("by_enabled_triggerType", ["enabled", "triggerType"]),
+
+  // The address something outside calls to start a workflow (workflows/request.ts).
+  workflowHooks: defineTable({
+    orgId: v.string(),
+    workflowId: v.id("workflows"),
+    token: v.string(),
+    /** The last request, for the fields the editor offers. */
+    sample: v.optional(v.array(outputValidator)),
+    receivedAt: v.optional(v.number()),
+    /** Requests since `minuteAt`. */
+    minuteAt: v.number(),
+    count: v.number(),
+  })
+    .index("by_token", ["token"])
+    .index("by_workflowId", ["workflowId"]),
 
   // Never changed once written: a run ends on the version it started with.
   workflowVersions: defineTable({
@@ -1579,10 +1597,11 @@ export default defineSchema({
     orgId: v.string(),
     workflowId: v.id("workflows"),
     versionId: v.id("workflowVersions"),
-    taskId: v.id("tasks"),
-    /** The task as it was called at the start: the run outlives it. */
-    taskKey: v.string(),
-    taskTitle: v.string(),
+    /** What it is about. `subjectId` is its record, or the moment or request itself. */
+    subject: subjectRefValidator,
+    subjectId: v.string(),
+    /** As it was called at the start: the run outlives it. */
+    record: v.object({ key: v.string(), title: v.string(), path: v.union(v.string(), v.null()) }),
     /** What started it; one event starts one run of a workflow. */
     eventKey: v.string(),
     /** The workflows whose changes led here, oldest first. None of them starts again. */
@@ -1595,7 +1614,8 @@ export default defineSchema({
     /** Goes up with every move, so a call scheduled for an earlier state does nothing. */
     seq: v.number(),
     wakeAt: v.optional(v.number()),
-    baseline: baselineValidator,
+    /** What "nothing has changed" compares with (subject.ts). */
+    stamp: v.string(),
     outputs: v.array(outputValidator),
     /** Why it ended, when no step says so. */
     note: v.optional(v.string()),
@@ -1604,9 +1624,9 @@ export default defineSchema({
   })
     .index("by_workflowId_startedAt", ["workflowId", "startedAt"])
     .index("by_workflowId_status", ["workflowId", "status"])
-    .index("by_workflowId_taskId_eventKey", ["workflowId", "taskId", "eventKey"])
-    .index("by_workflowId_taskId_startedAt", ["workflowId", "taskId", "startedAt"])
-    .index("by_workflowId_taskId_open", ["workflowId", "taskId", "open"])
+    .index("by_workflowId_subjectId_eventKey", ["workflowId", "subjectId", "eventKey"])
+    .index("by_workflowId_subjectId_startedAt", ["workflowId", "subjectId", "startedAt"])
+    .index("by_workflowId_subjectId_open", ["workflowId", "subjectId", "open"])
     .index("by_orgId_status_startedAt", ["orgId", "status", "startedAt"]),
 
   // One row per step a run went through, in order.

@@ -14,10 +14,11 @@ import { FormModal, FormModalBody, FormModalDescription, FormModalFooter, FormMo
 import { Input } from "@/components/ui/input"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Skeleton } from "@/components/ui/skeleton"
-import { isDaily, NAME_MAX, plural, type Trigger } from "@/convex/workflows/model"
+import { isLasting, NAME_MAX, plural, subjectKindOf, type Trigger } from "@/convex/workflows/model"
 import { useOptionalQuery } from "@/lib/hooks/use-optional-query"
 import { toastError } from "@/lib/toast-helpers"
 import { joinWords } from "@/lib/workflows/conditions"
+import { SUBJECT_WORDS } from "@/lib/workflows/subjects"
 import { NEW_WORKFLOW_NAME } from "@/lib/workflows/templates"
 
 /** What the person saw when they pressed Publish: that goes live, or nothing. `saved` is its revision, null when it could not be saved. */
@@ -84,7 +85,7 @@ export function PublishDialog({ workflow, toPublish: { trigger, words, saved }, 
             <Fact icon={ClockIcon}>{triggerKind(trigger.type).when}.</Fact>
             {workflow.live ? <Fact icon={HistoryIcon}>Runs that already started finish the way they were.</Fact> : null}
           </ul>
-          {isDaily(trigger) ? <ExistingTasks workflow={workflow} now={now} hasConditions={trigger.scope.items.length > 0} value={includeExisting} onChange={setIncludeExisting} /> : null}
+          {isLasting(trigger) ? <Existing what={SUBJECT_WORDS[subjectKindOf(trigger)]} workflow={workflow} now={now} hasConditions={trigger.scope.items.length > 0} value={includeExisting} onChange={setIncludeExisting} /> : null}
         </FormModalBody>
         <FormModalFooter>
           <Button variant="outline" type="button" disabled={isPublishing} onClick={onClose}>
@@ -136,13 +137,13 @@ function Fact({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode 
   )
 }
 
-/** The tasks a morning check would find already, and whether they count. */
-function ExistingTasks({ workflow, now, hasConditions, value, onChange }: { workflow: Workflow; now: number; hasConditions: boolean; value: boolean; onChange: (value: boolean) => void }) {
+/** What a morning check would find already, and whether it counts. */
+function Existing({ what, workflow, now, hasConditions, value, onChange }: { what: string; workflow: Workflow; now: number; hasConditions: boolean; value: boolean; onChange: (value: boolean) => void }) {
   const id = useId()
   const { data: found, error } = useOptionalQuery(api.workflows.matchesNow, { id: workflow._id, now })
   if (found === undefined && !error) return <Skeleton className="h-28 rounded-lg" />
-  if (found?.count === 0) return <p className="text-ui text-muted-foreground">No task fits right now. It starts with the next one that does.</p>
-  const legend = found ? `${found.isCapped ? `${found.count}+ tasks fit` : `${plural(found.count, "task")} ${found.count === 1 ? "fits" : "fit"}`} right now` : "Tasks that fit right now"
+  if (found?.count === 0) return <p className="text-ui text-muted-foreground">No {what} fits right now. It starts with the next one that does.</p>
+  const legend = found ? `${found.isCapped ? `${found.count}+ ${what}s fit` : `${plural(found.count, what)} ${found.count === 1 ? "fits" : "fit"}`} right now` : "What fits right now"
   return (
     <FieldSet>
       <FieldLegend variant="label">{legend}</FieldLegend>

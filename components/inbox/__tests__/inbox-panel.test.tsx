@@ -180,6 +180,19 @@ describe("Workflows", () => {
     expect(server.push.mock.calls.map(([href]) => href)).toEqual(["/workflows/w1?view=runs", "/tasks?detail=t2"])
   })
 
+  it("opens what a workflow ran for by its path, and only reads one that has none", () => {
+    const about = (over: Partial<InboxRowBase>) => row({ type: "workflow", taskId: null, taskTitle: "", workflowId: "w1", actorName: "Money", actorIsAgent: false, previewText: "Still not paid", ...over })
+    server.rows = [about({ about: { title: "INV-7 · Arlo", path: "/invoices/INV-7" } }), about({ _id: "n2", about: { title: "Set time", path: null } })]
+    const onClose = show()
+    fireEvent.click(screen.getByRole("button", { name: /Money has a message about Set time/ }))
+    expect(server.mutate).toHaveBeenCalledWith({ ids: ["n2"] })
+    expect(server.push).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: /Money has a message about INV-7 · Arlo/ }))
+    expect(server.push).toHaveBeenCalledWith("/invoices/INV-7")
+    expect(onClose).toHaveBeenCalled()
+  })
+
   it("opens the emails that wait for an OK", () => {
     server.rows = [row({ type: "workflow_ask", workflowId: "w1", actorId: "adam", actorName: "Client hears", actorIsAgent: false })]
     show()

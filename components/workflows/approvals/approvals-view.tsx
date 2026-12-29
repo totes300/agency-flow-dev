@@ -1,11 +1,10 @@
 "use client"
 
-import { useMemo, useRef, useState } from "react"
+import { useId, useMemo, useRef, useState } from "react"
 import { usePaginatedQuery } from "convex/react"
 import { CircleCheckIcon } from "lucide-react"
 import { api } from "@/convex/_generated/api"
-import type { Id } from "@/convex/_generated/dataModel"
-import { ApprovalCard } from "@/components/workflows/approvals/approval-card"
+import { ApprovalCard, Warning } from "@/components/workflows/approvals/approval-card"
 import { useDecide, type ReadEmails } from "@/components/workflows/approvals/use-decide"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { EmptyState } from "@/components/empty-state"
@@ -15,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { DECIDE_AT_ONCE_MAX, plural } from "@/convex/workflows/model"
 import { useNow } from "@/lib/hooks/use-now"
 import { useRowSelection } from "@/lib/hooks/use-row-selection"
-import { wordsKey } from "@/lib/workflows/approvals"
+import { sharedBlock, wordsKey, type Approval } from "@/lib/workflows/approvals"
 
 const PAGE = 30
 const LIST_CLASS = "mx-auto flex w-full max-w-3xl flex-col gap-3 px-4 pt-1 outline-none"
@@ -25,9 +24,13 @@ export function ApprovalsView() {
   const { results, status, loadMore } = usePaginatedQuery(api.workflowMessages.listAsking, {}, { initialNumItems: PAGE })
   const now = useNow()
   const { isBusy, send, skip } = useDecide()
-  const [editedId, setEditedId] = useState<Id<"workflowMessages"> | null>(null)
-  // Somebody else may have decided about it meanwhile.
-  const editingId = results.some(({ _id }) => _id === editedId) ? editedId : null
+  const [edited, setEdited] = useState<{ approval: Approval; at: number } | null>(null)
+  const editingId = edited?.approval._id ?? null
+  // Somebody else may have decided about it meanwhile. It stays where it was, with the words that were typed.
+  const isEditedHere = results.some(({ _id }) => _id === editingId)
+  const shown = edited && !isEditedHere ? results.toSpliced(edited.at, 0, edited.approval) : results
+  const blockedId = useId()
+  const block = sharedBlock(results)
   const [toSkip, setToSkip] = useState<ReadEmails | null>(null)
   const list = useRef<HTMLDivElement>(null)
   // The one being changed is not sent with the others: its new words are not saved yet.
@@ -43,8 +46,8 @@ export function ApprovalsView() {
     if (document.activeElement === document.body) list.current?.focus({ preventScroll: true })
   }
 
-  if (status === "LoadingFirstPage") return <ApprovalsSkeleton />
-  if (status === "Exhausted" && results.length === 0) {
+  if (status === "LoadingFirstPage" && !edited) return <ApprovalsSkeleton />
+  if (status === "Exhausted" && shown.length === 0) {
     return <EmptyState className="h-full" icon={CircleCheckIcon} title="Nothing waits for your OK" description="Emails to clients show up here before they are sent." />
   }
   return (
@@ -69,8 +72,9 @@ export function ApprovalsView() {
           ) : null}
         </div>
       ) : null}
+      {block ? <Warning id={blockedId}>{block}</Warning> : null}
       <ul className="flex flex-col gap-3">
-        {results.map((approval) => (
+        {shown.map((approval, at) => (
           <li key={approval._id}>
             <ApprovalCard
               approval={approval}
@@ -78,8 +82,10 @@ export function ApprovalsView() {
               isBusy={isBusy}
               choice={results.length > 1 ? { isChosen: chosen.includes(approval), onToggle: () => selection.toggle(wordsKey(approval)) } : null}
               isEditing={approval._id === editingId}
-              onEdit={editingId === null ? () => setEditedId(approval._id) : null}
-              onEdited={() => setEditedId(null)}
+              isGone={approval._id === editingId && !isEditedHere && status !== "LoadingFirstPage"}
+              sharedBlockId={block ? blockedId : undefined}
+              onEdit={editingId === null ? () => setEdited({ approval, at }) : null}
+              onEdited={() => setEdited(null)}
               onSend={() => void decide(send, [approval])}
               onSkip={() => setToSkip([approval])}
             />

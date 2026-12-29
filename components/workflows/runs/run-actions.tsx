@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button"
 import { findStep, isOpenRun } from "@/convex/workflows/model"
 import { formatFullTimestamp } from "@/lib/format"
 import { toastError } from "@/lib/toast-helpers"
+import { recordName } from "@/lib/workflows/links"
 
 type RunDetail = FunctionReturnType<typeof api.workflows.getRun>
 
@@ -72,7 +73,7 @@ function StopButton({ run }: { run: RunDetail }) {
       <ConfirmDialog
         open={isAsking}
         onOpenChange={setIsAsking}
-        title={`Stop the run for ${run.record.key}?`}
+        title={`Stop the run for ${recordName(run.record)}?`}
         description="The steps after this one do not happen, and it cannot go on later. What it already did stays."
         confirmLabel="Stop it"
         variant="destructive"
@@ -109,8 +110,8 @@ function FailedButtons({ run, workflow, onFixStep }: { run: RunDetail; workflow:
       <Button size="sm" disabled={!workflow.enabled || isBusy} onClick={() => void act(retry, "Trying again", "Could not try again")}>
         Try again
       </Button>
-      <Button variant="quiet" size="sm" title="Close this run for good" disabled={isBusy} onClick={() => void act(stop, "The run is closed", "Could not close the run")}>
-        Dismiss
+      <Button variant="quiet" size="sm" title="Stop this run for good" disabled={isBusy} onClick={() => void act(stop, "The run is stopped", "Could not stop the run")}>
+        Stop this run
       </Button>
     </div>
   )

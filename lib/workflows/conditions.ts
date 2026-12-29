@@ -1,4 +1,4 @@
-import { plural, type ChoiceField, type Condition, type Conditions } from "@/convex/workflows/model"
+import { conditionFits, plural, REQUEST_PREFIX, type ChoiceField, type Condition, type Conditions, type SubjectKind } from "@/convex/workflows/model"
 import { CATEGORY_LABELS, isTaskCategory, PRIORITY_LABELS, PRIORITY_VALUES } from "@/convex/tasks/model"
 import type { Names } from "@/lib/workflows/names"
 
@@ -21,10 +21,11 @@ const choice = (field: ChoiceField): ConditionField["ways"] => [
   { id: "in", label: "is", start: { kind: "choice", field, op: "in", values: [] } },
   { id: "notIn", label: "is not", start: { kind: "choice", field, op: "notIn", values: [] } },
 ]
-const filled = (field: Extract<Condition, { kind: "filled" }>["field"]): ConditionField["ways"] => [
-  { id: "filled", label: "is filled in", start: { kind: "filled", field, filled: true } },
-  { id: "empty", label: "is empty", start: { kind: "filled", field, filled: false } },
+const filled = (field: Extract<Condition, { kind: "filled" }>["field"], [yes, no] = ["is filled in", "is empty"]): ConditionField["ways"] => [
+  { id: "filled", label: yes, start: { kind: "filled", field, filled: true } },
+  { id: "empty", label: no, start: { kind: "filled", field, filled: false } },
 ]
+const request = (op: Extract<Condition, { kind: "request" }>["op"]): Condition => ({ kind: "request", field: "", op, value: "" })
 
 export const CONDITION_FIELDS: readonly ConditionField[] = [
   { id: "status", label: "Status", ways: choice("status") },
@@ -48,6 +49,17 @@ export const CONDITION_FIELDS: readonly ConditionField[] = [
       { id: "lessThan", label: "is less than", start: { kind: "daysLate", op: "lessThan", days: 7 } },
     ],
   },
+  { id: "doneTasks", label: "Tasks done in the last 7 days", ways: filled("doneTasks", ["there are some", "there are none"]) },
+  {
+    id: "request",
+    label: "A field of the request",
+    ways: [
+      { id: "is", label: "is", start: request("is") },
+      { id: "isNot", label: "is not", start: request("isNot") },
+      { id: "contains", label: "contains", start: request("contains") },
+      { id: "filled", label: "is filled in", start: request("filled") },
+    ],
+  },
   {
     id: "unchanged",
     label: "Nothing has changed since it started",
@@ -55,6 +67,15 @@ export const CONDITION_FIELDS: readonly ConditionField[] = [
     onlyInSteps: true,
   },
 ]
+
+const labelFor = (kind: SubjectKind, { id, label }: ConditionField): string => (kind === "member" && id === "assignee" ? "Person" : label)
+
+/** The conditions that make sense for what a workflow is about. */
+export const conditionFields = (kind: SubjectKind, where: "trigger" | "step"): ConditionField[] =>
+  CONDITION_FIELDS.filter((field) => where === "step" || !field.onlyInSteps).flatMap((field) => {
+    const ways = field.ways.filter(({ start }) => conditionFits(kind, start))
+    return ways.length > 0 ? [{ ...field, label: labelFor(kind, field), ways }] : []
+  })
 
 /** The field and the way a stored condition is shown as. */
 export function placeOf(condition: Condition): { field: string; way: string } {
@@ -69,6 +90,8 @@ export function placeOf(condition: Condition): { field: string; way: string } {
       return { field: "dueDate", way: "within" }
     case "daysLate":
       return { field: "daysLate", way: condition.op }
+    case "request":
+      return { field: "request", way: condition.op }
     case "unchanged":
       return { field: "unchanged", way: "unchanged" }
   }
@@ -82,6 +105,7 @@ export function withWay(condition: Condition, wayId: string): Condition {
   const next = fieldOf(condition).ways.find((way) => way.id === wayId)?.start ?? condition
   if (next.kind === "choice" && condition.kind === "choice") return { ...next, values: condition.values }
   if (next.kind === "daysLate" && condition.kind === "daysLate") return { ...next, days: condition.days }
+  if (next.kind === "request" && condition.kind === "request") return { ...condition, op: next.op }
   return next
 }
 
@@ -105,13 +129,15 @@ function valueName(field: ChoiceField, value: string, names: Names): string {
 export const joinWords = (words: readonly string[], last: "and" | "or"): string =>
   words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} ${last} ${words.at(-1)}`
 
-const FILLED_WORDS = { project: "a project", client: "a client", assignee: "an assignee", dueDate: "a due date" } as const
+const wayLabel = (condition: Condition): string => fieldOf(condition).ways.find(({ id }) => id === placeOf(condition).way)!.label
+
+const FILLED_WORDS = { project: "a project", client: "a client", assignee: "an assignee", dueDate: "a due date", doneTasks: "tasks done in the last 7 days" } as const
 
 export function conditionWords(condition: Condition, names: Names): string {
   switch (condition.kind) {
     case "choice": {
       const values = condition.values.map((value) => valueName(condition.field, value, names))
-      return `${fieldOf(condition).label.toLowerCase()} is ${condition.op === "notIn" ? "not " : ""}${joinWords(values, "or") || "…"}`
+      return `${labelFor(names.kind, fieldOf(condition)).toLowerCase()} is ${condition.op === "notIn" ? "not " : ""}${joinWords(values, "or") || "…"}`
     }
     case "filled":
       return `it has ${condition.filled ? "" : "not got "}${FILLED_WORDS[condition.field]}`
@@ -121,6 +147,8 @@ export function conditionWords(condition: Condition, names: Names): string {
       return `it is due in the next ${plural(condition.days, "day")}`
     case "daysLate":
       return `it is ${condition.op === "moreThan" ? "more" : "less"} than ${plural(condition.days, "day")} late`
+    case "request":
+      return `${condition.field.slice(REQUEST_PREFIX.length) || "…"} ${wayLabel(condition)}${condition.op === "filled" ? "" : ` “${condition.value || "…"}”`}`
     case "unchanged":
       return "nothing has changed since it started"
   }

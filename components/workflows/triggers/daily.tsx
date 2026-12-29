@@ -8,10 +8,13 @@ import { plural } from "@/convex/workflows/model"
 import { targetsWords } from "@/lib/workflows/words"
 
 /** Triggers the morning check looks for. */
-const EVERY_MORNING = {
-  group: "Something stays too long",
+export const EVERY_MORNING = {
   tone: "info",
   when: "Checked every morning at 8:00",
+} as const
+/** What lasts can start again while it does. */
+export const LASTING = {
+  ...EVERY_MORNING,
   repeats: [
     { mode: "every", label: "Once each time it happens" },
     { mode: "once", label: "Only the first time" },
@@ -20,7 +23,8 @@ const EVERY_MORNING = {
 } as const
 
 export const stays: TriggerKind<"task.stays"> = {
-  ...EVERY_MORNING,
+  ...LASTING,
+  group: "Tasks",
   label: "A task stays in a status",
   hint: "Nobody has moved it for days",
   icon: HourglassIcon,
@@ -45,7 +49,8 @@ function StaysForm({ trigger, onChange }: TriggerFormProps<"task.stays">) {
 }
 
 export const late: TriggerKind<"task.late"> = {
-  ...EVERY_MORNING,
+  ...LASTING,
+  group: "Tasks",
   label: "A task is late",
   hint: "Its due date has passed and it is still open",
   icon: CalendarClockIcon,

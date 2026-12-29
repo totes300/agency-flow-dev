@@ -10,31 +10,38 @@ import { triggerKind } from "@/components/workflows/triggers/catalog"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import type { Repeat, Trigger } from "@/convex/workflows/model"
+import { subjectKindOf, type Repeat, type Trigger } from "@/convex/workflows/model"
+import { conditionFields } from "@/lib/workflows/conditions"
+import { SUBJECT_WORDS } from "@/lib/workflows/subjects"
 
 type Change = (trigger: Trigger, typing?: string) => void
 
 export function TriggerForm({ readOnly, trigger, onChange, onPickOther, onClose }: { readOnly: boolean; trigger: Trigger; onChange: Change; onPickOther: () => void; onClose: () => void }) {
   const kind = triggerKind(trigger.type)
+  const about = subjectKindOf(trigger)
   return (
     <>
       <PanelHeader icon={<KindIcon kind={kind} />} title={kind.label} description={kind.when} onClose={onClose} />
       <PanelBody inert={readOnly}>
         {kind.Form ? <kind.Form trigger={trigger} onChange={onChange} /> : null}
-        <section className="flex flex-col gap-2" aria-label="Only for">
-          <h3 className="text-sm font-medium">Only for</h3>
-          {trigger.scope.items.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Every task. Add a condition to keep it to one client, project or person.</p>
-          ) : null}
-          <ConditionsField where="trigger" value={trigger.scope} onChange={(scope, typing) => onChange({ ...trigger, scope }, typing)} />
-        </section>
-        <SwitchField
-          label="Sub-tasks too"
-          description="Off: only main tasks count, so nobody hears about every small part."
-          checked={trigger.subtasks}
-          onChange={(subtasks) => onChange({ ...trigger, subtasks })}
-        />
-        {kind.repeats.length > 0 ? <RepeatField options={kind.repeats} value={trigger.repeat} onChange={(repeat, typing) => onChange({ ...trigger, repeat }, typing)} /> : null}
+        {conditionFields(about, "trigger").length > 0 ? (
+          <section className="flex flex-col gap-2" aria-label="Only for">
+            <h3 className="text-sm font-medium">Only for</h3>
+            {trigger.scope.items.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Every {SUBJECT_WORDS[about]}. Add a condition to narrow it down.</p>
+            ) : null}
+            <ConditionsField where="trigger" value={trigger.scope} onChange={(scope, typing) => onChange({ ...trigger, scope }, typing)} />
+          </section>
+        ) : null}
+        {about === "task" ? (
+          <SwitchField
+            label="Sub-tasks too"
+            description="Off: only main tasks count, so nobody hears about every small part."
+            checked={trigger.subtasks}
+            onChange={(subtasks) => onChange({ ...trigger, subtasks })}
+          />
+        ) : null}
+        {kind.repeats.length > 0 ? <RepeatField what={SUBJECT_WORDS[about]} options={kind.repeats} value={trigger.repeat} onChange={(repeat, typing) => onChange({ ...trigger, repeat }, typing)} /> : null}
         <Button variant="outline" size="sm" className="self-start" onClick={onPickOther}>
           Change the trigger
         </Button>
@@ -45,12 +52,12 @@ export function TriggerForm({ readOnly, trigger, onChange, onPickOther, onClose 
 
 const repeatOf = (mode: Repeat["mode"]): Repeat => (mode === "afterDays" ? { mode, days: 3 } : { mode })
 
-function RepeatField({ options, value, onChange }: { options: readonly { mode: Repeat["mode"]; label: string }[]; value: Repeat; onChange: (repeat: Repeat, typing?: string) => void }) {
+function RepeatField({ what, options, value, onChange }: { what: string; options: readonly { mode: Repeat["mode"]; label: string }[]; value: Repeat; onChange: (repeat: Repeat, typing?: string) => void }) {
   const id = useId()
   return (
     <>
       <Field>
-        <FieldLabel htmlFor={id}>For the same task</FieldLabel>
+        <FieldLabel htmlFor={id}>For the same {what}</FieldLabel>
         <Select value={value.mode} onValueChange={(mode) => onChange(repeatOf(mode as Repeat["mode"]))}>
           <SelectTrigger id={id}>
             <SelectValue />

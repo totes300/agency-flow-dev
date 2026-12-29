@@ -134,6 +134,11 @@ The MCP server (`docs/prd-mcp.md` §5) is a second way in, with its own rules:
   for ten minutes, for the admin and org that started it.
 - Text from tasks is escaped for Slack and HTML, so a title cannot call a channel
   or add markup to an email.
+- `POST /workflow/<token>` is public. The token in the address is the only key: it
+  reaches one workflow, only admins of its org can read or replace it, and what is
+  sent is data for that workflow's texts and conditions, never an id that is looked up.
+- An Inbox note about something other than a task carries its title; its page is
+  added only for admins, and for a day of time only for the person.
 
 ## Review checklist
 

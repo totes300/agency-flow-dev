@@ -1,10 +1,10 @@
 "use client"
 
 import { KindIcon } from "@/components/workflows/kind-icon"
-import { STEP_TYPES, stepKind } from "@/components/workflows/steps/catalog"
+import { stepKind, stepTypesFor } from "@/components/workflows/steps/catalog"
 import { TRIGGER_TYPES, triggerKind } from "@/components/workflows/triggers/catalog"
 import { PanelHeader } from "@/components/workflows/panel/panel"
-import { STEPS_MAX, type StepType, type TriggerType } from "@/convex/workflows/model"
+import { STEPS_MAX, type StepType, type SubjectKind, type TriggerType } from "@/convex/workflows/model"
 import type { StepKind, TriggerKind } from "@/components/workflows/kinds"
 
 type Kind = Pick<StepKind<StepType> | TriggerKind<TriggerType>, "label" | "hint" | "group" | "icon" | "tone">
@@ -18,11 +18,11 @@ export function TriggerPicker({ onPick, onClose }: { onPick: (type: TriggerType)
   )
 }
 
-export function StepPicker({ inBranch, isFull, onPick, onClose }: { inBranch: boolean; isFull: boolean; onPick: (type: StepType) => void; onClose: () => void }) {
+export function StepPicker({ kind, inBranch, isFull, onPick, onClose }: { kind: SubjectKind; inBranch: boolean; isFull: boolean; onPick: (type: StepType) => void; onClose: () => void }) {
   return (
     <>
       <PanelHeader title="Add a step" description={isFull ? `A workflow has at most ${STEPS_MAX} steps. Delete one first.` : undefined} onClose={onClose} />
-      <KindList types={STEP_TYPES.filter((type) => inBranch || !stepKind(type).onlyInBranch)} kindOf={stepKind} disabled={isFull} onPick={onPick} />
+      <KindList types={stepTypesFor(kind).filter((type) => inBranch || !stepKind(type).onlyInBranch)} kindOf={stepKind} disabled={isFull} onPick={onPick} />
     </>
   )
 }

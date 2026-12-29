@@ -24,7 +24,10 @@ crons.interval("billing automatic close", { hours: 1 }, internal.billingAutoClos
 // Page edits are kept 30 days for editors that were offline (docs/maintenance.ts).
 crons.interval("page edits cleanup", { hours: 6 }, internal.docs.maintenance.dropOldSteps, {});
 
-// Workflows that start when a task stays in a status or is late: 8 AM in each organization's timezone (docs/prd-workflows.md).
+// Workflows that start at a set hour of their organization.
+crons.cron("workflow clock", "0 * * * *", internal.workflows.clock.run, {});
+
+// Workflows that start when something lasts or is late: 8 AM in each organization's timezone (docs/prd-workflows.md).
 crons.cron("workflow morning check", "0 * * * *", internal.workflows.daily.run, {});
 
 export default crons;

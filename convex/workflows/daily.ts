@@ -3,25 +3,29 @@ import { internal } from "../_generated/api";
 import { internalMutation, type MutationCtx, type QueryCtx } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
 import { getDateInTimezone, getHourInTimezone, isTimezone, ORG_TIMEZONE_FALLBACK } from "../lib/timer";
+import { hasTimeOff, isWeekend } from "../lib/planHours";
+import { loadTimeOff } from "../lib/planReads";
+import { addDaysToDateString } from "../lib/todayPlan";
 import { ensureStatusChangedAt } from "../tasks/write";
-import { chainOf, enroll, inScope, lastRunOf, mayFollow } from "./engine";
-import { dailyEventKey, dailyMatch, dailyTargets, daysBetween, firstStep, isDaily, WORKFLOWS_PER_ORG_MAX, type DailyTrigger, type StatusTarget } from "./model";
-import { orgTimezone } from "./subject";
+import { chainOf, inScope, lastRunOf, liveOf, mayFollow, startRun, type Live } from "./engine";
+import { DAILY_TYPES, dailyEventKey, dailyTargets, daysBetween, isDaily, lastingMatch, levelMatch, subjectRefValidator, WORKFLOWS_PER_ORG_MAX, type DailyMatch, type DailyTrigger, type StatusTarget, type SubjectRef } from "./model";
+import { isLiveRetainer, loadSubject, orgDay, type Day, type Subject } from "./subject";
 
 /**
- * The morning check: "a task stays in a status" and "a task is late" have no
- * event of their own. The cron fires hourly; each organization is handled in
- * the hour that is 8 AM in its own timezone. Every page of tasks is its own
- * transaction. It counts in calendar days, so a missed morning is caught up by
- * the next one, and one key per record and day (`dailyEventKey`) makes a second
+ * The morning check: a task that stays in a status, a late invoice, a used-up
+ * retainer and a day without time have no event of their own. The cron fires
+ * hourly; each organization is handled in the hour that is 8 AM in its own
+ * timezone. It counts in calendar days, so a missed morning is caught up by the
+ * next one, and one key per record and day (`dailyEventKey`) makes a second
  * check harmless.
  */
 
 const LOCAL_HOUR = 8;
 const ORGS_PER_PAGE = 100;
+/** Checked in the transaction that reads them; the others get one each, for they read more. */
 const TASKS_PER_PAGE = 25;
+const ROWS_PER_PAGE = 100;
 const ORIGIN_SCAN = 200;
-const DAILY_TYPES = ["task.stays", "task.late"] as const;
 
 export const run = internalMutation({
   args: { cursor: v.optional(v.string()) },
@@ -60,9 +64,34 @@ export function tasksIn(ctx: QueryCtx | MutationCtx, orgId: string, target: Stat
     : ctx.db.query("tasks").withIndex("by_orgId_statusCategory_sortKey", (q) => q.eq("orgId", orgId).eq("statusCategory", target.category));
 }
 
-/** Whether the trigger holds for the task today, from what it takes no write to know. */
-export function holds(trigger: DailyTrigger, task: Doc<"tasks">, statusChangedAt: number, today: string, timezone: string) {
-  return dailyMatch(trigger, { statusSince: getDateInTimezone(statusChangedAt, timezone), statusChangedAt, dueDate: task.dueDate }, today);
+/** Sent and not paid. */
+export const openInvoices = (ctx: QueryCtx | MutationCtx, orgId: string) => ctx.db.query("invoices").withIndex("by_orgId_status", (q) => q.eq("orgId", orgId).eq("status", "invoiced"));
+
+/** The weekday before this one. */
+export function lastWeekday(today: string): string {
+  let day = addDaysToDateString(today, -1);
+  while (isWeekend(day)) day = addDaysToDateString(day, -1);
+  return day;
+}
+
+/** Whether the trigger holds for the task today, from what it takes no other read to know. */
+export function holdsForTask(trigger: Extract<DailyTrigger, { type: "task.stays" | "task.late" }>, task: Doc<"tasks">, { today, timezone }: Day): DailyMatch | null {
+  const statusChangedAt = task.statusChangedAt ?? task.createdAt;
+  return lastingMatch(trigger, { statusSince: getDateInTimezone(statusChangedAt, timezone), statusChangedAt, dueDate: task.dueDate }, today);
+}
+
+export function holds(trigger: DailyTrigger, { task, facts }: Subject, day: Day): DailyMatch | null {
+  switch (trigger.type) {
+    case "task.stays":
+    case "task.late":
+      return task && holdsForTask(trigger, task, day);
+    case "invoice.late":
+      // Paid ones are not late, whatever their due date.
+      return facts.daysLate > 0 ? lastingMatch(trigger, { statusSince: "", statusChangedAt: 0, dueDate: facts.dueDate ?? undefined }, day.today) : null;
+    case "retainer.used":
+    case "time.missing":
+      return levelMatch(trigger, facts.level);
+  }
 }
 
 /**
@@ -80,42 +109,103 @@ async function originOf(ctx: MutationCtx, trigger: DailyTrigger, task: Doc<"task
   return rows.find((row) => row.type === change) ?? rows.find((row) => row.type === "task_created");
 }
 
-/** One page of one status of one workflow; it schedules the page or the status after it. */
+/** Starts a run for a record the trigger holds for, unless it had its turn. */
+async function startIfDue(ctx: MutationCtx, live: Live & { trigger: DailyTrigger }, ref: SubjectRef, day: Day): Promise<void> {
+  const { workflow, trigger } = live;
+  const subject = await loadSubject(ctx, workflow.orgId, ref, day);
+  if (typeof subject === "string") return;
+  const match = holds(trigger, subject, day);
+  if (!match || !inScope(trigger, subject)) return;
+  // It held already on the day the workflow went live.
+  if (workflow.onlyAfter && daysBetween(workflow.onlyAfter, day.today) <= match.daysPast) return;
+  const last = await lastRunOf(ctx, workflow._id, ref.id);
+  const lastStart = last && { eventKey: last.eventKey, day: getDateInTimezone(last.startedAt, day.timezone) };
+  const eventKey = dailyEventKey(trigger.repeat, match.episode, lastStart, day.today);
+  if (!eventKey) return;
+  const chain = subject.task ? await chainOf(ctx, (await originOf(ctx, trigger, subject.task))?.via) : [];
+  if (mayFollow(chain, workflow._id)) await startRun(ctx, live, subject, eventKey, chain);
+}
+
+const dailyOf = async (ctx: MutationCtx, workflowId: Doc<"workflows">["_id"]): Promise<(Live & { trigger: DailyTrigger }) | null> => {
+  const live = await liveOf(ctx, workflowId);
+  return live && isDaily(live.trigger) ? { ...live, trigger: live.trigger } : null;
+};
+
+export const checkOne = internalMutation({
+  args: { workflowId: v.id("workflows"), subject: subjectRefValidator },
+  returns: v.null(),
+  handler: async (ctx, { workflowId, subject }) => {
+    const live = await dailyOf(ctx, workflowId);
+    if (live) await startIfDue(ctx, live, subject, await orgDay(ctx, live.workflow.orgId, Date.now()));
+    return null;
+  },
+});
+
+/** One page of what the workflow looks at; it schedules the page or the status after it. */
 export const checkWorkflow = internalMutation({
   args: { workflowId: v.id("workflows"), target: v.number(), cursor: v.union(v.string(), v.null()) },
   returns: v.null(),
   handler: async (ctx, { workflowId, target, cursor }) => {
-    const workflow = await ctx.db.get(workflowId);
-    const version = workflow?.enabled && workflow.liveVersionId ? await ctx.db.get(workflow.liveVersionId) : null;
-    const trigger = version?.definition.trigger;
-    if (!workflow || !version || !trigger || !isDaily(trigger)) return null;
-    const targets = dailyTargets(trigger);
-    if (target >= targets.length) return null;
-
-    const timezone = await orgTimezone(ctx, workflow.orgId);
-    const today = getDateInTimezone(Date.now(), timezone);
-    const page = await tasksIn(ctx, workflow.orgId, targets[target]).paginate({ cursor, numItems: TASKS_PER_PAGE });
-    for (const task of page.page) {
-      if (trigger.type === "task.late" && (!task.dueDate || task.dueDate >= today)) continue;
-      const statusChangedAt = trigger.type === "task.stays" ? await ensureStatusChangedAt(ctx, task) : 0;
-      const match = holds(trigger, task, statusChangedAt, today, timezone);
-      if (!match) continue;
-      // It held already on the day the workflow went live.
-      if (workflow.onlyAfter && daysBetween(workflow.onlyAfter, today) <= match.daysPast) continue;
-      if (!(await inScope(ctx, trigger, task, { today, timezone }))) continue;
-      const last = await lastRunOf(ctx, workflowId, task._id);
-      const lastStart = last && { eventKey: last.eventKey, day: getDateInTimezone(last.startedAt, timezone) };
-      const eventKey = dailyEventKey(trigger.repeat, match.episode, lastStart, today);
-      if (!eventKey) continue;
-      const chain = await chainOf(ctx, (await originOf(ctx, trigger, task))?.via);
-      if (!mayFollow(chain, workflowId)) continue;
-      // "Nothing has changed" compares with it.
-      await ensureStatusChangedAt(ctx, task);
-      const current = (await ctx.db.get(task._id))!;
-      await enroll(ctx, { workflow, versionId: version._id, firstStepId: firstStep(version.definition.steps)?.id ?? null, task: current, eventKey, chain });
+    const live = await dailyOf(ctx, workflowId);
+    if (!live) return null;
+    const { workflow, trigger } = live;
+    const { orgId } = workflow;
+    const day = await orgDay(ctx, orgId, Date.now());
+    const rows = { cursor, numItems: ROWS_PER_PAGE };
+    const refs: SubjectRef[] = [];
+    let page: { isDone: boolean; continueCursor: string };
+    let isLastTarget = true;
+    switch (trigger.type) {
+      case "task.stays":
+      case "task.late": {
+        const targets = dailyTargets(trigger);
+        if (target >= targets.length) return null;
+        isLastTarget = target === targets.length - 1;
+        const tasks = await tasksIn(ctx, orgId, targets[target]).paginate({ cursor, numItems: TASKS_PER_PAGE });
+        for (const task of tasks.page) {
+          if (task.archivedAt) continue;
+          if (trigger.type === "task.stays") await ensureStatusChangedAt(ctx, task);
+          if (trigger.type === "task.stays" || holdsForTask(trigger, task, day)) await startIfDue(ctx, live, { kind: "task", id: task._id }, day);
+        }
+        page = tasks;
+        break;
+      }
+      case "invoice.late": {
+        const invoices = await openInvoices(ctx, orgId).paginate(rows);
+        for (const { _id, dueDate } of invoices.page) if (dueDate && dueDate < day.today) refs.push({ kind: "invoice", id: _id });
+        page = invoices;
+        break;
+      }
+      case "retainer.used": {
+        const projects = await ctx.db
+          .query("projects")
+          .withIndex("by_orgId", (q) => q.eq("orgId", orgId))
+          .paginate(rows);
+        for (const project of projects.page) if (isLiveRetainer(project)) refs.push({ kind: "project", id: project._id });
+        page = projects;
+        break;
+      }
+      case "time.missing": {
+        // On Monday it asks about Friday; on a weekend about nothing.
+        if (isWeekend(day.today)) return null;
+        const on = lastWeekday(day.today);
+        const timeOff = await loadTimeOff(ctx, orgId, on, on);
+        const members = await ctx.db
+          .query("orgMembers")
+          .withIndex("by_orgId", (q) => q.eq("orgId", orgId))
+          .paginate(rows);
+        for (const { userId, joinedAt } of members.page) {
+          const user = userId ? await ctx.db.get(userId) : null;
+          if (!user || user.isAgent || getDateInTimezone(joinedAt, day.timezone) > on || hasTimeOff(user._id, on, timeOff)) continue;
+          refs.push({ kind: "member", id: user._id, day: on });
+        }
+        page = members;
+        break;
+      }
     }
+    for (const subject of refs) await ctx.scheduler.runAfter(0, internal.workflows.daily.checkOne, { workflowId, subject });
     const next = page.isDone ? { target: target + 1, cursor: null } : { target, cursor: page.continueCursor };
-    if (next.target < targets.length) await ctx.scheduler.runAfter(0, internal.workflows.daily.checkWorkflow, { workflowId, ...next });
+    if (!page.isDone || !isLastTarget) await ctx.scheduler.runAfter(0, internal.workflows.daily.checkWorkflow, { workflowId, ...next });
     return null;
   },
 });

@@ -150,7 +150,7 @@ describe("W1 tenant and access", () => {
     const now = Date.now();
     const paginationOpts = { numItems: 10, cursor: null };
     await expect(other.query(api.workflows.get, { id })).rejects.toThrow("Workflow not found");
-    await expect(other.query(api.workflows.test, { id, taskId, now })).rejects.toThrow("Workflow not found");
+    await expect(other.query(api.workflows.test, { id, recordId: taskId, now })).rejects.toThrow("Workflow not found");
     await expect(other.query(api.workflows.matchesNow, { id, now })).rejects.toThrow("Workflow not found");
     await expect(other.query(api.workflows.listRuns, { id, paginationOpts })).rejects.toThrow("Workflow not found");
     await expect(other.query(api.workflows.getRun, { runId: run._id })).rejects.toThrow("Run not found");
@@ -185,7 +185,7 @@ describe("W1 tenant and access", () => {
     const foreign = await t.run(async (ctx) =>
       createTask(ctx, { ...f.auth, orgId: OTHER, userId: f.users.other, user: (await ctx.db.get(f.users.other))! }, { title: "Secret" }, { notify: false }),
     );
-    await expect(as(t, "admin").query(api.workflows.test, { id, taskId: foreign, now: Date.now() })).rejects.toThrow("Task not found");
+    await expect(as(t, "admin").query(api.workflows.test, { id, recordId: foreign, now: Date.now() })).rejects.toThrow("The task was deleted");
     await expect(as(t, "admin").mutation(api.workflows.update, { id, ownerId: f.users.alice })).rejects.toThrow("has to be an admin");
     await expect(as(t, "admin").mutation(api.workflows.update, { id, ownerId: f.users.other })).rejects.toThrow("has to be an admin");
   });
@@ -353,7 +353,7 @@ describe("W5 no circles in the morning check", () => {
     await newTask({ statusId: f.status["In progress"] });
     for (const day of ["03", "04", "05", "06"]) await morning(`2026-07-${day}`);
     expect(await all("tasks")).toHaveLength(5);
-    expect(new Set((await runsOf(id)).map((r) => r.taskTitle))).toEqual(new Set(["Logo v2"]));
+    expect(new Set((await runsOf(id)).map((r) => r.record.title))).toEqual(new Set(["Logo v2"]));
   });
 
   it("two of them do not move a task to and fro for ever", async () => {
@@ -461,13 +461,13 @@ describe("W7 and W8 the morning check", () => {
     const fresh = await newTask({ title: "Fresh", dueDate: "2026-07-02" });
     const id = await live({ trigger: late(), steps: steps(inbox()) });
     await morning("2026-07-03");
-    expect((await runsOf(id)).map((r) => r.taskId)).toEqual([fresh]);
+    expect((await runsOf(id)).map((r) => r.subjectId)).toEqual([fresh]);
     await morning("2026-07-04");
     expect(await runsOf(id)).toHaveLength(1);
     expect(await as(t, "admin").query(api.workflows.matchesNow, { id, now: Date.now() })).toEqual({ count: 2, isCapped: false });
 
     const every = await live({ trigger: late(), steps: steps(inbox()) }, { includeExisting: true });
-    expect((await runsOf(every)).map((r) => r.taskId).sort()).toEqual([old, fresh].sort());
+    expect((await runsOf(every)).map((r) => r.subjectId).sort()).toEqual([old, fresh].sort());
   });
 
   it("late: a new due date is a new time, a closed task is not late", async () => {
@@ -579,7 +579,7 @@ describe("W10 a test writes nothing", () => {
     const id = await as(t, "admin").mutation(api.workflows.create, { name: "Half", draft });
     const tables = ["tasks", "comments", "notifications", "activityLog", "workflowRuns"] as const;
     const before = await Promise.all(tables.map(all));
-    const result = await as(t, "admin").query(api.workflows.test, { id, taskId, now: Date.now() });
+    const result = await as(t, "admin").query(api.workflows.test, { id, recordId: taskId, now: Date.now() });
     expect(result.start).toBeNull();
     expect(result.steps.map((r) => [r.stepId, r.status])).toEqual([["s1", "ok"], ["s2", "waiting"], ["s3", "unfinished"], ["s4", "ok"], ["s6", "ok"], ["s7", "ended"]]);
     expect(result.steps[4].text).toBe("no Check Logo v2");
@@ -597,7 +597,7 @@ describe("a test says whether the task would start it", () => {
   ])("%s", async (_, trigger, ok) => {
     const taskId = await newTask({ dueDate: "2026-07-01" });
     const id = await as(t, "admin").mutation(api.workflows.create, { name: "x", draft: { trigger, steps: steps(inbox()) } });
-    const { start } = await as(t, "admin").query(api.workflows.test, { id, taskId, now: Date.now() });
+    const { start } = await as(t, "admin").query(api.workflows.test, { id, recordId: taskId, now: Date.now() });
     expect(start?.ok).toBe(ok);
   });
 
@@ -605,7 +605,7 @@ describe("a test says whether the task would start it", () => {
     const taskId = await newTask();
     await move(taskId, "Done");
     const id = await as(t, "admin").mutation(api.workflows.create, { name: "x", draft: { trigger: toDone, steps: steps({ type: "today", to: { kind: "owner" } }) } });
-    expect((await as(t, "admin").query(api.workflows.test, { id, taskId, now: Date.now() })).steps).toMatchObject([{ status: "failed", summary: "Closed tasks cannot be on Today" }]);
+    expect((await as(t, "admin").query(api.workflows.test, { id, recordId: taskId, now: Date.now() })).steps).toMatchObject([{ status: "failed", summary: "Closed tasks cannot be on Today" }]);
   });
 });
 
@@ -622,7 +622,7 @@ describe("a test follows the changes of its own steps", () => {
       ),
     };
     const id = await as(t, "admin").mutation(api.workflows.create, { name: "x", draft });
-    const { steps: tested } = await as(t, "admin").query(api.workflows.test, { id, taskId, now: Date.now() });
+    const { steps: tested } = await as(t, "admin").query(api.workflows.test, { id, recordId: taskId, now: Date.now() });
     expect(tested.map((s) => s.status)).toEqual(["ok", "ok", "ok", "ok"]);
     expect(tested[2]).toMatchObject({ text: "Urgent", empty: ["due"] });
   });
@@ -630,7 +630,7 @@ describe("a test follows the changes of its own steps", () => {
   it("says that somebody cannot open the task, as the run would", async () => {
     const taskId = await newTask({ assigneeIds: [] });
     const id = await live({ trigger: toDone, steps: steps({ type: "inbox", to: { kind: "user", userId: f.users.alice }, text: "Hi" }) });
-    const { steps: tested } = await as(t, "admin").query(api.workflows.test, { id, taskId, now: Date.now() });
+    const { steps: tested } = await as(t, "admin").query(api.workflows.test, { id, recordId: taskId, now: Date.now() });
     expect(tested).toMatchObject([{ status: "failed", summary: expect.stringContaining("cannot open") }]);
     await move(taskId, "Done");
     expect(await statusesOf(id)).toEqual(["failed"]);
@@ -746,7 +746,7 @@ describe("steps", () => {
     await move(moved, "Done");
     await move(moved, "In progress");
     await pass(DAY);
-    expect((await runsOf(id)).map((r) => [r.taskId, r.status])).toEqual([[quiet, "done"], [moved, "ended"]]);
+    expect((await runsOf(id)).map((r) => [r.subjectId, r.status])).toEqual([[quiet, "done"], [moved, "ended"]]);
   });
 
   it("a wait of days ends at the same time of day, also across a clock change", async () => {
@@ -773,5 +773,218 @@ describe("steps", () => {
     await t.run((ctx) => ctx.db.patch(taskId, { archivedAt: Date.now() }));
     await pass(DAY);
     expect((await runsOf(id))[0]).toMatchObject({ status: "ended", note: "The task was archived." });
+  });
+});
+
+// ─── What is not about a task ────────────────────────────────────────────────
+
+const HOUR = 3_600_000;
+const HOLE = { subtasks: false, scope: ANY, repeat: { mode: "every" as const } };
+const every = <K extends Trigger["type"]>(trigger: Omit<Extract<Trigger, { type: K }>, "scope" | "subtasks" | "repeat"> & Partial<Pick<Trigger, "scope" | "repeat">>): Trigger =>
+  ({ ...HOLE, ...trigger }) as unknown as Trigger;
+const textsOf = async (caller: Caller) => (await inboxOf(caller, "workflow")).map((n) => n.previewText);
+
+describe("invoices", () => {
+  const invoice = (fields: Partial<Doc<"invoices">> = {}) =>
+    t.run(async (ctx) => {
+      const project = (await ctx.db.get(f.project))!;
+      return await ctx.db.insert("invoices", {
+        orgId: ORG, projectId: f.project, clientId: project.clientId, prefix: "INV-", number: 7, status: "invoiced", currency: "EUR", subtotalMinor: 120_000, totalMinor: 120_000,
+        issueDate: "2026-06-01", dueDate: "2026-07-01", createdAt: Date.now(), updatedAt: Date.now(), createdBy: f.users.admin, ...fields,
+      });
+    });
+
+  it("starts once for a late one, not for a paid one, and ends when it is paid meanwhile", async () => {
+    const trigger = every<"invoice.late">({ type: "invoice.late", days: 3, repeat: { mode: "once" } });
+    const id = await live({ trigger, steps: steps(inbox("{{number}} {{client}} {{daysLate}}"), wait(2), { type: "onlyIf", conditions: { join: "all", items: [{ kind: "unchanged" }] } }, inbox("still late")) });
+    const invoiceId = await invoice();
+    await invoice({ number: 8, status: "paid" });
+    await invoice({ number: 9, dueDate: undefined });
+    await morning("2026-07-03");
+    expect(await runsOf(id)).toHaveLength(0);
+    await morning("2026-07-04");
+    await morning("2026-07-05");
+    expect(await textsOf("admin")).toEqual(["INV-007 Arlow 3"]);
+    expect(await runsOf(id)).toMatchObject([{ subjectId: invoiceId, record: { key: "INV-007", title: "Arlow", path: expect.stringContaining("/invoices/") } }]);
+    await as(t, "admin").mutation(api.invoices.changeInvoiceStatus, { id: invoiceId, newStatus: "paid" });
+    await pass(2 * DAY);
+    expect(await statusesOf(id)).toEqual(["ended"]);
+    expect(await textsOf("admin")).toHaveLength(1);
+  });
+
+  it("starts when one is paid, and a voided one ends the run", async () => {
+    const id = await live({ trigger: every<"invoice.paid">({ type: "invoice.paid" }), steps: steps(inbox("{{amount}}"), wait(1), inbox("later")) });
+    const invoiceId = await invoice();
+    await as(t, "admin").mutation(api.invoices.changeInvoiceStatus, { id: invoiceId, newStatus: "paid" });
+    await settle();
+    expect(await statusesOf(id)).toEqual(["waiting"]);
+    expect(await inboxOf("admin", "workflow")).toMatchObject([{ about: { title: "INV-007 · Arlow" } }]);
+    await t.run((ctx) => ctx.db.patch(invoiceId, { status: "void" }));
+    await pass(DAY);
+    expect(await runsOf(id)).toMatchObject([{ status: "ended", note: "The invoice was voided." }]);
+  });
+
+  it("another org’s invoice never starts it or tests it", async () => {
+    const id = await live({ trigger: every<"invoice.late">({ type: "invoice.late", days: 1 }), steps: steps(inbox("x")) });
+    const foreign = await invoice({ orgId: OTHER });
+    await morning("2026-07-10");
+    expect(await runsOf(id)).toHaveLength(0);
+    await expect(as(t, "admin").query(api.workflows.test, { id, recordId: foreign, now: Date.now() })).rejects.toThrow("The invoice was deleted.");
+  });
+});
+
+/** Minutes somebody tracked on a day. */
+const track = async (caller: Caller, date: string, durationMinutes: number) => {
+  const taskId = await newTask({ assigneeIds: [] });
+  await t.run((ctx) =>
+    ctx.db.insert("timeEntries", {
+      orgId: ORG, projectId: f.project, taskId, userId: f.users[caller], date, startedAt: Date.parse(`${date}T09:00:00Z`), durationMinutes, isBillable: true, method: "manual",
+      costRate: 0, billableRate: 0, rateCurrency: "EUR", createdAt: Date.now(), updatedAt: Date.now(), createdBy: f.users[caller],
+    }),
+  );
+};
+
+describe("a retainer that is nearly used up", () => {
+  it("starts once for each period", async () => {
+    await t.run((ctx) => ctx.db.patch(f.project, { includedMinutesPerMonth: 600, startDate: "2026-07-01" } as Partial<Doc<"projects">>));
+    const id = await live({ trigger: every<"retainer.used">({ type: "retainer.used", percent: 80 }), steps: steps(inbox("{{project}} {{percent}} {{left}}")) });
+    await track("alice", "2026-07-02", 450);
+    await morning("2026-07-03");
+    expect(await runsOf(id)).toHaveLength(0);
+    await track("alice", "2026-07-03", 60);
+    await morning("2026-07-04");
+    await morning("2026-07-05");
+    expect(await textsOf("admin")).toEqual([expect.stringContaining("Arlow site 85%")]);
+    await track("alice", "2026-08-03", 600);
+    await morning("2026-08-04");
+    expect(await runsOf(id)).toHaveLength(2);
+  });
+});
+
+describe("somebody’s day without time", () => {
+  it("asks each person about the last weekday, and spares time off and agents", async () => {
+    await t.run(async (ctx) => {
+      await ctx.db.insert("timeOff", { orgId: ORG, userId: f.users.second, kind: "vacation", startDate: "2026-07-03", endDate: "2026-07-03", createdAt: 0, updatedAt: 0, createdBy: f.users.second });
+    });
+    await track("admin", "2026-07-03", 60);
+    const id = await live({ trigger: every<"time.missing">({ type: "time.missing", hours: 1 }), steps: steps({ type: "inbox", to: { kind: "assignees" }, text: "{{day}}: {{tracked}}" }) });
+    await morning("2026-07-04");
+    await morning("2026-07-05");
+    expect(await runsOf(id)).toHaveLength(0);
+    await morning("2026-07-06");
+    await morning("2026-07-06");
+    expect((await runsOf(id)).map((r) => r.subjectId)).toEqual([f.users.alice]);
+    expect(await inboxOf("alice", "workflow")).toMatchObject([{ about: { path: "/my-time" } }]);
+  });
+});
+
+describe("a set time", () => {
+  const at = async (iso: string) => {
+    vi.setSystemTime(Date.parse(iso));
+    await t.mutation(internal.workflows.clock.run, {});
+    await settle();
+  };
+  const friday = (fields: Partial<Extract<Trigger, { type: "clock" }>> = {}): Trigger => every<"clock">({ type: "clock", every: "week", weekdays: [5], monthDay: 1, hour: 15, each: "once", ...fields });
+
+  it("starts at its hour in the org’s time zone, once", async () => {
+    const id = await live({ trigger: friday(), steps: steps(inbox("{{date}}")) });
+    await at("2026-07-03T12:00:00Z");
+    expect(await runsOf(id)).toHaveLength(0);
+    await at("2026-07-03T13:00:00Z");
+    await t.mutation(internal.workflows.clock.run, {});
+    await settle();
+    expect(await textsOf("admin")).toEqual(["Jul 3"]);
+    await at("2026-07-10T13:00:00Z");
+    expect(await runsOf(id)).toHaveLength(2);
+  });
+
+  it("runs for each client that has something to tell", async () => {
+    const quiet = await as(t, "admin").mutation(api.clients.create, { name: "Quiet", currency: "EUR" });
+    const scope = { join: "all" as const, items: [{ kind: "filled" as const, field: "doneTasks" as const, filled: true }] };
+    const id = await live({ trigger: friday({ each: "client", scope }), steps: steps(inbox("{{client}}\n{{doneTasks}}")) });
+    await move(await newTask({ title: "Homepage" }), "Done");
+    await at("2026-07-03T13:00:00Z");
+    expect(await textsOf("admin")).toEqual(["Arlow\n• Homepage"]);
+    expect((await runsOf(id)).map((r) => r.subjectId)).not.toContain(quiet);
+  });
+});
+
+describe("a new client", () => {
+  it("starts with it", async () => {
+    const id = await live({ trigger: every<"client.created">({ type: "client.created" }), steps: steps({ type: "createTask", title: "Welcome {{client}}", assignee: { kind: "owner" }, dueInDays: 1, sameProject: false, onToday: false }) });
+    await as(t, "admin").mutation(api.clients.create, { name: "Nova", currency: "EUR" });
+    await settle();
+    expect(await statusesOf(id)).toEqual(["done"]);
+    expect((await all("tasks")).map((x) => x.title)).toEqual(["Welcome Nova"]);
+  });
+});
+
+describe("an incoming request", () => {
+  const request = every<"request">({ type: "request" });
+  const tokenOf = (id: Id<"workflows">) => t.run(async (ctx) => (await ctx.db.query("workflowHooks").collect()).find((h) => h.workflowId === id)!.token);
+  const send = async (token: string, body: unknown, headers: Record<string, string> = {}) => {
+    const response = await t.fetch(`/workflow/${token}`, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body), headers });
+    await settle();
+    return { status: response.status, body: await response.json() };
+  };
+
+  it("starts it with its fields, once for each key", async () => {
+    const plan = { join: "all" as const, items: [{ kind: "request" as const, field: "data.plan", op: "is" as const, value: "pro" }] };
+    const id = await live({ trigger: { ...request, scope: plan }, steps: steps(inbox("{{data.customer.name}} {{data.seats}}")) });
+    await as(t, "admin").action(api.workflows.newAddress, { id });
+    const token = await tokenOf(id);
+    const body = { customer: { name: "Anna" }, seats: 3, plan: "Pro", "bad key": 1, nothing: null };
+    expect(await send(token, body, { "Idempotency-Key": "a" })).toEqual({ status: 200, body: { started: true } });
+    expect(await send(token, body, { "Idempotency-Key": "a" })).toEqual({ status: 200, body: { started: false } });
+    expect(await send(token, { ...body, plan: "Free" })).toEqual({ status: 200, body: { started: false } });
+    expect(await textsOf("admin")).toEqual(["Anna 3"]);
+    expect((await as(t, "admin").query(api.workflows.get, { id }))!.request!.sample).toContainEqual({ key: "data.plan", value: "Free" });
+  });
+
+  it("keeps the sample while it is off, and refuses what it cannot take", async () => {
+    const id = await as(t, "admin").mutation(api.workflows.create, { name: "Form", draft: { trigger: request, steps: steps(inbox("{{data.name}}")) } });
+    await as(t, "admin").action(api.workflows.newAddress, { id });
+    const old = await tokenOf(id);
+    expect(await send(old, { name: "Anna" })).toEqual({ status: 200, body: { started: false } });
+    expect((await as(t, "admin").query(api.workflows.test, { id, recordId: null, now: Date.now() })).steps).toMatchObject([{ status: "ok", text: "Anna" }]);
+    expect((await send(old, "not json")).status).toBe(400);
+    expect((await send(old, { name: "x".repeat(70_000) })).status).toBe(413);
+    await as(t, "admin").action(api.workflows.newAddress, { id });
+    expect((await send(old, { name: "Anna" })).status).toBe(404);
+    expect(await runsOf(id)).toHaveLength(0);
+  });
+
+  it("takes sixty a minute", async () => {
+    const id = await as(t, "admin").mutation(api.workflows.create, { name: "Form", draft: { trigger: request, steps: [] } });
+    await as(t, "admin").action(api.workflows.newAddress, { id });
+    const token = await tokenOf(id);
+    const start = () => t.mutation(internal.workflows.request.start, { token, data: [], key: "k" });
+    for (let i = 0; i < 60; i += 1) expect(await start()).toBe("kept");
+    expect(await start()).toBe("busy");
+    vi.advanceTimersByTime(HOUR);
+    expect(await start()).toBe("kept");
+  });
+
+  it("gives an address only to an admin of the org, and it goes with the workflow", async () => {
+    const id = await live({ trigger: request, steps: steps(inbox("x")) });
+    await as(t, "admin").action(api.workflows.newAddress, { id });
+    const token = await tokenOf(id);
+    await as(t, "other").action(api.workflows.newAddress, { id });
+    await expect(as(t, "alice").action(api.workflows.newAddress, { id })).rejects.toThrow();
+    expect(await tokenOf(id)).toBe(token);
+    await as(t, "admin").mutation(api.workflows.remove, { id });
+    expect((await send(token, {})).status).toBe(404);
+  });
+});
+
+describe("what does not fit the trigger", () => {
+  it.each<[string, Trigger, Loose<Step>, string]>([
+    ["a comment", every<"invoice.paid">({ type: "invoice.paid" }), comment("x"), "needs a task"],
+    ["a field", every<"client.created">({ type: "client.created" }), inbox("{{title}}"), "has no value here"],
+    ["the assignee", every<"invoice.paid">({ type: "invoice.paid" }), { type: "inbox", to: { kind: "assignees" }, text: "x" }, "Nobody is assigned"],
+    ["a condition", every<"request">({ type: "request" }), { type: "onlyIf", conditions: { join: "all", items: [{ kind: "title", contains: "x" }] } }, "does not fit"],
+    ["no weekday", every<"clock">({ type: "clock", every: "week", weekdays: [], monthDay: 1, hour: 9, each: "once" }), inbox("x"), "Choose a day"],
+  ])("%s keeps it from going live", async (_, trigger, step, words) => {
+    await expect(live({ trigger, steps: steps(step) })).rejects.toThrow(words);
   });
 });

@@ -6,7 +6,7 @@ import { connectionOf, connectionProblem, markBroken } from "../connections";
 import { decryptSecret } from "../lib/secretCrypto";
 import { isSendingRun, sameContent, UNDO_MS, type ConnectionKind, type MessageContent } from "./model";
 import { senderOf, sendEmail, sendSlack, type Outcome } from "./providers";
-import { isAdminOf, isUnchanged } from "./subject";
+import { isAdminOf, loadSubject, orgDay } from "./subject";
 
 /**
  * The outbox: the only place a workflow's Slack messages and emails leave from
@@ -156,13 +156,14 @@ export const start = internalMutation({
       await ctx.db.patch(messageId, { status: "dropped" });
       return null;
     }
-    const task = await ctx.db.get(run.taskId);
-    if (!task || task.archivedAt) {
+    if (typeof (await loadSubject(ctx, run.orgId, run.subject, await orgDay(ctx, run.orgId, Date.now()))) === "string") {
       await settle(ctx, message);
       return null;
     }
     if (!workflow.enabled) {
-      await ctx.db.patch(messageId, { status: "held" });
+      // A yes is for now, not for whenever the workflow is on again.
+      await ctx.db.patch(messageId, message.approvedBy ? { status: "asking", approvedBy: undefined, sendAt: undefined } : { status: "held" });
+      await settle(ctx, message);
       return null;
     }
     const client = message.clientId ? await ctx.db.get(message.clientId) : null;
@@ -287,15 +288,15 @@ export const resumeHeld = internalMutation({
 const CONTACTS_READ = 50;
 
 /** What somebody has to know before a yes: why it cannot be sent, and what changed since it was written. */
-export async function aboutAsking(ctx: Ctx, { workflowId, runId, clientId, content }: Message): Promise<{ blocked: string | null; warnings: string[] }> {
+export async function aboutAsking(ctx: Ctx, { orgId, workflowId, runId, clientId, content }: Message): Promise<{ blocked: string | null; warnings: string[] }> {
   const run = await ctx.db.get(runId);
-  const task = run && (await ctx.db.get(run.taskId));
+  const subject = run ? await loadSubject(ctx, orgId, run.subject, await orgDay(ctx, orgId, Date.now()), run.stamp) : "The run is gone.";
   const client = clientId ? await ctx.db.get(clientId) : null;
   const warnings: string[] = [];
-  if (!run || !task || task.archivedAt) return { blocked: "The task is gone, so this can only be skipped.", warnings };
+  if (typeof subject === "string") return { blocked: `${subject} This can only be skipped.`, warnings };
   if (client?.noAutomaticEmail) return { blocked: `${client.name} gets no automatic email any more, so this can only be skipped.`, warnings };
-  if (!isUnchanged(task, run.baseline)) warnings.push("The task has changed since this was written.");
-  if (task.clientId !== clientId) warnings.push("The task belongs to another client now.");
+  if (subject.facts.unchanged === false) warnings.push(`${subject.record.key || subject.record.title} has changed since this was written.`);
+  if (subject.client?._id !== clientId) warnings.push("It belongs to another client now.");
   if (client && content.kind === "email") {
     const contacts = await ctx.db
       .query("clientContacts")
@@ -303,7 +304,9 @@ export async function aboutAsking(ctx: Ctx, { workflowId, runId, clientId, conte
       .take(CONTACTS_READ);
     if (![client.billingEmail?.trim(), ...contacts.map(({ email }) => email.trim())].includes(content.to.email)) warnings.push(`${client.name} does not use this address any more.`);
   }
-  return { blocked: (await ctx.db.get(workflowId))?.enabled ? null : "The workflow is off. Turn it on to send this.", warnings };
+  if (!(await ctx.db.get(workflowId))?.enabled) return { blocked: "The workflow is off. Turn it on to send this.", warnings };
+  const problem = await connectionProblem(ctx, orgId, content.kind);
+  return { blocked: problem && `${problem}.`, warnings };
 }
 
 /** An admin says yes. It leaves in ten seconds, unless it is taken back. */

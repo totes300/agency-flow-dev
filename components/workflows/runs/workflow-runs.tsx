@@ -35,7 +35,7 @@ export function WorkflowRuns({
         className="flex-1"
         icon={HistoryIcon}
         title="No runs yet"
-        description={trigger ? `It starts when this happens: ${triggerKind(trigger.type).summary(trigger, names)}.` : "Publish it, and every run shows up here."}
+        description={trigger ? `What starts it: ${triggerKind(trigger.type).summary(trigger, names)}.` : "Publish it, and every run shows up here."}
       />
     )
   }

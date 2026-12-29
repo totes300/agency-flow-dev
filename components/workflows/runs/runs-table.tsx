@@ -44,7 +44,7 @@ export function RunsTable<R extends Run>({
               <TableRow key={run._id} data-active={run._id === selectedId ? "" : undefined} className="cursor-pointer" onClick={() => onPick(run)}>
                 <TableCell>
                   <button type="button" aria-current={run._id === selectedId || undefined} className="flex w-full min-w-0 items-baseline gap-2 rounded-sm text-left focus-ring">
-                    <span className="shrink-0 text-xs tabular-nums">{run.record.key}</span>
+                    {run.record.key ? <span className="shrink-0 text-xs tabular-nums">{run.record.key}</span> : null}
                     <span className="truncate font-medium text-foreground">{run.record.title}</span>
                   </button>
                 </TableCell>

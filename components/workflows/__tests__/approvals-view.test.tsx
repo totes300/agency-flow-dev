@@ -23,7 +23,7 @@ const email = (id: string, over: Partial<Approval> = {}) =>
     runId: "r1",
     workflowId: "w1",
     workflowName: "Client hears",
-    record: { key: "ARLO-1", title: "Landing page" },
+    record: { key: "ARLO-1", title: "Landing page", path: "/tasks/ARLO-1" },
     blocked: null,
     warnings: [],
     ...over,
@@ -131,13 +131,42 @@ describe("ApprovalsView", () => {
     expect(card("a").getByText("Theirs")).toBeTruthy()
   })
 
-  it("lets another one be changed when the one being changed is gone", () => {
+  it("keeps the typed words when somebody else decides about the email being changed", () => {
     const { rerender } = render(<ApprovalsView />)
-    press(card("a"), "Edit")
-    expect(card("b").getByRole<HTMLButtonElement>("button", { name: "Edit" }).disabled).toBe(true)
-    server.results = [email("b"), email("c")]
+    press(card("b"), "Edit")
+    fireEvent.change(card("b").getByLabelText("Subject"), { target: { value: "Mine" } })
+    server.results = [email("a"), email("c")]
     rerender(<ApprovalsView />)
-    expect(card("b").getByRole<HTMLButtonElement>("button", { name: "Edit" }).disabled).toBe(false)
+    expect(card("b").getByLabelText<HTMLInputElement>("Subject").value).toBe("Mine")
+    expect(card("b").getByRole("alert").textContent).toContain("somebody sent or skipped it")
+    expect(card("b").getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true)
+    expect(screen.getAllByRole("article")[1].textContent).toContain("Anna b")
+    // Even when it was the last one.
+    server.results = []
+    rerender(<ApprovalsView />)
+    press(card("b"), "Close")
+    expect(screen.getByText("Nothing waits for your OK")).toBeTruthy()
+  })
+
+  it("says once why nothing can be sent, when it is the same for all", () => {
+    const blocked = "Email is not connected."
+    server.results = [email("a", { blocked }), email("b", { blocked })]
+    const { rerender } = render(<ApprovalsView />)
+    expect(screen.getAllByText(blocked)).toHaveLength(1)
+    const send = card("a").getByRole<HTMLButtonElement>("button", { name: "Send" })
+    expect(send.disabled).toBe(true)
+    expect(document.getElementById(send.getAttribute("aria-describedby")!)?.textContent).toBe(blocked)
+    server.results = [email("a", { blocked }), email("b")]
+    rerender(<ApprovalsView />)
+    expect(card("a").getByText(blocked)).toBeTruthy()
+  })
+
+  it("links a record by its path, and only names one without", () => {
+    server.results = [email("a", { record: { key: "INV-7", title: "Arlo", path: "/invoices/INV-7" } }), email("b", { record: { key: "", title: "Set time", path: null } })]
+    render(<ApprovalsView />)
+    expect(card("a").getByRole("link", { name: "INV-7 Arlo" }).getAttribute("href")).toBe("/invoices/INV-7")
+    expect(card("b").queryByRole("link", { name: "Set time" })).toBeNull()
+    expect(card("b").getByText(/about Set time/)).toBeTruthy()
   })
 
   it("marks one that waits a day, one with warnings, and one that cannot be sent", () => {

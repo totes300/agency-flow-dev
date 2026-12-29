@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { HistoryIcon } from "lucide-react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
@@ -14,6 +15,7 @@ import { EmptyState } from "@/components/empty-state"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatClockTime, formatFullTimestamp } from "@/lib/format"
 import { useOptionalQuery } from "@/lib/hooks/use-optional-query"
+import { recordName } from "@/lib/workflows/links"
 
 /** One run: what it was for, what can be done with it, and its steps. */
 export function RunDetails({ runId, workflow, hasChanges, onFixStep }: { runId: Id<"workflowRuns"> | null; workflow: Workflow; hasChanges: boolean; onFixStep: (stepId: string) => void }) {
@@ -32,7 +34,15 @@ export function RunDetails({ runId, workflow, hasChanges, onFixStep }: { runId: 
   return (
     <>
       <PanelHeader
-        title={`${run.record.key} ${run.record.title}`}
+        title={
+          run.record.path ? (
+            <Link href={run.record.path} className="rounded-xs underline-offset-2 hover:underline focus-ring">
+              {recordName(run.record)}
+            </Link>
+          ) : (
+            recordName(run.record)
+          )
+        }
         description={
           <>
             <RunStatusLabel status={run.status} />, started {formatFullTimestamp(run.startedAt)}

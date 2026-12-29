@@ -10,9 +10,8 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Tag } from "@/components/ui/tag"
 import { messageTo } from "@/convex/workflows/model"
 import { formatFullTimestamp, formatRelativeTime } from "@/lib/format"
-import { taskPagePath } from "@/lib/task-detail"
 import { isOverdue, type Approval } from "@/lib/workflows/approvals"
-import { workflowHref } from "@/lib/workflows/links"
+import { recordName, workflowHref } from "@/lib/workflows/links"
 
 type Props = {
   approval: Approval
@@ -21,6 +20,10 @@ type Props = {
   /** Null when there is only one, so nothing to choose from. */
   choice: { isChosen: boolean; onToggle: () => void } | null
   isEditing: boolean
+  /** Somebody else decided about it while it was being changed. */
+  isGone: boolean
+  /** Where the reason is that keeps every email from being sent; without it the card says its own. */
+  sharedBlockId: string | undefined
   /** Null while another one is being changed. */
   onEdit: (() => void) | null
   onEdited: () => void
@@ -31,9 +34,10 @@ type Props = {
 const LINK_CLASS = "rounded-xs text-foreground underline-offset-2 hover:underline focus-ring"
 
 /** One email that waits: to whom, why, and all of its words. */
-export function ApprovalCard({ approval, now, isBusy, choice, isEditing, onEdit, onEdited, onSend, onSkip }: Props) {
+export function ApprovalCard({ approval, now, isBusy, choice, isEditing, isGone, sharedBlockId, onEdit, onEdited, onSend, onSkip }: Props) {
   const titleId = useId()
-  const blockedId = useId()
+  const ownBlockId = useId()
+  const blockedId = sharedBlockId ?? ownBlockId
   const { content, record, workflowId, workflowName, createdAt, blocked, warnings } = approval
   const to = messageTo(content)
   return (
@@ -50,9 +54,13 @@ export function ApprovalCard({ approval, now, isBusy, choice, isEditing, onEdit,
               {workflowName}
             </Link>{" "}
             about{" "}
-            <Link href={taskPagePath(record.key)} className={LINK_CLASS}>
-              {record.key} {record.title}
-            </Link>
+            {record.path ? (
+              <Link href={record.path} className={LINK_CLASS}>
+                {recordName(record)}
+              </Link>
+            ) : (
+              recordName(record)
+            )}
           </p>
         </div>
         <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground" title={formatFullTimestamp(createdAt)}>
@@ -60,12 +68,12 @@ export function ApprovalCard({ approval, now, isBusy, choice, isEditing, onEdit,
           {formatRelativeTime(createdAt, now)}
         </span>
       </header>
-      {blocked ? <Warning id={blockedId}>{blocked}</Warning> : null}
+      {blocked && !sharedBlockId ? <Warning id={blockedId}>{blocked}</Warning> : null}
       {warnings.map((warning) => (
         <Warning key={warning}>{warning}</Warning>
       ))}
       {isEditing ? (
-        <ApprovalForm approval={approval} onDone={onEdited} />
+        <ApprovalForm approval={approval} isGone={isGone} onDone={onEdited} />
       ) : (
         <>
           <MessageText subject={content.subject} text={content.text} />
@@ -86,7 +94,7 @@ export function ApprovalCard({ approval, now, isBusy, choice, isEditing, onEdit,
   )
 }
 
-function Warning({ id, children }: { id?: string; children: string }) {
+export function Warning({ id, children }: { id?: string; children: string }) {
   return (
     <p id={id} className="flex items-start gap-1.5 text-ui text-warning">
       <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />

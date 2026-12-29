@@ -12,6 +12,7 @@
  * Every transition appends one billing event (N10).
  */
 
+import { scheduleWorkflowsFor } from "../../workflows/hook";
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
@@ -228,6 +229,7 @@ export async function applyTransition(
   else patch.paidAt = undefined;
   await ctx.db.patch(invoice._id, patch);
   await appendBillingEvent(ctx, { ...event, type: newStatus === "paid" ? "invoice_paid" : "invoice_unpaid" });
+  if (newStatus === "paid") await scheduleWorkflowsFor(ctx, { orgId, type: "invoice.paid", subject: { kind: "invoice", id: invoice._id }, eventKey: `paid:${now}` });
 }
 
 export async function transitionInvoice(

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { SettingsConnections, type Connections } from "@/components/settings/connections/settings-connections"
 
 const { server, call, toast } = vi.hoisted(() => ({
-  server: { connections: undefined as unknown },
+  server: { connections: undefined as unknown, asking: 0 },
   call: vi.fn(),
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
 }))
@@ -12,6 +12,7 @@ vi.mock("convex/react", () => ({
   useQuery: () => server.connections,
   useAction: (reference: FunctionReference<"action">) => async (args: unknown) => call(getFunctionName(reference).split(":")[1], args),
 }))
+vi.mock("@/lib/hooks/use-optional-query", () => ({ useOptionalQuery: (_: unknown, args: unknown) => ({ data: args === "skip" ? undefined : server.asking, error: null }) }))
 vi.mock("sonner", () => ({ toast }))
 
 const base = { problem: null, connectedAt: Date.UTC(2026, 11, 1), connectedBy: "Ada" }
@@ -23,6 +24,7 @@ const show = (connections: Partial<Connections>) => {
 const card = (name: string) => within(screen.getByRole("article", { name }))
 
 beforeEach(() => {
+  server.asking = 0
   call.mockReset().mockResolvedValue({ ok: true })
   toast.error.mockReset()
 })
@@ -74,5 +76,15 @@ describe("SettingsConnections", () => {
     expect(call).not.toHaveBeenCalled()
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Disconnect" }))
     await waitFor(() => expect(call).toHaveBeenCalledWith("disconnect", { kind: "email" }))
+  })
+
+  it("says how many emails wait for an OK before email is disconnected, not for Slack", () => {
+    server.asking = 3
+    show({ email, slack: { ...base, teamName: "Arlo" } })
+    fireEvent.click(card("Email").getByRole("button", { name: "Disconnect" }))
+    expect(screen.getByRole("alertdialog").textContent).toContain("3 emails wait for an OK, and cannot be sent until then.")
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    fireEvent.click(card("Slack").getByRole("button", { name: "Disconnect" }))
+    expect(screen.getByRole("alertdialog").textContent).not.toContain("wait for an OK")
   })
 })

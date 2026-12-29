@@ -17,6 +17,7 @@ import type { Trigger } from "@/convex/workflows/model"
 import { formatRelativeTime } from "@/lib/format"
 import { conditionsWords } from "@/lib/workflows/conditions"
 import { workflowHref } from "@/lib/workflows/links"
+import { kindOf } from "@/lib/workflows/subjects"
 import type { Names } from "@/lib/workflows/names"
 import { cn } from "@/lib/utils"
 
@@ -28,7 +29,7 @@ const COLUMNS = { owner: "@max-7xl:hidden", when: "@max-5xl:hidden", does: "@max
 const startsWhen = (trigger: Trigger | null, names: Names): string => {
   if (!trigger) return "Not chosen yet"
   const summary = triggerKind(trigger.type).summary(trigger, names)
-  return trigger.scope.items.length > 0 ? `${summary}, only if ${conditionsWords(trigger.scope, names)}` : summary
+  return trigger.scope.items.length > 0 ? `${summary}, only if ${conditionsWords(trigger.scope, { ...names, kind: kindOf(trigger) })}` : summary
 }
 
 export function WorkflowsTable({ rows, names }: { rows: readonly WorkflowRow[]; names: Names }) {

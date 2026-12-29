@@ -1,3 +1,4 @@
+import { scheduleWorkflowsFor } from "./workflows/hook";
 import { v, ConvexError, type ObjectType } from "convex/values";
 import { query, mutation, type MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
@@ -197,7 +198,7 @@ export async function createClientForAuth(
     );
 
   const now = Date.now();
-  return await ctx.db.insert("clients", {
+  const clientId = await ctx.db.insert("clients", {
     orgId,
     name,
     currency,
@@ -217,6 +218,8 @@ export async function createClientForAuth(
     updatedAt: now,
     createdBy: userId,
   });
+  await scheduleWorkflowsFor(ctx, { orgId, type: "client.created", subject: { kind: "client", id: clientId, at: Date.now() }, eventKey: "created" });
+  return clientId;
 }
 
 export const create = mutation({
@@ -243,6 +246,7 @@ const updateClientArgs = {
   taxId: v.optional(v.string()),
   notes: v.optional(v.string()),
   logoStorageId: v.optional(v.union(v.id("_storage"), v.null())),
+  noAutomaticEmail: v.optional(v.boolean()),
 };
 
 export type UpdateClientInput = ObjectType<typeof updateClientArgs>;
@@ -300,6 +304,7 @@ export async function updateClientForAuth(
 
   if (args.usePrefix !== undefined) updates.usePrefix = args.usePrefix;
   if (args.color !== undefined) updates.color = args.color;
+  if (args.noAutomaticEmail !== undefined) updates.noAutomaticEmail = args.noAutomaticEmail || undefined;
 
   // Billing fields — empty string → undefined (clear field)
   const trimOrClear = (val: string | undefined) =>

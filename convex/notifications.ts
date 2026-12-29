@@ -6,6 +6,7 @@ import { getAuthContext, type AuthContext } from "./lib/auth";
 import { docReader, type DocSubject } from "./docs/access";
 import { threadRule } from "./docs/threads";
 import { filterReadableTasks, loadTaskForRead, userCanReadTask } from "./tasks/access";
+import type { ActivityVia } from "./tasks/model";
 import { getUserState, setTaskMuted } from "./tasks/userState";
 
 export type NotificationType =
@@ -16,7 +17,10 @@ export type NotificationType =
   | "comment_reply"
   | "agent_question"
   | "agent_done"
-  | "agent_failed";
+  | "agent_failed"
+  | "workflow"
+  | "workflow_failed"
+  | "workflow_ask";
 
 // Hot queries read bounded slices of the recipient's index; the badge shows
 // "99+" when the unread slice is capped.
@@ -34,13 +38,18 @@ const DROP_BATCH = 2000;
  *
  * Takes the task or page itself (not just the id): every call site has already
  * loaded and access-validated it, so no extra read. Answers with the people
- * who were notified.
+ * who were notified. People do not hear about what they did themselves. What a
+ * workflow does in its owner's name (`via`) they did not do: the owner hears
+ * about it like anybody else, and the row shows the workflow's name.
  */
 export async function createNotifications(
   ctx: MutationCtx,
   args: {
     orgId: string;
     actorId: Id<"users">;
+    via?: ActivityVia;
+    /** A workflow itself, when it is not one of its runs that writes. */
+    workflow?: Pick<Doc<"workflows">, "_id" | "name"> | null;
     events: Array<{
       recipientId: string; // unvalidated
       type: NotificationType;
@@ -48,11 +57,15 @@ export async function createNotifications(
       previewText: string;
     }>;
   } & (
-    | { task: Doc<"tasks">; page?: undefined }
-    | { task?: undefined; page: { doc: Doc<"docs">; threadId: Id<"docThreads">; commentId: Id<"docComments"> } }
+    | { task: Doc<"tasks">; page?: undefined; about?: undefined }
+    /** A workflow for something else: `path` is its page in the app, for whoever may open it. */
+    | { task?: undefined; page?: undefined; about: (recipient: { userId: Id<"users">; isAdmin: boolean }) => { title: string; path: string | null } }
+    | { task?: undefined; about?: undefined; page: { doc: Doc<"docs">; threadId: Id<"docThreads">; commentId: Id<"docComments"> } }
   )
 ): Promise<Id<"users">[]> {
-  const { orgId, actorId, task, page } = args;
+  const { orgId, actorId, task, page, about, via } = args;
+  const run = via?.kind === "workflow" ? await ctx.db.get(via.runId) : null;
+  const workflow = args.workflow ?? (run && (await ctx.db.get(run.workflowId)));
   const notified: Id<"users">[] = [];
   // Read here: a reply has just reopened its thread.
   const thread = page ? await ctx.db.get(page.threadId) : null;
@@ -63,7 +76,7 @@ export async function createNotifications(
       // 1. Resolve + sanity-check the recipient
       const recipientId = ctx.db.normalizeId("users", event.recipientId);
       if (!recipientId) continue;
-      if (recipientId === actorId) continue;
+      if (recipientId === actorId && !workflow) continue;
       const recipient = await ctx.db.get(recipientId);
       // An agent has no Inbox; what wakes it is decided in agents/.
       if (!recipient || recipient.deletedAt || recipient.isAgent) continue;
@@ -84,12 +97,12 @@ export async function createNotifications(
       const subject = { orgId, userId: recipientId, isAdmin };
       const hasAccess = task
         ? await userCanReadTask(ctx, task, subject)
-        : thread !== null && (await docReader(ctx, subject).canRead(page.doc)) && (await seesThread!(subject, thread));
+        : !page || (thread !== null && (await docReader(ctx, subject).canRead(page.doc)) && (await seesThread!(subject, thread)));
       if (!hasAccess) continue;
 
       // 4. Mute check (`taskUserState.muted`, §4.3; per thread on a page) — only comment/comment_reply
       // respect mutes; mentions and assignments break through (Notion behavior)
-      if (event.type === "comment" || event.type === "comment_reply") {
+      if ((task || page) && (event.type === "comment" || event.type === "comment_reply")) {
         const state = task
           ? await getUserState(ctx, task._id, recipientId)
           : await ctx.db
@@ -120,9 +133,10 @@ export async function createNotifications(
         recipientId,
         actorId,
         type: event.type,
+        ...(workflow ? { workflowId: workflow._id, workflowName: workflow.name } : {}),
         ...(task
           ? { taskId: task._id, commentId: event.commentId }
-          : { docId: page.doc._id, docThreadId: page.threadId, docCommentId: page.commentId }),
+          : about ? { about: about(subject) } : { docId: page.doc._id, docThreadId: page.threadId, docCommentId: page.commentId }),
         previewText: event.previewText,
         inboxState: "unread",
         createdAt: now,
@@ -186,7 +200,7 @@ export const unreadCount = query({
 
     const pageOf = notifiedPages(ctx, auth);
     let count = 0;
-    for (const row of unread) if (row.taskId || (await pageOf(row))) count += 1;
+    for (const row of unread) if (row.taskId || row.about || (await pageOf(row))) count += 1;
     return { count, isCapped: count >= SLICE_LIMIT };
   },
 });
@@ -264,14 +278,14 @@ async function enrichRows(ctx: QueryCtx, auth: AuthContext, rows: Doc<"notificat
   for (const row of rows) {
     const task = row.taskId ? await loadTask(row.taskId) : null;
     const page = task ? null : await pageOf(row);
-    if (!task && !page) continue; // task deleted, or page lost → drop row
+    if (!task && !page && !row.about) continue; // task deleted, or page lost → drop row
     const parent = task?.parentTaskId && readable.has(task._id) ? await loadTask(task.parentTaskId) : null;
 
     if (!actorCache.has(row.actorId)) {
       actorCache.set(row.actorId, await ctx.db.get(row.actorId));
     }
     const actor = actorCache.get(row.actorId);
-    const own = await ownAgentOf(ctx, row);
+    const own = row.workflowName ?? (await ownAgentOf(ctx, row));
 
     enriched.push({
       _id: row._id,
@@ -282,6 +296,8 @@ async function enrichRows(ctx: QueryCtx, auth: AuthContext, rows: Doc<"notificat
       taskId: task?._id ?? null,
       commentId: row.commentId,
       taskTitle: task?.title ?? "",
+      /** Set instead of the task when a workflow runs for something else. */
+      about: row.about ?? null,
       /** Set instead of the task on a comment on a page. */
       page: page
         ? {
@@ -297,7 +313,9 @@ async function enrichRows(ctx: QueryCtx, auth: AuthContext, rows: Doc<"notificat
       actorId: row.actorId,
       actorName: own ?? actor?.name ?? "Former member",
       actorImageUrl: own ? undefined : actor?.imageUrl,
-      actorIsAgent: own !== null || actor?.isAgent === true,
+      actorIsAgent: !row.workflowName && (own !== null || actor?.isAgent === true),
+      /** Set instead of the actor on a row a workflow wrote. */
+      workflowId: row.workflowId ?? null,
     });
   }
 

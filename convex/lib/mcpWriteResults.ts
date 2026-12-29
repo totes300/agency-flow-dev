@@ -13,6 +13,8 @@ export const MCP_WRITE_TOOLS = [
   "save_comments",
   "save_docs",
   "save_sitemap",
+  "save_workflow",
+  "control_workflow",
   "delete",
   "save_time_entries",
   "timer",
@@ -181,6 +183,42 @@ export const saveSitemapResultValidator = v.object({
   drawn: v.optional(v.object({ added: v.array(v.string()), removed: v.array(v.object({ name: v.string(), tasks: v.number() })) })),
   /** With `createTasks`. */
   tasks: v.optional(v.object({ created: v.array(v.object(namedTaskFields)), remaining: v.number() })),
+});
+
+export const saveWorkflowResultValidator = v.object({
+  tool: v.literal("save_workflow"),
+  id: v.id("workflows"),
+  name: v.string(),
+  action: v.union(v.literal("created"), v.literal("updated")),
+  revision: v.number(),
+  /** Its published version is running; the draft changes nothing in it. */
+  isOn: v.boolean(),
+  /** Optional: results kept from before it was added do not have it. */
+  isRenamed: v.optional(v.boolean()),
+  /** A person had let its emails to a client go without an OK; this change took that back. */
+  asksAgain: v.boolean(),
+  /** Why the Slack channels it names could not be looked up; those steps are still open. */
+  slackProblem: v.optional(v.string()),
+  /** What a person or the next call still has to fill in. */
+  problems: v.array(v.string()),
+});
+
+export const WORKFLOW_ACTIONS = ["publish", "turn_on", "turn_off", "delete", "retry_run", "stop_run"] as const;
+
+export const controlWorkflowResultValidator = v.object({
+  tool: v.literal("control_workflow"),
+  id: v.id("workflows"),
+  name: v.string(),
+  action: v.union(...WORKFLOW_ACTIONS.map((action) => v.literal(action))),
+  isOn: v.boolean(),
+  /** After publish: the live workflows that email the client about the same thing (M5). */
+  overlaps: v.array(v.string()),
+  /** After publish: it starts only for what gets late or stuck from now on. */
+  onlyNew: v.boolean(),
+  /** Before it was turned off or deleted: its emails that waited for an OK (M4). */
+  asking: v.number(),
+  /** After publish: its emails to a client wait for an admin's OK. */
+  asks: v.boolean(),
 });
 
 export const deleteResultValidator = v.object({
@@ -476,6 +514,8 @@ export const mcpWriteResultValidator = v.union(
   saveCommentsResultValidator,
   saveDocsResultValidator,
   saveSitemapResultValidator,
+  saveWorkflowResultValidator,
+  controlWorkflowResultValidator,
   deleteResultValidator,
   saveTimeEntriesResultValidator,
   timerResultValidator,
@@ -496,6 +536,7 @@ export type SaveTasksResult = Infer<typeof saveTasksResultValidator>;
 export type SaveCommentsResult = Infer<typeof saveCommentsResultValidator>;
 export type SaveDocsResult = Infer<typeof saveDocsResultValidator>;
 export type SaveSitemapResult = Infer<typeof saveSitemapResultValidator>;
+export type SaveWorkflowResult = Infer<typeof saveWorkflowResultValidator>;
 export type DeleteResult = Infer<typeof deleteResultValidator>;
 export type SaveTimeEntriesResult = Infer<typeof saveTimeEntriesResultValidator>;
 export type TimerResult = Infer<typeof timerResultValidator>;

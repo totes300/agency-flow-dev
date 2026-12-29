@@ -137,7 +137,7 @@ describe("MCP registry", () => {
   it("fetch is read-only and covers every special ref plus records", () => {
     const fetchTool = tool("fetch");
     expect(fetchTool.annotations.readOnlyHint).toBe(true);
-    expect(Object.keys(fetchTool.operations).sort()).toEqual([...SPECIAL_REFS, "records", "seen"].sort());
+    expect(Object.keys(fetchTool.operations).sort()).toEqual([...SPECIAL_REFS, "records", "workflow", "seen"].sort());
   });
 
   it("search is read-only, one operation per type, each type with its filters", () => {
@@ -520,8 +520,10 @@ function fakeWrites(result: (name: string, args: Record<string, unknown>) => unk
     calls.push({ name, args: args as Record<string, unknown> });
     return result(name, args as Record<string, unknown>);
   }) as McpQueryRunner;
-  const runAction = (async () => {
-    throw new Error("unexpected action");
+  const runAction = (async (action, args) => {
+    const name = getFunctionName(action);
+    calls.push({ name, args: args as Record<string, unknown> });
+    return result(name, args as Record<string, unknown>);
   }) as McpActionRunner;
   const ctx: McpToolContext = { runQuery, runMutation, runAction, appOrigin: ORIGIN, now: () => NOW, clientName: async () => "Claude" };
   return { ctx, calls };
@@ -596,6 +598,47 @@ describe("write tools", () => {
       "## Saved 1 page\n- [Kickoff](https://localhost:3001/docs/d1) · updated · version 4 · ref d1 · found by granola:a1 · kept its text (pass ref to change it)",
     );
     expect((await tool("save_docs").execute({ items: [{ parent: "https://evil.test/docs/x", title: "x" }] }, ctx)).text).toMatch(/^Error: Item 1 parent: /);
+  });
+
+  it("save_workflow takes a link or a ref, and says what publishes it", async () => {
+    const id = "k17abcdefghijklmnopqrstuvwxyz012";
+    const { ctx, calls } = fakeWrites(() => ({ tool: "save_workflow", id, name: "Late", action: "updated", revision: 3, isOn: true, problems: ["step s2: Choose a channel"], replayed: false }));
+    const input = { expectedRevision: 2, steps: [{ type: "stop" }] };
+    for (const given of [`workflow:${id}`, `${ORIGIN}/workflows/${id}`, id]) {
+      const { text, isError } = await tool("save_workflow").execute({ ...input, ref: given }, ctx);
+      expect(isError).toBe(false);
+      expect(text).toMatch(/step s2: Choose a channel[\s\S]*The published version goes on running unchanged until you publish\. control_workflow publishes it/);
+      expect(calls.at(-1)).toEqual({ name: "mcp/workflows:save", args: { ...input, ref: id, clientName: "Claude" } });
+    }
+    expect((await tool("save_workflow").execute({ ...input, ref: "https://evil.test/workflows/x" }, ctx)).text).toMatch(/^Error: ref: /);
+  });
+
+  it("test_workflow says whether it would start, and keeps what it would write apart as data", async () => {
+    const id = "k17abcdefghijklmnopqrstuvwxyz012";
+    const { ctx, calls } = fakeWrites(() => ({ id, name: "Late", on: "ARLO-21", start: { ok: false, checks: [{ ok: false, text: "It is not late" }] }, steps: [{ stepId: "s1", status: "ok", summary: "Message to Anna", text: "ARLO-21 is late", empty: ["Client"] }], problems: [] }));
+    const { text } = await tool("test_workflow").execute({ ref: `workflow:${id}`, on: "ARLO-21" }, ctx);
+    expect(calls).toEqual([{ name: "mcp/workflows:test", args: { ref: id, on: "ARLO-21", now: NOW } }]);
+    expect(text).toMatch(/nothing was written or sent[\s\S]*It would not start for this one[\s\S]*```user-content\nStart\n  - no: It is not late\ns1 · ok · Message to Anna\n  > ARLO-21 is late\n  Empty here: Client/);
+    expect((await tool("test_workflow").execute({ ref: "https://evil.test/workflows/x" }, ctx)).text).toMatch(/^Error: ref: /);
+  });
+
+  it("control_workflow says what it did and what the user has to know, also when the count fails", async () => {
+    const id = "k17abcdefghijklmnopqrstuvwxyz012";
+    let canCount = true;
+    const { ctx, calls } = fakeWrites((name) => {
+      if (name !== "mcp/workflows:matches") return { tool: "control_workflow", id, name: "Late", action: "publish", isOn: true, overlaps: ["Weekly email"], onlyNew: true, asking: 0, asks: true, replayed: false };
+      if (!canCount) throw new Error("Too many bytes read");
+      return { count: 4, isCapped: false };
+    });
+    const publish = async () => (await tool("control_workflow").execute({ ref: `workflow:${id}`, action: "publish", expectedRevision: 2 }, ctx)).text;
+    expect(await publish()).toMatch(/^## Published\n[\s\S]*· on ·[\s\S]*waits for its own OK[\s\S]*already hold for 4 [\s\S]*Weekly email/);
+    expect(calls).toEqual([
+      { name: "mcp/workflows:control", args: { ref: id, action: "publish", expectedRevision: 2, clientName: "Claude" } },
+      { name: "mcp/workflows:matches", args: { ref: id, now: NOW } },
+    ]);
+    canCount = false;
+    expect(await publish()).toMatch(/^## Published\n[\s\S]*already hold for some;/);
+    expect((await tool("control_workflow").execute({ ref: "https://evil.test/workflows/x", action: "delete" }, ctx)).text).toMatch(/^Error: ref: /);
   });
 
   it("save_sitemap sends its arguments, and says what came, what went and whether to call again", async () => {

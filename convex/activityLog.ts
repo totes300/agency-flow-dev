@@ -6,6 +6,7 @@ import { loadTaskForReadOrNull } from "./tasks/access";
 import type { ActivityEvent, ActivityVia } from "./tasks/model";
 import { onActivity } from "./tasks/derived";
 import { scheduleWebhookDeliveries } from "./webhooks";
+import { scheduleWorkflows } from "./workflows/hook";
 
 // ─── Helper (called from other mutations) ───────────────────────────────────────
 
@@ -16,7 +17,8 @@ import { scheduleWebhookDeliveries } from "./webhooks";
  * comments.ts and timeEntries.ts. `at` defaults to now (seeds pass history).
  * `via` marks a write made through an external agent (callers pass the
  * actor's `AuthContext.via`, docs/prd-mcp.md D15). Every row is also queued
- * for the org's webhook endpoints (convex/webhooks.ts, W2).
+ * for the org's webhook endpoints (convex/webhooks.ts, W2), and starts the
+ * workflows that listen to it (convex/workflows/hook.ts).
  */
 export async function logActivity(
   ctx: MutationCtx,
@@ -38,6 +40,7 @@ export async function logActivity(
     viaAgent: args.via !== undefined,
   });
   await scheduleWebhookDeliveries(ctx, { orgId: args.orgId, activityId, type: args.type, via: args.via });
+  await scheduleWorkflows(ctx, { orgId: args.orgId, activityId, type: args.type });
 }
 
 // ─── Query ──────────────────────────────────────────────────────────────────────

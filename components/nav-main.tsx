@@ -38,6 +38,14 @@ function BillingBadge() {
   return <CountBadge count={count} aria-label={`${count} to do in Billing`} />
 }
 
+/** Workflows: emails that wait for somebody's OK, as on the page's tab. */
+function WorkflowsBadge() {
+  const { isAuthenticated } = useConvexAuth()
+  const { data: count } = useOptionalQuery(api.workflowMessages.countAsking, isAuthenticated ? {} : "skip")
+  if (!count) return null
+  return <CountBadge count={count} aria-label={`${count} ${count === 1 ? "email waits" : "emails wait"} for an OK`} />
+}
+
 export function NavMain({
   groups,
   isAdmin,
@@ -71,6 +79,7 @@ export function NavMain({
                       <span>{item.title}</span>
                       {item.url === "/my-tasks" && <MyTasksBadge />}
                       {item.url === "/billing" && <BillingBadge />}
+                      {item.url === "/workflows" && <WorkflowsBadge />}
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>

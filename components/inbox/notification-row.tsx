@@ -2,6 +2,7 @@
 
 import { Fragment } from "react"
 import { AgentMark } from "@/components/agents/runs"
+import { WorkflowsNavIcon } from "@/components/icons/nav-icons"
 import { UserAvatar } from "@/components/user-avatar"
 import { NotificationRowActions } from "@/components/inbox/notification-row-actions"
 import { Dot } from "@/components/ui/dot"
@@ -43,15 +44,21 @@ export function NotificationRow<R extends InboxRowBase>({
         )}
       >
         <AvatarGroup className="shrink-0 pt-0.5">
-          {shownActors.map((actor) => (
-            <UserAvatar
-              key={actor.actorId}
-              name={actor.actorName}
-              imageUrl={actor.actorImageUrl}
-              size="sm"
-              isAgent={actor.actorIsAgent}
-            />
-          ))}
+          {shownActors.map((actor) =>
+            actor.isWorkflow ? (
+              <span key={actor.actorId} className="grid size-6 shrink-0 place-items-center rounded-sm bg-muted text-muted-foreground">
+                <WorkflowsNavIcon size={14} />
+              </span>
+            ) : (
+              <UserAvatar
+                key={actor.actorId}
+                name={actor.actorName}
+                imageUrl={actor.actorImageUrl}
+                size="sm"
+                isAgent={actor.actorIsAgent}
+              />
+            ),
+          )}
           {extraActors > 0 && (
             <AvatarGroupCount>+{extraActors}</AvatarGroupCount>
           )}
@@ -68,14 +75,15 @@ export function NotificationRow<R extends InboxRowBase>({
               ))}
               {otherActors(group.actors.length)}
             </span>{" "}
-            <span className={group.latest.type === "agent_failed" ? "text-destructive" : "text-muted-foreground"}>{groupVerb(group)}</span>{" "}
+            <span className={group.latest.type === "agent_failed" || group.latest.type === "workflow_failed" ? "text-destructive" : "text-muted-foreground"}>{groupVerb(group)}</span>{" "}
             <span className="font-medium">{group.title}</span>
             {group.latest.parentTitle ? (
               <span className="text-muted-foreground"> {group.latest.parentTitle}</span>
             ) : null}
           </p>
           {group.latest.previewText && (
-            <p className="line-clamp-2 text-xs text-muted-foreground">
+            // One that leads nowhere is read here, whole.
+            <p className={cn("text-xs break-words text-muted-foreground", (!group.latest.about || group.latest.about.path) && "line-clamp-2")}>
               {group.latest.previewText}
             </p>
           )}

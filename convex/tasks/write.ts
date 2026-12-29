@@ -193,14 +193,15 @@ export async function defaultStatusFor(
   throw new ConvexError(`No ${categories[0]} status found for org`);
 }
 
-/** The status fields of a task entering `next` (T3, T4). */
+/** The status fields of a task entering `next`, always another status than before (T3, T4). */
 function statusFields(
   next: ResolvedStatus,
   prev: { statusCategory?: TaskCategory; completedAt?: number } | undefined,
   now: number,
-): Pick<TaskDocFields, "statusId" | "statusCategory" | "completedAt"> {
+): Pick<TaskDocFields, "statusId" | "statusChangedAt" | "statusCategory" | "completedAt"> {
   return {
     statusId: next.status._id,
+    statusChangedAt: now,
     statusCategory: next.category,
     completedAt: completedAtAfterTransition({
       prevCategory: prev?.statusCategory,
@@ -855,7 +856,7 @@ export async function postTask(
         events.push({ recipientId, type: "mention_description", previewText: preview });
       }
     }
-    if (events.length > 0) await createNotifications(ctx, { orgId, actorId: userId, task: created, events });
+    if (events.length > 0) await createNotifications(ctx, { orgId, actorId: userId, via: auth.via, task: created, events });
     wakes = await wakeForAssignment(ctx, auth, created, notified);
     // The words of a copy were written for the original.
     await trackMentions(ctx, auth, { taskId }, undefined, description, { typed: !options.duplicatedFrom, except: notified });
@@ -1337,7 +1338,8 @@ export async function updateTask(
     await todayOfAssignees(ctx, auth, task._id, { removed: removedAssignees, added: addedAssignees });
   }
 
-  const timer = closedNow ? await stopTimerOfClosedTask(ctx, auth, task._id) : null;
+  // A workflow closes it in its owner's name, not by their hand: their timer runs on.
+  const timer = closedNow && auth.via?.kind !== "workflow" ? await stopTimerOfClosedTask(ctx, auth, task._id) : null;
 
   // ── Notifications: new assignees + newly added description mentions ──
   const notifications: Parameters<typeof createNotifications>[1]["events"] = [];
@@ -1357,7 +1359,7 @@ export async function updateTask(
   if (notifications.length > 0) {
     // Re-read: the recipient access check must see the NEW assignee list.
     const updated = (await ctx.db.get(task._id))!;
-    await createNotifications(ctx, { orgId, actorId: userId, task: updated, events: notifications });
+    await createNotifications(ctx, { orgId, actorId: userId, via: auth.via, task: updated, events: notifications });
   }
   // First: an agent that finishes and hands the task over in one save has done its work, not lost it.
   if (statusChange) await statusMoved(ctx, auth, task, statusChange.name, closedNow);
@@ -1547,10 +1549,14 @@ export async function undoTaskCreation(ctx: MutationCtx, auth: AuthContext, task
     const added = (await childrenOf(ctx, task)).some((child) => !taskIds.includes(child._id));
     const file = await ctx.db.query("attachments").withIndex("by_task", (q) => q.eq("taskId", taskId)).first();
     const planned = await ctx.db.query("planSegments").withIndex("by_orgId_taskId", (q) => q.eq("orgId", auth.orgId).eq("taskId", taskId)).first();
-    // The maker may have set a date or a person already; anybody else's change, or written text, is work.
+    // The maker may have set a date or a person already; anybody else's change, or written text, is work. What a workflow did to it is not.
     const log = await ctx.db.query("activityLog").withIndex("by_task", (q) => q.eq("taskId", taskId)).take(UNDO_LOG_MAX + taskIds.length);
     // Each sub-task made with it wrote a row here.
-    const touched = task.hasDescription || log.filter((row) => row.type !== "subtask_created").length >= UNDO_LOG_MAX || log.some((row) => row.userId !== auth.userId || row.via !== undefined);
+    const byWorkflow = (row: Doc<"activityLog">) => row.via?.kind === "workflow";
+    const touched =
+      task.hasDescription ||
+      log.filter((row) => row.type !== "subtask_created" && !byWorkflow(row)).length >= UNDO_LOG_MAX ||
+      log.some((row) => !byWorkflow(row) && (row.userId !== auth.userId || row.via !== undefined));
     if (task.createdBy !== auth.userId || Date.now() - task.createdAt > UNDO_CREATION_MS || entry || runner || comment || file || planned || added || touched) {
       throw new ConvexError(`${task.identifier} is already in use. Archive it instead.`);
     }
@@ -1742,6 +1748,27 @@ export async function backfillTaskSearchText(ctx: MutationCtx, task: Doc<"tasks"
   if (task.searchText !== undefined) return false;
   await ctx.db.patch(task._id, { searchText: taskSearchText(task.title, task.description) });
   return true;
+}
+
+/** Activity rows looked through for the last status change of a task from before `statusChangedAt`. */
+const STATUS_CHANGE_SCAN = 200;
+
+/**
+ * Since when the task is in its status. A task from before the field gets it
+ * now, from its activity; when its last status change is further back than the
+ * rows read, the oldest of those counts, so it never looks longer than it was.
+ */
+export async function ensureStatusChangedAt(ctx: MutationCtx, task: Doc<"tasks">): Promise<number> {
+  if (task.statusChangedAt !== undefined) return task.statusChangedAt;
+  const rows = await ctx.db
+    .query("activityLog")
+    .withIndex("by_task", (q) => q.eq("taskId", task._id))
+    .order("desc")
+    .take(STATUS_CHANGE_SCAN);
+  const change = rows.find((row) => row.type === "status_changed") ?? (rows.length === STATUS_CHANGE_SCAN ? rows.at(-1) : undefined);
+  const statusChangedAt = change?.createdAt ?? task.createdAt;
+  await ctx.db.patch(task._id, { statusChangedAt });
+  return statusChangedAt;
 }
 
 /**

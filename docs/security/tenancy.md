@@ -121,6 +121,25 @@ The MCP server (`docs/prd-mcp.md` §5) is a second way in, with its own rules:
 - The URL must be `https://` with a host name (no IP literal, localhost, `.internal`
   or the app's own host); delivery does not follow redirects.
 
+## Workflows, Slack and email
+
+- Workflows, runs, waiting emails and connections are for admins (`requireAdmin`);
+  a row of another org is "not found".
+- A workflow writes with the rights of its owner, an admin, on any task of the
+  org. Whoever can make a task can therefore start what an admin set up. The
+  owner's membership and role are read again on every step (`ownerAuth`); without
+  the admin role the run stops.
+- Slack tokens and Resend keys are stored encrypted, read only in actions, and
+  never returned or logged. The Slack OAuth state is stored as a hash, works once,
+  for ten minutes, for the admin and org that started it.
+- Text from tasks is escaped for Slack and HTML, so a title cannot call a channel
+  or add markup to an email.
+- `POST /workflow/<token>` is public. The token in the address is the only key: it
+  reaches one workflow, only admins of its org can read or replace it, and what is
+  sent is data for that workflow's texts and conditions, never an id that is looked up.
+- An Inbox note about something other than a task carries its title; its page is
+  added only for admins, and for a day of time only for the person.
+
 ## Review checklist
 
 - Can the caller choose the organization used for authorization?

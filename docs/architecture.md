@@ -129,6 +129,15 @@ enforced and tested).
   display and filter menus), `components/task-detail/` (drawer + full page),
   `components/my-tasks/` (Today only).
 
+## Workflows
+
+`docs/prd-workflows.md` holds the rules. `logActivity` schedules
+`workflows/hook.ts` and never waits for it; `workflows/engine.ts` moves runs, one
+step per transaction; `workflows/steps.ts` plans a step (the same for a test) and
+writes through the app's own write paths. Slack messages and emails leave only
+from the outbox (`workflows/messages.ts`); the providers are plain HTTP in
+`workflows/providers.ts`.
+
 ## Frontend boundaries
 
 - `app/` owns routing and page composition.

@@ -1,3 +1,4 @@
+import { receive as receiveWorkflowRequest, REQUEST_PATH } from "./workflows/request";
 import { httpRouter } from "convex/server";
 import { httpAction } from "./_generated/server";
 import { internal } from "./_generated/api";
@@ -60,6 +61,14 @@ http.route({
   path: "/upload",
   method: "OPTIONS",
   handler: appUploadPreflight,
+});
+
+// ─── Workflows that start from an incoming request ───────────────────────────
+
+http.route({
+  pathPrefix: REQUEST_PATH,
+  method: "POST",
+  handler: receiveWorkflowRequest,
 });
 
 http.route({

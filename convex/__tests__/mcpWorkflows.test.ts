@@ -248,7 +248,7 @@ describe("publishing and controlling", () => {
     expect((await stored(id)).enabled).toBe(false);
 
     const publish = { ref: id, action: "publish" as const, expectedRevision: 1, idempotencyKey: "k1" };
-    expect(await control(publish)).toMatchObject({ isOn: true, asks: false, overlaps: [], leftOut: { count: 0 }, replayed: false });
+    expect(await control(publish)).toMatchObject({ isOn: true, asks: false, overlaps: [], onlyNew: true, asking: 0, replayed: false });
     expect(await control(publish)).toMatchObject({ replayed: true });
     const versions = await t.run((ctx) => ctx.db.query("workflowVersions").collect());
     expect(versions).toMatchObject([{ number: 1, publishedBy: admin, definition: { steps: [{ text: "New words" }] } }]);
@@ -265,9 +265,12 @@ describe("publishing and controlling", () => {
     await inApp("admin").mutation(api.tasks.create, { title: "Homepage", assigneeIds: [admin], dueDate: "2020-01-05" });
     const mail = { trigger: LATE, steps: [{ type: "email", to: "client", subject: "Late", text: "Sorry" }] };
     const first = await save({ name: "First", ...mail });
-    expect(await control({ ref: first.id, action: "publish", expectedRevision: 0 })).toMatchObject({ asks: true, overlaps: [], leftOut: { count: 1, isCapped: false } });
+    expect(await control({ ref: first.id, action: "publish", expectedRevision: 0 })).toMatchObject({ asks: true, overlaps: [], onlyNew: true });
+    expect(await agentOf("admin").query(api.mcp.workflows.matches, { ref: first.id, now: Date.now() })).toEqual({ count: 1, isCapped: false });
     const second = await save({ name: "Second", ...mail });
-    expect(await control({ ref: second.id, action: "publish", expectedRevision: 0, includeExisting: true })).toMatchObject({ overlaps: ["First"], leftOut: null });
+    expect(await control({ ref: second.id, action: "publish", expectedRevision: 0, includeExisting: true })).toMatchObject({ overlaps: ["First"], onlyNew: false });
+    // Published again without it, it still starts for them.
+    expect(await control({ ref: second.id, action: "publish", expectedRevision: 0 })).toMatchObject({ onlyNew: false });
   });
 
   it("turns off and on, and deletes", async () => {
@@ -292,6 +295,11 @@ describe("publishing and controlling", () => {
     await expect(control({ ref: other, action: "stop_run", run })).rejects.toThrow("not a run of this workflow");
     await control({ ref: id, action: "retry_run", run });
     expect((await t.run((ctx) => ctx.db.get(run)))?.open).toBe(true);
+    await t.run(async (ctx) => {
+      const content = { kind: "email" as const, to: { name: "Anna", email: "anna@arlow.test" }, subject: "Late", text: "Sorry" };
+      await ctx.db.insert("workflowMessages", { orgId: ORG, workflowId: other, runId: run, stepId: "s1", content, original: content, status: "asking", revision: 0, turn: 0, tries: 0, queuedAt: 0, createdAt: 0 });
+    });
+    expect(await control({ ref: other, action: "delete" })).toMatchObject({ asking: 1 });
     await control({ ref: id, action: "stop_run", run });
     expect(await t.run((ctx) => ctx.db.get(run))).toMatchObject({ status: "stopped", note: "admin stopped it." });
   });
@@ -299,6 +307,8 @@ describe("publishing and controlling", () => {
   it("is for admins of that org, who can also change the owner to another admin", async () => {
     const { id } = await save({ name: "Late", trigger: LATE, steps: [NOTE] });
     await expect(control({ ref: id, action: "delete" }, "alice")).rejects.toThrow("for admins");
+    await expect(agentOf("alice").query(api.mcp.workflows.matches, { ref: id, now: 0 })).rejects.toThrow("for admins");
+    await expect(agentOf("other").query(api.mcp.workflows.matches, { ref: id, now: 0 })).rejects.toThrow("not found");
     await expect(control({ ref: id, action: "delete" }, "other")).rejects.toThrow("not found");
     await expect(save({ ref: id, expectedRevision: 0, owner: "alice@flow.test" })).rejects.toThrow("has to be an admin");
     await t.run(async (ctx) => {

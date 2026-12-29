@@ -38,7 +38,7 @@ rules and order; the code is `convex/workflows.ts` (what the app calls) and
 
 For messages (slice 3):
 
-- **M1** A message leaves only from the outbox (`workflowMessages`), one row per message and place. An email carries the row's id as its idempotency key, so the tries it makes by itself never send twice. When a provider does not answer to the end, the step fails and says the message may have arrived; Slack has no such key, so there that is the first time. Trying again is then a person's choice.
+- **M1** A message leaves only from the outbox (`workflowMessages`), one row per message and place. An email carries the row's id as its idempotency key, so the tries it makes by itself never send twice. When a provider does not answer to the end, the step fails and says the message may have arrived; Slack has no such key, so there that is the first time. Trying again is then the choice of a person or an admin's agent.
 - **M2** A run goes on only after every message of the step left or was skipped. A missing or revoked connection is a failed step, never "Done".
 - **M3** A client email needs an address and no empty field without words of its own for that case; otherwise the run stops.
 - **M4** Turning off or deleting a workflow says how many emails wait for an OK. None of them can be sent after that; turning it on again brings them back.
@@ -60,7 +60,7 @@ For what is not about a task (slice 4):
 
 For agents (slice 5):
 
-- **A1 An agent does what its admin can** (owner, 2026-12-29). Over MCP an admin's agent reads workflows and how they ran, saves drafts, tests them on a real record, publishes them, turns them on and off, deletes them, and retries or stops a run. It publishes the revision it read, never a newer one. Publishing says which records were left out and which workflows email the client about the same thing.
+- **A1 An agent does what its admin can** (owner, 2026-12-29). Over MCP an admin's agent reads workflows and how they ran, saves drafts, tests them on a real record, publishes them, turns them on and off, deletes them, and retries or stops a run. It publishes the revision it read, never a newer one. Publishing says how many records it does not start for and which workflows email the client about the same thing.
 - **A2 What an agent cannot decide:** once it changed a draft, every email to a client in it asks for an OK until a person switches that off, and there is no tool that gives the OK. Only a person chooses a Slack channel that another company reads, and only the app shows the address of a request trigger, which is a secret (S6).
 - **A3 Nobody's change is lost:** a draft is saved by the revision the agent read.
 - **A4 Agents build most workflows** (owner, 2026-12-29), so whatever the editor can put in a draft, `save_workflow` can too. `convex/workflows/plain.ts` and the guide in `lib/mcp/workflow-render.ts` grow with every new trigger, condition and step; a test fails when the guide leaves one out.

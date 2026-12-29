@@ -213,8 +213,10 @@ export const controlWorkflowResultValidator = v.object({
   isOn: v.boolean(),
   /** After publish: the live workflows that email the client about the same thing (M5). */
   overlaps: v.array(v.string()),
-  /** After publish without `includeExisting`: what the trigger already holds for, and did not start. */
-  leftOut: v.union(v.object({ count: v.number(), isCapped: v.boolean() }), v.null()),
+  /** After publish: it starts only for what gets late or stuck from now on. */
+  onlyNew: v.boolean(),
+  /** Before it was turned off or deleted: its emails that waited for an OK (M4). */
+  asking: v.number(),
   /** After publish: its emails to a client wait for an admin's OK. */
   asks: v.boolean(),
 });

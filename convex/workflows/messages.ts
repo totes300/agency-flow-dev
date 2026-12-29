@@ -31,6 +31,13 @@ export const MESSAGES_PER_STEP_MAX = 50;
 const MESSAGES_READ = 500;
 const RESUME_BATCH = 50;
 
+/** The emails of a workflow that wait for an OK, at most 100. */
+export const askingOf = async (ctx: QueryCtx | MutationCtx, workflowId: Id<"workflows">): Promise<Message[]> =>
+  await ctx.db
+    .query("workflowMessages")
+    .withIndex("by_workflowId_status", (q) => q.eq("workflowId", workflowId).eq("status", "asking"))
+    .take(100);
+
 export const isUnsent = ({ status }: Message): boolean => status === "asking" || status === "queued" || status === "sending" || status === "held";
 
 export const messagesOf = async (ctx: Ctx, runId: Id<"workflowRuns">, stepId: string): Promise<Message[]> =>

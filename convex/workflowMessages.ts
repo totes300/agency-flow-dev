@@ -5,7 +5,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { requireAdmin, validateStringLength, type AuthContext } from "./lib/auth";
 import { DECIDE_AT_ONCE_MAX, SUBJECT_MAX, TEXT_MAX } from "./workflows/model";
 import { oneLine } from "./workflows/steps";
-import { aboutAsking, approve as approveOne, skip as skipOne, takeBack } from "./workflows/messages";
+import { askingOf, aboutAsking, approve as approveOne, skip as skipOne, takeBack } from "./workflows/messages";
 
 /** The emails that wait for somebody's OK (docs/prd-workflows.md D6). Any admin may decide. */
 
@@ -54,11 +54,7 @@ export const countOf = query({
   args: { workflowId: v.id("workflows") },
   handler: async (ctx, { workflowId }) => {
     const auth = await requireAdmin(ctx);
-    const rows = await ctx.db
-      .query("workflowMessages")
-      .withIndex("by_workflowId_status", (q) => q.eq("workflowId", workflowId).eq("status", "asking"))
-      .take(100);
-    return rows.filter((row) => row.orgId === auth.orgId).length;
+    return (await askingOf(ctx, workflowId)).filter((row) => row.orgId === auth.orgId).length;
   },
 });
 

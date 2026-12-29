@@ -9,8 +9,9 @@ import { createRefResolver, type RefType, type Resolved } from "../lib/mcpRefs";
 import { WORKFLOW_ACTIONS, type SaveWorkflowResult } from "../lib/mcpWriteResults";
 import { mcpActor, recordWrite, replayIdempotent, requestFingerprint } from "../lib/mcpWrites";
 import { problemsOf, sameClientEmails } from "../workflows/check";
+import { askingOf } from "../workflows/messages";
 import { retryFailed } from "../workflows/engine";
-import { EMPTY_DEFINITION, sameContent, subjectKindOf, WORKFLOWS_PER_ORG_MAX, type Definition, type SubjectKind, type SubjectRef } from "../workflows/model";
+import { EMPTY_DEFINITION, isLasting, sameContent, subjectKindOf, WORKFLOWS_PER_ORG_MAX, type Definition, type SubjectKind, type SubjectRef } from "../workflows/model";
 import { fromPlain, goesUnread, isClientEmail, namesChannel, namesFor, toPlain } from "../workflows/plain";
 import { orgTimezone } from "../workflows/subject";
 import { testRun } from "../workflows/testRun";
@@ -250,6 +251,16 @@ export const write = internalMutation({
   },
 });
 
+/** What the draft's trigger already holds for. Apart from `control`: it reads many tasks, and publishing must not fail on that. */
+export const matches = query({
+  args: { ref: v.string(), now: v.number() },
+  handler: async (ctx, { ref, now }) => {
+    const auth = await getMcpAuthContext(ctx);
+    assertAdmin(auth, ADMINS_ONLY);
+    return await countMatches(ctx, auth, (await requireWorkflow(ctx, auth, ref)).draft.trigger, now);
+  },
+});
+
 /** Makes a draft live, turns a workflow on or off, deletes it, or retries or ends one of its runs. */
 export const control = mutation({
   args: {
@@ -272,6 +283,7 @@ export const control = mutation({
     const { action, expectedRevision, includeExisting } = args;
     const workflow = await requireWorkflow(ctx, auth, args.ref);
     const isPublish = action === "publish";
+    const asking = action === "turn_off" || action === "delete" ? (await askingOf(ctx, workflow._id)).length : 0;
     switch (action) {
       case "publish":
         // It publishes what the agent read, not what somebody saved since.
@@ -292,14 +304,16 @@ export const control = mutation({
         await endRun(ctx, auth, await requireRun(ctx, workflow, args.run));
         break;
     }
+    const after = (await ctx.db.get(workflow._id))!;
     const result = {
       tool: "control_workflow" as const,
       id: workflow._id,
       name: workflow.name,
       action,
-      isOn: (await ctx.db.get(workflow._id))!.enabled,
+      isOn: after.enabled,
       overlaps: isPublish ? await sameClientEmails(ctx, workflow) : [],
-      leftOut: isPublish && !includeExisting ? await countMatches(ctx, auth, workflow.draft.trigger, now) : null,
+      onlyNew: isPublish && isLasting(workflow.draft.trigger!) && after.onlyAfter !== undefined,
+      asking,
       asks: isPublish && workflow.draft.steps.some((step) => isClientEmail(step) && !goesUnread(step)),
     };
     await recordWrite(ctx, auth, "control_workflow", idempotencyKey, fingerprint, result, now);

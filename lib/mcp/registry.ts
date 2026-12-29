@@ -1240,7 +1240,10 @@ const controlWorkflowInput = z.object({
   idempotencyKey,
 });
 
-const controlWorkflowOperations = { control: mutationOperation(api.mcp.workflows.control, renderControlWorkflow) };
+const controlWorkflowOperations = {
+  control: mutationOperation(api.mcp.workflows.control, renderControlWorkflow),
+  matches: queryOperation(api.mcp.workflows.matches, () => ""),
+};
 
 const controlWorkflowTool: McpTool = {
   name: "control_workflow",
@@ -1256,7 +1259,15 @@ const controlWorkflowTool: McpTool = {
     const input = controlWorkflowInput.parse(raw);
     const problem = refInputProblem([["ref", input.ref]], ctx.appOrigin);
     if (problem) return { text: `Error: ${problem}`, isError: true };
-    return await runWrite(controlWorkflowOperations.control, ctx, (clientName) => ({ ...input, ref: workflowId(input.ref, ctx), clientName }));
+    const id = workflowId(input.ref, ctx);
+    try {
+      const data = await runMutationOperation(controlWorkflowOperations.control, ctx, { ...input, ref: id, clientName: await ctx.clientName() });
+      // It is done by now, so a count that fails is left out.
+      const matches = data.onlyNew ? await runOperation(controlWorkflowOperations.matches, ctx, { ref: id, now: ctx.now() }).catch(() => null) : null;
+      return { text: renderControlWorkflow(data, { appOrigin: ctx.appOrigin }, matches), isError: false };
+    } catch (error) {
+      return { text: `Error: ${mcpErrorMessage(error, "control_workflow")}`, isError: true };
+    }
   },
 };
 

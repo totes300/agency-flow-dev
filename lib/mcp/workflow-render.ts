@@ -142,14 +142,20 @@ const DONE: Record<ControlData["action"], string> = {
   stop_run: "Ended the run",
 };
 
-export function renderControlWorkflow(data: ControlData, ctx: RenderContext): string {
-  const { action, isOn, overlaps, leftOut, asks } = data;
+type Matches = FunctionReturnType<typeof api.mcp.workflows.matches>;
+
+/** `matches`: what the trigger already holds for, when that could be counted. */
+export function renderControlWorkflow(data: ControlData, ctx: RenderContext, matches: Matches = null): string {
+  const { action, isOn, overlaps, onlyNew, asking, asks } = data;
+  const isDeleted = action === "delete";
+  const existing = matches ? `${matches.count}${matches.isCapped ? "+" : ""} (before conditions)` : "some";
   return [
     `## ${DONE[action]}${data.replayed ? " (already done by the first call with this key)" : ""}`,
-    action === "delete" ? `- ${oneLine(data.name)}` : `- ${link(ctx, data)} · ${isOn ? "on" : "off"} · ref workflow:${data.id}`,
+    isDeleted ? `- ${oneLine(data.name)}` : `- ${link(ctx, data)} · ${isOn ? "on" : "off"} · ref workflow:${data.id}`,
     ...(asks ? ["- Each email to a client waits for its own OK by an admin in the app; no tool gives it."] : []),
-    ...(leftOut && leftOut.count > 0 ? [`- Its trigger already holds for ${leftOut.count}${leftOut.isCapped ? "+" : ""} (before conditions); those that did not start before are left out. To start for them too, publish again with includeExisting.`] : []),
+    ...(onlyNew && matches?.count !== 0 ? [`- It starts only for what gets there from now on. Its trigger may already hold for ${existing}; to start for those too, publish again with includeExisting.`] : []),
     ...(overlaps.length > 0 ? [`- These also email the client about the same thing, so the client may get two: ${overlaps.map(oneLine).join(", ")}. Tell the user.`] : []),
+    ...(asking > 0 ? [`- ${asking} of its emails waited for an OK. ${isDeleted ? "They will not be sent." : "They cannot be sent until it is on again."} Tell the user.`] : []),
     ...(action === "turn_off" ? ["- Open runs stop before their next step until it is on again."] : []),
   ].join("\n");
 }

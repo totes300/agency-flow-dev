@@ -622,12 +622,22 @@ describe("write tools", () => {
     expect((await tool("test_workflow").execute({ ref: "https://evil.test/workflows/x" }, ctx)).text).toMatch(/^Error: ref: /);
   });
 
-  it("control_workflow says what it did and what the user has to know", async () => {
+  it("control_workflow says what it did and what the user has to know, also when the count fails", async () => {
     const id = "k17abcdefghijklmnopqrstuvwxyz012";
-    const { ctx, calls } = fakeWrites(() => ({ tool: "control_workflow", id, name: "Late", action: "publish", isOn: true, overlaps: ["Weekly email"], leftOut: { count: 4, isCapped: false }, asks: true, replayed: false }));
-    const { text } = await tool("control_workflow").execute({ ref: `workflow:${id}`, action: "publish", expectedRevision: 2 }, ctx);
-    expect(calls).toEqual([{ name: "mcp/workflows:control", args: { ref: id, action: "publish", expectedRevision: 2, clientName: "Claude" } }]);
-    expect(text).toMatch(/^## Published\n[\s\S]*· on ·[\s\S]*waits for its own OK[\s\S]*already holds for 4 [\s\S]*Weekly email/);
+    let canCount = true;
+    const { ctx, calls } = fakeWrites((name) => {
+      if (name !== "mcp/workflows:matches") return { tool: "control_workflow", id, name: "Late", action: "publish", isOn: true, overlaps: ["Weekly email"], onlyNew: true, asking: 0, asks: true, replayed: false };
+      if (!canCount) throw new Error("Too many bytes read");
+      return { count: 4, isCapped: false };
+    });
+    const publish = async () => (await tool("control_workflow").execute({ ref: `workflow:${id}`, action: "publish", expectedRevision: 2 }, ctx)).text;
+    expect(await publish()).toMatch(/^## Published\n[\s\S]*· on ·[\s\S]*waits for its own OK[\s\S]*already hold for 4 [\s\S]*Weekly email/);
+    expect(calls).toEqual([
+      { name: "mcp/workflows:control", args: { ref: id, action: "publish", expectedRevision: 2, clientName: "Claude" } },
+      { name: "mcp/workflows:matches", args: { ref: id, now: NOW } },
+    ]);
+    canCount = false;
+    expect(await publish()).toMatch(/^## Published\n[\s\S]*already hold for some;/);
     expect((await tool("control_workflow").execute({ ref: "https://evil.test/workflows/x", action: "delete" }, ctx)).text).toMatch(/^Error: ref: /);
   });
 

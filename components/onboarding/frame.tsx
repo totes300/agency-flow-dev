@@ -23,8 +23,9 @@ export function OnboardingFrame({
   const { signOut } = useClerk()
   return (
     <div className="flex min-h-svh flex-col bg-sidebar text-sm">
-      <div className="surface-float m-2 grid flex-1 grid-cols-1 rounded-xl min-[921px]:grid-cols-[minmax(464px,5fr)_minmax(0,7fr)]">
-        <div className="flex min-w-0 flex-col p-5 min-[921px]:px-8 min-[921px]:pt-6">
+      {/* Not `surface-float`: the app in the preview keeps its own page grey. */}
+      <div className="m-2 grid flex-1 grid-cols-1 rounded-xl bg-card shadow-xs ring-1 ring-border min-[921px]:grid-cols-[minmax(464px,5fr)_minmax(0,7fr)]">
+        <div className="surface-raised flex min-w-0 flex-col p-5 min-[921px]:px-8 min-[921px]:pt-6">
           <header className="flex items-center justify-between">
             <span className="text-line font-semibold tracking-tight">Agency Flow</span>
             {step ? <Progress step={step} /> : null}

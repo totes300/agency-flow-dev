@@ -29,6 +29,7 @@ import {
   WORKFLOWS_PER_ORG_MAX,
   type Conditions,
   type Definition,
+  type Trigger,
 } from "./workflows/model";
 import { messagesOf } from "./workflows/messages";
 import { isAdminOf, orgDay } from "./workflows/subject";
@@ -45,11 +46,13 @@ import { testRun } from "./workflows/testRun";
 const MATCH_SCAN = 500;
 const RUN_STEPS_MAX = 200;
 
-async function ownWorkflow(ctx: QueryCtx | MutationCtx, auth: AuthContext, id: Id<"workflows">): Promise<Doc<"workflows">> {
+async function ownWorkflow(ctx: QueryCtx | MutationCtx, auth: Pick<AuthContext, "orgId">, id: Id<"workflows">): Promise<Doc<"workflows">> {
   const workflow = await ctx.db.get(id);
   if (!workflow || workflow.orgId !== auth.orgId || workflow.deletedAt) throw new ConvexError("Workflow not found");
   return workflow;
 }
+
+type Actor = Pick<AuthContext, "orgId" | "userId" | "user">;
 
 async function ownRun(ctx: QueryCtx | MutationCtx, auth: AuthContext, id: Id<"workflowRuns">): Promise<{ run: Doc<"workflowRuns">; workflow: Doc<"workflows"> }> {
   const run = await ctx.db.get(id);
@@ -162,34 +165,34 @@ export const get = query({
   },
 });
 
-/**
- * Before it goes live: how many tasks a "stays" or "late" trigger already holds
- * for, before its conditions. Null for the triggers that wait for an event.
- * `now` is the caller's clock; it only decides this number.
- */
+/** How many records a "stays" or "late" trigger already holds for, before its conditions. Null for the triggers that wait for an event. */
+export async function countMatches(ctx: QueryCtx | MutationCtx, auth: Pick<AuthContext, "orgId">, trigger: Trigger | null, now: number): Promise<{ count: number; isCapped: boolean } | null> {
+  if (!trigger || !isLasting(trigger)) return null;
+  const day = await orgDay(ctx, auth.orgId, now);
+  if (trigger.type === "invoice.late") {
+    const invoices = await openInvoices(ctx, auth.orgId).take(MATCH_SCAN);
+    return { count: invoices.filter(({ dueDate }) => dueDate !== undefined && daysBetween(dueDate, day.today) >= trigger.days).length, isCapped: invoices.length === MATCH_SCAN };
+  }
+  const found = new Set<Id<"tasks">>();
+  let left = MATCH_SCAN;
+  for (const target of dailyTargets(trigger)) {
+    if (left === 0) break;
+    const tasks = await tasksIn(ctx, auth.orgId, target).take(left);
+    left -= tasks.length;
+    for (const task of tasks) {
+      if (task.archivedAt || (task.parentTaskId && !trigger.subtasks)) continue;
+      if (holdsForTask(trigger, task, day)) found.add(task._id);
+    }
+  }
+  return { count: found.size, isCapped: left === 0 };
+}
+
+/** Before it goes live: what it would start for with `includeExisting`. `now` is the caller's clock; it only decides this number. */
 export const matchesNow = query({
   args: { id: v.id("workflows"), now: v.number() },
   handler: async (ctx, { id, now }) => {
     const auth = await requireAdmin(ctx);
-    const { trigger } = (await ownWorkflow(ctx, auth, id)).draft;
-    if (!trigger || !isLasting(trigger)) return null;
-    const day = await orgDay(ctx, auth.orgId, now);
-    if (trigger.type === "invoice.late") {
-      const invoices = await openInvoices(ctx, auth.orgId).take(MATCH_SCAN);
-      return { count: invoices.filter(({ dueDate }) => dueDate !== undefined && daysBetween(dueDate, day.today) >= trigger.days).length, isCapped: invoices.length === MATCH_SCAN };
-    }
-    const found = new Set<Id<"tasks">>();
-    let left = MATCH_SCAN;
-    for (const target of dailyTargets(trigger)) {
-      if (left === 0) break;
-      const tasks = await tasksIn(ctx, auth.orgId, target).take(left);
-      left -= tasks.length;
-      for (const task of tasks) {
-        if (task.archivedAt || (task.parentTaskId && !trigger.subtasks)) continue;
-        if (holdsForTask(trigger, task, day)) found.add(task._id);
-      }
-    }
-    return { count: found.size, isCapped: left === 0 };
+    return await countMatches(ctx, auth, (await ownWorkflow(ctx, auth, id)).draft.trigger, now);
   },
 });
 
@@ -348,31 +351,35 @@ async function assertReady(ctx: MutationCtx, { orgId, ownerId }: Doc<"workflows"
  * that get there from now on, unless `includeExisting`; one that was on with
  * the same trigger keeps the day it started counting.
  */
+export async function publishDraft(ctx: MutationCtx, auth: Actor, workflow: Doc<"workflows">, { revision, includeExisting }: { revision: number; includeExisting?: boolean }): Promise<void> {
+  const id = workflow._id;
+  assertRevision(workflow, revision);
+  const { draft } = workflow;
+  await assertReady(ctx, workflow, draft);
+  const live = await liveVersion(ctx, workflow);
+  const now = Date.now();
+  const versionId = await ctx.db.insert("workflowVersions", {
+    orgId: auth.orgId,
+    workflowId: id,
+    number: (live?.number ?? 0) + 1,
+    definition: draft,
+    publishedBy: auth.userId,
+    publishedAt: now,
+  });
+  const goesOn = workflow.enabled && live !== null && sameContent(live.definition.trigger, draft.trigger);
+  const onlyAfter = includeExisting ? undefined : goesOn ? workflow.onlyAfter : (await orgDay(ctx, auth.orgId, now)).today;
+  await ctx.db.patch(id, { liveVersionId: versionId, triggerType: draft.trigger!.type, enabled: true, onlyAfter, updatedAt: now });
+  if (includeExisting && isDaily(draft.trigger!)) {
+    await ctx.scheduler.runAfter(0, internal.workflows.daily.checkWorkflow, { workflowId: id, target: 0, cursor: null });
+  }
+  if (!workflow.enabled) await resume(ctx, id);
+}
+
 export const publish = mutation({
   args: { id: v.id("workflows"), revision: v.number(), includeExisting: v.optional(v.boolean()) },
-  handler: async (ctx, { id, revision, includeExisting }) => {
+  handler: async (ctx, { id, ...how }) => {
     const auth = await requireAdmin(ctx);
-    const workflow = await ownWorkflow(ctx, auth, id);
-    assertRevision(workflow, revision);
-    const { draft } = workflow;
-    await assertReady(ctx, workflow, draft);
-    const live = await liveVersion(ctx, workflow);
-    const now = Date.now();
-    const versionId = await ctx.db.insert("workflowVersions", {
-      orgId: auth.orgId,
-      workflowId: id,
-      number: (live?.number ?? 0) + 1,
-      definition: draft,
-      publishedBy: auth.userId,
-      publishedAt: now,
-    });
-    const goesOn = workflow.enabled && live !== null && sameContent(live.definition.trigger, draft.trigger);
-    const onlyAfter = includeExisting ? undefined : goesOn ? workflow.onlyAfter : (await orgDay(ctx, auth.orgId, now)).today;
-    await ctx.db.patch(id, { liveVersionId: versionId, triggerType: draft.trigger!.type, enabled: true, onlyAfter, updatedAt: now });
-    if (includeExisting && isDaily(draft.trigger!)) {
-      await ctx.scheduler.runAfter(0, internal.workflows.daily.checkWorkflow, { workflowId: id, target: 0, cursor: null });
-    }
-    if (!workflow.enabled) await resume(ctx, id);
+    await publishDraft(ctx, auth, await ownWorkflow(ctx, auth, id), how);
     return null;
   },
 });
@@ -391,34 +398,38 @@ export const newAddress = action({
 });
 
 /** Off: nothing starts, and open runs stop before their next step until it is on again. */
+export async function switchWorkflow(ctx: MutationCtx, workflow: Doc<"workflows">, enabled: boolean): Promise<void> {
+  if (workflow.enabled === enabled) return;
+  const now = Date.now();
+  if (!enabled) {
+    await ctx.db.patch(workflow._id, { enabled, updatedAt: now });
+    return;
+  }
+  const live = await liveVersion(ctx, workflow);
+  if (!live) throw new ConvexError("Publish the workflow first.");
+  await assertReady(ctx, workflow, live.definition);
+  await ctx.db.patch(workflow._id, { enabled, onlyAfter: (await orgDay(ctx, workflow.orgId, now)).today, updatedAt: now });
+  await resume(ctx, workflow._id);
+}
+
 export const setEnabled = mutation({
   args: { id: v.id("workflows"), enabled: v.boolean() },
   handler: async (ctx, { id, enabled }) => {
-    const auth = await requireAdmin(ctx);
-    const workflow = await ownWorkflow(ctx, auth, id);
-    if (workflow.enabled === enabled) return null;
-    const now = Date.now();
-    if (!enabled) {
-      await ctx.db.patch(id, { enabled, updatedAt: now });
-      return null;
-    }
-    const live = await liveVersion(ctx, workflow);
-    if (!live) throw new ConvexError("Publish the workflow first.");
-    await assertReady(ctx, workflow, live.definition);
-    await ctx.db.patch(id, { enabled, onlyAfter: (await orgDay(ctx, auth.orgId, now)).today, updatedAt: now });
-    await resume(ctx, id);
+    await switchWorkflow(ctx, await ownWorkflow(ctx, await requireAdmin(ctx), id), enabled);
     return null;
   },
 });
 
 /** Deletes it with its runs; open runs do nothing more. */
+export async function removeWorkflow(ctx: MutationCtx, { _id }: Doc<"workflows">): Promise<void> {
+  await ctx.db.patch(_id, { enabled: false, deletedAt: Date.now() });
+  await ctx.scheduler.runAfter(0, internal.workflows.engine.purge, { workflowId: _id });
+}
+
 export const remove = mutation({
   args: { id: v.id("workflows") },
   handler: async (ctx, { id }) => {
-    const auth = await requireAdmin(ctx);
-    await ownWorkflow(ctx, auth, id);
-    await ctx.db.patch(id, { enabled: false, deletedAt: Date.now() });
-    await ctx.scheduler.runAfter(0, internal.workflows.engine.purge, { workflowId: id });
+    await removeWorkflow(ctx, await ownWorkflow(ctx, await requireAdmin(ctx), id));
     return null;
   },
 });
@@ -435,13 +446,16 @@ export const retryRun = mutation({
 });
 
 /** Ends an open run, or closes one that got stuck for good. */
+export async function endRun(ctx: MutationCtx, { user }: Pick<Actor, "user">, run: Doc<"workflowRuns">): Promise<void> {
+  if (!isOpenRun(run.status) && run.status !== "failed") throw new ConvexError("This run has already ended.");
+  await finishRun(ctx, run, "stopped", `${user.name} stopped it.`);
+}
+
 export const stopRun = mutation({
   args: { runId: v.id("workflowRuns") },
   handler: async (ctx, { runId }) => {
     const auth = await requireAdmin(ctx);
-    const { run } = await ownRun(ctx, auth, runId);
-    if (!isOpenRun(run.status) && run.status !== "failed") throw new ConvexError("This run has already ended.");
-    await finishRun(ctx, run, "stopped", `${auth.user.name} stopped it.`);
+    await endRun(ctx, auth, (await ownRun(ctx, auth, runId)).run);
     return null;
   },
 });

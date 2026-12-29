@@ -14,6 +14,7 @@ export const MCP_WRITE_TOOLS = [
   "save_docs",
   "save_sitemap",
   "save_workflow",
+  "control_workflow",
   "delete",
   "save_time_entries",
   "timer",
@@ -200,6 +201,22 @@ export const saveWorkflowResultValidator = v.object({
   slackProblem: v.optional(v.string()),
   /** What a person or the next call still has to fill in. */
   problems: v.array(v.string()),
+});
+
+export const WORKFLOW_ACTIONS = ["publish", "turn_on", "turn_off", "delete", "retry_run", "stop_run"] as const;
+
+export const controlWorkflowResultValidator = v.object({
+  tool: v.literal("control_workflow"),
+  id: v.id("workflows"),
+  name: v.string(),
+  action: v.union(...WORKFLOW_ACTIONS.map((action) => v.literal(action))),
+  isOn: v.boolean(),
+  /** After publish: the live workflows that email the client about the same thing (M5). */
+  overlaps: v.array(v.string()),
+  /** After publish without `includeExisting`: what the trigger already holds for, and did not start. */
+  leftOut: v.union(v.object({ count: v.number(), isCapped: v.boolean() }), v.null()),
+  /** After publish: its emails to a client wait for an admin's OK. */
+  asks: v.boolean(),
 });
 
 export const deleteResultValidator = v.object({
@@ -496,6 +513,7 @@ export const mcpWriteResultValidator = v.union(
   saveDocsResultValidator,
   saveSitemapResultValidator,
   saveWorkflowResultValidator,
+  controlWorkflowResultValidator,
   deleteResultValidator,
   saveTimeEntriesResultValidator,
   timerResultValidator,

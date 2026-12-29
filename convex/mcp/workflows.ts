@@ -1,25 +1,26 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
-import { action, internalMutation, internalQuery, query, type ActionCtx, type QueryCtx } from "../_generated/server";
-import type { Doc } from "../_generated/dataModel";
+import { action, internalMutation, internalQuery, mutation, query, type ActionCtx, type QueryCtx } from "../_generated/server";
+import type { Doc, Id } from "../_generated/dataModel";
 import { connectionOf, connectionProblem, readSlackChannels, type SlackChannels } from "../connections";
 import { assertAdmin } from "../lib/auth";
 import { getMcpAuthContext, personIdOf, type McpAuthContext } from "../lib/mcpAuth";
 import { createRefResolver, type RefType, type Resolved } from "../lib/mcpRefs";
-import type { SaveWorkflowResult } from "../lib/mcpWriteResults";
+import { WORKFLOW_ACTIONS, type SaveWorkflowResult } from "../lib/mcpWriteResults";
 import { mcpActor, recordWrite, replayIdempotent, requestFingerprint } from "../lib/mcpWrites";
-import { problemsOf } from "../workflows/check";
+import { problemsOf, sameClientEmails } from "../workflows/check";
+import { retryFailed } from "../workflows/engine";
 import { EMPTY_DEFINITION, sameContent, subjectKindOf, WORKFLOWS_PER_ORG_MAX, type Definition, type SubjectKind, type SubjectRef } from "../workflows/model";
 import { fromPlain, goesUnread, isClientEmail, namesChannel, namesFor, toPlain } from "../workflows/plain";
 import { orgTimezone } from "../workflows/subject";
 import { testRun } from "../workflows/testRun";
-import { assertRevision, createWorkflow, saveDraft } from "../workflows";
+import { assertRevision, countMatches, createWorkflow, endRun, publishDraft, removeWorkflow, saveDraft, switchWorkflow } from "../workflows";
 
 /**
  * Workflows over MCP (docs/prd-workflows.md, slice 5): an admin's agent reads
- * them and how they ran, writes drafts and tests them on real records.
- * Publishing, turning on and off, approving an email and deleting stay with a
- * person in the app, so there is no function for them.
+ * them and how they ran, writes and tests drafts, publishes them and controls
+ * what runs. Approving an email to a client and a request's address stay with
+ * a person in the app (A2), so there is no function for them.
  */
 
 const ADMINS_ONLY = "Workflows are for admins, as in the app.";
@@ -104,7 +105,7 @@ export const get = query({
       live: live && hasChanges ? JSON.stringify(toPlain(names, live.definition), null, 2) : null,
       problems: await openProblems(ctx, auth.orgId, draft),
       timezone: await orgTimezone(ctx, auth.orgId),
-      runs: await Promise.all(runs.map(async ({ subject, record: { key, title }, status, note, startedAt }) => ({ key, title, isGone: await isGone(ctx, subject), status, note: note ?? null, startedAt }))),
+      runs: await Promise.all(runs.map(async ({ _id: runId, subject, record: { key, title }, status, note, startedAt }) => ({ id: runId, key, title, isGone: await isGone(ctx, subject), status, note: note ?? null, startedAt }))),
       lastSteps: lastSteps.map(({ stepId, type, status, summary }) => ({ stepId, type, status, summary })),
     };
   },
@@ -160,6 +161,8 @@ const draftArgs = {
   /** Checked against its shape in workflows/plain.ts, which can say what is wrong. */
   trigger: v.optional(v.any()),
   steps: v.optional(v.any()),
+  /** Email of an admin: every step is done in the owner's name. */
+  owner: v.optional(v.string()),
   idempotencyKey: v.optional(v.string()),
   clientName: v.optional(v.string()),
 };
@@ -206,8 +209,8 @@ export const write = internalMutation({
     const auth = mcpActor(await getMcpAuthContext(ctx), args.clientName);
     assertAdmin(auth, ADMINS_ONLY);
     const now = Date.now();
-    const { ref, expectedRevision, name, trigger, steps } = args;
-    const fingerprint = requestFingerprint("save_workflow", { ref, expectedRevision, name, trigger, steps });
+    const { ref, expectedRevision, name, trigger, steps, owner } = args;
+    const fingerprint = requestFingerprint("save_workflow", { ref, expectedRevision, name, trigger, steps, owner });
     const replay = await replayIdempotent(ctx, auth, "save_workflow", args.idempotencyKey, fingerprint, now);
     if (replay) return { ...replay, replayed: true };
 
@@ -215,16 +218,18 @@ export const write = internalMutation({
     const before = workflow?.draft ?? EMPTY_DEFINITION;
     const hasDraft = trigger !== undefined || steps !== undefined;
     const definition = hasDraft ? fromPlain(await namesFor(ctx, auth), { trigger, steps }, before, slack) : before;
+    const ownerId = owner === undefined ? undefined : (recordIdOf(await createRefResolver(ctx, auth).require(owner, "member")) as Id<"users">);
     let id = workflow?._id;
     let revision = workflow?.revision ?? 0;
     if (workflow) {
       if (expectedRevision === undefined) throw new ConvexError("Pass expectedRevision from fetch, so that nobody's change is lost.");
       assertRevision(workflow, expectedRevision);
       // A name alone is no new draft: whoever is editing goes on undisturbed.
-      ({ revision } = await saveDraft(ctx, workflow, { name, draft: hasDraft ? { definition, revision: expectedRevision } : undefined }));
+      ({ revision } = await saveDraft(ctx, workflow, { name, ownerId, draft: hasDraft ? { definition, revision: expectedRevision } : undefined }));
     } else {
       if (!name) throw new ConvexError("A new workflow needs a name.");
       id = await createWorkflow(ctx, { orgId: auth.orgId, userId: personIdOf(auth) }, name, definition);
+      if (ownerId !== undefined) await saveDraft(ctx, (await ctx.db.get(id))!, { ownerId });
     }
     const result = {
       tool: "save_workflow" as const,
@@ -242,3 +247,68 @@ export const write = internalMutation({
     return { ...result, replayed: false };
   },
 });
+
+/** Makes a draft live, turns a workflow on or off, deletes it, or retries or ends one of its runs. */
+export const control = mutation({
+  args: {
+    ref: v.string(),
+    action: v.union(...WORKFLOW_ACTIONS.map((action) => v.literal(action))),
+    expectedRevision: v.optional(v.number()),
+    includeExisting: v.optional(v.boolean()),
+    run: v.optional(v.string()),
+    idempotencyKey: v.optional(v.string()),
+    clientName: v.optional(v.string()),
+  },
+  handler: async (ctx, { idempotencyKey, clientName, ...args }) => {
+    const auth = mcpActor(await getMcpAuthContext(ctx), clientName);
+    assertAdmin(auth, ADMINS_ONLY);
+    const now = Date.now();
+    const fingerprint = requestFingerprint("control_workflow", args);
+    const replay = await replayIdempotent(ctx, auth, "control_workflow", idempotencyKey, fingerprint, now);
+    if (replay) return { ...replay, replayed: true };
+
+    const { action, expectedRevision, includeExisting } = args;
+    const workflow = await requireWorkflow(ctx, auth, args.ref);
+    const isPublish = action === "publish";
+    switch (action) {
+      case "publish":
+        // It publishes what the agent read, not what somebody saved since.
+        if (expectedRevision === undefined) throw new ConvexError("Pass expectedRevision from fetch or save_workflow: the draft you mean to publish.");
+        await publishDraft(ctx, auth, workflow, { revision: expectedRevision, includeExisting });
+        break;
+      case "turn_on":
+      case "turn_off":
+        await switchWorkflow(ctx, workflow, action === "turn_on");
+        break;
+      case "delete":
+        await removeWorkflow(ctx, workflow);
+        break;
+      case "retry_run":
+        await retryFailed(ctx, workflow, await requireRun(ctx, workflow, args.run));
+        break;
+      case "stop_run":
+        await endRun(ctx, auth, await requireRun(ctx, workflow, args.run));
+        break;
+    }
+    const result = {
+      tool: "control_workflow" as const,
+      id: workflow._id,
+      name: workflow.name,
+      action,
+      isOn: (await ctx.db.get(workflow._id))!.enabled,
+      overlaps: isPublish ? await sameClientEmails(ctx, workflow) : [],
+      leftOut: isPublish && !includeExisting ? await countMatches(ctx, auth, workflow.draft.trigger, now) : null,
+      asks: isPublish && workflow.draft.steps.some((step) => isClientEmail(step) && !goesUnread(step)),
+    };
+    await recordWrite(ctx, auth, "control_workflow", idempotencyKey, fingerprint, result, now);
+    return { ...result, replayed: false };
+  },
+});
+
+async function requireRun(ctx: QueryCtx, workflow: Doc<"workflows">, raw: string | undefined): Promise<Doc<"workflowRuns">> {
+  if (raw === undefined) throw new ConvexError("Pass run: its ID is in fetch of the workflow, under Last runs.");
+  const id = ctx.db.normalizeId("workflowRuns", raw.trim());
+  const run = id ? await ctx.db.get(id) : null;
+  if (run?.workflowId !== workflow._id) throw new ConvexError(`${raw} is not a run of this workflow.`);
+  return run;
+}

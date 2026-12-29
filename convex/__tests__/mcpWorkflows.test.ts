@@ -1,7 +1,7 @@
 // @vitest-environment edge-runtime
 //
 // Workflows over MCP (docs/prd-workflows.md, slice 5): an admin's agent reads
-// them in names and writes drafts; what runs changes only when a person publishes.
+// them in names, writes and tests drafts, publishes them and controls what runs.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { convexTest } from "convex-test";
@@ -60,6 +60,7 @@ async function connectSlack(answer: Record<string, unknown>) {
 const LATE = { type: "task.late", days: 1, conditions: [{ field: "assignee", filled: true }] };
 const NOTE = { type: "inbox", to: "assignees", text: "{{key}} is late" };
 const save = (args: Record<string, unknown>, caller: Caller = "admin") => agentOf(caller).action(api.mcp.workflows.save, args);
+const task = () => inApp("admin").mutation(api.tasks.create, { title: "Homepage", assigneeIds: [admin], dueDate: "2026-01-05" });
 const stored = (id: Id<"workflows">) => t.run(async (ctx) => (await ctx.db.get(id))!);
 
 describe("a draft", () => {
@@ -176,7 +177,6 @@ describe("a draft", () => {
 });
 
 describe("trying and following", () => {
-  const task = () => inApp("admin").mutation(api.tasks.create, { title: "Homepage", assigneeIds: [admin], dueDate: "2026-01-05" });
 
   it("shows what a draft would do with a real record, and writes nothing", async () => {
     const taskId = await task();
@@ -229,14 +229,83 @@ describe("who may", () => {
     await expect(agentOf("alice").query(api.mcp.workflows.test, { ref: id, on: "ARLO-1", now: 0 })).rejects.toThrow("for admins");
   });
 
-  it("no agent can publish, turn on, approve or delete", async () => {
+  it("no agent gives the OK for an email or sees a request's address", async () => {
     const { id } = await save({ name: "Late", trigger: LATE, steps: [NOTE] });
-    const agent = agentOf("admin");
-    await expect(agent.mutation(api.workflows.publish, { id, revision: 0 })).rejects.toThrow();
-    await expect(agent.mutation(api.workflows.setEnabled, { id, enabled: true })).rejects.toThrow();
-    await expect(agent.mutation(api.workflows.remove, { id })).rejects.toThrow();
-    await expect(agent.mutation(api.workflowMessages.approve, { emails: [] })).rejects.toThrow();
-    await expect(agent.action(api.workflows.newAddress, { id })).rejects.toThrow();
+    await expect(agentOf("admin").mutation(api.workflowMessages.approve, { emails: [] })).rejects.toThrow();
+    await expect(agentOf("admin").action(api.workflows.newAddress, { id })).rejects.toThrow();
+    await expect(agentOf("admin").query(api.workflows.get, { id })).rejects.toThrow();
+  });
+});
+
+describe("publishing and controlling", () => {
+  const control = (args: { ref: string; action: "publish" | "turn_on" | "turn_off" | "delete" | "retry_run" | "stop_run" } & Record<string, unknown>, caller: Caller = "admin") => agentOf(caller).mutation(api.mcp.workflows.control, args);
+
+  it("publishes the draft it read, once for one key", async () => {
+    const { id } = await save({ name: "Late", trigger: LATE, steps: [NOTE] });
+    await expect(control({ ref: id, action: "publish" })).rejects.toThrow("expectedRevision");
+    await save({ ref: id, expectedRevision: 0, steps: [{ ...NOTE, text: "New words" }] });
+    await expect(control({ ref: id, action: "publish", expectedRevision: 0 })).rejects.toThrow("changed somewhere else");
     expect((await stored(id)).enabled).toBe(false);
+
+    const publish = { ref: id, action: "publish" as const, expectedRevision: 1, idempotencyKey: "k1" };
+    expect(await control(publish)).toMatchObject({ isOn: true, asks: false, overlaps: [], leftOut: { count: 0 }, replayed: false });
+    expect(await control(publish)).toMatchObject({ replayed: true });
+    const versions = await t.run((ctx) => ctx.db.query("workflowVersions").collect());
+    expect(versions).toMatchObject([{ number: 1, publishedBy: admin, definition: { steps: [{ text: "New words" }] } }]);
+  });
+
+  it("does not publish what is half done", async () => {
+    const { id } = await save({ name: "Late", trigger: LATE, steps: [{ type: "inbox", to: "", text: "" }] });
+    await expect(control({ ref: id, action: "publish", expectedRevision: 0 })).rejects.toThrow("not finished");
+    await expect(control({ ref: id, action: "turn_on" })).rejects.toThrow("Publish the workflow first");
+  });
+
+  it("says how many it left out, and who else emails the client", async () => {
+    await t.run(async (ctx) => void (await ctx.db.insert("connections", { orgId: ORG, kind: "email", account: "hello@flow.test", fromName: "Flow", ciphertext: "x", connectedBy: admin, connectedAt: 0 })));
+    await inApp("admin").mutation(api.tasks.create, { title: "Homepage", assigneeIds: [admin], dueDate: "2020-01-05" });
+    const mail = { trigger: LATE, steps: [{ type: "email", to: "client", subject: "Late", text: "Sorry" }] };
+    const first = await save({ name: "First", ...mail });
+    expect(await control({ ref: first.id, action: "publish", expectedRevision: 0 })).toMatchObject({ asks: true, overlaps: [], leftOut: { count: 1, isCapped: false } });
+    const second = await save({ name: "Second", ...mail });
+    expect(await control({ ref: second.id, action: "publish", expectedRevision: 0, includeExisting: true })).toMatchObject({ overlaps: ["First"], leftOut: null });
+  });
+
+  it("turns off and on, and deletes", async () => {
+    const { id } = await save({ name: "Late", trigger: LATE, steps: [NOTE] });
+    await control({ ref: id, action: "publish", expectedRevision: 0 });
+    expect(await control({ ref: id, action: "turn_off" })).toMatchObject({ isOn: false });
+    expect(await control({ ref: id, action: "turn_on" })).toMatchObject({ isOn: true });
+    expect(await control({ ref: id, action: "delete" })).toMatchObject({ isOn: false });
+    await expect(agentOf("admin").query(api.mcp.workflows.get, { ref: id })).rejects.toThrow("not found");
+  });
+
+  it("retries and ends a run of that workflow only", async () => {
+    const taskId = await task();
+    const { id } = await save({ name: "Late", trigger: LATE, steps: [NOTE] });
+    const { id: other } = await save({ name: "Other", trigger: LATE, steps: [NOTE] });
+    await control({ ref: id, action: "publish", expectedRevision: 0 });
+    const run = await t.run(async (ctx) => {
+      const { liveVersionId } = (await ctx.db.get(id))!;
+      return await ctx.db.insert("workflowRuns", { orgId: ORG, workflowId: id, versionId: liveVersionId!, subject: { kind: "task", id: taskId }, subjectId: taskId, record: { key: "KTD-1", title: "Homepage", path: null }, eventKey: "e", chain: [], status: "failed", open: false, nextStepId: "s1", seq: 1, stamp: "", outputs: [], startedAt: 5 });
+    });
+    await expect(control({ ref: id, action: "retry_run" })).rejects.toThrow("Pass run");
+    await expect(control({ ref: other, action: "stop_run", run })).rejects.toThrow("not a run of this workflow");
+    await control({ ref: id, action: "retry_run", run });
+    expect((await t.run((ctx) => ctx.db.get(run)))?.open).toBe(true);
+    await control({ ref: id, action: "stop_run", run });
+    expect(await t.run((ctx) => ctx.db.get(run))).toMatchObject({ status: "stopped", note: "admin stopped it." });
+  });
+
+  it("is for admins of that org, who can also change the owner to another admin", async () => {
+    const { id } = await save({ name: "Late", trigger: LATE, steps: [NOTE] });
+    await expect(control({ ref: id, action: "delete" }, "alice")).rejects.toThrow("for admins");
+    await expect(control({ ref: id, action: "delete" }, "other")).rejects.toThrow("not found");
+    await expect(save({ ref: id, expectedRevision: 0, owner: "alice@flow.test" })).rejects.toThrow("has to be an admin");
+    await t.run(async (ctx) => {
+      const member = (await ctx.db.query("orgMembers").collect()).find(({ clerkUserId }) => clerkUserId === "clerk_alice")!;
+      await ctx.db.patch(member._id, { role: "admin" });
+    });
+    await save({ ref: id, expectedRevision: 0, owner: "alice@flow.test" });
+    expect(await agentOf("admin").query(api.mcp.workflows.get, { ref: id })).toMatchObject({ owner: { name: "alice", isYou: false }, revision: 0 });
   });
 });

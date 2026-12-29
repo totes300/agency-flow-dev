@@ -60,8 +60,8 @@ For what is not about a task (slice 4):
 
 For agents (slice 5):
 
-- **A1 An agent drafts, a person publishes.** Over MCP an admin's agent reads workflows and how they ran, saves drafts and tests them on a real record. There is no tool that publishes, turns on, approves, deletes or makes an address, and what runs does not change.
-- **A2 What an agent cannot decide:** once it changed a draft, every email to a client in it asks for an OK until a person switches that off, and only a person chooses a Slack channel that another company reads.
+- **A1 An agent does what its admin can** (owner, 2026-12-29). Over MCP an admin's agent reads workflows and how they ran, saves drafts, tests them on a real record, publishes them, turns them on and off, deletes them, and retries or stops a run. It publishes the revision it read, never a newer one. Publishing says which records were left out and which workflows email the client about the same thing.
+- **A2 What an agent cannot decide:** once it changed a draft, every email to a client in it asks for an OK until a person switches that off, and there is no tool that gives the OK. Only a person chooses a Slack channel that another company reads, and only the app shows the address of a request trigger, which is a secret (S6).
 - **A3 Nobody's change is lost:** a draft is saved by the revision the agent read.
 - **A4 Agents build most workflows** (owner, 2026-12-29), so whatever the editor can put in a draft, `save_workflow` can too. `convex/workflows/plain.ts` and the guide in `lib/mcp/workflow-render.ts` grow with every new trigger, condition and step; a test fails when the guide leaves one out.
 
@@ -71,7 +71,7 @@ For agents (slice 5):
 2. **Workflows page.** List, editor, test, publish, runs. Admins only.
 3. **Slack and email.** Connections, outbox, approval, several approvals at once, a mark on the ones that wait too long.
 4. **More triggers.** Late and paid invoice, retainer hours, new client, missing time (skips time off and holidays), set times, incoming webhook whose fields come from a sample request. Runs get a subject other than a task here.
-5. **MCP.** An agent may write a draft; only a person publishes.
+5. **MCP.** An agent writes, tests, publishes and controls workflows.
 
 Each slice: tests, an independent review, and a try in the real app before the next one starts.
 

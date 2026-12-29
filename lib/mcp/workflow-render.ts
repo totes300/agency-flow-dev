@@ -9,10 +9,11 @@ import { formatTimestamp, linkText, userContent, type RenderContext } from "./re
 type ListData = FunctionReturnType<typeof api.mcp.workflows.list>;
 type WorkflowData = FunctionReturnType<typeof api.mcp.workflows.get>;
 type TestData = FunctionReturnType<typeof api.mcp.workflows.test>;
+type ControlData = FunctionReturnType<typeof api.mcp.workflows.control>;
 type SaveData = FunctionReturnType<typeof api.mcp.workflows.save>;
 
 const link = (ctx: RenderContext, { id, name }: { id: string; name: string }): string => `[${linkText(name)}](${ctx.appOrigin}/workflows/${id})`;
-const ONLY_PEOPLE = "A person reviews and publishes it in the app; no tool does that.";
+const PUBLISHING = "control_workflow publishes it; then it acts on real work, so publish what the user asked for and tested.";
 
 const STARTS: Record<SubjectKind, string> = {
   task: "task.*",
@@ -58,12 +59,14 @@ const GUIDE = [
   '  - {"type": "inbox", "to", "text"}, {"type": "email", "to", "subject", "text"}, {"type": "slack", "channel": "#general" or "to", "text"}, {"type": "comment", "text"}, {"type": "today", "to"}',
   '  - {"type": "createTask", "title", "assignee", "dueInDays", "sameProject", "today"}, {"type": "changeTask", "status" or "priority" or "assignee"}',
   '  - {"type": "wait", "days" or "hours"}, {"type": "onlyIf", "conditions"} (else it ends), {"type": "if", "conditions", "yes": [steps], "no": [steps]}, {"type": "stop"}',
-  '- to: "assignees", "owner" or a member email; for an email also "client" (its main contact) and "client billing". An email to a client in a draft you change waits for an admin\'s OK. Only a person can choose a Slack channel that another company reads.',
+  '- to: "assignees", "owner" or a member email; for an email also "client" (its main contact) and "client billing". An email to a client in a draft you change waits for an admin\'s OK in the app; no tool gives it. Only a person can choose a Slack channel that another company reads.',
   "- conditions, by trigger:",
   ...conditionLines,
   "- texts may use {{field}} or {{field|words when it is empty}}. By trigger:",
   ...fieldLines,
   '  - of a createTask step with "id": "s1": {{step.s1.title}} {{step.s1.key}} {{step.s1.link}}',
+  "- owner (save_workflow): an admin's email. Steps are done in the owner's name; a new one is the user's.",
+  "- A request trigger gets its address in the app, where a person copies it: it is a secret.",
   '- An assignee of createTask or changeTask may be a coworker agent, which then does the task: {"type": "createTask", "title": "Write the monthly report for {{client}}", "assignee": "its email"}.',
   "- A step keeps its id when you send it back.",
   '- Example: {"trigger": {"type": "task.stays", "in": ["category:started"], "days": 3}, "steps": [{"type": "if", "conditions": [{"field": "priority", "in": ["urgent"]}], "yes": [{"type": "slack", "channel": "#team", "text": "{{key}} waits: {{link}}"}], "no": [{"type": "inbox", "to": "assignees", "text": "{{title}} has been in {{status}} for {{daysInStatus}} days"}]}]}',
@@ -73,7 +76,7 @@ const GUIDE = [
 export function renderWorkflows({ workflows, connections }: ListData, ctx: RenderContext): string {
   const lines = workflows.map((workflow) => `- ${[link(ctx, workflow), workflow.state, workflow.trigger ?? "no trigger yet", workflow.lastRun && `last run ${workflow.lastRun}`, `ref workflow:${workflow.id}`].filter(Boolean).join(" · ")}`);
   const cannotSend = Object.values(connections).filter((problem) => problem !== null);
-  return [`## Workflows · ${workflows.length}`, ...(lines.length > 0 ? lines : ["None yet."]), ...cannotSend.map((problem) => `- ${problem} (a person does that).`), "", GUIDE, `- Then test_workflow on a real record, and give the person the link. ${ONLY_PEOPLE}`].join("\n");
+  return [`## Workflows · ${workflows.length}`, ...(lines.length > 0 ? lines : ["None yet."]), ...cannotSend.map((problem) => `- ${problem} (a person does that).`), "", GUIDE, `- Then test_workflow on a real record, and give the person the link. ${PUBLISHING}`].join("\n");
 }
 
 const problemLines = (problems: readonly string[]): string[] => (problems.length > 0 ? ["- Still needed before it can go live:", ...problems.map((problem) => `  - ${oneLine(problem)}`)] : ["- Nothing is missing."]);
@@ -83,7 +86,7 @@ export function renderWorkflow(data: WorkflowData, ctx: RenderContext): string {
     `## Workflow ${link(ctx, data)}`,
     `- State: ${data.state}${data.state !== "draft" && data.hasChanges ? ", with a draft that is not published" : ""}`,
     `- Owner: ${oneLine(data.owner.name)} (${data.owner.isYou ? "you" : "not you"})`,
-    `- Revision: ${data.revision} (expectedRevision for save_workflow)`,
+    `- Revision: ${data.revision} (expectedRevision for save_workflow and publish)`,
     ...problemLines(data.problems),
     "",
     data.live === null ? "### Workflow" : "### Draft",
@@ -95,7 +98,7 @@ export function renderWorkflow(data: WorkflowData, ctx: RenderContext): string {
 
 function runLines({ runs, lastSteps, timezone }: WorkflowData): string[] {
   if (runs.length === 0) return [];
-  const lines = runs.map(({ key, title, isGone, status, note, startedAt }) => [formatTimestamp(startedAt, timezone), status, oneLine(`${key} ${title}`), isGone && "deleted since", note && oneLine(note)].filter(Boolean).join(" · "));
+  const lines = runs.map(({ id, key, title, isGone, status, note, startedAt }) => [formatTimestamp(startedAt, timezone), status, oneLine(`${key} ${title}`), isGone && "deleted since", note && oneLine(note), `run ${id}`].filter(Boolean).join(" · "));
   return ["### Last runs, newest first", userContent(lines.join("\n")), "### Steps of the newest", userContent(lastSteps.map(({ stepId, type, status, summary }) => `${stepId} ${type} · ${status} · ${oneLine(summary)}`).join("\n") || "None yet.")];
 }
 
@@ -125,6 +128,27 @@ export function renderSaveWorkflow(data: SaveData, ctx: RenderContext): string {
     ...(data.slackProblem ? [`- Its Slack channel is still open: ${oneLine(data.slackProblem)}`] : []),
     ...problemLines(data.problems),
     ...(data.asksAgain ? ["- Its emails to a client went without an OK. After this change they wait for one again; a person can switch that off."] : []),
-    `- ${data.isRenamed ? "The new name counts at once. " : ""}${data.isOn ? "The published version goes on running unchanged. " : ""}${ONLY_PEOPLE}`,
+    `- ${data.isRenamed ? "The new name counts at once. " : ""}${data.isOn ? "The published version goes on running unchanged until you publish. " : ""}${PUBLISHING}`,
+  ].join("\n");
+}
+
+const DONE: Record<ControlData["action"], string> = {
+  publish: "Published",
+  turn_on: "Turned on",
+  turn_off: "Turned off",
+  delete: "Deleted, with its runs",
+  retry_run: "The run goes on from the step it got stuck at",
+  stop_run: "Ended the run",
+};
+
+export function renderControlWorkflow(data: ControlData, ctx: RenderContext): string {
+  const { action, isOn, overlaps, leftOut, asks } = data;
+  return [
+    `## ${DONE[action]}${data.replayed ? " (already done by the first call with this key)" : ""}`,
+    action === "delete" ? `- ${oneLine(data.name)}` : `- ${link(ctx, data)} · ${isOn ? "on" : "off"} · ref workflow:${data.id}`,
+    ...(asks ? ["- Its emails to a client wait for an admin's OK in the app."] : []),
+    ...(leftOut && leftOut.count > 0 ? [`- Its trigger already holds for ${leftOut.count}${leftOut.isCapped ? "+" : ""} (before conditions); those that did not start before are left out. To start for them too, publish again with includeExisting.`] : []),
+    ...(overlaps.length > 0 ? [`- These also email the client about the same thing, so the client may get two: ${overlaps.map(oneLine).join(", ")}. Tell the user.`] : []),
+    ...(action === "turn_off" ? ["- Open runs stop before their next step until it is on again."] : []),
   ].join("\n");
 }

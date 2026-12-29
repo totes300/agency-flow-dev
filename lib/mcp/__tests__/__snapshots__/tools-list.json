@@ -813,7 +813,7 @@
   {
     "name": "save_workflow",
     "title": "Draft an Agency Flow workflow",
-    "description": "Admins: draft or change an automation. First fetch(\"workflows\"): it has the forms. Only a person publishes. Example: {\"name\": \"Late task\", \"trigger\": {\"type\": \"task.late\", \"days\": 1}, \"steps\": [{\"type\": \"inbox\", \"to\": \"owner\", \"text\": \"{{key}} is late\"}]}",
+    "description": "Admins: draft or change an automation. First fetch(\"workflows\"): it has the forms. control_workflow publishes. Example: {\"name\": \"Late task\", \"trigger\": {\"type\": \"task.late\", \"days\": 1}, \"steps\": [{\"type\": \"inbox\", \"to\": \"owner\", \"text\": \"{{key}} is late\"}]}",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -856,6 +856,10 @@
             "additionalProperties": {}
           }
         },
+        "owner": {
+          "description": "An admin.",
+          "type": "string"
+        },
         "idempotencyKey": {
           "description": "New UUID; reuse only to retry.",
           "type": "string"
@@ -890,6 +894,56 @@
     },
     "annotations": {
       "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "control_workflow",
+    "title": "Publish or control an Agency Flow workflow",
+    "description": "Admins: publish the draft of a workflow (it goes on and acts on real work), turn it on or off, delete it for good, retry a stuck run or stop one. Test before you publish. Example: {\"ref\": \"workflow:<id>\", \"action\": \"publish\", \"expectedRevision\": 2}",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string",
+          "description": "workflow:<id>"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "publish",
+            "turn_on",
+            "turn_off",
+            "delete",
+            "retry_run",
+            "stop_run"
+          ]
+        },
+        "expectedRevision": {
+          "description": "publish: the draft you read.",
+          "type": "number"
+        },
+        "includeExisting": {
+          "description": "publish: also start for what already is late or stuck.",
+          "type": "boolean"
+        },
+        "run": {
+          "description": "retry_run, stop_run: its ID, from fetch.",
+          "type": "string"
+        },
+        "idempotencyKey": {
+          "description": "New UUID; reuse only to retry.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref",
+        "action"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
       "openWorldHint": false
     }
   },

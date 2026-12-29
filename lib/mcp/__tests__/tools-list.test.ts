@@ -70,9 +70,10 @@ async function toolsList(): Promise<{ raw: string; tools: ListedTool[] }> {
  * Workflows (docs/prd-workflows.md, slice 5) added save_workflow, whose forms
  * are read with fetch("workflows") to keep them out of this list: 37,700.
  * Agents build most workflows (owner, 2026-12-29), so test_workflow lets them
- * check their own draft: 38,300.
+ * check their own draft: 38,300. The same day the owner let them publish and
+ * control what runs, with control_workflow: 39,700.
  */
-const TOOLS_LIST_MAX_CHARS = 38_300;
+const TOOLS_LIST_MAX_CHARS = 39_700;
 
 describe("tools/list", () => {
   it("matches the committed snapshot", async () => {
@@ -82,7 +83,7 @@ describe("tools/list", () => {
 
   it("stays within its size budget", async () => {
     const { raw, tools } = await toolsList();
-    expect(tools).toHaveLength(25);
+    expect(tools).toHaveLength(26);
     expect(raw.length).toBeLessThanOrEqual(TOOLS_LIST_MAX_CHARS);
   });
 
@@ -162,6 +163,6 @@ describe("tools/list", () => {
       expect(hasKey, tool.name).toBe(writes && tool.name !== "billing_commit");
     }
     const destructive = tools.filter((t) => t.annotations.destructiveHint).map((t) => t.name);
-    expect(destructive).toEqual(["delete", "billing_commit"]);
+    expect(destructive).toEqual(["control_workflow", "delete", "billing_commit"]);
   });
 });

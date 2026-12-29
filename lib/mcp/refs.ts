@@ -57,7 +57,7 @@ export type ParsedRef =
   | { kind: "invoice"; number: string }
   /** Your own daily note of a day (YYYY-MM-DD). */
   | { kind: "daily_note"; date: string }
-  /** A workflow, which only `fetch` and `save_workflow` take. */
+  /** A workflow, which only `fetch` and the workflow tools take. */
   | { kind: "workflow"; id: string }
   /** A record ID; `table` is known when it came from a link. */
   | { kind: "id"; id: string; table?: RefTable };

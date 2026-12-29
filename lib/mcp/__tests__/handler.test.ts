@@ -173,6 +173,7 @@ describe("MCP protocol", () => {
       "save_sitemap",
       "save_workflow",
       "test_workflow",
+      "control_workflow",
       "save_time_entries",
       "timer",
       "save_clients",
@@ -204,6 +205,7 @@ describe("MCP protocol", () => {
       "save_docs",
       "save_sitemap",
       "save_workflow",
+      "control_workflow",
       "save_time_entries",
       "timer",
       "save_clients",
@@ -232,6 +234,7 @@ describe("MCP protocol", () => {
     expect(hints.mark_read).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true });
     expect(hints.invite_members).toEqual({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     expect(hints.delete).toMatchObject({ readOnlyHint: false, destructiveHint: true, idempotentHint: true });
+    expect(hints.control_workflow).toEqual({ readOnlyHint: false, destructiveHint: true, openWorldHint: false });
     expect(hints.report).toMatchObject({ readOnlyHint: true });
     expect(hints.billing_preview).toMatchObject({ readOnlyHint: true });
     expect(hints.billing_commit).toMatchObject({ readOnlyHint: false, destructiveHint: true, idempotentHint: true });

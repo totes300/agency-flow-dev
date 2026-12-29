@@ -600,14 +600,14 @@ describe("write tools", () => {
     expect((await tool("save_docs").execute({ items: [{ parent: "https://evil.test/docs/x", title: "x" }] }, ctx)).text).toMatch(/^Error: Item 1 parent: /);
   });
 
-  it("save_workflow takes a link or a ref, and says that a person publishes", async () => {
+  it("save_workflow takes a link or a ref, and says what publishes it", async () => {
     const id = "k17abcdefghijklmnopqrstuvwxyz012";
     const { ctx, calls } = fakeWrites(() => ({ tool: "save_workflow", id, name: "Late", action: "updated", revision: 3, isOn: true, problems: ["step s2: Choose a channel"], replayed: false }));
     const input = { expectedRevision: 2, steps: [{ type: "stop" }] };
     for (const given of [`workflow:${id}`, `${ORIGIN}/workflows/${id}`, id]) {
       const { text, isError } = await tool("save_workflow").execute({ ...input, ref: given }, ctx);
       expect(isError).toBe(false);
-      expect(text).toMatch(/step s2: Choose a channel[\s\S]*The published version goes on running unchanged\. A person reviews and publishes it/);
+      expect(text).toMatch(/step s2: Choose a channel[\s\S]*The published version goes on running unchanged until you publish\. control_workflow publishes it/);
       expect(calls.at(-1)).toEqual({ name: "mcp/workflows:save", args: { ...input, ref: id, clientName: "Claude" } });
     }
     expect((await tool("save_workflow").execute({ ...input, ref: "https://evil.test/workflows/x" }, ctx)).text).toMatch(/^Error: ref: /);
@@ -620,6 +620,15 @@ describe("write tools", () => {
     expect(calls).toEqual([{ name: "mcp/workflows:test", args: { ref: id, on: "ARLO-21", now: NOW } }]);
     expect(text).toMatch(/nothing was written or sent[\s\S]*It would not start for this one[\s\S]*```user-content\nStart\n  - no: It is not late\ns1 · ok · Message to Anna\n  > ARLO-21 is late\n  Empty here: Client/);
     expect((await tool("test_workflow").execute({ ref: "https://evil.test/workflows/x" }, ctx)).text).toMatch(/^Error: ref: /);
+  });
+
+  it("control_workflow says what it did and what the user has to know", async () => {
+    const id = "k17abcdefghijklmnopqrstuvwxyz012";
+    const { ctx, calls } = fakeWrites(() => ({ tool: "control_workflow", id, name: "Late", action: "publish", isOn: true, overlaps: ["Weekly email"], leftOut: { count: 4, isCapped: false }, asks: true, replayed: false }));
+    const { text } = await tool("control_workflow").execute({ ref: `workflow:${id}`, action: "publish", expectedRevision: 2 }, ctx);
+    expect(calls).toEqual([{ name: "mcp/workflows:control", args: { ref: id, action: "publish", expectedRevision: 2, clientName: "Claude" } }]);
+    expect(text).toMatch(/^## Published\n[\s\S]*· on ·[\s\S]*wait for an admin's OK[\s\S]*already holds for 4 [\s\S]*Weekly email/);
+    expect((await tool("control_workflow").execute({ ref: "https://evil.test/workflows/x", action: "delete" }, ctx)).text).toMatch(/^Error: ref: /);
   });
 
   it("save_sitemap sends its arguments, and says what came, what went and whether to call again", async () => {

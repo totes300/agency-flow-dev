@@ -44,7 +44,8 @@ import {
   type ReportKind,
 } from "./limits";
 import { renderPlan } from "./plan-render";
-import { renderSaveWorkflow, renderTestWorkflow, renderWorkflow, renderWorkflows } from "./workflow-render";
+import { WORKFLOW_ACTIONS } from "@/convex/lib/mcpWriteResults";
+import { renderControlWorkflow, renderSaveWorkflow, renderTestWorkflow, renderWorkflow, renderWorkflows } from "./workflow-render";
 import { parseRef, parseRefs } from "./refs";
 import {
   renderAttachFile,
@@ -1201,6 +1202,7 @@ const saveWorkflowInput = z.object({
   name: z.string().min(1).max(120).optional(),
   trigger: z.looseObject({ type: z.string() }).optional(),
   steps: z.array(z.looseObject({ type: z.string() })).optional().describe("All: a step left out goes."),
+  owner: ref.optional().describe("An admin."),
   idempotencyKey,
 });
 
@@ -1210,7 +1212,7 @@ const saveWorkflowTool: McpTool = {
   name: "save_workflow",
   title: "Draft an Agency Flow workflow",
   description: [
-    'Admins: draft or change an automation. First fetch("workflows"): it has the forms. Only a person publishes.',
+    'Admins: draft or change an automation. First fetch("workflows"): it has the forms. control_workflow publishes.',
     'Example: {"name": "Late task", "trigger": {"type": "task.late", "days": 1}, "steps": [{"type": "inbox", "to": "owner", "text": "{{key}} is late"}]}',
   ].join(" "),
   inputSchema: saveWorkflowInput,
@@ -1218,7 +1220,7 @@ const saveWorkflowTool: McpTool = {
   operations: saveWorkflowOperations,
   execute: async (raw, ctx) => {
     const { ref: given, ...input } = saveWorkflowInput.parse(raw);
-    const problem = refInputProblem([["ref", given]], ctx.appOrigin);
+    const problem = refInputProblem([["ref", given], ["owner", input.owner]], ctx.appOrigin);
     if (problem) return { text: `Error: ${problem}`, isError: true };
     try {
       const data = await ctx.runAction(saveWorkflowOperations.save.action, { ...input, ref: given && workflowId(given, ctx), clientName: await ctx.clientName() });
@@ -1226,6 +1228,35 @@ const saveWorkflowTool: McpTool = {
     } catch (error) {
       return { text: `Error: ${mcpErrorMessage(error, "save_workflow")}`, isError: true };
     }
+  },
+};
+
+const controlWorkflowInput = z.object({
+  ref: ref.describe("workflow:<id>"),
+  action: z.enum(WORKFLOW_ACTIONS),
+  expectedRevision: z.number().optional().describe("publish: the draft you read."),
+  includeExisting: z.boolean().optional().describe("publish: also start for what already is late or stuck."),
+  run: z.string().max(64).optional().describe("retry_run, stop_run: its ID, from fetch."),
+  idempotencyKey,
+});
+
+const controlWorkflowOperations = { control: mutationOperation(api.mcp.workflows.control, renderControlWorkflow) };
+
+const controlWorkflowTool: McpTool = {
+  name: "control_workflow",
+  title: "Publish or control an Agency Flow workflow",
+  description: [
+    "Admins: publish the draft of a workflow (it goes on and acts on real work), turn it on or off, delete it for good, retry a stuck run or stop one. Test before you publish.",
+    'Example: {"ref": "workflow:<id>", "action": "publish", "expectedRevision": 2}',
+  ].join(" "),
+  inputSchema: controlWorkflowInput,
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  operations: controlWorkflowOperations,
+  execute: async (raw, ctx) => {
+    const input = controlWorkflowInput.parse(raw);
+    const problem = refInputProblem([["ref", input.ref]], ctx.appOrigin);
+    if (problem) return { text: `Error: ${problem}`, isError: true };
+    return await runWrite(controlWorkflowOperations.control, ctx, (clientName) => ({ ...input, ref: workflowId(input.ref, ctx), clientName }));
   },
 };
 
@@ -2297,6 +2328,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
   saveSitemapTool,
   saveWorkflowTool,
   testWorkflowTool,
+  controlWorkflowTool,
   saveTimeEntriesTool,
   timerTool,
   saveClientsTool,

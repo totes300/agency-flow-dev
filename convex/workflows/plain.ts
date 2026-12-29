@@ -141,7 +141,7 @@ function idOf({ names, before }: Pick<Source, "names" | "before">, table: Table,
   if (names[table].some(({ id }) => id === value) || (RECORD_ID.test(value) && JSON.stringify(before).includes(`"${value}"`))) return value;
   const found = meant(names, table, value);
   if (found.length === 1) return found[0].id;
-  if (found.length === 0) throw new ConvexError(`There is no ${NOUN[table]} “${value}”. The exact names are in fetch("workspace").`);
+  if (found.length === 0) throw new ConvexError(`There is no ${NOUN[table]} “${value}”. The exact names are in fetch("workspace").${table === "members" ? " A coworker agent is one too, once an admin added it in Settings, Agents." : ""}`);
   throw new ConvexError(`“${value}” may be more than one ${NOUN[table]}. Use an id: ${found.map(({ id, keys }) => `${id} (${keys.join(", ")})`).join("; ")}.`);
 }
 

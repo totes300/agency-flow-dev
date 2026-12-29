@@ -9,7 +9,7 @@ import { createRefResolver, type RefType, type Resolved } from "../lib/mcpRefs";
 import type { SaveWorkflowResult } from "../lib/mcpWriteResults";
 import { mcpActor, recordWrite, replayIdempotent, requestFingerprint } from "../lib/mcpWrites";
 import { problemsOf } from "../workflows/check";
-import { EMPTY_DEFINITION, sameContent, subjectKindOf, WORKFLOWS_PER_ORG_MAX, type Definition, type SubjectKind } from "../workflows/model";
+import { EMPTY_DEFINITION, sameContent, subjectKindOf, WORKFLOWS_PER_ORG_MAX, type Definition, type SubjectKind, type SubjectRef } from "../workflows/model";
 import { fromPlain, goesUnread, isClientEmail, namesChannel, namesFor, toPlain } from "../workflows/plain";
 import { orgTimezone } from "../workflows/subject";
 import { testRun } from "../workflows/testRun";
@@ -64,6 +64,9 @@ export const list = query({
   },
 });
 
+/** Its record was deleted since, so nobody can open it or test on it. */
+const isGone = async (ctx: QueryCtx, subject: SubjectRef): Promise<boolean> => subject.kind !== "moment" && subject.kind !== "request" && (await ctx.db.get(subject.id)) === null;
+
 const RUNS_SHOWN = 10;
 const RUN_STEPS_SHOWN = 50;
 
@@ -93,7 +96,7 @@ export const get = query({
       name,
       state: enabled ? ("on" as const) : live ? ("off" as const) : ("draft" as const),
       hasChanges,
-      owner: (await ctx.db.get(ownerId))?.name ?? "Former member",
+      owner: { name: (await ctx.db.get(ownerId))?.name ?? "Former member", isYou: ownerId === personIdOf(auth) },
       revision,
       /** JSON, so that its shape is one thing for reading and writing. */
       workflow: JSON.stringify(toPlain(names, draft), null, 2),
@@ -101,7 +104,7 @@ export const get = query({
       live: live && hasChanges ? JSON.stringify(toPlain(names, live.definition), null, 2) : null,
       problems: await openProblems(ctx, auth.orgId, draft),
       timezone: await orgTimezone(ctx, auth.orgId),
-      runs: runs.map(({ record: { key, title }, status, note, startedAt }) => ({ key, title, status, note: note ?? null, startedAt })),
+      runs: await Promise.all(runs.map(async ({ subject, record: { key, title }, status, note, startedAt }) => ({ key, title, isGone: await isGone(ctx, subject), status, note: note ?? null, startedAt }))),
       lastSteps: lastSteps.map(({ stepId, type, status, summary }) => ({ stepId, type, status, summary })),
     };
   },
@@ -230,6 +233,7 @@ export const write = internalMutation({
       action: workflow ? ("updated" as const) : ("created" as const),
       revision,
       isOn: workflow?.enabled ?? false,
+      isRenamed: workflow !== null && workflow.name !== name?.trim() && name !== undefined,
       asksAgain: definition !== before && before.steps.some(goesUnread) && definition.steps.some(isClientEmail),
       ...(slack?.ok === false && definition.steps.some((step) => step.type === "slack" && !step.to) ? { slackProblem: slack.error } : {}),
       problems: await openProblems(ctx, auth.orgId, definition),

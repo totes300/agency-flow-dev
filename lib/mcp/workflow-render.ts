@@ -82,7 +82,7 @@ export function renderWorkflow(data: WorkflowData, ctx: RenderContext): string {
   return [
     `## Workflow ${link(ctx, data)}`,
     `- State: ${data.state}${data.state !== "draft" && data.hasChanges ? ", with a draft that is not published" : ""}`,
-    `- Owner: ${oneLine(data.owner)}`,
+    `- Owner: ${oneLine(data.owner.name)} (${data.owner.isYou ? "you" : "not you"})`,
     `- Revision: ${data.revision} (expectedRevision for save_workflow)`,
     ...problemLines(data.problems),
     "",
@@ -95,7 +95,7 @@ export function renderWorkflow(data: WorkflowData, ctx: RenderContext): string {
 
 function runLines({ runs, lastSteps, timezone }: WorkflowData): string[] {
   if (runs.length === 0) return [];
-  const lines = runs.map(({ key, title, status, note, startedAt }) => [formatTimestamp(startedAt, timezone), status, oneLine(`${key} ${title}`), note && oneLine(note)].filter(Boolean).join(" · "));
+  const lines = runs.map(({ key, title, isGone, status, note, startedAt }) => [formatTimestamp(startedAt, timezone), status, oneLine(`${key} ${title}`), isGone && "deleted since", note && oneLine(note)].filter(Boolean).join(" · "));
   return ["### Last runs, newest first", userContent(lines.join("\n")), "### Steps of the newest", userContent(lastSteps.map(({ stepId, type, status, summary }) => `${stepId} ${type} · ${status} · ${oneLine(summary)}`).join("\n") || "None yet.")];
 }
 
@@ -125,6 +125,6 @@ export function renderSaveWorkflow(data: SaveData, ctx: RenderContext): string {
     ...(data.slackProblem ? [`- Its Slack channel is still open: ${oneLine(data.slackProblem)}`] : []),
     ...problemLines(data.problems),
     ...(data.asksAgain ? ["- Its emails to a client went without an OK. After this change they wait for one again; a person can switch that off."] : []),
-    `- ${data.isOn ? "Its name counts at once; the published version goes on running unchanged. " : ""}${ONLY_PEOPLE}`,
+    `- ${data.isRenamed ? "The new name counts at once. " : ""}${data.isOn ? "The published version goes on running unchanged. " : ""}${ONLY_PEOPLE}`,
   ].join("\n");
 }

@@ -75,7 +75,7 @@ describe("a draft", () => {
     await inApp("admin").mutation(api.workflows.publish, { id, revision: 0 });
     const live = (await stored(id)).liveVersionId;
     const saved = await save({ ref: id, expectedRevision: 0, steps: [{ ...NOTE, text: "New words" }] });
-    expect(saved).toMatchObject({ action: "updated", isOn: true, revision: 1 });
+    expect(saved).toMatchObject({ action: "updated", isOn: true, isRenamed: false, revision: 1 });
     expect((await stored(id)).liveVersionId).toBe(live);
     expect((await stored(id)).draft.trigger).toMatchObject({ type: "task.late", days: 1 });
     expect(await agentOf("admin").query(api.mcp.workflows.get, { ref: id })).toMatchObject({ state: "on", hasChanges: true });
@@ -95,7 +95,7 @@ describe("a draft", () => {
       steps: [{ id: "a", parentId: null, branch: null, type: "email", to: { kind: "clientContact" }, subject: "Hi", text: "Hello", ask: false }],
     };
     const id = await inApp("admin").mutation(api.workflows.create, { name: "Half", draft });
-    expect(await save({ ref: id, expectedRevision: 0, name: "Half done" })).toMatchObject({ name: "Half done", revision: 0, asksAgain: false });
+    expect(await save({ ref: id, expectedRevision: 0, name: "Half done" })).toMatchObject({ name: "Half done", isRenamed: true, revision: 0, asksAgain: false });
     expect((await stored(id)).draft).toEqual(draft);
     expect(await save({ ref: id, expectedRevision: 0, steps: [{ id: "a", type: "email", to: "client", subject: "Hi", text: "Hello" }] })).toMatchObject({ revision: 1, asksAgain: false });
     expect((await stored(id)).draft).toEqual(draft);
@@ -207,7 +207,9 @@ describe("trying and following", () => {
       await ctx.db.insert("workflowRunSteps", { orgId: ORG, runId, stepId: "s1", type: "inbox", status: "failed", summary: "Nobody is assigned", at: 6 });
     });
     const shown = await agentOf("admin").query(api.mcp.workflows.get, { ref: id });
-    expect(shown).toMatchObject({ runs: [{ key: "KTD-1", status: "failed" }], lastSteps: [{ stepId: "s1", status: "failed", summary: "Nobody is assigned" }] });
+    expect(shown).toMatchObject({ owner: { isYou: true }, runs: [{ key: "KTD-1", isGone: false, status: "failed" }], lastSteps: [{ stepId: "s1", status: "failed", summary: "Nobody is assigned" }] });
+    await t.run((ctx) => ctx.db.delete(taskId));
+    expect((await agentOf("admin").query(api.mcp.workflows.get, { ref: id })).runs).toMatchObject([{ isGone: true }]);
     expect(shown.live).toContain("{{key}} is late");
     expect(shown.workflow).toContain("New words");
     expect(await agentOf("admin").query(api.mcp.workflows.list, {})).toMatchObject({ workflows: [{ lastRun: "failed" }], connections: { slack: expect.stringContaining("not connected") } });

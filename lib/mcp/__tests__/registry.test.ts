@@ -607,7 +607,7 @@ describe("write tools", () => {
     for (const given of [`workflow:${id}`, `${ORIGIN}/workflows/${id}`, id]) {
       const { text, isError } = await tool("save_workflow").execute({ ...input, ref: given }, ctx);
       expect(isError).toBe(false);
-      expect(text).toMatch(/step s2: Choose a channel[\s\S]*published version goes on running unchanged\. A person reviews and publishes it/);
+      expect(text).toMatch(/step s2: Choose a channel[\s\S]*The published version goes on running unchanged\. A person reviews and publishes it/);
       expect(calls.at(-1)).toEqual({ name: "mcp/workflows:save", args: { ...input, ref: id, clientName: "Claude" } });
     }
     expect((await tool("save_workflow").execute({ ...input, ref: "https://evil.test/workflows/x" }, ctx)).text).toMatch(/^Error: ref: /);

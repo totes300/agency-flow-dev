@@ -339,7 +339,7 @@ describe("M3: who a client email goes to, and no holes", () => {
     const taskId = await t.run((ctx) => createTask(ctx, f.auth, { title: "Logo", projectId: f.project }, { notify: false }));
     const tested = await as("admin").query(api.workflows.test, { id, recordId: taskId, now: Date.now() });
     expect(tested.steps).toMatchObject([
-      { status: "ok", subject: "Logo is ready", summary: "To Anna (anna@arlow.test)" },
+      { status: "ok", subject: "Logo is ready", summary: "To Anna (anna@arlow.test), after an OK" },
       { status: "ok", summary: "To #design" },
     ]);
     expect(await all("workflowMessages")).toEqual([]);

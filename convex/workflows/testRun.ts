@@ -174,7 +174,7 @@ async function stepsOf(ctx: QueryCtx, start: Omit<StepScope, "outputs">, day: Da
       return tested;
     }
     const ends = plan.type === "onlyIf" && !plan.ok;
-    tested.push({ stepId, status: plan.type === "skip" ? "skipped" : plan.type === "wait" ? "waiting" : ends ? "ended" : "ok", summary: plan.summary, subject: plan.subject, text: plan.text, checks: plan.checks, empty: plan.empty });
+    tested.push({ stepId, status: plan.type === "skip" ? "skipped" : plan.type === "wait" ? "waiting" : ends ? "ended" : "ok", summary: plan.type === "send" && plan.ask ? `${plan.summary}, after an OK` : plan.summary, subject: plan.subject, text: plan.text, checks: plan.checks, empty: plan.empty });
     if (ends || plan.type === "stop") return tested;
     // The new task does not exist: its title is known, its number is not.
     for (const [name, label] of Object.entries(STEP_OUTPUTS[step.type] ?? {})) {

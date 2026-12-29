@@ -97,6 +97,28 @@ describe("the editor", () => {
     await waitFor(() => expect(update).toHaveBeenCalledExactlyOnceWith({ defaultRates: null }))
   })
 
+  it("asks for new amounts in another currency, and brings the saved ones back with theirs", async () => {
+    Element.prototype.scrollIntoView = () => {}
+    const choose = async (currency: string) => {
+      fireEvent.keyDown(screen.getByRole("combobox", { name: "Currency" }), { key: "Enter" })
+      fireEvent.keyDown(await screen.findByRole("option", { name: currency }), { key: "Enter" })
+    }
+    render(<SettingsDefaultRates />)
+    await choose("HUF")
+    expect([charge().value, cost().value]).toEqual(["", ""])
+    expect(save()).toBeDisabled()
+    await choose("EUR")
+    expect([charge().value, cost().value]).toEqual(["80", "45"])
+    expect(save()).toBeDisabled()
+    await choose("HUF")
+    type(charge(), "30000")
+    type(cost(), "17000")
+    fireEvent.click(save())
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledExactlyOnceWith({ defaultRates: { currency: "HUF", billRate: 30000, costRate: 17000 } }),
+    )
+  })
+
   it("asks for the missing one at its field, and saves nothing", () => {
     render(<SettingsDefaultRates />)
     type(cost(), "")

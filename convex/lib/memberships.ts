@@ -16,15 +16,23 @@ export async function saveMembership(
 }
 
 /**
- * Makes sure the caller's own membership is on record. It normally arrives by
- * Clerk's webhook, which may be later than the first click in a new workspace,
- * and nobody without it can be assigned a task. Only the signed session is
- * trusted here: org, person and role are the ones Clerk put in it. The webhook
- * finds this row and updates it.
+ * Makes sure the person who sets up a workspace is on record as its member.
+ * The row normally arrives by Clerk's webhook, which may be later than the
+ * first click, and nobody without it can be assigned a task. Only the signed
+ * session is trusted here: org, person and role are the ones Clerk put in it.
+ * The webhook finds this row and updates it.
+ *
+ * A new row is written only while the workspace has no member on record at
+ * all: once rows arrive, a missing one can also mean somebody was removed,
+ * and their session stays valid for a moment.
  */
 export async function ensureOwnMembership(ctx: MutationCtx, auth: AuthContext): Promise<void> {
   const { orgId, userId, orgRole, user } = auth;
-  const existing = await findOrgMembership(ctx, orgId, user.externalId);
-  if (existing?.userId) return;
+  const own = await findOrgMembership(ctx, orgId, user.externalId);
+  if (own?.userId) return;
+  if (!own) {
+    const others = await ctx.db.query("orgMembers").withIndex("by_orgId", (q) => q.eq("orgId", orgId)).first();
+    if (others) return;
+  }
   await saveMembership(ctx, { orgId, clerkUserId: user.externalId, userId, role: orgRole });
 }

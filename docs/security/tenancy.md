@@ -52,7 +52,8 @@ must be callable by clients.
   members' answers for the amounts themselves: add a new member-callable read there.
 - The agency's own invoicing record (payment instructions, tax number, numbering) is for
   admins too: `orgSettings.get` drops it for members.
-- Rate tables (`categoryRates`, `userRates`, `projectRateOverrides`) are admin-only.
+- Rate tables (`categoryRates`, `userRates`, `projectRateOverrides`) and the workspace default rates
+  (`orgSettings.defaultRates`) are admin-only.
 
 ## Time off
 

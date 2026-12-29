@@ -43,11 +43,18 @@ function DefaultRatesForm({ initial, workspaceCurrency }: { initial: DefaultRate
 
   const savedTexts = rateTexts(initial)
   const isEmpty = !texts.billRate.trim() && !texts.costRate.trim()
-  const hasChanges =
-    texts.billRate !== savedTexts.billRate ||
-    texts.costRate !== savedTexts.costRate ||
-    // A currency alone, with no amount, is nothing to save.
-    (!isEmpty && initial !== null && currency !== initial.currency)
+  const isSavedCurrency = currency === initial?.currency
+  // Another currency alone, with no amount yet, is nothing to save.
+  const hasChanges = isEmpty
+    ? isSavedCurrency
+    : !isSavedCurrency || texts.billRate !== savedTexts.billRate || texts.costRate !== savedTexts.costRate
+
+  /** 80 euros are not 80 forints: another currency asks for its own amounts. */
+  function handleCurrency(next: Currency) {
+    setCurrency(next)
+    setTexts(rateTexts(next === initial?.currency ? initial : null))
+    setErrors({})
+  }
 
   function handleType(field: RateField, value: string) {
     setTexts((current) => ({ ...current, [field]: value }))
@@ -85,7 +92,7 @@ function DefaultRatesForm({ initial, workspaceCurrency }: { initial: DefaultRate
       <FieldGroup className="gap-6">
         <Field orientation="horizontal">
           <FieldLabel htmlFor="settings-default-currency">Currency</FieldLabel>
-          <Select value={currency} onValueChange={(v) => setCurrency(v as Currency)}>
+          <Select value={currency} onValueChange={(v) => handleCurrency(v as Currency)}>
             <SelectTrigger id="settings-default-currency" className="w-40">
               <SelectValue />
             </SelectTrigger>

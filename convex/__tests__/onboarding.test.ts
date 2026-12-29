@@ -329,4 +329,11 @@ describe("the first task, before Clerk's membership webhook", () => {
     await as(t, "ada").mutation(api.onboarding.finish, WORKSPACE);
     expect(await t.run((ctx) => ctx.db.query("orgMembers").collect())).toMatchObject([{ joinedAt: 5 }]);
   });
+
+  it("somebody who was removed does not come back while their session still lasts", async () => {
+    const { t, users } = await setup();
+    await t.run((ctx) => ctx.db.insert("orgMembers", { orgId: ORG, clerkUserId: "clerk_bo", userId: users.bo, role: "admin", joinedAt: 5 }));
+    await as(t, "ada").mutation(api.onboarding.finish, WORKSPACE);
+    expect(await t.run((ctx) => ctx.db.query("orgMembers").collect())).toMatchObject([{ clerkUserId: "clerk_bo" }]);
+  });
 });

@@ -1400,7 +1400,7 @@ const projectItem = z.object({
     .array(z.object({ category: categoryName, rate: money.nullable() }))
     .max(100)
     .optional()
-    .describe("Rate per category; null = the category default."),
+    .describe("Rate per category; null = the default."),
   team: z.array(ref).max(100).optional().describe("Replaces the team."),
   archived: z.boolean().optional(),
 });

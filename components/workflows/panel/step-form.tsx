@@ -2,7 +2,7 @@
 
 import { CopyIcon, Trash2Icon } from "lucide-react"
 import { KindIcon } from "@/components/workflows/kind-icon"
-import { PanelBody, PanelHeader } from "@/components/workflows/panel/panel"
+import { LIVE_NOTE, PanelBody, PanelHeader } from "@/components/workflows/panel/panel"
 import { stepKind } from "@/components/workflows/steps/catalog"
 import { Button } from "@/components/ui/button"
 import type { Step } from "@/convex/workflows/model"
@@ -29,6 +29,7 @@ export function StepForm({
       <PanelHeader
         icon={<KindIcon kind={kind} />}
         title={kind.label}
+        description={readOnly ? LIVE_NOTE : undefined}
         actions={
           readOnly ? null : (
           <>

@@ -40,6 +40,9 @@ export function Panel({ label, focusKey, onEscape, children }: { label: string; 
   )
 }
 
+/** Under the title of what is live, which looks like the form of the draft. */
+export const LIVE_NOTE = "This is live now. To change it, go to “Your changes”."
+
 export function PanelHeader({ icon, title, description, actions, onClose }: { icon?: ReactNode; title: ReactNode; description?: ReactNode; actions?: ReactNode; onClose?: () => void }) {
   return (
     <header className="sticky top-0 z-10 flex min-h-13 shrink-0 items-center gap-2.5 rounded-t-xl bg-card px-4 py-3">

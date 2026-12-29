@@ -5,7 +5,7 @@ import { ConditionsField } from "@/components/workflows/fields/conditions-field"
 import { NumberField } from "@/components/workflows/fields/number-field"
 import { SwitchField } from "@/components/workflows/fields/switch-field"
 import { KindIcon } from "@/components/workflows/kind-icon"
-import { PanelBody, PanelHeader } from "@/components/workflows/panel/panel"
+import { LIVE_NOTE, PanelBody, PanelHeader } from "@/components/workflows/panel/panel"
 import { triggerKind } from "@/components/workflows/triggers/catalog"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
@@ -21,7 +21,7 @@ export function TriggerForm({ readOnly, trigger, onChange, onPickOther, onClose 
   const about = subjectKindOf(trigger)
   return (
     <>
-      <PanelHeader icon={<KindIcon kind={kind} />} title={kind.label} description={kind.when} onClose={onClose} />
+      <PanelHeader icon={<KindIcon kind={kind} />} title={kind.label} description={readOnly ? LIVE_NOTE : kind.when} onClose={onClose} />
       <PanelBody inert={readOnly}>
         {kind.Form ? <kind.Form trigger={trigger} onChange={onChange} /> : null}
         {conditionFields(about, "trigger").length > 0 ? (

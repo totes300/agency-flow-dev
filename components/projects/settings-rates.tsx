@@ -25,6 +25,7 @@ import { toast } from "sonner"
 import { toastError } from "@/lib/toast-helpers"
 import { RotateCcwIcon } from "lucide-react"
 import { useDefaultAssignees, type DefaultAssignee } from "@/lib/hooks/use-default-assignees"
+import { categoryRateHints } from "@/lib/rate-hints"
 import { cn } from "@/lib/utils"
 
 type ProjectData = {
@@ -47,6 +48,7 @@ export function SettingsRates({
   const categories = useQuery(api.workCategories.list, { includeArchived: false })
   const overrides = useQuery(api.projectRateOverrides.listForProject, { projectId })
   const categoryRates = useQuery(api.categoryRates.list, {})
+  const orgSettings = useQuery(api.orgSettings.get, {})
   const orgMembers = useQuery(api.orgMembers.listOrgMembers, {})
   const upsertOverride = useMutation(api.projectRateOverrides.upsert)
   const removeOverride = useMutation(api.projectRateOverrides.remove)
@@ -61,11 +63,7 @@ export function SettingsRates({
   const overrideMap = new Map(
     (overrides ?? []).map((o) => [o.workCategoryId.toString(), o])
   )
-  const defaultRateMap = new Map(
-    (categoryRates ?? [])
-      .filter((r) => r.currency === project.currency)
-      .map((r) => [r.workCategoryId.toString(), r.defaultBillRate])
-  )
+  const defaultRateOf = categoryRateHints(categoryRates, orgSettings, project.currency)
 
   async function handleRateSave(workCategoryId: Id<"workCategories">, rateStr: string) {
     const rate = parseFloat(rateStr)
@@ -94,7 +92,7 @@ export function SettingsRates({
     }
   }
 
-  if (!categories || overrides === undefined || !categoryRates) return null
+  if (!categories || overrides === undefined || !categoryRates || orgSettings === undefined) return null
 
   const activeCategories = categories.filter((c) => !c.archivedAt)
 
@@ -103,7 +101,7 @@ export function SettingsRates({
       <CardHeader>
         <CardTitle>Billable rates</CardTitle>
         <CardDescription>
-          Rates default to workspace category rates. Override per category for this project only.
+          Rates default to your workspace rates. Override per category for this project only.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -118,7 +116,7 @@ export function SettingsRates({
         {/* Rows */}
         {activeCategories.map((cat) => {
           const override = overrideMap.get(cat._id.toString())
-          const defaultRate = defaultRateMap.get(cat._id.toString())
+          const defaultRate = defaultRateOf(cat._id)
           return (
             <CategoryRateRow
               key={cat._id}

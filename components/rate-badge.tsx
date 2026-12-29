@@ -21,6 +21,11 @@ export function RateBadge({
   )
 }
 
-export function NoRatesPlaceholder() {
-  return <span className="text-xs text-muted-foreground">No rates set</span>
+/** An empty rate cell: the workspace default that applies instead, or that there is none. */
+export function NoRatesPlaceholder({ fallback }: { fallback?: { amount: number; currency: string } }) {
+  return (
+    <span className="text-xs text-muted-foreground tabular-nums">
+      {fallback ? `Default ${formatCurrencyPrecise(fallback.amount, fallback.currency)}` : "No rates set"}
+    </span>
+  )
 }

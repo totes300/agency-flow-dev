@@ -27,6 +27,7 @@ import { TagIcon, PlusIcon, Trash2Icon, RotateCcwIcon } from "lucide-react"
 import { Spinner } from "@/components/ui/spinner"
 import { EmptyState } from "@/components/empty-state"
 import { useDefaultAssignees, type DefaultAssignee } from "@/lib/hooks/use-default-assignees"
+import { categoryRateHints } from "@/lib/rate-hints"
 import { cn } from "@/lib/utils"
 
 type Row = {
@@ -56,6 +57,7 @@ export function SettingsBudgetEstimates({
   const categories = useQuery(api.workCategories.list, { includeArchived: false })
   const categoryRates = useQuery(api.categoryRates.list, {})
   const overrides = useQuery(api.projectRateOverrides.listForProject, { projectId })
+  const orgSettings = useQuery(api.orgSettings.get, {})
   const orgMembers = useQuery(api.orgMembers.listOrgMembers, {})
   const upsertEstimate = useMutation(api.projectCategoryEstimates.upsert)
   const removeEstimate = useMutation(api.projectCategoryEstimates.remove)
@@ -74,11 +76,7 @@ export function SettingsBudgetEstimates({
   const overrideMap = new Map(
     (overrides ?? []).map((o) => [o.workCategoryId.toString(), o])
   )
-  const defaultRateMap = new Map(
-    (categoryRates ?? [])
-      .filter((r) => r.currency === currency)
-      .map((r) => [r.workCategoryId.toString(), r.defaultBillRate])
-  )
+  const defaultRateOf = categoryRateHints(categoryRates, orgSettings, currency)
 
   useEffect(() => {
     if (estimates && !initialized) {
@@ -203,7 +201,7 @@ export function SettingsBudgetEstimates({
           {/* Rows */}
           {rows.map((row, i) => {
             const override = row.workCategoryId ? overrideMap.get(row.workCategoryId) : undefined
-            const defaultRate = row.workCategoryId ? defaultRateMap.get(row.workCategoryId) : undefined
+            const defaultRate = row.workCategoryId ? defaultRateOf(row.workCategoryId) : undefined
 
             return (
               <div key={i} className={`group/row grid min-w-105 ${gridCols} items-center gap-3 px-1 py-1`}>

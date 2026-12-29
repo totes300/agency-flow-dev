@@ -70,6 +70,7 @@ export function SettingsUserRates() {
   const [editRate, setEditRate] = useState("")
 
   const defaultCurrency = (orgSettings?.defaultCurrency ?? "USD") as Currency
+  const defaultRates = orgSettings?.defaultRates
 
   // Group rates by user
   const ratesByUser = new Map<string, NonNullable<typeof userRates>>()
@@ -112,7 +113,7 @@ export function SettingsUserRates() {
     }
   }
 
-  if (!members || !userRates) return null
+  if (!members || !userRates || orgSettings === undefined) return null
 
   return (
     <SettingsSection
@@ -199,7 +200,9 @@ export function SettingsUserRates() {
                 </TableCell>
                 <TableCell>
                   {rates.length === 0 ? (
-                    <NoRatesPlaceholder />
+                    <NoRatesPlaceholder
+                      fallback={defaultRates && { amount: defaultRates.costRate, currency: defaultRates.currency }}
+                    />
                   ) : (
                     <div className="flex flex-wrap gap-1.5">
                       {rates.map((rate) => (

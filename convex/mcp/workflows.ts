@@ -6,7 +6,7 @@ import { getMcpAuthContext, personIdOf, type McpAuthContext } from "../lib/mcpAu
 import { mcpActor, recordWrite, replayIdempotent, requestFingerprint } from "../lib/mcpWrites";
 import { problemsOf } from "../workflows/check";
 import { EMPTY_DEFINITION, sameContent, WORKFLOWS_PER_ORG_MAX, type Definition } from "../workflows/model";
-import { fromPlain, goesUnread, namesFor, toPlain } from "../workflows/plain";
+import { fromPlain, goesUnread, isClientEmail, namesFor, toPlain } from "../workflows/plain";
 import { assertRevision, createWorkflow, saveDraft } from "../workflows";
 
 /**
@@ -110,7 +110,7 @@ export const save = mutation({
       action: workflow ? ("updated" as const) : ("created" as const),
       revision,
       isOn: workflow?.enabled ?? false,
-      asksAgain: before.steps.some((was) => goesUnread(was) && definition.steps.some((step) => step.id === was.id && step.type === "email" && step.ask)),
+      asksAgain: definition !== before && before.steps.some(goesUnread) && definition.steps.some(isClientEmail),
       problems: await openProblems(ctx, auth.orgId, definition),
     };
     await recordWrite(ctx, auth, "save_workflow", args.idempotencyKey, fingerprint, result, now);

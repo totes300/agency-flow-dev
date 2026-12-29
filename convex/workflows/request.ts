@@ -50,7 +50,7 @@ export const receive = httpAction(async (ctx, request) => {
   } catch {
     return answer(400, { error: "Send JSON." });
   }
-  if (typeof body !== "object" || body === null) return answer(400, { error: 'Send a JSON object, for example {"name": "Anna"}.' });
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return answer(400, { error: 'Send a JSON object, for example {"name": "Anna"}.' });
   const result = await ctx.runMutation(internal.workflows.request.start, { token, data: fieldsOf(body), key: request.headers.get("Idempotency-Key")?.slice(0, 200) ?? crypto.randomUUID() });
   if (result === "unknown") return answer(404, { error: "There is no workflow at this address." });
   if (result === "busy") return answer(429, { error: `Send at most ${PER_MINUTE_MAX} requests a minute.` });

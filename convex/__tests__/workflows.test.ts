@@ -1001,6 +1001,7 @@ describe("an incoming request", () => {
     expect((await as(t, "admin").query(api.workflows.test, { id, recordId: null, now: Date.now() })).steps).toMatchObject([{ status: "ok", text: "Anna" }]);
     expect((await send(old, "not json")).status).toBe(400);
     expect((await send(old, "5")).status).toBe(400);
+    expect((await send(old, '[{"a":1}]')).status).toBe(400);
     expect((await send(old, {})).status).toBe(200);
     expect((await as(t, "admin").query(api.workflows.get, { id }))!.request!.sample).toEqual([{ key: "data.name", value: "Anna" }]);
     expect((await send(old, { name: "x".repeat(70_000) })).status).toBe(413);

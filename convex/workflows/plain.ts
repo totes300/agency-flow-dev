@@ -389,8 +389,9 @@ export function fromPlain(names: Names, given: { trigger?: unknown; steps?: unkn
   return { ...definition, steps: definition.steps.map((step) => (goesUnread(step) ? { ...step, ask: true } : step)) };
 }
 
+export const isClientEmail = (step: Step): step is Extract<Step, { type: "email" }> => step.type === "email" && step.to !== null && isClientRecipient(step.to);
 /** An email to a client that nobody reads first. */
-export const goesUnread = (step: Step): boolean => step.type === "email" && !step.ask && step.to !== null && isClientRecipient(step.to);
+export const goesUnread = (step: Step): boolean => isClientEmail(step) && !step.ask;
 
 function stepsFrom(source: Source, plain: readonly PlainStep[]): Step[] {
   const taken = new Set<string>();

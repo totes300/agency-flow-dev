@@ -106,6 +106,8 @@ describe("a draft", () => {
     const id = await inApp("admin").mutation(api.workflows.create, { name: "Direct", draft: { trigger: null, steps } });
     expect(await save({ ref: id, expectedRevision: 0, trigger: LATE })).toMatchObject({ asksAgain: true });
     expect((await stored(id)).draft.steps).toEqual([{ ...steps[0], ask: true }]);
+    const other = await inApp("admin").mutation(api.workflows.create, { name: "Direct too", draft: { trigger: null, steps } });
+    expect(await save({ ref: other, expectedRevision: 0, steps: [{ type: "email", to: "client", subject: "Hi", text: "Hello" }] })).toMatchObject({ asksAgain: true });
   });
 
   it("is written once for one key", async () => {

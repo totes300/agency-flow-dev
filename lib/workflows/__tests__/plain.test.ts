@@ -71,7 +71,9 @@ describe("the format", () => {
   it("takes every trigger the guide shows", () => {
     const shown = [...guide.slice(0, guide.indexOf("- steps, in order")).matchAll(/\{"type": .*?\}/g)].map(([text]) => JSON.parse(text) as { type: Trigger["type"] });
     for (const trigger of shown) expect(fromPlain(NAMES, { trigger, steps: [] }, { trigger: null, steps: [] }).trigger?.type).toBe(trigger.type);
-    expect(new Set(shown.map(({ type }) => type)).size).toBe(12);
+    // A new trigger does not compile here until it is listed, and then has to be in the guide.
+    const kinds: Record<Trigger["type"], true> = { "task.status": true, "task.created": true, "task.priority": true, "task.stays": true, "task.late": true, "invoice.late": true, "invoice.paid": true, "retainer.used": true, "client.created": true, "time.missing": true, clock: true, request: true };
+    expect(new Set(shown.map(({ type }) => type))).toEqual(new Set(Object.keys(kinds)));
   });
 
   it("names every kind of step in the guide, and its example can be saved", () => {

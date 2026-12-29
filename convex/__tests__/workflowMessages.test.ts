@@ -644,6 +644,14 @@ describe("M8: connections", () => {
     expect((await as("admin").query(api.connections.get, {})).email?.problem).toContain("does not accept the key");
   });
 
+  it("a test that got no answer can be tried again, and the log says why", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    replies.emails = "timeout";
+    expect(await as("admin").action(api.connections.sendTest, { kind: "email" })).toEqual({ ok: false, error: "Could not reach Resend. Try again." });
+    expect(warn.mock.calls).toEqual([["No answer from https://api.resend.com/emails: Error: timed out"]]);
+    warn.mockRestore();
+  });
+
   it("a key this server cannot read is said in words, and an edit asks for a new one", async () => {
     await t.run(async (ctx) => {
       for (const { _id } of await ctx.db.query("connections").collect()) await ctx.db.patch(_id, { ciphertext: "v1:broken" });

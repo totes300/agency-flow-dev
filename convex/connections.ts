@@ -268,7 +268,8 @@ export const sendTest = action({
         : await sendEmail(secret, { from: senderOf(row.fromName ?? "", row.account), replyTo: row.replyTo, to: row.me.email, subject: "Test from Agency Flow", text }, crypto.randomUUID());
     if (outcome.ok) return outcome;
     if (outcome.isDisconnected) await ctx.runMutation(internal.connections.reportProblem, { kind, connectedAt: row.connectedAt, problem: outcome.reason });
-    return { ok: false, error: outcome.reason };
+    // A second test does no harm, unlike a second email to a client.
+    return { ok: false, error: outcome.mayHaveArrived ? "Could not reach Resend. Try again." : outcome.reason };
   },
 });
 

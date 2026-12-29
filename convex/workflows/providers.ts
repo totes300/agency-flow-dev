@@ -32,7 +32,10 @@ async function call(url: string, init: RequestInit): Promise<Answer | null> {
     const seconds = Number(response.headers.get("retry-after"));
     const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
     return { status: response.status, body, ...(seconds > 0 ? { retryAfterMs: seconds * SECOND } : {}) };
-  } catch {
+  } catch (error) {
+    // Without the address's arguments or anything that was sent.
+    const { name, message } = error instanceof Error ? error : { name: "Error", message: String(error) };
+    console.warn(`No answer from ${url.split("?")[0]}: ${name}: ${message.split(url).join("the address")}`);
     return null;
   }
 }

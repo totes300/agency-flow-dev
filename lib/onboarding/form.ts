@@ -1,7 +1,7 @@
 import { CURRENCIES, DEFAULT_CATEGORIES, type Currency, type DefaultCategoryName } from "@/convex/lib/constants"
 import { isEmailAddress } from "@/convex/lib/emails"
 import { deriveIdentifierKey, isValidIdentifierKey } from "@/convex/tasks/model"
-import { parseAmount } from "@/lib/parse-amount"
+import { readAmount } from "@/lib/amount-input"
 
 /**
  * The onboarding form: what somebody typed, the rules for it, and what it means
@@ -15,7 +15,8 @@ export const estimateField = (category: DefaultCategoryName): EstimateField => `
 export const ESTIMATE_CATEGORIES = DEFAULT_CATEGORIES.map((category) => category.name)
 export const ESTIMATE_FIELDS = ESTIMATE_CATEGORIES.map(estimateField)
 
-export type BillingType = "t_and_m" | "fixed" | "retainer" | "non_billable"
+export const BILLING_TYPES = ["t_and_m", "fixed", "retainer", "non_billable"] as const
+export type BillingType = (typeof BILLING_TYPES)[number]
 
 /** Amounts and hours, kept as typed. */
 export type AmountField = "billRate" | "costRate" | "price" | "includedHours" | "monthlyFee" | "overageRate" | EstimateField
@@ -42,7 +43,7 @@ export type OnboardingForm = Record<TextField | AmountField, string> & {
   currencyMoved: boolean
 }
 
-type KeptPrices = Record<"billRate" | "costRate" | "price" | "monthlyFee" | "overageRate", string> & { overageEdited: boolean }
+export type KeptPrices = Record<"billRate" | "costRate" | "price" | "monthlyFee" | "overageRate", string> & { overageEdited: boolean }
 
 export type FormStep = 1 | 2 | 3 | 4
 export type FieldErrors = Partial<Record<OnboardingField, string>>
@@ -87,8 +88,7 @@ export const isFilled = (value: string) => value.trim() !== ""
 
 /** The number in an amount field, or null when it is empty or not a number. */
 export function amountOf(form: OnboardingForm, field: AmountField): number | null {
-  const value = parseAmount(form[field])
-  return isFilled(form[field]) && Number.isFinite(value) && value >= 0 ? value : null
+  return readAmount(form[field])
 }
 
 /** The code the app would suggest for this client and project; empty until there is a client. */
@@ -106,11 +106,11 @@ function withSuggestions(form: OnboardingForm): OnboardingForm {
   }
 }
 
-/** A typed value. Clearing the code gives it back to the suggestion once the field is left (`leaveField`). */
+/** A typed value. An emptied code belongs to the suggestion again, which shows once the field is left (`leaveField`). */
 export function changeField(form: OnboardingForm, field: TextField | AmountField, value: string): OnboardingForm {
   if (field === "projectCode") {
     const code = value.toUpperCase().replace(/[^A-Z0-9]/g, "")
-    return { ...form, projectCode: code, codeEdited: true }
+    return { ...form, projectCode: code, codeEdited: code !== "" }
   }
   const next = { ...form, [field]: value }
   if (field === "overageRate") return { ...next, overageEdited: true }
@@ -121,6 +121,26 @@ export function changeField(form: OnboardingForm, field: TextField | AmountField
 export function leaveField(form: OnboardingForm, field: OnboardingField): OnboardingForm {
   if (field !== "projectCode" || isFilled(form.projectCode)) return form
   return withSuggestions({ ...form, codeEdited: false })
+}
+
+/** "Remove contact" and "Remove": the fold closes and what was in it is gone. */
+export const removeContact = (form: OnboardingForm): OnboardingForm => ({
+  ...form,
+  contactName: "",
+  contactEmail: "",
+  showContact: false,
+})
+export const removeEstimates = (form: OnboardingForm): OnboardingForm => ({
+  ...form,
+  ...(Object.fromEntries(ESTIMATE_FIELDS.map((field) => [field, ""])) as Record<EstimateField, string>),
+  showEstimates: false,
+})
+
+/** Opens the fold a field is in, so its message can be seen. */
+export function revealField(form: OnboardingForm, field: OnboardingField): OnboardingForm {
+  if (field === "contactName" || field === "contactEmail") return { ...form, showContact: true }
+  if (field.startsWith("estimate.")) return { ...form, showEstimates: true }
+  return form
 }
 
 /**
@@ -191,6 +211,11 @@ export function stepErrors(form: OnboardingForm, step: FormStep): FieldErrors {
   return errors
 }
 
+/** The first of these steps that something is missing on. */
+export function firstUnfinishedStep(form: OnboardingForm, steps: readonly FormStep[]): FormStep | null {
+  return steps.find((step) => Object.keys(stepErrors(form, step)).length > 0) ?? null
+}
+
 /** The step a field is asked on, so a value the server refuses opens at its field. */
 export function stepOfField(field: OnboardingField): FormStep {
   switch (field) {
@@ -211,6 +236,14 @@ export function stepOfField(field: OnboardingField): FormStep {
       return 4
   }
 }
+
+const FIELDS: ReadonlySet<unknown> = new Set<OnboardingField>([
+  "companyName", "currency", "timezone",
+  "billRate", "costRate",
+  "clientName", "contactName", "contactEmail", "projectName", "projectCode",
+  "price", ...ESTIMATE_FIELDS, "includedHours", "monthlyFee", "overageRate", "startDate", "cycleLength",
+])
+export const isOnboardingField = (value: unknown): value is OnboardingField => FIELDS.has(value)
 
 const minutes = (hours: number | null) => Math.round((hours ?? 0) * 60)
 

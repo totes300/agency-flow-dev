@@ -35,6 +35,7 @@
   --color-border-subtle: color-mix(in oklab, var(--border) 60%, transparent);
   --color-muted-subtle: color-mix(in oklab, var(--muted) 50%, transparent);
   --color-connector: var(--connector);
+  --color-stage: var(--stage);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -122,6 +123,8 @@
   --border: oklch(0.922 0 0);
   /* The lines and dots of a canvas (the sitemap). */
   --connector: oklch(0.8 0 0);
+  /* What the app window stands on beside the onboarding questions. Light only. */
+  --stage: oklch(0.895 0.02 252);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.565 0.161 252.33);
   --radius: 0.625rem;
@@ -310,5 +313,28 @@
   }
   body {
     @apply bg-background text-foreground;
+  }
+}
+
+/* The setup's window grows into the app it showed (components/onboarding/app-morph.tsx).
+   What is under it stays clickable meanwhile. */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-group(.app-morph) {
+  animation-duration: 200ms;
+  animation-timing-function: var(--ease-snap);
+}
+::view-transition-old(.app-morph),
+::view-transition-new(.app-morph),
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 200ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
 }

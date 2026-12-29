@@ -1,0 +1,75 @@
+/* Where the app window stands on the stage and how far the app in it is scaled.
+   The window runs off the right and the bottom edge. The numbers are the approved
+   design's (docs/mockups/onboarding-v8.html); utilities cannot carry them, because
+   the scaled layer needs the same scale three times. */
+.preview-stage {
+  container: preview-stage / inline-size;
+}
+.preview-frame {
+  --left: 48px;
+  --top: 56px;
+  --caption-top: 22px;
+  --scale: 0.88;
+}
+@container preview-stage (max-width: 560px) {
+  .preview-frame {
+    --left: 32px;
+  }
+}
+@container preview-stage (min-width: 920px) {
+  .preview-frame {
+    --left: 64px;
+    --top: 68px;
+    --caption-top: 28px;
+    --scale: 1.04;
+  }
+}
+
+.preview-caption {
+  /* The stage's own hue, dark enough to read on it. */
+  color: oklch(from var(--stage) 0.42 c h);
+}
+.preview-frame > .preview-caption {
+  position: absolute;
+  top: var(--caption-top);
+  right: 24px;
+  left: var(--left);
+}
+@container preview-stage (min-width: 920px) {
+  .preview-frame > .preview-caption {
+    font-size: 13px;
+  }
+}
+
+.preview-window {
+  position: absolute;
+  inset: var(--top) 0 0 var(--left);
+  border-top-left-radius: 12px;
+  box-shadow:
+    0 0 0 1px oklch(from var(--stage) 0.3 0.03 h / 10%),
+    0 2px 4px oklch(from var(--stage) 0.3 0.03 h / 5%),
+    0 18px 48px oklch(from var(--stage) 0.3 0.03 h / 16%);
+}
+
+/* A transform, not `zoom`: laid out at the app's own size, larger by what the scale takes
+   away. The extra pixel keeps the sheet's outline outside the edges it runs off. */
+.preview-app {
+  width: calc(100% / var(--scale) + 1px);
+  height: calc(100% / var(--scale) + 1px);
+  transform: scale(var(--scale));
+  transform-origin: 0 0;
+}
+
+.preview-sheet {
+  border-top-left-radius: 12px;
+}
+
+/* No room for both: the page stays, the sidebar goes. */
+@container preview-stage (max-width: 600px) {
+  .preview-sidebar {
+    display: none;
+  }
+  .preview-sheet {
+    margin-left: 8px;
+  }
+}

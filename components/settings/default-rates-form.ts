@@ -1,13 +1,13 @@
 import type { Currency } from "@/convex/lib/constants"
-import { parseAmount } from "@/lib/parse-amount"
+import { plainAmount, readAmount } from "@/lib/amount-input"
 
 export type DefaultRates = { currency: Currency; billRate: number; costRate: number }
 export type RateField = "billRate" | "costRate"
 export type RateTexts = Record<RateField, string>
 
 export const rateTexts = (rates: DefaultRates | null): RateTexts => ({
-  billRate: rates ? String(rates.billRate) : "",
-  costRate: rates ? String(rates.costRate) : "",
+  billRate: rates ? plainAmount(rates.billRate) : "",
+  costRate: rates ? plainAmount(rates.costRate) : "",
 })
 
 const WHEN_EMPTY: RateTexts = {
@@ -29,10 +29,10 @@ export function readRates(
 
   const errors: Partial<RateTexts> = {}
   const read = (field: RateField): number => {
-    const amount = parseAmount(texts[field])
+    const amount = readAmount(texts[field])
     if (empty[field]) errors[field] = WHEN_EMPTY[field]
-    else if (!Number.isFinite(amount) || amount < 0) errors[field] = "Enter a number, 0 is fine"
-    return amount
+    else if (amount === null) errors[field] = "Enter a number, 0 is fine"
+    return amount ?? 0
   }
   const rates = { currency, billRate: read("billRate"), costRate: read("costRate") }
   return errors.billRate || errors.costRate ? { errors } : { rates }

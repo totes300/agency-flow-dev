@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "vitest"
 import { editingAmount, readAmount, restingAmount, stepAmount } from "@/lib/amount-input"
+import { round2 } from "@/lib/format"
 import { currencySign, hourlyStep, searchCurrencies } from "@/lib/onboarding/currencies"
 import { emptyForm, type OnboardingForm } from "@/lib/onboarding/form"
 import { addAddresses, inviteHelp, inviteSummary, memberLimit, outcomeText, wrongAddress } from "@/lib/onboarding/invites"
@@ -42,6 +43,24 @@ describe("an amount in a field", () => {
     expect(restingAmount("")).toBe("")
     expect(restingAmount(".")).toBe(".")
     expect(readAmount("30,000")).toBe(30000)
+  })
+
+  // Three decimals never fit in these fields, so a dot before three digits groups thousands, as in Hungarian and German.
+  it.each([
+    ["30.000", 30000], ["1.250", 1250], ["999.999", 999999], [" 30.000 ", 30000],
+    ["123.600.000", 123600000], ["30,000", 30000], ["1.250,50", 1250.5], ["1,250.50", 1250.5],
+    ["12.5", 12.5], ["12.50", 12.5], ["12,50", 12.5], ["12.", 12], ["0.125", 0.13], ["0.000", 0], ["012.500", 12.5], ["1250.000", 1250], ["12.3456", 12.35],
+  ])("reads %s as %d", (text, value) => expect(readAmount(text)).toBe(value))
+
+  it.each(["", ".", "-1.250", "1.250 Ft", "1.2.3", "1.250.50"])("is not an amount: %s", (text) => expect(readAmount(text)).toBeNull())
+
+  it("means the same at rest, while edited and after a step", () => {
+    expect([restingAmount("30.000"), editingAmount("30.000")]).toEqual(["30,000", "30000"])
+    expect([stepAmount("30.000", 1000, 1), stepAmount("30.000", 1000, -1)]).toEqual(["31000", "29000"])
+    for (const text of ["30.000", "1.250", "1.250,50", "12.5", "0.125", "12.3456"]) {
+      const value = readAmount(text)
+      expect([readAmount(restingAmount(text)), readAmount(editingAmount(text)), readAmount(stepAmount(text, 0.01, 1))]).toEqual([value, value, round2(value! + 0.01)])
+    }
   })
 
   it("steps to the next multiple, never below 0", () => {

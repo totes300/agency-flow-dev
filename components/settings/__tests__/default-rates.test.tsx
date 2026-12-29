@@ -4,7 +4,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ConvexError } from "convex/values"
-import { readRates } from "../default-rates-form"
+import { rateTexts, readRates } from "../default-rates-form"
 import { SettingsDefaultRates } from "../settings-default-rates"
 import { SettingsUserRates } from "../settings-user-rates"
 import { SettingsWorkCategories } from "../settings-work-categories"
@@ -43,9 +43,19 @@ const withoutDefault = () => {
 }
 
 describe("readRates", () => {
-  it("reads amounts as every other form does, 0 included", () => {
+  it("reads amounts as the setup does, 0 included", () => {
     expect(readRates({ billRate: "80,50", costRate: "0" }, "EUR")).toEqual({ rates: { currency: "EUR", billRate: 80.5, costRate: 0 } })
     expect(readRates({ billRate: "0", costRate: "18,000" }, "HUF")).toEqual({ rates: { currency: "HUF", billRate: 0, costRate: 18000 } })
+    expect(readRates({ billRate: "30.000", costRate: "1.250" }, "HUF")).toEqual({ rates: { currency: "HUF", billRate: 30000, costRate: 1250 } })
+  })
+
+  it.each([80.5, 12.25, 0.13, 1250.5, 30000, 0])("reads the text of a stored %d as the same amount", (rate) => {
+    const rates = { currency: "EUR" as const, billRate: rate, costRate: rate }
+    expect(readRates(rateTexts(rates), "EUR")).toEqual({ rates })
+  })
+
+  it("never shows a stored rate as a text that means a thousand times more", () => {
+    expect(rateTexts({ currency: "EUR", billRate: 12.345, costRate: 1.125 })).toEqual({ billRate: "12.35", costRate: "1.13" })
   })
 
   it("takes two empty fields for no default", () => {
@@ -76,6 +86,22 @@ describe("the editor", () => {
     expect(await screen.findByText("Saved")).toBeInTheDocument()
     expect(update).toHaveBeenCalledExactlyOnceWith({ defaultRates: { currency: "EUR", billRate: 95.5, costRate: 45 } })
     expect(charge().value).toBe("95.5")
+  })
+
+  it("saves thousands written with a dot, and shows what was saved", async () => {
+    render(<SettingsDefaultRates />)
+    type(charge(), "30.000")
+    fireEvent.click(save())
+    expect(await screen.findByText("Saved")).toBeInTheDocument()
+    expect(update).toHaveBeenCalledExactlyOnceWith({ defaultRates: { currency: "EUR", billRate: 30000, costRate: 45 } })
+    expect(charge().value).toBe("30000")
+  })
+
+  it("opens a stored rate with decimals unchanged", () => {
+    data.current["orgSettings.get"] = { _id: "s1", defaultCurrency: "EUR", defaultRates: { ...eur, billRate: 80.5, costRate: 12.25 } }
+    render(<SettingsDefaultRates />)
+    expect([charge().value, cost().value]).toEqual(["80.5", "12.25"])
+    expect(save()).toBeDisabled()
   })
 
   it("is empty for a workspace without a default", async () => {

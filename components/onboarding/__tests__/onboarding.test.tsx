@@ -185,6 +185,25 @@ describe("the questions", () => {
     fireEvent.keyDown(field("You charge"), { key: "ArrowUp" })
     expect(field("You charge").value).toBe("30005")
   })
+
+  it("take a dot before three digits for thousands, also after a reload and when it is saved", async () => {
+    toRates()
+    type("You charge", "30.000")
+    expect(field("You charge").value).toBe("30.000")
+    type("It costs you", "1.250")
+    expect(field("You charge").value).toBe("30,000")
+    expect(screen.getByText(/28,750 of every hour stays with you/)).toBeTruthy()
+    cleanup()
+    open()
+    expect([field("You charge").value, field("It costs you").value]).toEqual(["30,000", "1,250"])
+    act(() => field("You charge").focus())
+    expect(field("You charge").value).toBe("30000")
+    leave("You charge")
+    press("Continue")
+    press("Skip for now")
+    await settle()
+    expect(backend.finish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ billRate: 30000, costRate: 1250 }))
+  })
 })
 
 describe("another currency", () => {

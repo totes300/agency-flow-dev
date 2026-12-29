@@ -144,7 +144,11 @@ they can start a timer on. Today's three-step modal (currency, statuses, categor
   "Change" link is not shown, since the currency is saved.
 - A contact needs both a name and an address in the app. Both stay optional together: when one is
   filled, the other is asked for at its own field.
-- Amounts are read by the app's `parseAmount`, so they mean the same as in every other form.
+- Amounts here and in Settings → Default rates are read by `readAmount` (`lib/amount-input.ts`). One dot
+  before exactly three digits groups thousands, as in the mockup: "30.000" is 30,000 and "1.250" is
+  1,250, because these fields keep two decimals and Hungarian users write thousands this way. "0.125",
+  "12.5" and "1.250,50" keep their usual meaning. Everything else follows the app's `parseAmount`, which
+  is unchanged: in the invoice dialogs and the inline fields "1.250" still means 1.25.
 - The page is held on Ready in memory only. A reload after saving opens the app.
 - While it saves, nothing can be changed and the browser's Back stays on the step: what is on screen
   is what is being saved. Without a connection Convex keeps the save and sends it later, so the page

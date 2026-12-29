@@ -218,7 +218,7 @@ export async function createClientForAuth(
     updatedAt: now,
     createdBy: userId,
   });
-  await scheduleWorkflowsFor(ctx, { orgId, type: "client.created", subject: { kind: "client", id: clientId }, eventKey: "created" });
+  await scheduleWorkflowsFor(ctx, { orgId, type: "client.created", subject: { kind: "client", id: clientId, at: Date.now() }, eventKey: "created" });
   return clientId;
 }
 

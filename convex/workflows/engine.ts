@@ -5,7 +5,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { createNotifications } from "../notifications";
 import type { ActivityVia } from "../tasks/model";
 import { TRIGGERS_OF_ACTIVITY } from "./hook";
-import { CHAIN_MAX, checkConditions, checkedValidator, findStep, firstStep, inTargets, isOpenRun, isSendingRun, messageTo, outputValidator, stepAfter, stepOfBranch, subjectKindOf, subjectRefValidator, triggerTypeValidator, WORKFLOWS_PER_ORG_MAX, type Definition, type Step, type Trigger } from "./model";
+import { CHAIN_MAX, checkConditions, checkedValidator, findStep, firstStep, inTargets, isOpenRun, isSendingRun, messageTo, outputValidator, stepAfter, stepOfBranch, subjectIdOf, subjectKindOf, subjectRefValidator, triggerTypeValidator, WORKFLOWS_PER_ORG_MAX, type Definition, type Step, type Trigger } from "./model";
 import { dropUnsent, isUnsent, messagesOf } from "./messages";
 import { performStep, planStep } from "./steps";
 import { ensureStatusChangedAt } from "../tasks/write";
@@ -63,10 +63,11 @@ export async function hasOpenRun(ctx: MutationCtx, workflowId: Id<"workflows">, 
  * same moment cannot both start one.
  */
 export async function startRun(ctx: MutationCtx, { workflow, versionId, definition }: Live, { ref, record, stamp, task }: Subject, eventKey: string, chain: Id<"workflows">[]): Promise<Id<"workflowRuns"> | null> {
-  if (await hasOpenRun(ctx, workflow._id, ref.id)) return null;
+  const subjectId = subjectIdOf(ref);
+  if (await hasOpenRun(ctx, workflow._id, subjectId)) return null;
   const sameEvent = await ctx.db
     .query("workflowRuns")
-    .withIndex("by_workflowId_subjectId_eventKey", (q) => q.eq("workflowId", workflow._id).eq("subjectId", ref.id).eq("eventKey", eventKey))
+    .withIndex("by_workflowId_subjectId_eventKey", (q) => q.eq("workflowId", workflow._id).eq("subjectId", subjectId).eq("eventKey", eventKey))
     .first();
   if (sameEvent) return null;
   const runId = await ctx.db.insert("workflowRuns", {
@@ -74,7 +75,7 @@ export async function startRun(ctx: MutationCtx, { workflow, versionId, definiti
     workflowId: workflow._id,
     versionId,
     subject: ref,
-    subjectId: ref.id,
+    subjectId,
     record,
     eventKey,
     chain,
@@ -246,9 +247,9 @@ async function getStuck(ctx: MutationCtx, run: Run, step: Step, { workflow, reas
   await tellAdmin(ctx, workflow, run, "workflow_failed", reason);
 }
 
-/** What the run is about, as it is now, or why there is nothing left to run for. A client's week is the one it started in. */
+/** What the run is about, as it is now, or why there is nothing left to run for. */
 const subjectOf = async (ctx: MutationCtx, run: Run): Promise<Subject | string> =>
-  await loadSubject(ctx, run.orgId, run.subject, await orgDay(ctx, run.orgId, run.subject.kind === "client" ? run.startedAt : Date.now()), run.stamp);
+  await loadSubject(ctx, run.orgId, run.subject, await orgDay(ctx, run.orgId, Date.now()), run.stamp);
 
 const performedValidator = v.object({
   /** "send": it wrote messages, and is done when they left. "gone": there is nothing left to run for. */

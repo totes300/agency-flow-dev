@@ -149,17 +149,22 @@ export const isLasting = (trigger: Trigger): trigger is LastingTrigger => trigge
 
 export const subjectRefValidator = v.union(
   v.object({ kind: v.literal("task"), id: v.id("tasks") }),
-  v.object({ kind: v.literal("invoice"), id: v.id("invoices") }),
-  /** A retainer, in the period of the day it started. */
-  v.object({ kind: v.literal("project"), id: v.id("projects") }),
-  v.object({ kind: v.literal("client"), id: v.id("clients") }),
+  /** `unpaid`: only as long as it waits for its money. */
+  v.object({ kind: v.literal("invoice"), id: v.id("invoices"), unpaid: v.boolean() }),
+  /** A retainer, in the period of a day. */
+  v.object({ kind: v.literal("project"), id: v.id("projects"), day: v.string() }),
+  /** A client, and the week before a moment. */
+  v.object({ kind: v.literal("client"), id: v.id("clients"), at: v.number() }),
   /** Somebody and the day they tracked too little on. */
   v.object({ kind: v.literal("member"), id: v.id("users"), day: v.string() }),
-  v.object({ kind: v.literal("moment"), id: v.string() }),
+  v.object({ kind: v.literal("moment"), id: v.string(), day: v.string() }),
   v.object({ kind: v.literal("request"), id: v.string(), data: v.array(v.object({ key: v.string(), value: v.string() })) }),
 );
 export type SubjectRef = Infer<typeof subjectRefValidator>;
 export type SubjectKind = SubjectRef["kind"];
+
+/** What may have one open run at a time: somebody's days are apart from each other. */
+export const subjectIdOf = (ref: SubjectRef): string => (ref.kind === "member" ? `${ref.id}:${ref.day}` : ref.id);
 
 export function subjectKindOf(trigger: Trigger): SubjectKind {
   switch (trigger.type) {

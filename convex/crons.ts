@@ -25,7 +25,7 @@ crons.interval("billing automatic close", { hours: 1 }, internal.billingAutoClos
 crons.interval("page edits cleanup", { hours: 6 }, internal.docs.maintenance.dropOldSteps, {});
 
 // Workflows that start at a set hour of their organization.
-crons.cron("workflow clock", "0 * * * *", internal.workflows.clock.run, {});
+crons.cron("workflow clock", "*/15 * * * *", internal.workflows.clock.run, {});
 
 // Workflows that start when something lasts or is late: 8 AM in each organization's timezone (docs/prd-workflows.md).
 crons.cron("workflow morning check", "0 * * * *", internal.workflows.daily.run, {});

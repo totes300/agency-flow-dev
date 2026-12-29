@@ -52,8 +52,8 @@ For messages (slice 3):
 For what is not about a task (slice 4):
 
 - **S1 A run has a subject:** a task, invoice, retainer, client, somebody's day, a moment or a request. `SUBJECTS` in `workflows/model.ts` says which fields, conditions and recipients fit each one, and going live refuses the rest.
-- **S2 Gone means ended.** When the subject is deleted, archived or voided, the run ends and says why.
-- **S3 Once for each period.** A retainer starts a run once in a billing period, a day without time once for each person and day.
+- **S2 Gone means ended.** When the subject is deleted, archived or voided, or a late invoice is paid, the run ends, says why, and its waiting email can only be skipped.
+- **S3 Once for each period.** A retainer starts a run once in a billing period, a day without time once for each person and day. A run keeps the period, week or day it started for, however long it waits.
 - **S4 Time off is respected.** Weekends, time off, public holidays, agents and days before somebody joined ask for no time.
 - **S5 Set times** are full hours in the org's timezone. A month without that day uses its last one.
 - **S6 The address is the secret.** Whoever has it can start that one workflow and nothing else. A new address stops the old one. At most 64 KB, 100 fields and 60 requests a minute; the same `Idempotency-Key` starts one run.

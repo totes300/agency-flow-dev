@@ -77,6 +77,7 @@ function ClockForm({ trigger, onChange }: TriggerFormProps<"clock">) {
           label="Day of the month"
           description={trigger.monthDay > 28 ? "A shorter month uses its last day." : undefined}
           min={1}
+          max={31}
           value={trigger.monthDay}
           onTyping="monthDay"
           onChange={(monthDay, typing) => onChange({ ...trigger, monthDay }, typing)}

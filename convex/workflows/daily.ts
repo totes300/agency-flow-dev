@@ -8,7 +8,7 @@ import { loadTimeOff } from "../lib/planReads";
 import { addDaysToDateString } from "../lib/todayPlan";
 import { ensureStatusChangedAt } from "../tasks/write";
 import { chainOf, inScope, lastRunOf, liveOf, mayFollow, startRun, type Live } from "./engine";
-import { DAILY_TYPES, dailyEventKey, dailyTargets, daysBetween, isDaily, lastingMatch, levelMatch, subjectRefValidator, WORKFLOWS_PER_ORG_MAX, type DailyMatch, type DailyTrigger, type StatusTarget, type SubjectRef } from "./model";
+import { DAILY_TYPES, dailyEventKey, dailyTargets, daysBetween, isDaily, lastingMatch, levelMatch, subjectIdOf, subjectRefValidator, WORKFLOWS_PER_ORG_MAX, type DailyMatch, type DailyTrigger, type StatusTarget, type SubjectRef } from "./model";
 import { isLiveRetainer, loadSubject, orgDay, type Day, type Subject } from "./subject";
 
 /**
@@ -118,7 +118,7 @@ async function startIfDue(ctx: MutationCtx, live: Live & { trigger: DailyTrigger
   if (!match || !inScope(trigger, subject)) return;
   // It held already on the day the workflow went live.
   if (workflow.onlyAfter && daysBetween(workflow.onlyAfter, day.today) <= match.daysPast) return;
-  const last = await lastRunOf(ctx, workflow._id, ref.id);
+  const last = await lastRunOf(ctx, workflow._id, subjectIdOf(ref));
   const lastStart = last && { eventKey: last.eventKey, day: getDateInTimezone(last.startedAt, day.timezone) };
   const eventKey = dailyEventKey(trigger.repeat, match.episode, lastStart, day.today);
   if (!eventKey) return;
@@ -164,15 +164,15 @@ export const checkWorkflow = internalMutation({
         const tasks = await tasksIn(ctx, orgId, targets[target]).paginate({ cursor, numItems: TASKS_PER_PAGE });
         for (const task of tasks.page) {
           if (task.archivedAt) continue;
-          if (trigger.type === "task.stays") await ensureStatusChangedAt(ctx, task);
-          if (trigger.type === "task.stays" || holdsForTask(trigger, task, day)) await startIfDue(ctx, live, { kind: "task", id: task._id }, day);
+          const statusChangedAt = trigger.type === "task.stays" ? await ensureStatusChangedAt(ctx, task) : task.statusChangedAt;
+          if (holdsForTask(trigger, { ...task, statusChangedAt }, day)) await startIfDue(ctx, live, { kind: "task", id: task._id }, day);
         }
         page = tasks;
         break;
       }
       case "invoice.late": {
         const invoices = await openInvoices(ctx, orgId).paginate(rows);
-        for (const { _id, dueDate } of invoices.page) if (dueDate && dueDate < day.today) refs.push({ kind: "invoice", id: _id });
+        for (const { _id, dueDate } of invoices.page) if (dueDate && dueDate < day.today) refs.push({ kind: "invoice", id: _id, unpaid: true });
         page = invoices;
         break;
       }
@@ -181,7 +181,7 @@ export const checkWorkflow = internalMutation({
           .query("projects")
           .withIndex("by_orgId", (q) => q.eq("orgId", orgId))
           .paginate(rows);
-        for (const project of projects.page) if (isLiveRetainer(project)) refs.push({ kind: "project", id: project._id });
+        for (const project of projects.page) if (isLiveRetainer(project)) refs.push({ kind: "project", id: project._id, day: day.today });
         page = projects;
         break;
       }

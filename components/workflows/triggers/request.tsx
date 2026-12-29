@@ -8,7 +8,7 @@ export const request: TriggerKind<"request"> = {
   group: "Outside",
   tone: "info",
   label: "A request comes in",
-  hint: "A form, a website or another app calls an address",
+  hint: "Another app or a server calls an address",
   icon: WebhookIcon,
   when: "Runs as soon as something calls its address",
   start: () => ({ type: "request", repeat: { mode: "every" } }),

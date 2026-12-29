@@ -808,7 +808,7 @@ describe("invoices", () => {
     expect(await runsOf(id)).toMatchObject([{ subjectId: invoiceId, record: { key: "INV-007", title: "Arlow", path: expect.stringContaining("/invoices/") } }]);
     await as(t, "admin").mutation(api.invoices.changeInvoiceStatus, { id: invoiceId, newStatus: "paid" });
     await pass(2 * DAY);
-    expect(await statusesOf(id)).toEqual(["ended"]);
+    expect(await runsOf(id)).toMatchObject([{ status: "ended", note: "The invoice is paid." }]);
     expect(await textsOf("admin")).toHaveLength(1);
   });
 
@@ -846,7 +846,7 @@ const track = async (caller: Caller, date: string, durationMinutes: number) => {
 
 describe("a retainer that is nearly used up", () => {
   it("starts once for each period", async () => {
-    await t.run((ctx) => ctx.db.patch(f.project, { includedMinutesPerMonth: 600, startDate: "2026-07-01" } as Partial<Doc<"projects">>));
+    await t.run((ctx) => ctx.db.patch(f.project, { includedMinutesPerMonth: 600, startDate: "2026-07-01" }));
     const id = await live({ trigger: every<"retainer.used">({ type: "retainer.used", percent: 80 }), steps: steps(inbox("{{project}} {{percent}} {{left}}")) });
     await track("alice", "2026-07-02", 450);
     await morning("2026-07-03");
@@ -858,6 +858,15 @@ describe("a retainer that is nearly used up", () => {
     await track("alice", "2026-08-03", 600);
     await morning("2026-08-04");
     expect(await runsOf(id)).toHaveLength(2);
+  });
+
+  it("tells of the period it started in, also after a wait", async () => {
+    await t.run((ctx) => ctx.db.patch(f.project, { includedMinutesPerMonth: 600, startDate: "2026-07-01" }));
+    await track("alice", "2026-07-02", 540);
+    await live({ trigger: every<"retainer.used">({ type: "retainer.used", percent: 80 }), steps: steps(wait(3), inbox("{{period}} {{percent}}")) });
+    await morning("2026-07-30");
+    await pass(3 * DAY);
+    expect(await textsOf("admin")).toEqual([expect.stringMatching(/Jul.* 90%/)]);
   });
 });
 
@@ -873,8 +882,20 @@ describe("somebody’s day without time", () => {
     expect(await runsOf(id)).toHaveLength(0);
     await morning("2026-07-06");
     await morning("2026-07-06");
-    expect((await runsOf(id)).map((r) => r.subjectId)).toEqual([f.users.alice]);
+    expect((await runsOf(id)).map((r) => r.subjectId)).toEqual([`${f.users.alice}:2026-07-03`]);
     expect(await inboxOf("alice", "workflow")).toMatchObject([{ about: { path: "/my-time" } }]);
+  });
+});
+
+describe("a day whose run still waits", () => {
+  it("does not keep the next day from its own", async () => {
+    await track("admin", "2026-07-06", 60);
+    await track("admin", "2026-07-07", 60);
+    const only = { join: "all" as const, items: [{ kind: "choice" as const, field: "assignee" as const, op: "in" as const, values: [f.users.alice] }] };
+    const id = await live({ trigger: every<"time.missing">({ type: "time.missing", hours: 1, scope: only }), steps: steps(wait(3), inbox("{{day}}")) });
+    await morning("2026-07-07");
+    await morning("2026-07-08");
+    expect(await statusesOf(id)).toEqual(["waiting", "waiting"]);
   });
 });
 
@@ -907,6 +928,29 @@ describe("a set time", () => {
     expect(await textsOf("admin")).toEqual(["Arlow\n• Homepage"]);
     expect((await runsOf(id)).map((r) => r.subjectId)).not.toContain(quiet);
   });
+
+  it("starts at the full hour where the clock is half an hour off, and not again in that hour", async () => {
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db.query("orgSettings").collect()) await ctx.db.patch(row._id, { timezone: "Asia/Kolkata" });
+    });
+    const id = await live({ trigger: friday(), steps: steps(inbox("x")) });
+    await at("2026-07-03T09:15:00Z");
+    expect(await runsOf(id)).toHaveLength(0);
+    await at("2026-07-03T09:30:00Z");
+    expect(await runsOf(id)).toHaveLength(1);
+    const later = await live({ trigger: friday(), steps: steps(inbox("x")) });
+    await at("2026-07-03T09:45:00Z");
+    expect(await runsOf(later)).toHaveLength(0);
+  });
+
+  it("keeps a long list short enough for an email", async () => {
+    const id = await live({ trigger: friday({ each: "client" }), steps: steps(inbox("{{doneTasks}}")) });
+    for (let i = 0; i < 20; i += 1) await move(await newTask({ title: `${i} ${"x".repeat(400)}` }), "Done");
+    await at("2026-07-03T13:00:00Z");
+    const text = (await logOf((await runsOf(id))[0]._id))[0].text!;
+    expect(text.length).toBeLessThan(3_100);
+    expect(text).toMatch(/and 13 more$/);
+  });
 });
 
 describe("a new client", () => {
@@ -916,6 +960,14 @@ describe("a new client", () => {
     await settle();
     expect(await statusesOf(id)).toEqual(["done"]);
     expect((await all("tasks")).map((x) => x.title)).toEqual(["Welcome Nova"]);
+  });
+
+  it("counts due dates from the day of the step, not of the start", async () => {
+    await live({ trigger: every<"client.created">({ type: "client.created" }), steps: steps(wait(5), { type: "createTask", title: "Call", assignee: { kind: "owner" }, dueInDays: 2, sameProject: false, onToday: false }) });
+    await as(t, "admin").mutation(api.clients.create, { name: "Nova", currency: "EUR" });
+    await settle();
+    await pass(5 * DAY);
+    expect(await all("tasks")).toMatchObject([{ title: "Call", dueDate: "2026-07-09" }]);
   });
 });
 

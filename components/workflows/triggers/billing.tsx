@@ -53,6 +53,7 @@ function RetainerForm({ trigger, onChange }: TriggerFormProps<"retainer.used">) 
       label="Percent used"
       description="Once for each period. Retainers that are already above it start the next morning."
       min={1}
+      max={1000}
       value={trigger.percent}
       onTyping="percent"
       onChange={(percent, typing) => onChange({ ...trigger, percent }, typing)}

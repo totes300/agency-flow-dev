@@ -1308,7 +1308,7 @@ export function renderInbox(data: InboxData, ctx: RenderContext): string {
       ...(i.task
         ? [`[${i.task.identifier}](${taskLink(ctx.appOrigin, i.task.identifier, i.commentId)})`, shortTitle(i.task.title)]
         : i.about
-          ? [i.about.path ? `[${linkText(shortTitle(i.about.title))}](${ctx.appOrigin}${i.about.path})` : shortTitle(i.about.title)]
+          ? [i.about.path ? `[${linkText(shortTitle(i.about.title))}](${ctx.appOrigin}${i.about.path})` : linkText(shortTitle(i.about.title))]
           : [`page [${linkText(shortTitle(i.page!.title))}](${docLink(ctx.appOrigin, i.page!.id, i.commentId)})`]),
       `${oneLine(i.actor)} ${INBOX_TEXT[i.type]}`,
       `item ${i.id}`,

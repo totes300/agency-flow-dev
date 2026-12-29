@@ -13,7 +13,7 @@ import { loadSubject, orgDay } from "./subject";
  */
 
 export const REQUEST_PATH = "/workflow/";
-const BODY_MAX = 64_000;
+const BODY_BYTES_MAX = 64_000;
 const FIELDS_MAX = 100;
 const VALUE_MAX = 2_000;
 const DEPTH_MAX = 6;
@@ -43,7 +43,7 @@ const answer = (status: number, body: object): Response => new Response(JSON.str
 export const receive = httpAction(async (ctx, request) => {
   const token = new URL(request.url).pathname.slice(REQUEST_PATH.length);
   const text = await request.text();
-  if (text.length > BODY_MAX) return answer(413, { error: "Send at most 64 KB." });
+  if (new TextEncoder().encode(text).length > BODY_BYTES_MAX) return answer(413, { error: "Send at most 64 KB." });
   let body: unknown;
   try {
     body = JSON.parse(text);

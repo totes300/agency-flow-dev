@@ -77,9 +77,9 @@ function nowText(trigger: DailyTrigger, { task, facts: { texts, daysLate } }: Su
 const asIfRunning = (subject: Subject): Subject => ({ ...subject, facts: { ...subject.facts, unchanged: true } });
 
 /** What the draft would run for: the record somebody chose, the last request, or now. */
-async function refOf(ctx: QueryCtx, { _id, draft: { trigger } }: Doc<"workflows">, recordId: string | null, { today }: Day): Promise<SubjectRef | null> {
+async function refOf(ctx: QueryCtx, { _id, draft: { trigger } }: Doc<"workflows">, recordId: string | null, { now, today }: Day): Promise<SubjectRef | null> {
   const kind = trigger ? subjectKindOf(trigger) : "task";
-  if (kind === "moment") return { kind, id: "test" };
+  if (kind === "moment") return { kind, id: "test", day: today };
   if (kind === "request") {
     const hook = await ctx.db
       .query("workflowHooks")
@@ -95,15 +95,15 @@ async function refOf(ctx: QueryCtx, { _id, draft: { trigger } }: Doc<"workflows"
     }
     case "invoice": {
       const id = known("invoices");
-      return id && { kind, id };
+      return id && { kind, id, unpaid: false };
     }
     case "project": {
       const id = known("projects");
-      return id && { kind, id };
+      return id && { kind, id, day: today };
     }
     case "client": {
       const id = known("clients");
-      return id && { kind, id };
+      return id && { kind, id, at: now };
     }
     case "member": {
       const id = known("users");
@@ -172,8 +172,8 @@ async function stepsOf(ctx: QueryCtx, start: Omit<StepScope, "outputs">, day: Da
     }
     const task = await afterPlan(ctx, on.subject.task, plan);
     if (task && task !== on.subject.task) {
-      const about = await aboutTask(ctx, task, day);
-      on = { ...on, subject: { ...on.subject, ...about, facts: { ...on.subject.facts, ...about.facts } } };
+      const about = await aboutTask(ctx, task);
+      on = { ...on, subject: { ...on.subject, ...about, facts: { ...on.subject.facts, ...(await about.facts(day)) } } };
     }
     step = plan.type === "if" ? stepOfBranch(steps, step, plan.ok ? "yes" : "no") : stepAfter(steps, step);
   }

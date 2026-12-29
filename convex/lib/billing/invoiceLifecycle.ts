@@ -229,7 +229,7 @@ export async function applyTransition(
   else patch.paidAt = undefined;
   await ctx.db.patch(invoice._id, patch);
   await appendBillingEvent(ctx, { ...event, type: newStatus === "paid" ? "invoice_paid" : "invoice_unpaid" });
-  if (newStatus === "paid") await scheduleWorkflowsFor(ctx, { orgId, type: "invoice.paid", subject: { kind: "invoice", id: invoice._id }, eventKey: `paid:${now}` });
+  if (newStatus === "paid") await scheduleWorkflowsFor(ctx, { orgId, type: "invoice.paid", subject: { kind: "invoice", id: invoice._id, unpaid: false }, eventKey: `paid:${now}` });
 }
 
 export async function transitionInvoice(

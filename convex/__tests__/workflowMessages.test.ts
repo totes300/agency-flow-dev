@@ -347,6 +347,26 @@ describe("M3: who a client email goes to, and no holes", () => {
 });
 
 describe("D6: the OK", () => {
+  it("cannot be given to a reminder of an invoice that is paid by now", async () => {
+    await live(steps(email({ subject: "{{number}} is late", text: "Hi {{contact}}, {{amount}} is due." })), { type: "invoice.late", days: 1, scope: toDone.scope, subtasks: false, repeat: { mode: "once" } });
+    const today = new Date().toISOString().slice(0, 10);
+    const invoiceId = await t.run(async (ctx) => {
+      const { clientId } = (await ctx.db.get(f.project))!;
+      return await ctx.db.insert("invoices", {
+        orgId: ORG, projectId: f.project, clientId: clientId!, prefix: "INV-", number: 7, status: "invoiced", currency: "EUR", subtotalMinor: 100, totalMinor: 100,
+        issueDate: today, dueDate: today, createdAt: Date.now(), updatedAt: Date.now(), createdBy: f.users.admin,
+      });
+    });
+    await pass(24 * 60 * MINUTE);
+    await t.mutation(internal.workflows.daily.checkOrg, { orgId: ORG });
+    await settle();
+    expect(await asking()).toMatchObject([{ blocked: null, record: { key: "INV-007" } }]);
+    await as("admin").mutation(api.invoices.changeInvoiceStatus, { id: invoiceId, newStatus: "paid" });
+    expect((await asking())[0].blocked).toBe("The invoice is paid. This can only be skipped.");
+    await expect(approveAll()).rejects.toThrow("The invoice is paid.");
+    expect(emails()).toHaveLength(0);
+  });
+
   it("waits, tells the owner once, and leaves ten seconds after a yes", async () => {
     await live(steps(email(), after));
     await done();

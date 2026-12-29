@@ -38,6 +38,7 @@ function TimeMissingForm({ trigger, onChange }: TriggerFormProps<"time.missing">
       label="Less than this many hours"
       description="It looks at the last weekday, and skips weekends, time off and public holidays."
       min={0}
+      max={24}
       value={trigger.hours}
       onTyping="hours"
       onChange={(hours, typing) => onChange({ ...trigger, hours }, typing)}

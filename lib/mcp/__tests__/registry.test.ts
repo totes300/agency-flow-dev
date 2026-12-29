@@ -137,7 +137,7 @@ describe("MCP registry", () => {
   it("fetch is read-only and covers every special ref plus records", () => {
     const fetchTool = tool("fetch");
     expect(fetchTool.annotations.readOnlyHint).toBe(true);
-    expect(Object.keys(fetchTool.operations).sort()).toEqual([...SPECIAL_REFS, "records", "seen"].sort());
+    expect(Object.keys(fetchTool.operations).sort()).toEqual([...SPECIAL_REFS, "records", "workflow", "seen"].sort());
   });
 
   it("search is read-only, one operation per type, each type with its filters", () => {
@@ -596,6 +596,19 @@ describe("write tools", () => {
       "## Saved 1 page\n- [Kickoff](https://localhost:3001/docs/d1) · updated · version 4 · ref d1 · found by granola:a1 · kept its text (pass ref to change it)",
     );
     expect((await tool("save_docs").execute({ items: [{ parent: "https://evil.test/docs/x", title: "x" }] }, ctx)).text).toMatch(/^Error: Item 1 parent: /);
+  });
+
+  it("save_workflow takes a link or a ref, and says that a person publishes", async () => {
+    const id = "k17abcdefghijklmnopqrstuvwxyz012";
+    const { ctx, calls } = fakeWrites(() => ({ tool: "save_workflow", id, name: "Late", action: "updated", revision: 3, isOn: true, problems: ["step s2: Choose a channel"], replayed: false }));
+    const input = { expectedRevision: 2, steps: [{ type: "stop" }] };
+    for (const given of [`workflow:${id}`, `${ORIGIN}/workflows/${id}`, id]) {
+      const { text, isError } = await tool("save_workflow").execute({ ...input, ref: given }, ctx);
+      expect(isError).toBe(false);
+      expect(text).toMatch(/step s2: Choose a channel[\s\S]*goes on running unchanged\. A person reviews and publishes it/);
+      expect(calls.at(-1)).toEqual({ name: "mcp/workflows:save", args: { ...input, ref: id, clientName: "Claude" } });
+    }
+    expect((await tool("save_workflow").execute({ ...input, ref: "https://evil.test/workflows/x" }, ctx)).text).toMatch(/^Error: ref: /);
   });
 
   it("save_sitemap sends its arguments, and says what came, what went and whether to call again", async () => {

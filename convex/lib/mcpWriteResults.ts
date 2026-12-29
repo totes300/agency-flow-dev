@@ -13,6 +13,7 @@ export const MCP_WRITE_TOOLS = [
   "save_comments",
   "save_docs",
   "save_sitemap",
+  "save_workflow",
   "delete",
   "save_time_entries",
   "timer",
@@ -181,6 +182,18 @@ export const saveSitemapResultValidator = v.object({
   drawn: v.optional(v.object({ added: v.array(v.string()), removed: v.array(v.object({ name: v.string(), tasks: v.number() })) })),
   /** With `createTasks`. */
   tasks: v.optional(v.object({ created: v.array(v.object(namedTaskFields)), remaining: v.number() })),
+});
+
+export const saveWorkflowResultValidator = v.object({
+  tool: v.literal("save_workflow"),
+  id: v.id("workflows"),
+  name: v.string(),
+  action: v.union(v.literal("created"), v.literal("updated")),
+  revision: v.number(),
+  /** Its published version is running; the draft changes nothing in it. */
+  isOn: v.boolean(),
+  /** What a person or the next call still has to fill in. */
+  problems: v.array(v.string()),
 });
 
 export const deleteResultValidator = v.object({
@@ -476,6 +489,7 @@ export const mcpWriteResultValidator = v.union(
   saveCommentsResultValidator,
   saveDocsResultValidator,
   saveSitemapResultValidator,
+  saveWorkflowResultValidator,
   deleteResultValidator,
   saveTimeEntriesResultValidator,
   timerResultValidator,

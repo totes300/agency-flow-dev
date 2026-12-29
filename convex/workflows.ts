@@ -283,37 +283,47 @@ export const getRun = query({
 
 // ─── Writes ──────────────────────────────────────────────────────────────────
 
+export async function createWorkflow(ctx: MutationCtx, { orgId, userId }: Pick<AuthContext, "orgId" | "userId">, name: string, draft: Definition): Promise<Id<"workflows">> {
+  assertStorable(draft);
+  const existing = await ctx.db
+    .query("workflows")
+    .withIndex("by_orgId_deletedAt", (q) => q.eq("orgId", orgId).eq("deletedAt", undefined))
+    .take(WORKFLOWS_PER_ORG_MAX);
+  if (existing.length === WORKFLOWS_PER_ORG_MAX) throw new ConvexError(`A workspace has at most ${WORKFLOWS_PER_ORG_MAX} workflows.`);
+  const now = Date.now();
+  return await ctx.db.insert("workflows", { orgId, name: cleanName(name), ownerId: userId, draft, revision: 0, enabled: false, createdBy: userId, createdAt: now, updatedAt: now });
+}
+
 export const create = mutation({
   args: { name: v.string(), draft: v.optional(definitionValidator) },
-  handler: async (ctx, { name, draft = EMPTY_DEFINITION }) => {
-    const auth = await requireAdmin(ctx);
-    assertStorable(draft);
-    const existing = await ctx.db
-      .query("workflows")
-      .withIndex("by_orgId_deletedAt", (q) => q.eq("orgId", auth.orgId).eq("deletedAt", undefined))
-      .take(WORKFLOWS_PER_ORG_MAX);
-    if (existing.length === WORKFLOWS_PER_ORG_MAX) throw new ConvexError(`A workspace has at most ${WORKFLOWS_PER_ORG_MAX} workflows.`);
-    const now = Date.now();
-    return await ctx.db.insert("workflows", {
-      orgId: auth.orgId,
-      name: cleanName(name),
-      ownerId: auth.userId,
-      draft,
-      revision: 0,
-      enabled: false,
-      createdBy: auth.userId,
-      createdAt: now,
-      updatedAt: now,
-    });
-  },
+  handler: async (ctx, { name, draft = EMPTY_DEFINITION }) => await createWorkflow(ctx, await requireAdmin(ctx), name, draft),
 });
 
 /** A draft is saved whole, so it is refused when it is not the one the caller was looking at. */
 function assertRevision(workflow: Doc<"workflows">, revision: number): void {
-  if (workflow.revision !== revision) throw new ConvexError("This workflow was changed somewhere else. Reload the page to see it.");
+  if (workflow.revision !== revision) throw new ConvexError("This workflow was changed somewhere else. Reload it to see how it is now.");
 }
 
+type DraftChange = { definition: Definition; revision: number };
+
 /** Its name and owner count at once; the draft only when published. Answers with the draft's revision. */
+export async function saveDraft(ctx: MutationCtx, workflow: Doc<"workflows">, { name, ownerId, draft }: { name?: string; ownerId?: Id<"users">; draft?: DraftChange }): Promise<{ revision: number }> {
+  const patch: Partial<Doc<"workflows">> = { updatedAt: Date.now() };
+  if (name !== undefined) patch.name = cleanName(name);
+  if (ownerId !== undefined) {
+    if (!(await isAdminOf(ctx, workflow.orgId, await ctx.db.get(ownerId)))) throw new ConvexError("The owner has to be an admin of this workspace.");
+    patch.ownerId = ownerId;
+  }
+  if (draft !== undefined) {
+    assertRevision(workflow, draft.revision);
+    assertStorable(draft.definition);
+    patch.draft = draft.definition;
+    patch.revision = workflow.revision + 1;
+  }
+  await ctx.db.patch(workflow._id, patch);
+  return { revision: patch.revision ?? workflow.revision };
+}
+
 export const update = mutation({
   args: {
     id: v.id("workflows"),
@@ -322,24 +332,7 @@ export const update = mutation({
     /** `revision`: the one this draft was made from. */
     draft: v.optional(v.object({ definition: definitionValidator, revision: v.number() })),
   },
-  handler: async (ctx, { id, name, ownerId, draft }) => {
-    const auth = await requireAdmin(ctx);
-    const workflow = await ownWorkflow(ctx, auth, id);
-    const patch: Partial<Doc<"workflows">> = { updatedAt: Date.now() };
-    if (name !== undefined) patch.name = cleanName(name);
-    if (ownerId !== undefined) {
-      if (!(await isAdminOf(ctx, auth.orgId, await ctx.db.get(ownerId)))) throw new ConvexError("The owner has to be an admin of this workspace.");
-      patch.ownerId = ownerId;
-    }
-    if (draft !== undefined) {
-      assertRevision(workflow, draft.revision);
-      assertStorable(draft.definition);
-      patch.draft = draft.definition;
-      patch.revision = workflow.revision + 1;
-    }
-    await ctx.db.patch(id, patch);
-    return { revision: patch.revision ?? workflow.revision };
-  },
+  handler: async (ctx, { id, ...change }) => await saveDraft(ctx, await ownWorkflow(ctx, await requireAdmin(ctx), id), change),
 });
 
 async function assertReady(ctx: MutationCtx, orgId: string, definition: Definition): Promise<void> {

@@ -9,7 +9,7 @@
  * imports only.
  *
  * Accepted forms:
- * - special refs `me`, `workspace`, `today`, `plan`, `changes` and `inbox` (lowercase only);
+ * - special refs `me`, `workspace`, `today`, `plan`, `changes`, `inbox` and `workflows` (lowercase only);
  * - an app URL (a pasted link) — tasks, comments, projects, clients, members;
  * - a task identifier `KEY-N`, case-insensitive (old identifiers resolve
  *   through `taskIdentifierAliases` in Convex);
@@ -21,6 +21,7 @@
  *   `gmail:18c2f0a1b2c3d4e5`: the task or page that carries it. `client` and
  *   `project` are qualifiers, never sources;
  * - a page as its markdown names it, `doc:<record ID>`;
+ * - a workflow, `workflow:<record ID>` (admins);
  * - your own daily note of a day, `note:2026-12-24`;
  * - a member email;
  * - an invoice number as the app writes it (`INV-007`, `INV/2026/007`,
@@ -33,7 +34,7 @@
 import { normalizeIdentifier } from "../../convex/tasks/model";
 import { CLIENT_PREFIX_PATTERN } from "../../convex/lib/clientPrefix";
 
-export const SPECIAL_REFS = ["me", "workspace", "today", "plan", "changes", "inbox"] as const;
+export const SPECIAL_REFS = ["me", "workspace", "today", "plan", "changes", "inbox", "workflows"] as const;
 export type SpecialRefName = (typeof SPECIAL_REFS)[number];
 
 /** Tables an ID or link can point at in this slice. */
@@ -56,6 +57,8 @@ export type ParsedRef =
   | { kind: "invoice"; number: string }
   /** Your own daily note of a day (YYYY-MM-DD). */
   | { kind: "daily_note"; date: string }
+  /** A workflow, which only `fetch` and `save_workflow` take. */
+  | { kind: "workflow"; id: string }
   /** A record ID; `table` is known when it came from a link. */
   | { kind: "id"; id: string; table?: RefTable };
 
@@ -70,10 +73,10 @@ export const REF_FORMS =
 /** `<source>:<id>`: a source of letters, digits, `-` / `_` (starting with a letter) and an ID without spaces. */
 const EXTERNAL_REF = /^([A-Za-z][A-Za-z0-9_-]{0,31}):(\S{1,256})$/;
 /** Ref qualifiers, so never external-ref sources. */
-export const RESERVED_EXTERNAL_SOURCES = ["client", "project"] as const;
+export const RESERVED_EXTERNAL_SOURCES = ["client", "project", "workflow"] as const;
 
 export const EXTERNAL_REF_FORMAT =
-  "<source>:<id>, e.g. gmail:18c2f0a1b2c3d4e5 (source: letters, digits, - or _; id: up to 256 characters, no spaces; client and project are reserved)";
+  "<source>:<id>, e.g. gmail:18c2f0a1b2c3d4e5 (source: letters, digits, - or _; id: up to 256 characters, no spaces; client, project and workflow are reserved)";
 
 /**
  * The canonical form of an external source ref (D21): the source
@@ -94,6 +97,7 @@ const CLIENT_QUALIFIER = /^client:(.*)$/i;
 const PROJECT_QUALIFIER = /^project:(.*)$/i;
 /** A page link in markdown: `[Title](doc:<id>)`. */
 const DOC_LINK = /^doc:([A-Za-z0-9]{20,64})$/;
+const WORKFLOW_REF = /^workflow:([A-Za-z0-9]{20,64})$/;
 /** Your own daily note of a day. */
 const NOTE_REF = /^note:(\d{4}-\d{2}-\d{2})$/;
 /** Convex IDs are long alphanumeric strings; never confused with a short key. */
@@ -177,6 +181,9 @@ function parseUrl(input: string, appOrigin: string | undefined): ParsedRef | str
     case "docs":
       if (id && isRecordId(id)) return { kind: "id", id, table: "docs" };
       break;
+    case "workflows":
+      if (id && isRecordId(id)) return { kind: "workflow", id };
+      break;
     case "invoices":
       // The invoice page: /invoices/INV-007 (or a pre-2026-05 /invoices/<id>).
       if (id && isRecordId(id)) return { kind: "id", id, table: "invoices" };
@@ -229,6 +236,8 @@ export function parseRef(raw: string, options: { appOrigin?: string } = {}): Ref
   }
   const page = DOC_LINK.exec(input);
   if (page) return { ok: true, input, ref: { kind: "id", id: page[1], table: "docs" } };
+  const workflow = WORKFLOW_REF.exec(input);
+  if (workflow) return { ok: true, input, ref: { kind: "workflow", id: workflow[1] } };
   const note = NOTE_REF.exec(input);
   if (note) return { ok: true, input, ref: { kind: "daily_note", date: note[1] } };
   if (input.includes(":")) {

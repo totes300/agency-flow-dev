@@ -67,8 +67,10 @@ async function toolsList(): Promise<{ raw: string; tools: ListedTool[] }> {
  * and hours on bars: 35,000. save_today fitted under the same bound by
  * shortening what the tools repeat (key, refs, markdown). Project start
  * (docs/prd-project-start.md §6) added save_sitemap and playbooks: 36,600.
+ * Workflows (docs/prd-workflows.md, slice 5) added save_workflow, whose forms
+ * are read with fetch("workflows") to keep them out of this list: 37,700.
  */
-const TOOLS_LIST_MAX_CHARS = 36_600;
+const TOOLS_LIST_MAX_CHARS = 37_700;
 
 describe("tools/list", () => {
   it("matches the committed snapshot", async () => {
@@ -78,7 +80,7 @@ describe("tools/list", () => {
 
   it("stays within its size budget", async () => {
     const { raw, tools } = await toolsList();
-    expect(tools).toHaveLength(23);
+    expect(tools).toHaveLength(24);
     expect(raw.length).toBeLessThanOrEqual(TOOLS_LIST_MAX_CHARS);
   });
 

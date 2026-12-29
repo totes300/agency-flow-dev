@@ -58,6 +58,12 @@ For what is not about a task (slice 4):
 - **S5 Set times** are full hours in the org's timezone. A month without that day uses its last one.
 - **S6 The address is the secret.** Whoever has it can start that one workflow and nothing else. A new address stops the old one. At most 64 KB, 100 fields and 60 requests a minute; the same `Idempotency-Key` starts one run.
 
+For agents (slice 5):
+
+- **A1 An agent drafts, a person publishes.** Over MCP an admin's agent reads workflows and saves drafts. There is no tool that publishes, turns on, approves, deletes or makes an address, and what runs does not change.
+- **A2 What an agent cannot decide:** an email to a client always asks for an OK, and only a person chooses a Slack channel.
+- **A3 Nobody's change is lost:** a draft is saved by the revision the agent read.
+
 ## Order
 
 1. **Engine, task triggers, internal steps.** Done when W1–W12 are tested.

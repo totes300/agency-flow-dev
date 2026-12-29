@@ -11,9 +11,10 @@ import { ConnectClaude } from "@/components/onboarding/connect-claude"
 import { Fold } from "@/components/onboarding/fold"
 import { InviteTeam } from "@/components/onboarding/invite-team"
 import { PrimaryButton, StepActions, StepBody, StepHeading } from "@/components/onboarding/step-layout"
-import { useInvitations } from "@/components/onboarding/use-invitations"
+import type { Invitations } from "@/components/onboarding/use-invitations"
 import type { Setup } from "@/components/onboarding/use-onboarding"
 import { fieldId } from "@/components/onboarding/use-onboarding-form"
+import { useWaitsForConnection } from "@/components/onboarding/use-waits-for-connection"
 import { Button } from "@/components/ui/button"
 import { FloatingField } from "@/components/ui/floating-field"
 import { isFilled } from "@/lib/onboarding/form"
@@ -26,6 +27,7 @@ type ReadyProps = {
   setup: Setup
   task: string
   onTaskChange: (task: string) => void
+  invitations: Invitations
   /** Null where this environment has no server for AI apps. */
   serverAddress: string | null
   onLeave: (path: string) => void
@@ -33,13 +35,14 @@ type ReadyProps = {
 
 /** Saved. What is left is optional: a first task, the team, Claude. */
 export function Ready(props: ReadyProps) {
-  const { setup, serverAddress, onLeave } = props
+  const { setup, invitations, serverAddress, onLeave } = props
   const { projectId, addProject } = setup
+  const extras = <Extras invitations={invitations} serverAddress={serverAddress} />
   return (
     <>
       {projectId ? (
         <FirstTask {...props} projectId={projectId}>
-          <Extras serverAddress={serverAddress} />
+          {extras}
         </FirstTask>
       ) : (
         <>
@@ -58,7 +61,7 @@ export function Ready(props: ReadyProps) {
                 <PrimaryButton>Go to Projects</PrimaryButton>
               </StepActions>
             </form>
-            <Extras serverAddress={serverAddress} />
+            {extras}
           </StepBody>
         </>
       )}
@@ -79,6 +82,7 @@ function FirstTask({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const isBusy = useRef(false)
+  const waiting = useWaitsForConnection(busy)
   const title = task.trim()
 
   async function open(event: FormEvent) {
@@ -122,7 +126,7 @@ function FirstTask({
               }}
             />
           </div>
-          <StepActions error={error}>
+          <StepActions error={error} waiting={waiting}>
             <PrimaryButton busy={busy} busyLabel="Opening the project">
               {isFilled(task) ? "Add task and open the project" : "Open the project"}
             </PrimaryButton>
@@ -135,9 +139,8 @@ function FirstTask({
 }
 
 /** The team and Claude, one open at a time. */
-function Extras({ serverAddress }: { serverAddress: string | null }) {
+function Extras({ invitations, serverAddress }: Pick<ReadyProps, "invitations" | "serverAddress">) {
   const [open, setOpen] = useState<"team" | "claude" | null>(null)
-  const invitations = useInvitations()
   const teamRow = useRef<HTMLButtonElement>(null)
   const toggle = (row: "team" | "claude") => setOpen((current) => (current === row ? null : row))
 
@@ -155,6 +158,7 @@ function Extras({ serverAddress }: { serverAddress: string | null }) {
         <InviteTeam
           invitations={invitations}
           open={open === "team"}
+          row={teamRow}
           onDone={() => {
             setOpen(null)
             teamRow.current?.focus()

@@ -15,12 +15,16 @@ const backend = vi.hoisted(() => ({
 }))
 const inviteTeam = vi.hoisted(() => vi.fn())
 const organization = vi.hoisted(() => ({
+  id: "org_1",
   maxAllowedMemberships: 5,
   membersCount: 1,
   pendingInvitationsCount: 0,
   reload: vi.fn(async () => {}),
 }))
 const signOut = vi.hoisted(() => vi.fn())
+const setActive = vi.hoisted(() => vi.fn())
+const clerk = vi.hoisted(() => ({ memberships: [] as { organization: { id: string; name: string } }[] }))
+const connection = vi.hoisted(() => ({ isWebSocketConnected: true }))
 
 vi.mock("convex/react", () => {
   const mutations: Record<string, unknown> = {
@@ -42,11 +46,13 @@ vi.mock("convex/react", () => {
     useQuery: () => backend.address,
     useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
     useConvex: () => convex,
+    useConvexConnectionState: () => connection,
   }
 })
 vi.mock("@clerk/nextjs", () => ({
   useClerk: () => ({ signOut }),
   useOrganization: () => ({ organization }),
+  useOrganizationList: () => ({ userMemberships: { data: clerk.memberships }, setActive }),
 }))
 vi.mock("@/app/(dashboard)/invite-team", () => ({ inviteTeam }))
 vi.mock("@/components/onboarding/preview/onboarding-preview", () => ({
@@ -79,6 +85,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   backend.address = "https://app.example.com/mcp"
   organization.maxAllowedMemberships = 5
+  connection.isWebSocketConnected = true
+  clerk.memberships = [{ organization: { id: "org_1", name: "Acme Studio" } }]
   backend.finish.mockResolvedValue({ created: true, projectId: "p1" })
   backend.addFirstProject.mockResolvedValue({ projectId: "p2" })
   backend.createTask.mockResolvedValue("t1")
@@ -95,6 +103,13 @@ function type(label: string, value: string) {
 }
 const leave = (label: string) => act(() => field(label).blur())
 const settle = () => act(async () => {})
+/** The browser's own Back; jsdom moves a moment later. */
+const back = () =>
+  act(async () => {
+    const moved = new Promise((resolve) => window.addEventListener("popstate", resolve, { once: true }))
+    window.history.back()
+    await moved
+  })
 
 function toRates() {
   open()
@@ -244,6 +259,17 @@ describe("saving", () => {
     expect(sessionStorage.length).toBe(0)
   })
 
+  it("starts with Enter on the billing type too", async () => {
+    HTMLFormElement.prototype.requestSubmit = function () {
+      fireEvent.submit(this)
+    }
+    toBilling()
+    fireEvent.keyDown(screen.getByRole("radio", { name: /Time & materials/ }), { key: "Enter" })
+    await settle()
+    expect(backend.finish).toHaveBeenCalledTimes(1)
+    expect(heading()).toBe("Website is ready")
+  })
+
   it("puts a refusal at its field, on the step that asks for it", async () => {
     toBilling()
     backend.finish.mockRejectedValue(new ConvexError({ code: "ONBOARDING_FIELD", field: "projectCode", message: "This code is taken" }))
@@ -256,15 +282,71 @@ describe("saving", () => {
     expect(field("Client").value).toBe("Northwind")
   })
 
-  it("says that nothing was saved when the connection fails, and can try again", async () => {
+  it("says that nothing was saved when the server fails, and can try again", async () => {
     toBilling()
     backend.finish.mockRejectedValueOnce(new Error("[CONVEX M(onboarding:finish)] Server Error"))
     press("Create project")
     await settle()
-    expect(screen.getByRole("alert").textContent).toBe("Nothing was saved. Check your connection and try again.")
+    expect(screen.getByRole("alert").textContent).toBe("Something went wrong and nothing was saved. Try again.")
     press("Create project")
     await settle()
     expect(heading()).toBe("Website is ready")
+  })
+
+  it("says that it waits while there is no connection, and goes on when there is", async () => {
+    connection.isWebSocketConnected = false
+    toBilling()
+    expect(screen.queryByText(/No connection/)).toBeNull()
+    let done: (value: unknown) => void = () => {}
+    backend.finish.mockReturnValue(new Promise((resolve) => (done = resolve)))
+    press("Create project")
+    expect(screen.getByText(/No connection/)).toBeTruthy()
+    connection.isWebSocketConnected = true
+    await act(async () => done({ created: true, projectId: "p1" }))
+    expect(heading()).toBe("Website is ready")
+    expect(screen.queryByText(/No connection/)).toBeNull()
+  })
+
+  it("knows from the browser that the network is gone, before Convex does", async () => {
+    toBilling()
+    backend.finish.mockReturnValue(new Promise(() => {}))
+    press("Create project")
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false)
+    act(() => void window.dispatchEvent(new Event("offline")))
+    expect(screen.getByText(/No connection/)).toBeTruthy()
+    onLine.mockRestore()
+    act(() => void window.dispatchEvent(new Event("online")))
+    expect(screen.queryByText(/No connection/)).toBeNull()
+  })
+
+  it("takes no change and no Back while it saves, and shows a refusal where it belongs", async () => {
+    toBilling()
+    let refuse: (error: unknown) => void = () => {}
+    backend.finish.mockReturnValue(new Promise((_, reject) => (refuse = reject)))
+    press("Create project")
+    fireEvent.click(screen.getByRole("radio", { name: /Non-billable/ }))
+    expect(screen.getByRole("radio", { name: /Time & materials/ }).getAttribute("aria-checked")).toBe("true")
+    await back()
+    expect(heading()).toContain("How do you bill it?")
+    await act(async () => refuse(new ConvexError({ code: "ONBOARDING_FIELD", field: "projectCode", message: "This code is taken" })))
+    expect(heading()).toContain("Add your first project")
+    expect(document.activeElement).toBe(field("Code"))
+    type("Code", "WEB")
+    expect(field("Code").value).toBe("WEB")
+  })
+
+  it("Back still goes one step back after a Back it did not take", async () => {
+    toBilling()
+    let refuse: (error: unknown) => void = () => {}
+    backend.finish.mockReturnValue(new Promise((_, reject) => (refuse = reject)))
+    press("Create project")
+    await back()
+    await act(async () => refuse(new Error("Server Error")))
+    expect(heading()).toContain("How do you bill it?")
+    await back()
+    expect(heading()).toContain("Add your first project")
+    await back()
+    expect(heading()).toContain("What is an hour worth?")
   })
 
   it("goes into the app when somebody else finished the setup first", async () => {
@@ -303,11 +385,27 @@ describe("without a project", () => {
     press("Create project")
     await settle()
     expect(backend.finish).toHaveBeenCalledTimes(1)
-    expect(backend.addFirstProject.mock.calls[0][0]).toMatchObject({ project: { clientName: "Northwind", name: "Website" } })
+    expect(backend.addFirstProject.mock.calls[0][0]).toMatchObject({ currency: "EUR", project: { clientName: "Northwind", name: "Website" } })
     expect(heading()).toBe("Website is ready")
     press("Open the project")
     await settle()
     expect(onLeave).toHaveBeenCalledWith("/projects/p2?tab=tasks")
+  })
+
+  it("remembers who was invited, and puts the focus on what can be seen after Back", async () => {
+    toProject()
+    backend.finish.mockResolvedValue({ created: true, projectId: null })
+    press("Skip for now")
+    await settle()
+    press(/Invite your team/)
+    fireEvent.change(field("E-mail addresses"), { target: { value: "a@x.com" } })
+    inviteTeam.mockResolvedValue({ ok: true, results: [{ email: "a@x.com", outcome: "invited" }] })
+    press("Send invite")
+    await settle()
+    press("Add a project")
+    await back()
+    expect(screen.getByText("1 invited: a@x.com")).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }))
   })
 
   it("goes to the projects", async () => {
@@ -371,6 +469,22 @@ describe("ready", () => {
     expect(screen.queryByRole("button", { name: "Remove a@x.com" })).toBeNull()
   })
 
+  it("keeps the focus when the last place is taken and an address is left", async () => {
+    await toReady()
+    press(/Invite your team/)
+    fireEvent.change(field("E-mail addresses"), { target: { value: "a@x.com b@x.com c@x.com d@x.com e@x.com " } })
+    fireEvent.change(field("E-mail addresses"), { target: { value: "a@x.com b@x.com c@x.com d@x.com " } })
+    inviteTeam.mockResolvedValue({
+      ok: true,
+      results: ["a", "b", "c", "d"].map((name) => ({ email: `${name}@x.com`, outcome: "invited" })).concat({ email: "e@x.com", outcome: "full" }),
+    })
+    act(() => field("E-mail addresses").focus())
+    press(/^Send/)
+    await settle()
+    expect(screen.queryByLabelText("E-mail addresses")).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /Invite your team/ }))
+  })
+
   it("does not send an address that is none, and keeps the list when sending fails", async () => {
     await toReady()
     press(/Invite your team/)
@@ -395,6 +509,22 @@ describe("ready", () => {
     await toReady()
     expect(screen.queryByText(/people for now/)).toBeNull()
     expect(screen.queryByText("Connect Claude")).toBeNull()
+  })
+})
+
+describe("other workspaces", () => {
+  it("can be opened while this one is not set up", async () => {
+    clerk.memberships.push({ organization: { id: "org_2", name: "Second Studio" } })
+    render(<AlmostThere organization={ORGANIZATION} person={PERSON} />)
+    fireEvent.keyDown(screen.getByRole("button", { name: "Switch workspace" }), { key: "Enter" })
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Second Studio"])
+    fireEvent.click(screen.getByRole("menuitem"))
+    expect(setActive).toHaveBeenCalledWith({ organization: "org_2" })
+  })
+
+  it("are not offered to somebody who has none", () => {
+    open()
+    expect(screen.queryByRole("button", { name: "Switch workspace" })).toBeNull()
   })
 })
 

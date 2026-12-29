@@ -5,11 +5,14 @@ import { useMutation } from "convex/react"
 import { ConvexError } from "convex/values"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { isTouch } from "@/components/onboarding/is-touch"
 import { fieldId, useOnboardingForm } from "@/components/onboarding/use-onboarding-form"
 import { useStepHistory } from "@/components/onboarding/use-step-history"
+import { useWaitsForConnection } from "@/components/onboarding/use-waits-for-connection"
 import type { OnboardingOrganization, OnboardingPerson } from "@/components/onboarding/types"
 import { formatDateToYMD } from "@/lib/format"
-import { clearDraft, draftKey, readDraft, writeDraft } from "@/lib/onboarding/draft"
+import { readDraft, writeDraft } from "@/lib/onboarding/draft"
+import { clearDraft, draftKey } from "@/lib/onboarding/draft-key"
 import {
   emptyForm,
   firstUnfinishedStep,
@@ -26,10 +29,10 @@ import { reachableScreen, stepsToSave, type SetupPhase, type SetupScreen } from 
 import { browserTimezone } from "@/lib/onboarding/timezones"
 import { extractErrorMessage } from "@/lib/toast-helpers"
 
-const NOT_SAVED = "Nothing was saved. Check your connection and try again."
+const NOT_SAVED = "Something went wrong and nothing was saved. Try again."
 
 /** Where the focus goes after a move. A new object each time, so the same place can be asked for twice. */
-export type FocusCue = { to: "first" | "heading" | "error" | "currency" | "billing" }
+type FocusCue = { to: "first" | "heading" | "error" | "currency" | "billing" }
 
 export type OnboardingProps = {
   organization: OnboardingOrganization
@@ -52,7 +55,10 @@ export function useOnboarding({ organization, person, onHold }: OnboardingProps)
   const key = draftKey(organization.id, person.id)
   // The gate loads this page in the browser only, so what the tab kept can be the first render.
   const [draft] = useState(() => readDraft(key))
-  const fields = useOnboardingForm(() => draft?.form ?? newForm(organization.name))
+  const [saving, setSaving] = useState<"project" | "skip" | null>(null)
+  const isSaving = saving !== null
+  const waiting = useWaitsForConnection(isSaving)
+  const fields = useOnboardingForm(() => draft?.form ?? newForm(organization.name), isSaving)
   const { form, setErrors, setFocused } = fields
 
   const [saved, setSaved] = useState<{ projectId: Id<"projects"> | null } | null>(null)
@@ -60,7 +66,6 @@ export function useOnboarding({ organization, person, onHold }: OnboardingProps)
   const [screen, setScreen] = useState<SetupScreen>(() => reachableScreen(draft?.step ?? 1, "setup", form))
   const [direction, setDirection] = useState<"on" | "back">("on")
   const [cue, setCue] = useState<FocusCue | null>(null)
-  const [saving, setSaving] = useState<"project" | "skip" | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const isBusy = useRef(false)
 
@@ -83,9 +88,12 @@ export function useOnboarding({ organization, person, onHold }: OnboardingProps)
   }
 
   const history = useStepHistory(screen, (target) => {
+    // What is being saved is this screen's: it answers here.
+    if (isSaving) return false
     const to = reachableScreen(target, phase, form)
     if (to !== target) history.replace(to)
     if (to !== screen) show(to)
+    return true
   })
 
   function goTo(to: SetupScreen, focus?: FocusCue["to"]) {
@@ -120,7 +128,7 @@ export function useOnboarding({ organization, person, onHold }: OnboardingProps)
     try {
       const result =
         phase === "skipped"
-          ? { created: true, ...(await addFirstProject({ project: projectArgs(form) })) }
+          ? { created: true, ...(await addFirstProject({ currency: form.currency, project: projectArgs(form) })) }
           : await finish({ ...workspaceArgs(form), ...(withProject ? { project: projectArgs(form) } : {}) })
       clearDraft(key)
       if (!result.created) return onHold(false)
@@ -133,6 +141,7 @@ export function useOnboarding({ organization, person, onHold }: OnboardingProps)
       const data = error instanceof ConvexError ? (error.data as { field?: unknown } | null) : null
       if (isOnboardingField(data?.field)) {
         const { field } = data
+        // From the render before the save, so the form still takes it.
         fields.edit((current) => revealField(current, field))
         refuse(stepOfField(field), { [field]: extractErrorMessage(error, NOT_SAVED) })
       } else {
@@ -167,21 +176,22 @@ export function useOnboarding({ organization, person, onHold }: OnboardingProps)
     direction,
     cue,
     saving,
+    waiting,
     saveError,
     submit,
     skip,
     goBack,
     addProject: () => goTo(3),
     /** "Change" beside the client's currency. */
-    changeCurrency: () => goTo(1, "currency"),
+    changeCurrency: () => {
+      if (!isBusy.current) goTo(1, "currency")
+    },
     /** With the mouse, the first thing to fill in is ready to type. */
     focusBilling: () => setCue({ to: "billing" }),
   }
 }
 
 export type Setup = ReturnType<typeof useOnboarding>
-
-const isTouch = () => !!window.matchMedia?.("(pointer: coarse)").matches
 
 /** Moves the focus where a cue says. On a touch screen a field would open the keyboard, so the heading gets it. */
 export function focusFor(cue: FocusCue, page: HTMLElement) {
@@ -193,7 +203,8 @@ export function focusFor(cue: FocusCue, page: HTMLElement) {
     case "first": {
       const first =
         page.querySelector<HTMLElement>("[role=radio][aria-checked=true]") ??
-        page.querySelector<HTMLElement>("input:not([aria-hidden])")
+        // Not in a part that is folded away.
+        page.querySelector<HTMLElement>("input:not([aria-hidden], [inert] *)")
       if (isTouch() || !first) return heading?.focus(options)
       first.focus(options)
       if (first instanceof HTMLInputElement) first.select()

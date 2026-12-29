@@ -2,7 +2,8 @@
 // The draft in the tab: it comes back whole or not at all.
 
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { clearDraft, draftKey, formatDraft, parseDraft, readDraft, writeDraft } from "@/lib/onboarding/draft"
+import { formatDraft, parseDraft, readDraft, writeDraft } from "@/lib/onboarding/draft"
+import { clearDraft, draftKey } from "@/lib/onboarding/draft-key"
 import { changeCurrency, changeField, emptyForm } from "@/lib/onboarding/form"
 
 const start = emptyForm({ companyName: "Acme", timezone: "Europe/Vienna", startDate: "2026-12-01" })

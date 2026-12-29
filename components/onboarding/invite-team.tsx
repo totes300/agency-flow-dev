@@ -1,7 +1,8 @@
 "use client"
 
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, type RefObject } from "react"
 import { CloseNavIcon } from "@/components/icons/nav-icons"
+import { isTouch } from "@/components/onboarding/is-touch"
 import { StepHelp } from "@/components/onboarding/step-layout"
 import type { Invitations } from "@/components/onboarding/use-invitations"
 import { isEmailAddress } from "@/convex/lib/emails"
@@ -15,13 +16,28 @@ import { cn } from "@/lib/utils"
 const ID = "onboarding-emails"
 
 /** Who works here too: type or paste addresses, send them together. */
-export function InviteTeam({ invitations, open, onDone }: { invitations: Invitations; open: boolean; onDone: () => void }) {
+export function InviteTeam({
+  invitations,
+  open,
+  row,
+  onDone,
+}: {
+  invitations: Invitations
+  open: boolean
+  /** What opens this: it takes the focus when there is nothing left to fill in. */
+  row: RefObject<HTMLButtonElement | null>
+  onDone: () => void
+}) {
   const { draft, type, chips, limit, error, notes, sending, add, remove, send } = invitations
   const input = useRef<HTMLInputElement>(null)
 
+  const isFull = limit !== null && limit.room < 1
+
   useEffect(() => {
-    if (open && !window.matchMedia?.("(pointer: coarse)").matches) input.current?.focus({ preventScroll: true })
-  }, [open])
+    if (!open) return
+    if (isFull) row.current?.focus({ preventScroll: true })
+    else if (!isTouch()) input.current?.focus({ preventScroll: true })
+  }, [open, isFull, row])
 
   async function submit() {
     const result = await send()
@@ -36,7 +52,6 @@ export function InviteTeam({ invitations, open, onDone }: { invitations: Invitat
     if (!add(text).fits) shakeField(input.current)
   }
 
-  const isFull = limit !== null && limit.room < 1
   return (
     <>
       {isFull ? (
@@ -132,7 +147,7 @@ function Chip({ address, onRemove }: { address: string; onRemove: () => void }) 
         variant="quiet"
         size="icon-xs"
         aria-label={`Remove ${address}`}
-        className="size-5 text-current"
+        className="relative size-5 text-current pointer-coarse:after:absolute pointer-coarse:after:-inset-3"
         onPointerDown={(event) => event.preventDefault()}
         onClick={(event) => {
           event.stopPropagation()

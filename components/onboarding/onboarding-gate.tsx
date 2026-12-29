@@ -10,6 +10,7 @@ import { AppMorph } from "@/components/onboarding/app-morph"
 import { rememberFinished, useRememberedFinished } from "@/components/onboarding/finished-workspaces"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
+import { clearDraft, draftKey } from "@/lib/onboarding/draft-key"
 
 /** What is painted until it is known which page this is: the ground both have. The spinner is for a slow connection only. */
 function Canvas() {
@@ -37,8 +38,9 @@ const PageReadyContext = createContext(false)
 /**
  * Decides between the setup of a new workspace and the app, around the whole
  * shell: the setup is a page of its own (docs/prd-onboarding.md, "The gate").
- * The shell mounts only for somebody the backend already knows, since its
- * parts ask for their data at once.
+ * The shell mounts once the backend has answered. A workspace this browser has
+ * seen finished, and a personal account, get it at once: its page waits
+ * (`OnboardedPage`).
  */
 export function OnboardingGate({ children }: { children: ReactNode }) {
   const router = useRouter()
@@ -53,7 +55,10 @@ export function OnboardingGate({ children }: { children: ReactNode }) {
   const finished = answer && answer.orgId === organizationId ? answer.finished : undefined
   const remembered = useRememberedFinished(userId, organizationId)
   useEffect(() => {
-    if (finished && userId && organizationId) rememberFinished(userId, organizationId)
+    if (!finished || !userId || !organizationId) return
+    rememberFinished(userId, organizationId)
+    // Finished here, in another tab or by another admin: an unfinished draft has no use left.
+    clearDraft(draftKey(organizationId, userId))
   }, [finished, userId, organizationId])
 
   // Saving makes `finished` true while the setup still has its last screen to show.

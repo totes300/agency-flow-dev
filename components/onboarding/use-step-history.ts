@@ -24,7 +24,8 @@ function readEntry(state: unknown): Entry | null {
 const pushEntry = (entry: Entry) => window.history.pushState({ [KEY]: entry }, "")
 const replaceEntry = (entry: Entry) => window.history.replaceState({ [KEY]: entry }, "")
 
-export function useStepHistory(screen: SetupScreen, onArrive: (screen: SetupScreen) => void) {
+/** `onArrive` answers false when the page has to stay where it is. */
+export function useStepHistory(screen: SetupScreen, onArrive: (screen: SetupScreen) => boolean) {
   const latest = useLatest({ screen, onArrive })
 
   useEffect(() => {
@@ -34,7 +35,9 @@ export function useStepHistory(screen: SetupScreen, onArrive: (screen: SetupScre
     }
     function onPopState(event: PopStateEvent) {
       const entry = readEntry(event.state)
-      if (entry) latest.current.onArrive(entry.screen)
+      if (!entry || latest.current.onArrive(entry.screen)) return
+      // The browser has moved already: an entry for this screen goes on top of the one it moved to.
+      pushEntry({ screen: latest.current.screen, previous: entry.screen })
     }
     window.addEventListener("popstate", onPopState)
     return () => window.removeEventListener("popstate", onPopState)

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import type { ComponentProps, ReactNode } from "react"
 import { ChevronLeftNavIcon, PlusNavIcon } from "@/components/icons/nav-icons"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
@@ -48,7 +48,7 @@ export function PrimaryButton({
 }) {
   return (
     // Not `disabled` while it works: that would drop the focus. The page ignores a second press.
-    <Button type="submit" size="lg" aria-busy={busy || undefined} className={cn("relative h-11 min-w-0 flex-1 border-0 text-line font-medium shadow-xs", busy && "pointer-events-none")}>
+    <Button type="submit" size="lg" aria-busy={busy || undefined} className={cn("relative h-11 min-w-0 flex-1 border-0 text-line font-medium shadow-xs hover:bg-primary-strong", busy && "pointer-events-none")}>
       <span className={cn("truncate transition-opacity duration-120", busy && "opacity-0")}>{children}</span>
       {busy ? (
         <span className="absolute inset-0 grid place-items-center">
@@ -60,7 +60,18 @@ export function PrimaryButton({
 }
 
 /** The way on, the way back, and what went wrong on the way. */
-export function StepActions({ onBack, error, children }: { onBack?: () => void; error?: string | null; children: ReactNode }) {
+export function StepActions({
+  onBack,
+  error,
+  waiting = false,
+  children,
+}: {
+  onBack?: () => void
+  error?: string | null
+  /** What is being saved waits for the connection. */
+  waiting?: boolean
+  children: ReactNode
+}) {
   return (
     <div className="mt-1.5 flex flex-col gap-2">
       <div className="flex gap-2">
@@ -74,6 +85,9 @@ export function StepActions({ onBack, error, children }: { onBack?: () => void; 
       <p role="alert" className="px-0.5 text-xs leading-4.25 text-destructive empty:hidden">
         {error}
       </p>
+      <p role="status" className="px-0.5 text-xs leading-4.25 text-muted-foreground empty:hidden">
+        {waiting ? "No connection. Keep this page open: it is saved once you are back online." : null}
+      </p>
     </div>
   )
 }
@@ -85,7 +99,7 @@ export function SkipButton({ busy = false, onClick }: { busy?: boolean; onClick:
       variant="link-quiet"
       size="lg"
       aria-busy={busy || undefined}
-      className="-mt-2 -mb-1.5 h-9 self-center font-normal text-muted-foreground hover:text-foreground hover:no-underline"
+      className="-mt-2 -mb-1.5 h-9 self-center font-normal text-muted-foreground hover:text-foreground hover:no-underline pointer-coarse:-my-2.5 pointer-coarse:h-11"
       onClick={onClick}
     >
       {busy ? <Spinner aria-label="Saving the workspace" /> : null}
@@ -100,7 +114,7 @@ export function AddButton({ children, onClick }: { children: ReactNode; onClick:
     <Button
       type="button"
       variant="ghost"
-      className="group/add gap-1.5 pr-2.75 pl-1.75 text-ui text-primary hover:bg-primary/10 hover:text-primary"
+      className="group/add relative gap-1.5 pr-2.75 pl-1.75 text-ui text-primary hover:bg-primary/10 hover:text-primary pointer-coarse:after:absolute pointer-coarse:after:-inset-y-1.5 pointer-coarse:after:inset-x-0"
       onClick={onClick}
     >
       <PlusNavIcon className="transition-transform duration-200 ease-snap group-hover/add:rotate-90 motion-reduce:transition-none" />
@@ -110,9 +124,10 @@ export function AddButton({ children, onClick }: { children: ReactNode; onClick:
 }
 
 /** A quiet word that does something, as large as the text around it. */
-export function TextButton({ className, children, onClick }: { className?: string; children: ReactNode; onClick: () => void }) {
+export function TextButton({ className, ...props }: Omit<ComponentProps<typeof Button>, "variant" | "size" | "type">) {
   return (
     <Button
+      {...props}
       type="button"
       variant="link-quiet"
       size="inline"
@@ -120,9 +135,6 @@ export function TextButton({ className, children, onClick }: { className?: strin
         "shrink-0 text-xs leading-4.25 font-normal text-muted-foreground hover:text-foreground hover:no-underline pointer-coarse:-my-2 pointer-coarse:py-2",
         className,
       )}
-      onClick={onClick}
-    >
-      {children}
-    </Button>
+    />
   )
 }

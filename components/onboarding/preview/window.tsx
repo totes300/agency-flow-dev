@@ -13,7 +13,7 @@ import { Value } from "@/components/onboarding/preview/value"
 import { navigation, type NavItem } from "@/lib/navigation"
 import { cn } from "@/lib/utils"
 
-export type WindowProps = {
+type WindowProps = {
   companyName: string
   viewerName: string
   isAdmin: boolean

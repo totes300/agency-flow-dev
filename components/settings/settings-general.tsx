@@ -85,6 +85,10 @@ function SettingsGeneralForm({
   const [isSaving, setIsSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState("")
+  // The setup of a workspace offers every timezone, this list only the common ones.
+  const timezones: readonly string[] = (COMMON_TIMEZONES as readonly string[]).includes(initialTimezone)
+    ? COMMON_TIMEZONES
+    : [initialTimezone, ...COMMON_TIMEZONES]
   const savedTimerRef = useRef<ReturnType<typeof setTimeout>>(null)
 
   useEffect(() => {
@@ -150,7 +154,7 @@ function SettingsGeneralForm({
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
-                {COMMON_TIMEZONES.map((tz) => (
+                {timezones.map((tz) => (
                   <SelectItem key={tz} value={tz}>
                     {tz.replace(/_/g, " ")}
                   </SelectItem>

@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { isEmailAddress } from "@/convex/lib/emails"
+import type { EditedField } from "@/components/onboarding/types"
 import type { FloatingFieldProps } from "@/components/ui/floating-field"
 import {
   changeField,
@@ -31,14 +32,18 @@ const TICKED: Partial<Record<OnboardingField, (value: string) => boolean>> = {
 const withPartner = (field: OnboardingField): OnboardingField[] =>
   field === "contactName" || field === "contactEmail" ? ["contactName", "contactEmail"] : [field]
 
-/** What somebody typed, what is wrong with it, and which field they are in. */
-export function useOnboardingForm(start: () => OnboardingForm) {
+/**
+ * What somebody typed, what is wrong with it, and which field they are in.
+ * Locked while it is being saved: a change would show, and not be saved.
+ */
+export function useOnboardingForm(start: () => OnboardingForm, isLocked: boolean) {
   const [form, setForm] = useState(start)
   const [errors, setErrors] = useState<FieldErrors>({})
-  const [focused, setFocused] = useState<OnboardingField | "task" | null>(null)
+  const [focused, setFocused] = useState<EditedField | null>(null)
 
   /** Changes the form; the messages of these fields no longer hold. */
   function edit(change: (form: OnboardingForm) => OnboardingForm, fields: OnboardingField[] = []) {
+    if (isLocked) return
     setForm(change)
     if (fields.some((field) => errors[field])) {
       setErrors((current) => ({ ...current, ...Object.fromEntries(fields.map((field) => [field, undefined])) }))
@@ -69,7 +74,7 @@ export function useOnboardingForm(start: () => OnboardingForm) {
   }
 
   /** For the wrapper of a field that opens a panel: focus in the panel counts too. */
-  function around(name: OnboardingField | "task") {
+  function around(name: EditedField) {
     return { onFocus: () => setFocused(name), onBlur: () => setFocused(null) }
   }
 

@@ -12,6 +12,7 @@ import { StepHeading } from "@/components/onboarding/step-layout"
 import { StepProject } from "@/components/onboarding/step-project"
 import { StepRates } from "@/components/onboarding/step-rates"
 import type { OnboardingOrganization, OnboardingPerson, OnboardingPreviewProps } from "@/components/onboarding/types"
+import { useInvitations } from "@/components/onboarding/use-invitations"
 import { focusFor, useOnboarding, type OnboardingProps } from "@/components/onboarding/use-onboarding"
 import { shakeField } from "@/components/ui/floating-field"
 import { emptyForm } from "@/lib/onboarding/form"
@@ -24,6 +25,8 @@ export function Onboarding(props: OnboardingProps) {
   const setup = useOnboarding(props)
   const { screen, fields, phase, direction, cue, submit } = setup
   const [task, setTask] = useState("")
+  // Here, so who was invited is still known after "Add a project".
+  const invitations = useInvitations()
   const { isAuthenticated } = useConvexAuth()
   const serverAddress = useQuery(api.connectedApps.serverAddress, isAuthenticated ? {} : "skip") ?? null
 
@@ -78,7 +81,14 @@ export function Onboarding(props: OnboardingProps) {
             <Step setup={setup} />
           </form>
         ) : (
-          <Ready setup={setup} task={task} onTaskChange={setTask} serverAddress={serverAddress} onLeave={props.onLeave} />
+          <Ready
+            setup={setup}
+            task={task}
+            onTaskChange={setTask}
+            invitations={invitations}
+            serverAddress={serverAddress}
+            onLeave={props.onLeave}
+          />
         )}
       </main>
     </OnboardingFrame>

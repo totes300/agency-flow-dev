@@ -16,13 +16,10 @@ import {
  * form of today is dropped, never repaired.
  */
 
-export type OnboardingDraft = { step: FormStep; form: OnboardingForm }
+type OnboardingDraft = { step: FormStep; form: OnboardingForm }
 
 /** Raise it when a field keeps its type but changes its meaning. */
 const VERSION = 1
-
-/** One draft per person and organization: switching carries nothing over. */
-export const draftKey = (organizationId: string, personId: string) => `onboarding:draft:${organizationId}:${personId}`
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -77,11 +74,5 @@ export function readDraft(key: string): OnboardingDraft | null {
 export function writeDraft(key: string, draft: OnboardingDraft): void {
   try {
     window.sessionStorage.setItem(key, formatDraft(draft))
-  } catch {}
-}
-
-export function clearDraft(key: string): void {
-  try {
-    window.sessionStorage.removeItem(key)
   } catch {}
 }

@@ -10,7 +10,7 @@ import { readAmount } from "@/lib/amount-input"
  */
 
 /** Estimated hours are asked for the work categories every new workspace starts with. */
-export type EstimateField = `estimate.${DefaultCategoryName}`
+type EstimateField = `estimate.${DefaultCategoryName}`
 export const estimateField = (category: DefaultCategoryName): EstimateField => `estimate.${category}`
 export const ESTIMATE_CATEGORIES = DEFAULT_CATEGORIES.map((category) => category.name)
 export const ESTIMATE_FIELDS = ESTIMATE_CATEGORIES.map(estimateField)
@@ -92,7 +92,7 @@ export function amountOf(form: OnboardingForm, field: AmountField): number | nul
 }
 
 /** The code the app would suggest for this client and project; empty until there is a client. */
-export function suggestedCode(form: Pick<OnboardingForm, "clientName" | "projectName">): string {
+function suggestedCode(form: Pick<OnboardingForm, "clientName" | "projectName">): string {
   if (!isFilled(form.clientName)) return ""
   return deriveIdentifierKey(form.clientName, deriveIdentifierKey(form.projectName, "PRJ"))
 }

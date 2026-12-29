@@ -30,7 +30,12 @@ export function RetainerUsage({ usage, size, smallClassName }: { usage: PreviewU
         <h3 className="font-medium">Retainer usage</h3>
         <p className={smallClassName}>
           <Value of="includedHours" text={total && perMonth} placeholder="Hours per month" />
-          {rollsOver ? `, ${rollsOver}` : null}
+          {rollsOver ? (
+            <>
+              {", "}
+              <Value of="rollover" text={rollsOver} />
+            </>
+          ) : null}
         </p>
       </div>
       <DocumentTable size={size} className={cn(size === "window" && "@max-[440px]/page:[&_:is(td,th)]:not-first:pl-2.5")}>

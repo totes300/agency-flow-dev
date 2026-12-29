@@ -23,7 +23,7 @@ const OPTIONS = {
 } as const satisfies Record<BillingType, unknown>
 
 export function StepBilling({ setup }: { setup: Setup }) {
-  const { fields, goBack, saving, saveError, focusBilling } = setup
+  const { fields, goBack, saving, waiting, saveError, focusBilling } = setup
   const { form, errors, edit } = fields
   const byPointer = useRef(false)
 
@@ -43,8 +43,10 @@ export function StepBilling({ setup }: { setup: Setup }) {
           onPointerDownCapture={() => {
             byPointer.current = true
           }}
-          onKeyDownCapture={() => {
+          onKeyDownCapture={(event) => {
             byPointer.current = false
+            // As from any field. A radio button does nothing with Enter by itself.
+            if (event.key === "Enter" && (event.target as HTMLElement).role === "radio") event.currentTarget.closest("form")?.requestSubmit()
           }}
           className="gap-0 overflow-hidden rounded-xl border border-connector bg-card"
         >
@@ -62,7 +64,7 @@ export function StepBilling({ setup }: { setup: Setup }) {
             </BillingOption>
           ))}
         </RadioGroup>
-        <StepActions onBack={goBack} error={saveError}>
+        <StepActions onBack={goBack} error={saveError} waiting={waiting}>
           <PrimaryButton busy={saving === "project"} busyLabel="Creating the project">
             Create project
           </PrimaryButton>
@@ -94,9 +96,9 @@ function BillingOption({ type, selected, children }: { type: BillingType; select
         />
         <Icon
           aria-hidden="true"
-          className={cn("shrink-0 transition-colors duration-150", size, selected ? "text-primary" : "text-muted-foreground")}
+          className={cn("shrink-0 transition-colors duration-150", size, selected ? "text-primary-strong" : "text-muted-foreground")}
         />
-        <span className={cn("flex-1 font-medium transition-colors duration-150", selected && "text-primary")}>{`${label} `}</span>
+        <span className={cn("flex-1 font-medium transition-colors duration-150", selected && "text-primary-strong")}>{`${label} `}</span>
         <span className="text-ui text-muted-foreground">{hint}</span>
       </label>
       {children ? (

@@ -84,6 +84,7 @@ function TimezoneField({ setup: { fields } }: { setup: Setup }) {
         label="Timezone"
         value={timezone}
         error={fields.errors.timezone}
+        align="end"
         searchLabel="Search cities"
         search={(query) => searchTimezones(query, timezone)}
         onSelect={(next) => fields.edit((form) => ({ ...form, timezone: next }), ["timezone"])}

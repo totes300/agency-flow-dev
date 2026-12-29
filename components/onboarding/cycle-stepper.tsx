@@ -57,6 +57,7 @@ export function CycleStepper({
         aria-valuetext={`${value} months`}
         className="w-19.5 overflow-hidden text-center font-medium tabular-nums outline-none"
         onKeyDown={(event) => {
+          if (event.key === "Enter") return event.currentTarget.closest("form")?.requestSubmit()
           const to = KEYS[event.key]
           if (!to) return
           event.preventDefault()
@@ -92,7 +93,7 @@ function StepButton({
       tabIndex={-1}
       aria-label={label}
       aria-disabled={atLimit || undefined}
-      className="w-8 hover:bg-card aria-disabled:opacity-35 pointer-coarse:size-10"
+      className="w-8 hover:bg-card aria-disabled:opacity-35 pointer-coarse:size-11"
       onClick={onClick}
     >
       {children}

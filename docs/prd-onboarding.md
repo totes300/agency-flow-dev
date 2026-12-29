@@ -128,8 +128,10 @@ they can start a timer on. Today's three-step modal (currency, statuses, categor
     the seeded categories; `retainer { minutesPerMonth, monthlyFee, overageRate, startDate,
     cycleLength, rollover }`; `non_billable`. Returns `{ created, projectId | null }`. A finished
     workspace returns `created: false` and writes nothing.
-  - `addFirstProject` (admin mutation): the same `project` object, for somebody who skipped it and
-    then chose "Add a project" on Ready. One transaction, the same helper as `finish`.
+  - `addFirstProject` (admin mutation): `{ currency, project }`, the same `project` object, for
+    somebody who skipped it and then chose "Add a project" on Ready. `currency` is the one its
+    amounts were typed in, so a change in Settings meanwhile cannot turn 80 EUR into 80 HUF. One
+    transaction, the same helper as `finish`.
   - A refused value is `ConvexError({ code: "ONBOARDING_FIELD", field, message })`; `field` is the
     form's own field name, `message` is the text of the shared create function.
 - `orgSettings.create` and its arguments go away with the modal. `orgSettings.update` takes
@@ -144,6 +146,12 @@ they can start a timer on. Today's three-step modal (currency, statuses, categor
   filled, the other is asked for at its own field.
 - Amounts are read by the app's `parseAmount`, so they mean the same as in every other form.
 - The page is held on Ready in memory only. A reload after saving opens the app.
+- While it saves, nothing can be changed and the browser's Back stays on the step: what is on screen
+  is what is being saved. Without a connection Convex keeps the save and sends it later, so the page
+  says that it waits instead of saying that it failed.
+- "Switch workspace" stands beside "Sign out" for somebody who has another workspace. The mockup does
+  not have it. Without the sidebar there is no other way out of a workspace whose admin has not
+  finished.
 - Default rates are edited in Settings, User rates, above the people. The empty rate cells there and
   in Work categories say which default applies.
 

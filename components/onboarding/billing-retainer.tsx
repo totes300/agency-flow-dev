@@ -54,7 +54,7 @@ function Rollover({ fields: { form, errors, edit, around } }: { fields: Onboardi
   const cycleId = fieldId("cycleLength")
   return (
     <div className="rounded-lg border border-connector bg-card">
-      <label className="flex cursor-pointer items-center gap-3 px-3.5 py-2.75">
+      <label {...around("rollover")} className="flex cursor-pointer items-center gap-3 px-3.5 py-2.75">
         <span className="flex-1">
           <span id="onboarding-rollover-label" className="block leading-4.75 font-medium">
             Rollover

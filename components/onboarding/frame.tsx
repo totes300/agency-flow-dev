@@ -3,6 +3,7 @@
 import type { ReactNode } from "react"
 import { useClerk } from "@clerk/nextjs"
 import { TextButton } from "@/components/onboarding/step-layout"
+import { SwitchWorkspace } from "@/components/onboarding/switch-workspace"
 import { STEP_COUNT } from "@/lib/onboarding/steps"
 
 /** One sheet: the questions on the left, the app itself on the right. */
@@ -34,7 +35,8 @@ export function OnboardingFrame({
           {invoice}
           <footer className="mt-auto flex items-baseline gap-3 text-ui text-muted-foreground">
             <span className="min-w-0 truncate">{personName}</span>
-            <TextButton className="text-ui leading-5" onClick={() => void signOut({ redirectUrl: "/" })}>
+            <SwitchWorkspace />
+            <TextButton className="text-ui leading-5 pointer-coarse:-my-3 pointer-coarse:py-3" onClick={() => void signOut({ redirectUrl: "/" })}>
               Sign out
             </TextButton>
           </footer>

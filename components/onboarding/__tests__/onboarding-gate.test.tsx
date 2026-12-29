@@ -1,6 +1,6 @@
 // The gate around the app (docs/prd-onboarding.md, "The gate"): who sees the
 // setup, "Almost there", the app or nothing yet, and what a switch, a hold and
-// leaving do. The shell must never mount before its person is known.
+// leaving do. Only a workspace seen finished before shows its shell before the answer.
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -91,6 +91,7 @@ const isWaiting = () => screen.queryByRole("status", { name: "Loading" }) !== nu
 
 beforeEach(() => {
   window.localStorage.clear()
+  window.sessionStorage.clear()
   Object.assign(state, {
     isLoaded: true,
     organization: studio,
@@ -161,6 +162,17 @@ describe("a workspace that is not set up", () => {
 })
 
 describe("a finished workspace", () => {
+  it("drops the draft of this person, also when somebody else finished it", async () => {
+    window.sessionStorage.setItem("onboarding:draft:org_studio:user_ada", "{}")
+    window.sessionStorage.setItem("onboarding:draft:org_other:user_ada", "{}")
+    const { update } = await show()
+    update({ answer: { orgId: "org_studio", finished: false } })
+    expect(window.sessionStorage.length).toBe(2)
+    update({ answer: { orgId: "org_studio", finished: true } })
+    expect(window.sessionStorage.key(0)).toBe("onboarding:draft:org_other:user_ada")
+    expect(window.sessionStorage.length).toBe(1)
+  })
+
   it("is the app", async () => {
     state.answer = { orgId: studio.id, finished: true }
     await show()

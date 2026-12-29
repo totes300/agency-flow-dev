@@ -18,7 +18,7 @@ import { FloatingField } from "@/components/ui/floating-field"
 import { removeContact } from "@/lib/onboarding/form"
 
 export function StepProject({ setup }: { setup: Setup }) {
-  const { fields, phase, saving, saveError, goBack, skip, changeCurrency } = setup
+  const { fields, phase, saving, waiting, saveError, goBack, skip, changeCurrency } = setup
   const { form, field } = fields
 
   return (
@@ -59,7 +59,7 @@ export function StepProject({ setup }: { setup: Setup }) {
           </FieldPair>
           <StepHelp className="px-0.5 pt-1.5">{`The code starts every task number, like ${form.projectCode || "NORT"}-1.`}</StepHelp>
         </div>
-        <StepActions onBack={goBack} error={saveError}>
+        <StepActions onBack={goBack} error={saveError} waiting={waiting}>
           <PrimaryButton>Continue</PrimaryButton>
         </StepActions>
         <SkipButton busy={saving === "skip"} onClick={skip} />

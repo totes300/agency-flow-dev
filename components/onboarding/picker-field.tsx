@@ -1,6 +1,7 @@
 "use client"
 
 import { useRef, useState, type ReactNode } from "react"
+import { isTouch } from "@/components/onboarding/is-touch"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { FloatingFieldButton, FloatingFieldMessage } from "@/components/ui/floating-field"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -15,6 +16,7 @@ export function PickerField<Value extends string>({
   search,
   renderOption,
   onSelect,
+  align = "start",
   defaultOpen = false,
   children,
 }: {
@@ -27,6 +29,8 @@ export function PickerField<Value extends string>({
   search: (query: string) => Value[]
   renderOption: (value: Value) => ReactNode
   onSelect: (value: Value) => void
+  /** The side of the field the list keeps to. */
+  align?: "start" | "end"
   defaultOpen?: boolean
   /** What is chosen now. */
   children: ReactNode
@@ -60,14 +64,14 @@ export function PickerField<Value extends string>({
           </FloatingFieldButton>
         </PopoverTrigger>
         <PopoverContent
-          align="start"
+          align={align}
           sideOffset={6}
           collisionPadding={8}
           aria-label={label}
           className="w-69 gap-0 rounded-xl p-0 shadow-lg"
           // On a touch screen the keyboard would cover the list; the search is one tap away.
           onOpenAutoFocus={(event) => {
-            if (window.matchMedia?.("(pointer: coarse)").matches) event.preventDefault()
+            if (isTouch()) event.preventDefault()
           }}
           onKeyDown={(event) => {
             if (event.key !== "Tab") return
@@ -77,7 +81,7 @@ export function PickerField<Value extends string>({
             setOpen(false)
           }}
         >
-          <Command shouldFilter={false} defaultValue={value} label={searchLabel}>
+          <Command shouldFilter={false} defaultValue={value} label={searchLabel} className="pb-0">
             <CommandInput
               aria-label={searchLabel}
               placeholder={searchLabel}
@@ -93,7 +97,7 @@ export function PickerField<Value extends string>({
                     key={option}
                     value={option}
                     data-checked={option === value}
-                    className="h-9 gap-2.5 data-[checked=true]:font-medium"
+                    className="h-9 gap-2.5 *:[svg]:text-primary data-selected:*:[svg]:text-primary data-[checked=true]:font-medium"
                     onSelect={() => {
                       onSelect(option)
                       setOpen(false)

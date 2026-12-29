@@ -3,12 +3,29 @@
 import { useState } from "react"
 import { CalendarNavIcon } from "@/components/icons/nav-icons"
 import { fieldId, type OnboardingFormState } from "@/components/onboarding/use-onboarding-form"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
 import { FloatingFieldButton, FloatingFieldMessage } from "@/components/ui/floating-field"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { todayInTimezone } from "@/lib/date-buckets"
 import { formatDateToYMD, formatShortDate, formatTimestampDate, parseYMDToLocalDate } from "@/lib/format"
+import { cn } from "@/lib/utils"
+
+/** Lower than in the rest of the app, so the whole month fits under the field on a laptop. */
+const CALENDAR = {
+  month: "flex w-full flex-col gap-1",
+  month_caption: "flex h-7.5 items-center pl-2 pointer-coarse:h-11",
+  caption_label: "font-semibold select-none",
+  nav: "absolute top-0 right-0 flex gap-0.5",
+  weekdays: "flex",
+  weekday: "flex-1 text-xs leading-6.5 font-normal text-muted-foreground",
+  week: "flex w-full",
+  day: "group/day relative flex-1 p-0 text-center",
+  day_button: "aspect-auto h-8 text-ui tabular-nums data-[selected-single=true]:font-medium pointer-coarse:h-10",
+  today:
+    "after:pointer-events-none after:absolute after:bottom-1 after:left-1/2 after:z-20 after:size-1 after:-translate-x-1/2 after:rounded-full after:bg-primary data-[selected=true]:after:bg-primary-foreground",
+}
+const ARROW = cn(buttonVariants({ variant: "quiet" }), "size-7.5 p-0 pointer-coarse:size-11")
 
 /** The first of this month and of the next one: a retainer nearly always starts on one of them. */
 function firstDays(today: string): string[] {
@@ -53,7 +70,7 @@ export function StartDateField({ fields: { form, errors, edit, around } }: { fie
           sideOffset={6}
           collisionPadding={8}
           aria-label="Start date"
-          className="w-67 gap-0 rounded-xl p-3 shadow-lg"
+          className="max-h-(--radix-popover-content-available-height) w-67 gap-0 overflow-y-auto overscroll-contain rounded-xl p-3 shadow-lg"
           // The calendar puts the focus on the chosen day itself.
           onOpenAutoFocus={(event) => event.preventDefault()}
         >
@@ -68,10 +85,11 @@ export function StartDateField({ fields: { form, errors, edit, around } }: { fie
             selected={selected}
             onSelect={(date) => choose(formatDateToYMD(date))}
             className="w-full p-0"
+            classNames={{ ...CALENDAR, button_previous: ARROW, button_next: ARROW }}
           />
           <div className="mt-2 flex gap-1.5 border-t border-border-subtle pt-2.5">
             {firstDays(today).map((date) => (
-              <Button key={date} type="button" variant="secondary" size="sm" className="flex-1 font-normal" onClick={() => choose(date)}>
+              <Button key={date} type="button" variant="secondary" size="sm" className="h-7.5 flex-1 font-normal pointer-coarse:h-11" onClick={() => choose(date)}>
                 {formatShortDate(date)}
               </Button>
             ))}

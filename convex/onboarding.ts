@@ -40,17 +40,17 @@ export const finish = mutation({
     if (await getOrgSettings(ctx, auth.orgId)) return { created: false, projectId: null };
     await createWorkspace(ctx, auth, workspace);
     await ensureOwnMembership(ctx, auth);
-    return { created: true, projectId: project ? await createFirstProject(ctx, auth, project) : null };
+    return { created: true, projectId: project ? await createFirstProject(ctx, auth, workspace.currency, project) : null };
   },
 });
 
-/** The first project of a workspace whose setup skipped it. */
+/** The first project of a workspace whose setup skipped it, in the currency its amounts were typed in. */
 export const addFirstProject = mutation({
-  args: { project: firstProjectValidator },
+  args: { currency: currencyValidator, project: firstProjectValidator },
   returns: v.object({ projectId: v.id("projects") }),
-  handler: async (ctx, { project }) => {
+  handler: async (ctx, { currency, project }) => {
     const auth = await requireAdmin(ctx);
     if (!(await getOrgSettings(ctx, auth.orgId))) throw new ConvexError("Finish setting up the workspace first");
-    return { projectId: await createFirstProject(ctx, auth, project) };
+    return { projectId: await createFirstProject(ctx, auth, currency, project) };
   },
 });

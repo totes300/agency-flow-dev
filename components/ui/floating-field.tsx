@@ -257,7 +257,7 @@ export function FloatingField({
   )
 }
 
-export type FloatingFieldButtonProps = Omit<React.ComponentProps<"button">, "id" | "value"> & {
+type FloatingFieldButtonProps = Omit<React.ComponentProps<"button">, "id" | "value"> & {
   id: string
   label: string
   /** What is chosen now. Another one comes in from below. */

@@ -188,6 +188,8 @@ describe("the marked value", () => {
     ["overageRate", 4, retainer, ["€80.00"]],
     ["monthlyFee", 4, retainer, ["€1,500.00"]],
     ["cycleLength", 4, { ...retainer, rollover: true }, ["Cycle total"]],
+    ["rollover", 4, { ...retainer, rollover: true }, ["rolls over"]],
+    ["rollover", 4, retainer, []],
     ["task", "ready", own, ["Kickoff call"]],
   ] satisfies [OnboardingPreviewProps["field"], OnboardingPreviewProps["screen"], OnboardingForm, string[]][])(
     "for %s on screen %s",

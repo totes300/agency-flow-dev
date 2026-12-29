@@ -26,7 +26,7 @@ const EXAMPLE_HOURS: Partial<Record<Currency, { bill: number; cost: number }>> =
 
 export const exampleHour = (currency: Currency) => EXAMPLE_HOURS[currency] ?? { bill: 80, cost: 45 }
 
-export type PreviewLine = {
+type PreviewLine = {
   description: string
   /** Null with `flat`: a flat price has no time or rate to show. */
   minutes: number | null

@@ -58,7 +58,7 @@ type FirstProject = Infer<typeof firstProjectValidator>;
 // ─── Refusals ────────────────────────────────────────────────────────────────
 
 /** The form fields a value can be refused at; the same names as `OnboardingField` in lib/onboarding/form.ts. */
-export type RefusedField =
+type RefusedField =
   | "companyName"
   | "timezone"
   | "billRate"
@@ -92,7 +92,7 @@ async function atField<T>(field: RefusedField, run: () => T | Promise<T>): Promi
 
 // ─── The workspace ───────────────────────────────────────────────────────────
 
-export type WorkspaceInput = {
+type WorkspaceInput = {
   companyName: string;
   currency: Currency;
   timezone: string;
@@ -132,9 +132,14 @@ export async function createWorkspace(ctx: MutationCtx, auth: AuthContext, input
 
 // ─── The first project ───────────────────────────────────────────────────────
 
-/** The client, its contact and the project with its billing terms. The client gets the workspace's currency. */
-export async function createFirstProject(ctx: MutationCtx, auth: AuthContext, input: FirstProject): Promise<Id<"projects">> {
-  const clientId = await atField("clientName", () => createClientForAuth(ctx, auth, { name: input.clientName }));
+/** The client, its contact and the project with its billing terms. The amounts are in `currency`, so the client gets that one. */
+export async function createFirstProject(
+  ctx: MutationCtx,
+  auth: AuthContext,
+  currency: Currency,
+  input: FirstProject,
+): Promise<Id<"projects">> {
+  const clientId = await atField("clientName", () => createClientForAuth(ctx, auth, { name: input.clientName, currency }));
   if (input.contact) await createFirstContact(ctx, auth, clientId, input.contact);
 
   await atField("projectName", () => normalizeProjectName(input.name));

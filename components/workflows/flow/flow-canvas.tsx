@@ -80,7 +80,7 @@ export function FlowCanvas({
           aria-label="Steps"
           aria-describedby={readOnly ? undefined : keysId}
           className="canvas-dots absolute inset-0 cursor-grab overflow-auto data-panning:cursor-grabbing data-panning:select-none"
-          onPointerDown={panCanvas}
+          onPointerDown={(event) => panCanvas(event, () => onSelect(null))}
           onKeyDown={onKeyDown}
         >
           <div ref={content} className="flex min-h-full w-max min-w-full justify-center px-4 pt-8 pb-24">

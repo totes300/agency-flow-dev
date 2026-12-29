@@ -11,8 +11,11 @@ export const CANVAS_DRAG_SENSORS = [
   }),
 ]
 
+/** A pointer that moves less than this has pressed, not panned. */
+const PRESS_PX = 4
+
 /** Holding the empty canvas moves it. A finger scrolls it anyway. */
-export function panCanvas(event: PointerEvent<HTMLDivElement>) {
+export function panCanvas(event: PointerEvent<HTMLDivElement>, onPress?: () => void) {
   const el = event.currentTarget
   // A menu's events arrive here too, from outside the canvas.
   if (!el.contains(event.target as Node)) return
@@ -27,11 +30,12 @@ export function panCanvas(event: PointerEvent<HTMLDivElement>) {
     el.scrollLeft = from.x - e.clientX
     el.scrollTop = from.y - e.clientY
   }
-  const stop = () => {
+  const stop = (e: globalThis.PointerEvent) => {
     delete el.dataset.panning
     el.removeEventListener("pointermove", move)
     el.removeEventListener("pointerup", stop)
     el.removeEventListener("pointercancel", stop)
+    if (e.type === "pointerup" && Math.hypot(e.clientX - event.clientX, e.clientY - event.clientY) < PRESS_PX) onPress?.()
   }
   el.addEventListener("pointermove", move)
   el.addEventListener("pointerup", stop)

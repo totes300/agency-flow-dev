@@ -205,7 +205,7 @@ export const deliver = internalAction({
           : await sendEmail(secret, { from: job.envelope.from, replyTo: job.envelope.replyTo, to: content.to.email, subject: content.subject, text: content.text }, job.envelope.key);
     } catch {
       // Only reading the key throws: the calls answer with what went wrong.
-      outcome = { ok: false, reason: "The stored key cannot be read. Connect it again.", isDisconnected: true };
+      outcome = { ok: false, reason: "The saved key cannot be read. Connect it again in Settings, Integrations.", isDisconnected: true };
     }
     await ctx.runMutation(internal.workflows.messages.record, { ...at, outcome, connectedAt: job.connectedAt });
     return null;

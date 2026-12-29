@@ -9,7 +9,7 @@ import type { useTest } from "@/components/workflows/use-test"
 import { EmptyState } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { findStep, plural, type SubjectKind } from "@/convex/workflows/model"
+import { findStep, type SubjectKind } from "@/convex/workflows/model"
 import { extractErrorMessage } from "@/lib/toast-helpers"
 import { SUBJECT_WORDS } from "@/lib/workflows/subjects"
 import { emptyWarnings } from "@/lib/workflows/text"
@@ -18,7 +18,7 @@ import { emptyWarnings } from "@/lib/workflows/text"
 const startLog = (start: ReturnType<typeof useTest>["start"], kind: SubjectKind): LoggedStep[] =>
   start && kind !== "moment" ? [{ key: "start", label: "Starts it", status: start.ok ? "ok" : "ended", summary: `This ${SUBJECT_WORDS[kind]} ${start.ok ? "fits" : "would not start it now"}`, checks: start.checks }] : []
 
-export function TestPanel({ test, problemCount, onClose }: { test: ReturnType<typeof useTest>; problemCount: number; onClose: () => void }) {
+export function TestPanel({ test, onClose }: { test: ReturnType<typeof useTest>; onClose: () => void }) {
   const { definition, names, stepLabel } = useEditorContext()
   const { steps } = definition
   return (
@@ -30,10 +30,10 @@ export function TestPanel({ test, problemCount, onClose }: { test: ReturnType<ty
         ) : (
           <>
             {canPickRecord(names.kind) ? <RecordPicker kind={names.kind} value={test.record} onPick={test.run} /> : <RunTest onRun={() => test.run(null)} />}
-            {problemCount > 0 ? (
+            {test.steps?.some(({ status }) => status === "unfinished") ? (
               <Alert variant="warning">
                 <TriangleAlertIcon />
-                <AlertDescription>{plural(problemCount, "thing")} to finish. Steps that are not finished are passed over.</AlertDescription>
+                <AlertDescription>Steps that are not finished are passed over.</AlertDescription>
               </Alert>
             ) : null}
             {!test.isStarted ? null : test.error ? (

@@ -697,7 +697,11 @@ describe("W12 the owner's rights now", () => {
     expect(await inboxOf("admin", "workflow_failed")).toHaveLength(0);
 
     const second = as(t, "second");
+    await expect(second.mutation(api.workflows.publish, { id, revision: await revisionOf(id) })).rejects.toThrow("not an admin");
+    await second.mutation(api.workflows.setEnabled, { id, enabled: false });
+    await expect(second.mutation(api.workflows.setEnabled, { id, enabled: true })).rejects.toThrow("not an admin");
     await second.mutation(api.workflows.update, { id, ownerId: f.users.second });
+    await second.mutation(api.workflows.setEnabled, { id, enabled: true });
     await second.mutation(api.workflows.retryRun, { runId: (await runsOf(id))[0]._id });
     await settle();
     expect((await all("comments"))[0].userId).toBe(f.users.second);

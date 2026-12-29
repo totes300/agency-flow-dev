@@ -545,7 +545,7 @@ export function checkCondition(condition: Condition, facts: Facts): Checked {
     case "filled": {
       const { field } = condition;
       const has = field === "dueDate" ? facts.dueDate !== null : field === "doneTasks" ? Boolean(facts.texts.doneTasks) : (facts.choices[field]?.length ?? 0) > 0;
-      return { ok: has === condition.filled, text: `It has ${has ? "" : "not got "}${FILLED_LABELS[condition.field]}` };
+      return { ok: has === condition.filled, text: `It has ${has ? FILLED_LABELS[field] : `no ${FILLED_LABELS[field].replace(/^an? /, "")}`}` };
     }
     case "title": {
       const ok = (facts.texts.title ?? "").toLowerCase().includes(condition.contains.toLowerCase());

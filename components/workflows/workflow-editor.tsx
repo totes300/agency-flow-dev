@@ -117,7 +117,7 @@ export function WorkflowEditor({ workflow, draft, shown, showsLive, problems, se
         )
       }
       case "test":
-        return <TestPanel test={test} problemCount={problems.length} onClose={close} />
+        return <TestPanel test={test} onClose={close} />
       default:
         return (
           <Overview

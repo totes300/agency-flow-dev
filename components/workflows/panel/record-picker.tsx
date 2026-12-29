@@ -74,13 +74,13 @@ function TaskSearch({ onPick }: { onPick: (record: PickedRecord) => void }) {
     const status = refs.statuses.find((other) => other._id === statusId)
     return { id: _id, key: identifier ?? "", title, icon: status ? <StatusIcon icon={status.icon} color={status.color} /> : null }
   })
-  return <Results what="tasks" input={input} onInput={setInput} records={tasks} isLoading={!found} onPick={onPick} />
+  return <Results what="tasks" input={input} onInput={setInput} records={tasks} isLoading={!found || search !== input.trim()} onPick={onPick} />
 }
 
 function InvoiceSearch({ onPick }: { onPick: (record: PickedRecord) => void }) {
   const invoices = useQuery(api.invoices.listAllInvoices, {})
   const records = invoices
-    ?.filter(({ status }) => status !== "void")
+    ?.filter(({ status }) => status !== "void" && status !== "draft")
     .map(({ _id, prefix, number, clientName }) => ({ id: _id, key: formatInvoiceIdentifier(prefix, number), title: clientName }))
   return <LocalSearch what="invoices" records={records} onPick={onPick} />
 }
@@ -111,11 +111,23 @@ function LocalSearch({ what, records, onPick }: { what: string; records: readonl
 }
 
 function Results({ what, input, onInput, records, isLoading, onPick }: { what: string; input: string; onInput: (text: string) => void; records: readonly FoundRecord[] | undefined; isLoading: boolean; onPick: (record: PickedRecord) => void }) {
+  // New results start at their first one: cmdk would stay on a row that is gone.
+  const [picked, setPicked] = useState<{ input: string; id: string } | null>(null)
+  const selected = picked?.input === input && records?.some(({ id }) => id === picked.id) ? picked.id : (records?.[0]?.id ?? "")
   return (
-    <Command shouldFilter={false} loop>
+    <Command
+      shouldFilter={false}
+      loop
+      value={selected}
+      onValueChange={(id) => setPicked({ input, id })}
+      onKeyDown={(e) => {
+        // Not one of the search before.
+        if (e.key === "Enter" && isLoading) e.preventDefault()
+      }}
+    >
       <CommandInput value={input} onValueChange={onInput} placeholder={`Search ${what}…`} aria-label={`Search ${what}`} />
       <CommandList aria-busy={isLoading}>
-        {records ? <CommandEmpty>No {what} found</CommandEmpty> : null}
+        {records ? <CommandEmpty>{input.trim() ? `No ${what} found` : `This workspace has no ${what} yet`}</CommandEmpty> : null}
         <CommandGroup>
           {records?.map(({ id, key, title, icon }) => (
             <CommandItem key={id} value={id} onSelect={() => onPick({ id, key, title })}>

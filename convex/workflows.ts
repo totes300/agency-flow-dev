@@ -335,9 +335,11 @@ export const update = mutation({
   handler: async (ctx, { id, ...change }) => await saveDraft(ctx, await ownWorkflow(ctx, await requireAdmin(ctx), id), change),
 });
 
-async function assertReady(ctx: MutationCtx, orgId: string, definition: Definition): Promise<void> {
+async function assertReady(ctx: MutationCtx, { orgId, ownerId }: Doc<"workflows">, definition: Definition): Promise<void> {
   const [problem] = await problemsOf(ctx, orgId, definition);
   if (problem) throw new ConvexError(`This workflow is not finished: ${problem.message}.`);
+  // Every step would fail: they are done in the owner's name.
+  if (!(await isAdminOf(ctx, orgId, await ctx.db.get(ownerId)))) throw new ConvexError("Its owner is not an admin. Choose another owner first.");
 }
 
 /**
@@ -353,7 +355,7 @@ export const publish = mutation({
     const workflow = await ownWorkflow(ctx, auth, id);
     assertRevision(workflow, revision);
     const { draft } = workflow;
-    await assertReady(ctx, auth.orgId, draft);
+    await assertReady(ctx, workflow, draft);
     const live = await liveVersion(ctx, workflow);
     const now = Date.now();
     const versionId = await ctx.db.insert("workflowVersions", {
@@ -402,7 +404,7 @@ export const setEnabled = mutation({
     }
     const live = await liveVersion(ctx, workflow);
     if (!live) throw new ConvexError("Publish the workflow first.");
-    await assertReady(ctx, auth.orgId, live.definition);
+    await assertReady(ctx, workflow, live.definition);
     await ctx.db.patch(id, { enabled, onlyAfter: (await orgDay(ctx, auth.orgId, now)).today, updatedAt: now });
     await resume(ctx, id);
     return null;

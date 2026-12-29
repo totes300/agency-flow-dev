@@ -140,7 +140,7 @@ export function conditionWords(condition: Condition, names: Names): string {
       return `${labelFor(names.kind, fieldOf(condition)).toLowerCase()} is ${condition.op === "notIn" ? "not " : ""}${joinWords(values, "or") || "…"}`
     }
     case "filled":
-      return `it has ${condition.filled ? "" : "not got "}${FILLED_WORDS[condition.field]}`
+      return `it has ${condition.filled ? FILLED_WORDS[condition.field] : `no ${FILLED_WORDS[condition.field].replace(/^an? /, "")}`}`
     case "title":
       return `the title contains “${condition.contains || "…"}”`
     case "dueWithin":

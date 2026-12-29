@@ -176,18 +176,14 @@ describe("a draft", () => {
 });
 
 describe("trying and following", () => {
-  const task = () =>
-    t.run(async (ctx) => {
-      const now = Date.now();
-      const status = (await ctx.db.query("statuses").collect()).find(({ orgId, category }) => orgId === ORG && category === "started")!;
-      return await ctx.db.insert("tasks", { orgId: ORG, title: "Homepage", identifier: "KTD-1", statusId: status._id, statusCategory: "started", priority: 0, assigneeIds: [admin], labelIds: [], dueDate: "2026-01-05", billable: true, position: "a", createdAt: now, updatedAt: now, createdBy: admin } as never);
-    });
+  const task = () => inApp("admin").mutation(api.tasks.create, { title: "Homepage", assigneeIds: [admin], dueDate: "2026-01-05" });
 
   it("shows what a draft would do with a real record, and writes nothing", async () => {
-    await task();
+    const taskId = await task();
+    const key = await t.run(async (ctx) => (await ctx.db.get(taskId))!.identifier);
     const { id } = await save({ name: "Late", trigger: LATE, steps: [NOTE, { type: "inbox", to: "", text: "" }] });
     const test = (on?: string) => agentOf("admin").query(api.mcp.workflows.test, { ref: id, on, now: Date.parse("2026-01-08T10:00:00Z") });
-    expect(await test("KTD-1")).toMatchObject({ start: { ok: true }, steps: [{ stepId: "s1", status: "ok", text: "KTD-1 is late" }, { stepId: "s2", status: "unfinished" }] });
+    expect(await test(key)).toMatchObject({ start: { ok: true }, steps: [{ stepId: "s1", status: "ok", text: `${key} is late` }, { stepId: "s2", status: "unfinished" }] });
     await expect(test()).rejects.toThrow("a task, such as");
     await expect(test("client:KONV")).rejects.toThrow();
     expect(await t.run(async (ctx) => (await ctx.db.query("notifications").collect()).length)).toBe(0);

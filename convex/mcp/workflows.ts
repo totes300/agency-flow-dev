@@ -166,21 +166,24 @@ type Saved = SaveWorkflowResult & { replayed: boolean };
 /** Writes a draft. Without `ref` a new workflow, owned by the caller, off. An action, because only Slack knows its channels. */
 export const save = action({
   args: draftArgs,
-  handler: async (ctx, args): Promise<Saved> => {
-    assertAdmin(await getMcpAuthContext(ctx), ADMINS_ONLY);
+  handler: async (ctx, args) => {
+    const auth = await getMcpAuthContext(ctx);
+    assertAdmin(auth, ADMINS_ONLY);
     const slack = namesChannel(args.steps) ? await channelsOf(ctx) : null;
-    return await ctx.runMutation(internal.mcp.workflows.write, { ...args, slack });
+    const saved: Saved = await ctx.runMutation(internal.mcp.workflows.write, { ...args, slack });
+    return saved;
   },
 });
 
 async function channelsOf(ctx: ActionCtx): Promise<SlackChannels> {
   // A broken connection is marked by the next message or by the picker in the app.
-  return await readSlackChannels(await ctx.runQuery(internal.mcp.workflows.slackConnection, {}), async () => {});
+  const connection: { ciphertext: string } | null = await ctx.runQuery(internal.mcp.workflows.slackConnection, {});
+  return await readSlackChannels(connection, async () => {});
 }
 
 export const slackConnection = internalQuery({
   args: {},
-  handler: async (ctx): Promise<{ ciphertext: string } | null> => {
+  handler: async (ctx) => {
     const auth = await getMcpAuthContext(ctx);
     assertAdmin(auth, ADMINS_ONLY);
     const connection = await connectionOf(ctx, auth.orgId, "slack");
@@ -196,7 +199,7 @@ const slackChannelsValidator = v.union(
 /** The write half of `save`, as the action's caller. */
 export const write = internalMutation({
   args: { ...draftArgs, slack: v.union(slackChannelsValidator, v.null()) },
-  handler: async (ctx, { slack, ...args }): Promise<Saved> => {
+  handler: async (ctx, { slack, ...args }) => {
     const auth = mcpActor(await getMcpAuthContext(ctx), args.clientName);
     assertAdmin(auth, ADMINS_ONLY);
     const now = Date.now();

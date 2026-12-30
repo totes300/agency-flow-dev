@@ -9,9 +9,9 @@ import {
   MoreHorizontalIcon,
   PencilIcon,
   PlusIcon,
-  StarIcon,
   Trash2Icon,
 } from "lucide-react"
+import { StarNavIcon } from "@/components/icons/nav-icons"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { StatusSettingsRow } from "@/convex/statuses"
@@ -326,7 +326,7 @@ function StatusRowMenu({
           </DropdownMenuItem>
           {!row.isDefault ? (
             <DropdownMenuItem disabled={row.archived} onSelect={onMakeDefault}>
-              <StarIcon />
+              <StarNavIcon />
               <MenuItemWithHint hint={row.archived ? "Restore it first" : null}>Make default</MenuItemWithHint>
             </DropdownMenuItem>
           ) : null}

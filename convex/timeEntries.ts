@@ -16,6 +16,7 @@ import { loadEntryCloseInfo } from "./lib/billing/entryCloseInfo";
 import { ceilToIncrement, fromMinor, priceMinutesMinor, toMinor } from "./lib/billing/money";
 import { logActivity } from "./activityLog";
 import { onTimeEntryChange } from "./tasks/derived";
+import { loadTaskForReadOrNull } from "./tasks/access";
 import { getProjectEntries } from "./lib/projectEntries";
 
 /**
@@ -66,6 +67,10 @@ export function visibleTimeEntries<E extends Pick<Doc<"timeEntries">, "userId">>
   return auth.isAdmin ? [...entries] : entries.filter((e) => e.userId === personIdOf(auth));
 }
 
+/** A task's entries as its lists show them: by day, and within a day the last logged first. */
+const newestFirst = (a: Doc<"timeEntries">, b: Doc<"timeEntries">) =>
+  b.date.localeCompare(a.date) || b.createdAt - a.createdAt;
+
 export const listByTask = query({
   args: { taskId: v.id("tasks") },
   handler: async (ctx, args) => {
@@ -103,7 +108,7 @@ export const listByTask = query({
     }
 
     return filtered
-      .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)
+      .sort(newestFirst)
       .map((e) => {
         const user = userMap.get(e.userId.toString());
         const close = e.closeId ? closeInfo.get(e.closeId) : undefined;
@@ -167,6 +172,59 @@ export const listToday = query({
           taskName: task?.title ?? "Unknown",
         };
       });
+  },
+});
+
+/** Entries in the hover card. */
+export const PREVIEW_ENTRY_CAP = 5;
+/** Entries read for one task's sum: far past any real task, and small enough for one read. */
+const TASK_ENTRY_READ_CAP = 5000;
+
+type TimePreview = {
+  minutes: number;
+  count: number;
+  /** Newest first, at most `PREVIEW_ENTRY_CAP`, in the order of `listByTask`. */
+  entries: { _id: Id<"timeEntries">; date: string; minutes: number; note: string | null; category: string | null }[];
+};
+
+async function categoryName(ctx: QueryCtx, { snapshotCategoryId, orgId }: Doc<"timeEntries">): Promise<string | null> {
+  const category = snapshotCategoryId && (await ctx.db.get(snapshotCategoryId));
+  return category && category.orgId === orgId ? category.name : null;
+}
+
+/**
+ * A task's logged time for its hover card: everybody's for an admin, only their
+ * own for a member, sum and count included. It never says who logged what.
+ * Null when the caller cannot read the task.
+ */
+export const taskPreview = query({
+  args: { taskId: v.id("tasks") },
+  handler: async (ctx, { taskId }): Promise<TimePreview | null> => {
+    const access = await loadTaskForReadOrNull(ctx, taskId);
+    if (!access) return null;
+
+    const rows = await ctx.db
+      .query("timeEntries")
+      .withIndex("by_taskId", (q) => q.eq("taskId", taskId))
+      .order("desc")
+      .take(TASK_ENTRY_READ_CAP);
+    // Oldest first into the sort, so entries logged in the same moment stand as in `listByTask`.
+    const entries = visibleTimeEntries(access.auth, rows.reverse()).sort(newestFirst);
+
+    const shown = entries.slice(0, PREVIEW_ENTRY_CAP);
+    return {
+      minutes: entries.reduce((sum, e) => sum + e.durationMinutes, 0),
+      count: entries.length,
+      entries: await Promise.all(
+        shown.map(async (e) => ({
+          _id: e._id,
+          date: e.date,
+          minutes: e.durationMinutes,
+          note: e.note?.trim() || null,
+          category: await categoryName(ctx, e),
+        })),
+      ),
+    };
   },
 });
 

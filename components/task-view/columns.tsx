@@ -148,18 +148,19 @@ function statusCell(row: TaskRowModel, ctx: CellContext, nest: RowNest | undefin
   ) : null
 }
 
-/** New comments in blue, always in sight; read ones only where you point. */
+/** New comments in blue, always in sight; read ones only where you point. A press opens the task, as anywhere on the row. */
 function Comments({ count, unread }: { count: number; unread: number }) {
   if (count === 0 && unread === 0) return null
   const label = unread > 0 ? `${unread} new ${pluralize(unread, "comment", "comments")} since your last visit` : `${count} ${pluralize(count, "comment", "comments")}`
   return (
     <span
       className={cn(
-        "flex shrink-0 items-center gap-0.75 text-xs tabular-nums",
-        unread > 0 ? "font-medium text-primary" : cn("text-muted-foreground", ROW_REVEAL),
+        "-ml-0.75 flex h-6 shrink-0 items-center gap-0.75 rounded-md px-1.25 text-xs tabular-nums data-peeked:bg-accent",
+        unread > 0 ? "font-medium text-primary" : cn("text-muted-foreground pointed:text-foreground data-peeked:text-foreground", ROW_REVEAL),
       )}
+      role="img"
       aria-label={label}
-      title={label}
+      data-peek={count > 0 ? "comments" : undefined}
     >
       <CommentNavIcon size={12} />
       {unread > 0 ? unread : count}
@@ -192,18 +193,20 @@ export const CELL_RENDERERS: Record<ColumnKey, CellRenderer> = {
             {row.parentTitle}
           </span>
         ) : ctx.titleDetails === "client" && row.client && !repeatsParent(row, nest, "client") ? (
-          <span className="max-w-32 shrink-0 truncate text-ui text-muted-foreground">{row.client.name}</span>
+          <span
+            className="-mx-2 max-w-36 shrink-0 truncate rounded-md px-2 text-ui leading-6 text-muted-foreground data-peeked:bg-accent data-peeked:text-foreground"
+            data-peek={row.project ? "project" : undefined}
+          >
+            {row.client.name}
+          </span>
         ) : null}
         <TaskRunLabel taskId={task._id} />
         {task.subtaskCount > 0 ? (
           <SubtaskProgress
-            taskId={task._id}
             done={task.subtaskDoneCount}
             total={task.subtaskCount}
             fold={nest?.fold}
             onToggle={() => nest?.onToggleSubtasks?.()}
-            today={ctx.today}
-            statusById={ctx.statusById}
           />
         ) : null}
         <Comments count={task.commentCount} unread={perUser.unreadComments} />

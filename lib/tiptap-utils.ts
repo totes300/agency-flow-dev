@@ -3,6 +3,8 @@
  * Single source of truth for extracting text from Tiptap JSON content.
  */
 
+import { cutText, plainLine } from "./plain-line"
+
 type TiptapNodeLike = {
   type?: string
   text?: string
@@ -26,6 +28,76 @@ export function extractPlainText(
   if (node.type === "hardBreak") return hardBreakChar
   if (!node.content) return ""
   return node.content.map((c) => extractPlainText(c, hardBreakChar)).join("")
+}
+
+/** A stretch of plain words; a mention stands apart, so it can be drawn as one. */
+export type PreviewRun = { text: string; isMention: boolean }
+
+/**
+ * The start of Tiptap JSON as one line of plain words, at most `max` characters
+ * before the "…" that says there is more. Blocks and breaks become single
+ * spaces. [] when there is nothing to read (only an image, only blanks).
+ */
+export function previewRuns(content: unknown, max: number): PreviewRun[] {
+  const runs: PreviewRun[] = []
+  let endsInSpace = true // no space before the first word
+  function add(raw: string, isMention: boolean): void {
+    let text = raw.replace(/\s+/g, " ")
+    if (endsInSpace) text = text.replace(/^ /, "")
+    if (!text) return
+    endsInSpace = text.endsWith(" ")
+    const last = runs.at(-1)
+    if (last && !last.isMention && !isMention) last.text += text
+    else runs.push({ text, isMention })
+  }
+  function walk(value: unknown): void {
+    if (!value || typeof value !== "object") return
+    const node = value as TiptapNodeLike
+    if (Array.isArray(node.content)) {
+      for (const child of node.content) walk(child)
+      add(" ", false)
+    } else {
+      add(extractPlainText(node), node.type === "mention")
+    }
+  }
+  walk(content)
+
+  if (!plainLine(runs.map((run) => run.text).join(""))) return []
+  const kept: PreviewRun[] = []
+  let left = max
+  let isCut = false
+  for (const run of runs) {
+    isCut = run.text.trimEnd().length > left
+    kept.push({ ...run, text: cutText(run.text, Math.max(0, left)) })
+    if (isCut) break
+    left -= run.text.length
+  }
+  // No space at the end, nor before the "…".
+  while (kept.length > 0) {
+    const last = kept[kept.length - 1]
+    last.text = last.text.trimEnd()
+    if (last.text) break
+    kept.pop()
+  }
+  if (isCut) {
+    const last = kept.at(-1)
+    if (last && !last.isMention) last.text += "…"
+    else kept.push({ text: "…", isMention: false })
+  }
+  return kept
+}
+
+/** The address of the first image inside Tiptap JSON; only web addresses count. */
+export function firstImageSrc(content: unknown): string | null {
+  if (!content || typeof content !== "object") return null
+  const node = content as TiptapNodeLike
+  const src = node.type === "image" ? node.attrs?.src : undefined
+  if (typeof src === "string" && /^https?:\/\//i.test(src)) return src
+  for (const child of Array.isArray(node.content) ? node.content : []) {
+    const found = firstImageSrc(child)
+    if (found) return found
+  }
+  return null
 }
 
 /**

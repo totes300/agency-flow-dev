@@ -25,6 +25,7 @@ Areas are separated by one step of grey, not by divider lines.
 | `bg-accent` | Selected or pressed, and hover on something already `bg-muted` |
 
 - `surface-float`: a white panel floating on the sheet (docked task panel, daily notes, hover toolbars, the open row).
+- `surface-peek`: the white card of `PeekCard`, softer than a menu.
 - `surface-raised` + `bg-background`: a white area whose children paint with `bg-background` (sticky bars, avatar rings).
 - `ruled-page` (`tiptap-editor.css`): ruled paper around a document editor, every word on a line. Only for daily notes.
 - Lines: `border` (default colour), `border-border-subtle` inside a surface. No lines between rows; the task list is the exception (`block-line`, see Lists).
@@ -63,6 +64,7 @@ Areas are separated by one step of grey, not by divider lines.
 | `text-xs` | 12 | Meta, table heads, field help |
 | `text-2xs` | 11 | Timestamps, dense meta |
 | `text-3xs` | 10 | Counts inside a badge or avatar |
+| `text-4xs` | 7 | Only the initials in the smallest avatar |
 
 Numbers, times and amounts: `tabular-nums`. `font-mono` is for codes, keys and
 URLs. Sentence case everywhere ("New client",
@@ -102,7 +104,7 @@ A page with such motion calls `useLastInput` and puts `pointer-motion` on its
 root: transitions inside then stop while the last input was a key, and with
 reduced motion only fades and colours are left. `play` and `useGlide` follow the
 same rule. A shared overlay that must open at once from a key takes `key-input:`
-(`HoverCard` does).
+(`HoverCard` and `PeekCard` do).
 
 ## Which component
 
@@ -121,11 +123,12 @@ same rule. A shared overlay that must open at once from a key takes `key-input:`
 | Coloured dot | `Dot`; `breathing` while something runs |
 | Tick to select or agree | `Checkbox` |
 | Tick to finish a line of a list | `Checkbox variant="done"`: green, the tick is drawn |
-| A closer look at a line of text | `HoverCard`; the same must be reachable by a click |
+| A closer look at one thing | `HoverCard`; the same must be reachable by a click |
+| A closer look at the values of a list's rows | `usePeek` and one `PeekCard` for the whole list: a cell only marks its trigger with `data-peek`, so rows keep no state and never render for it. `TaskPeek` is the task list's |
 | Time on a task | `TimeToggle` in a journal line, on hover (`size="row"`) and an open task's head (`"header"`): the time is the button. `InlineTimeCell` in other lists: a timer button, and the total logs by hand (`variant="row"` in the task list: nothing at rest until there is time on it). `HeaderTimer` is the running timer itself and the only place that shows seconds |
 | Log time | `TimeLogForm`: one line, the time first, then the note |
 | Number on a nav item or tab | `CountBadge` |
-| Person | `UserAvatar` (`xs` 20, `sm` 24, default 32), `AvatarGroup`. Without an uploaded picture: white initials on one neutral grey for everybody, never a colour and never an empty silhouette |
+| Person | `UserAvatar` (`2xs` 16 in a hover card, `xs` 20, `sm` 24, default 32), `AvatarGroup`. Without an uploaded picture: white initials on one neutral grey for everybody, never a colour and never an empty silhouette |
 | Callout | `Alert` |
 | Nothing here | `EmptyState`: with an icon for a whole screen or panel, without one (`min-h-64`) in a list |
 | Loading | `Skeleton` for layout, `Spinner` for an action |
@@ -157,6 +160,13 @@ a touch screen.
 - News is blue and has no pill: a dot after the title, and the count of unread
   comments. Red is for an overdue date's icon.
 - Sub-tasks are folded behind their count (`0/8`), which carries their news.
+- Four values have a hover card (`components/task-view/peek/`): the count of
+  folded sub-tasks, the comments, the time and the client, which shows its
+  project. A card only shows: no buttons, nothing is changed in it. What it says
+  is a press away too: the count unfolds, a row opens its comments and project,
+  the time opens the log with its entries. It opens only with content in it,
+  never as a spinner. The time card never says who logged what, and members get
+  their own time and no project hours. A trigger with a card has no tooltip.
 - A press on a client filters to it. Project and category are changed in the
   task panel and the selection bar.
 - A thin line (`block-line`) separates tasks, not a task from its sub-tasks.

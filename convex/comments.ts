@@ -14,6 +14,7 @@ import {
   computeCommentRecipients,
 } from "./lib/notificationEvents";
 import { commentSearchText } from "./lib/searchText";
+import { MAX_FILES_PER_COMMENT } from "./commentAttachments";
 
 // ─── Query ──────────────────────────────────────────────────────────────────────
 
@@ -536,49 +537,75 @@ export const markSeen = mutation({
 
 // ─── Hover Popover Query ────────────────────────────────────────────────────────
 
-/**
- * Last 5 comments for a single task — used by comment hover popover.
- * Returns author info and plain-text preview. Access-controlled.
- */
+/** Comments in the hover card. */
+export const PREVIEW_COMMENT_CAP = 6;
+/** Characters of one comment in the hover card: more than its lines hold. */
+const PREVIEW_TEXT_MAX = 320;
+
+type CommentsPreview = {
+  /** Every comment of the task, shown or not. */
+  total: number;
+  /** Newest first, at most `PREVIEW_COMMENT_CAP`. */
+  comments: {
+    _id: Id<"comments">;
+    createdAt: number;
+    isUnread: boolean;
+    /** Null when the user row is gone. Somebody who left keeps their name, as in the thread. */
+    author: { name: string; imageUrl: string | null; isAgent: boolean } | null;
+    /** [] when the comment has no words. */
+    text: PreviewRun[];
+    imageUrl: string | null;
+    /** The first file's name, for a comment that is only a file. */
+    fileName: string | null;
+  }[];
+};
+
+/** The newest comments of a task for its hover card. Null when the caller cannot read the task. */
 export const latestPreview = query({
   args: { taskId: v.id("tasks") },
-  handler: async (ctx, { taskId }) => {
+  handler: async (ctx, { taskId }): Promise<CommentsPreview | null> => {
     const access = await loadTaskForReadOrNull(ctx, taskId);
-    if (!access) return [];
+    if (!access) return null;
     const { userId } = access.auth;
 
     const comments = await ctx.db
       .query("comments")
       .withIndex("by_task", (q) => q.eq("taskId", taskId))
       .order("desc")
-      .take(5);
-
-    // Get user's last seen timestamp for unread highlighting
+      .take(PREVIEW_COMMENT_CAP);
     const receipt = await ctx.db
       .query("commentReadReceipts")
       .withIndex("by_user_task", (q) => q.eq("userId", userId).eq("taskId", taskId))
-      .unique();
+      .first();
     const lastSeenAt = receipt?.lastSeenAt ?? 0;
 
-    const userCache = new Map<string, { name: string; imageUrl?: string }>();
-    for (const c of comments) {
-      if (!userCache.has(c.userId)) {
-        const user = await ctx.db.get(c.userId);
-        userCache.set(c.userId, { name: user?.name ?? "Unknown", imageUrl: user?.imageUrl });
-      }
-    }
+    const authorIds = [...new Set(comments.map((c) => c.userId))];
+    const authors = new Map(await Promise.all(authorIds.map(async (id) => [id, await ctx.db.get(id)] as const)));
 
-    return comments.map((c) => {
-      const user = userCache.get(c.userId) ?? { name: "Unknown" };
-      return {
-        _id: c._id,
-        userName: user.name,
-        userImageUrl: user.imageUrl,
-        preview: extractContentPreview(c.content, 100),
-        createdAt: c.createdAt,
-        isUnread: c.createdAt > lastSeenAt && c.userId !== userId,
-      };
-    });
+    return {
+      total: access.task.commentCount,
+      comments: await Promise.all(
+        comments.map(async (c) => {
+          const author = authors.get(c.userId);
+          const files = await ctx.db
+            .query("commentAttachments")
+            .withIndex("by_comment", (q) => q.eq("commentId", c._id))
+            .take(MAX_FILES_PER_COMMENT);
+          const image = files.find((f) => f.mimeType.startsWith("image/"));
+          return {
+            _id: c._id,
+            createdAt: c.createdAt,
+            isUnread: c.createdAt > lastSeenAt && c.userId !== userId,
+            author: author
+              ? { name: author.name, imageUrl: author.imageUrl ?? null, isAgent: author.isAgent === true }
+              : null,
+            text: previewRuns(c.content, PREVIEW_TEXT_MAX),
+            imageUrl: (image && (await ctx.storage.getUrl(image.fileId))) ?? firstImageSrc(c.content),
+            fileName: files[0]?.fileName ?? null,
+          };
+        }),
+      ),
+    };
   },
 });
 
@@ -601,7 +628,7 @@ function validateTiptapContent(content: unknown): Doc<"comments">["content"] {
 // ─── Helpers ─────────────────────────────────────────────────────────────────────
 
 import { cutText } from "../lib/plain-line";
-import { extractPlainText } from "../lib/tiptap-utils";
+import { extractPlainText, firstImageSrc, previewRuns, type PreviewRun } from "../lib/tiptap-utils";
 
 /** Extract a short plain-text preview from Tiptap JSON content (max ~40 chars). */
 function extractContentPreview(content: unknown, maxLen = 40): string {

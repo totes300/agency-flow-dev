@@ -12,8 +12,13 @@ let watchers = 0
 /** Held for a click, a screenshot or another app: pressed alone they do nothing here. */
 const MODIFIERS: ReadonlySet<string> = new Set(["Alt", "CapsLock", "Control", "Fn", "Meta", "Shift"])
 
+/** Whether a key was pressed to do something, not held for something else. */
+export function isKeyUse(e: KeyboardEvent): boolean {
+  return !MODIFIERS.has(e.key)
+}
+
 function onKey(e: KeyboardEvent) {
-  if (!MODIFIERS.has(e.key)) document.documentElement.dataset.input = "key"
+  if (isKeyUse(e)) document.documentElement.dataset.input = "key"
 }
 function onPointer(e: Event) {
   if (isPointerUse(e)) forgetKey()

@@ -25,6 +25,7 @@ export function TimeLogPopover({
   align = "start",
   tooltipLabel,
   tooltipSide = "top",
+  hasTooltip = true,
 }: {
   taskId: Id<"tasks">
   isBillable: boolean
@@ -32,6 +33,8 @@ export function TimeLogPopover({
   align?: "start" | "center" | "end"
   tooltipLabel?: string
   tooltipSide?: "top" | "bottom" | "left" | "right"
+  /** False while the trigger says more about itself in another way (a hover card). */
+  hasTooltip?: boolean
 }) {
   const { isAuthenticated } = useConvexAuth()
   const { membership } = useOrganization()
@@ -60,7 +63,7 @@ export function TimeLogPopover({
       }}
     >
       {tooltipLabel ? (
-        <Tooltip open={open ? false : undefined}>
+        <Tooltip open={open || !hasTooltip ? false : undefined}>
           <TooltipTrigger asChild>
             <PopoverTrigger asChild>
               {children}

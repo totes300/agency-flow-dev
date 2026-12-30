@@ -30,9 +30,9 @@ vi.mock("@/lib/hooks/use-timer", () => ({
 vi.mock("@/components/tasks/time-log-popover", () => ({ TimeLogPopover: ({ children }: { children: React.ReactNode }) => children }))
 vi.mock("sonner", () => ({ toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() } }))
 
-const cell = (props?: { isDone?: boolean; hasProject?: boolean; taskTitle?: string }) => (
+const cell = (props?: { isDone?: boolean; hasProject?: boolean; taskTitle?: string; variant?: "list" | "row" }) => (
   <TooltipProvider>
-    <InlineTimeCell taskId={"t" as never} totalMinutes={90} isDone={props?.isDone ?? false} hasProject={props?.hasProject ?? true} taskTitle={props?.taskTitle} variant="list" align="end" />
+    <InlineTimeCell taskId={"t" as never} totalMinutes={90} isDone={props?.isDone ?? false} hasProject={props?.hasProject ?? true} taskTitle={props?.taskTitle} variant={props?.variant ?? "list"} align="end" />
   </TooltipProvider>
 )
 
@@ -121,5 +121,11 @@ describe("InlineTimeCell", () => {
     render(cell({ taskTitle: "Draft copy" }))
     expect(screen.getByRole("button", { name: "Start timer on Draft copy" })).toBeVisible()
     expect(screen.getByRole("button", { name: "Log time on Draft copy, 1h 30m tracked" })).toBeVisible()
+  })
+
+  it("says in a row's label that the timer runs", () => {
+    runningOn = "t"
+    render(cell({ variant: "row" }))
+    expect(screen.getByRole("button", { name: "Log time, 1h 30m tracked, timer running" })).toBeVisible()
   })
 })

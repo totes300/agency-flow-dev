@@ -1160,7 +1160,6 @@ export function TaskView({
                 inlineAdd={inlineAdd}
                 groupTotal={workedIn ? groupTimeTotal : undefined}
                 nesting={tableNesting}
-                spotlight={clientFilter === null && menu === null}
                 gridRef={gridRef}
               />
               {result?.hasMoreClosed && closedLimit < CLOSED_ROW_MAX ? (

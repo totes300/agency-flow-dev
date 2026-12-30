@@ -15,9 +15,9 @@
     }
   }
 }
-/* In a `group/row` that is pointed at, stepped to or holds the keyboard: what a row keeps back at rest. Pair with `reveal`. */
+/* In a `group/row` that is pointed at, stepped to, holds the keyboard or has a hover card open (`data-peeked`): what a row keeps back at rest. Pair with `reveal`. */
 @custom-variant row-active {
-  .group\/row:is(:has(:focus-visible), [data-focused]) & {
+  .group\/row:is(:has(:focus-visible, [data-peeked]), [data-focused]) & {
     @slot;
   }
   @media (hover: hover) {
@@ -40,8 +40,8 @@
 /* The other rows, while the pointer is a fine one: for a control that also gives up its room (`row-rest:sr-only`). */
 @custom-variant row-rest {
   @media (pointer: fine) {
-    .group\/row:not(:hover, :has(:focus-visible), [data-focused]) &,
-    :root[data-input="key"] .group\/row:not(:has(:focus-visible), [data-focused]) & {
+    .group\/row:not(:hover, :has(:focus-visible, [data-peeked]), [data-focused]) &,
+    :root[data-input="key"] .group\/row:not(:has(:focus-visible, [data-peeked]), [data-focused]) & {
       @slot;
     }
   }
@@ -92,6 +92,9 @@
   --color-card: var(--card);
   /* Type scale below Tailwind's: xs is 12, sm is 14. `ui` is the app's default
      control and row size. Registered for tailwind-merge in lib/utils.ts. */
+  /* Only for the initials in the smallest avatar (16px). */
+  --text-4xs: 0.4375rem;
+  --text-4xs--line-height: 1;
   --text-3xs: 0.625rem;
   --text-3xs--line-height: 0.875rem;
   --text-2xs: 0.6875rem;
@@ -357,6 +360,17 @@
   box-shadow:
     0 0 0 1px var(--border),
     0 1px 3px oklch(0 0 0 / 4%);
+}
+
+/* The card that says more about what is pointed at (`PeekCard`): the softest thing that floats. */
+@utility surface-peek {
+  --background: var(--popover);
+  background-color: var(--popover);
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 1px oklch(0 0 0 / 6%),
+    0 1px 2px oklch(0 0 0 / 4%),
+    0 8px 20px -6px oklch(0 0 0 / 10%);
 }
 
 /* The dotted ground of a canvas; the dots move with what lies on it. */

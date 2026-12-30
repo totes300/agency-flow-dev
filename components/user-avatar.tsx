@@ -16,7 +16,7 @@ export function UserAvatar({
 }: {
   name: string
   imageUrl?: string | null
-  size?: "default" | "xs" | "sm" | "lg"
+  size?: "default" | "2xs" | "xs" | "sm" | "lg"
   /** An agent is a dark square with one letter. */
   isAgent?: boolean
   className?: string

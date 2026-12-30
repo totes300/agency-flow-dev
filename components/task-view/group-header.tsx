@@ -9,7 +9,6 @@ import { ChevronDownNavIcon, ChevronRightNavIcon, NoAssigneeNavIcon, PlusNavIcon
 import { cn } from "@/lib/utils"
 import type { GroupHeader as GroupHeaderData, NestedGroup } from "@/components/task-view/row-model"
 import { Dot } from "@/components/ui/dot"
-import { GroupCount } from "@/components/task-view/client-spotlight"
 
 /** The icon a group shows in its header (status, priority, avatar, colour dot, the star). */
 export function GroupIcon({ header }: { header: GroupHeaderData }) {
@@ -65,7 +64,7 @@ export function GroupHeader({
     <GroupHeaderRow
       glideKey={`group:${group.key}`}
       label={group.label}
-      count={<GroupCount group={group} />}
+      count={group.count}
       isFirst={isFirst}
       icon={<GroupIcon header={group.header} />}
       collapsed={collapsed}

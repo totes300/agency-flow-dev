@@ -109,7 +109,6 @@ function List({ reorder = false }: { reorder?: boolean }) {
       onOpen={onOpen}
       onReorder={reorder ? () => {} : null}
       inlineAdd={() => undefined}
-      spotlight={false}
       nesting={{
         parents,
         rowOf: (taskId) => rows.find((r) => r.task._id === taskId),

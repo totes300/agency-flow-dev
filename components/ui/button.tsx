@@ -26,7 +26,7 @@ const buttonVariants = cva(
         quiet:
           "text-muted-foreground hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground",
         /** A value in a list row: under the pointer its text turns to ink on a fill one step past the row's own. */
-        row: "font-normal text-muted-foreground pointed:bg-accent pointed:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground",
+        row: "font-normal text-muted-foreground pointed:bg-accent pointed:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground data-peeked:bg-accent data-peeked:text-foreground",
         /** An optional value nobody has set yet (the pickers under a new task). */
         dashed:
           "border-dashed border-border bg-card font-normal text-muted-foreground hover:bg-muted aria-expanded:bg-muted",

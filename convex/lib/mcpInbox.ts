@@ -79,7 +79,7 @@ function inboxRowCheck(ctx: QueryCtx | MutationCtx, auth: McpAuthContext) {
   const pageOf = notifiedPages(ctx, auth);
   return async (row: Doc<"notifications">): Promise<boolean> =>
     auth.agent === undefined ||
-    (!(row.runId && row.actorId === auth.userId) && (row.taskId ? await mayOpen(row.taskId) : (await pageOf(row)) !== null));
+    (!(row.runId && row.actorId === auth.userId) && (row.taskId ? await mayOpen(row.taskId) : row.about ? auth.isAdmin : (await pageOf(row)) !== null));
 }
 
 const COMMENT_TYPES: ReadonlySet<NotificationType> = new Set<NotificationType>(["mention_comment", "comment", "comment_reply", "agent_question", "agent_done"]);
@@ -178,7 +178,7 @@ export async function listInbox(ctx: QueryCtx, auth: McpAuthContext, args: Inbox
   const pageOf = notifiedPages(ctx, auth);
   // What the app's badge leaves out too: rows of a page the caller lost.
   let unreadCount = 0;
-  for (const row of unreadSlice) if (row.taskId ? await shows(row) : await pageOf(row)) unreadCount += 1;
+  for (const row of unreadSlice) if (row.taskId || row.about ? await shows(row) : await pageOf(row)) unreadCount += 1;
   // Rows it may not see took places in the slice: older ones may still count.
   const countCut = restricted && unreadSlice.length > INBOX_UNREAD_COUNT_CAP;
   const nameOf = userNames(ctx);
@@ -195,16 +195,16 @@ export async function listInbox(ctx: QueryCtx, auth: McpAuthContext, args: Inbox
     }
     const position: InboxPosition = { state: row.inboxState === "unread" ? "unread" : "read", createdAt: row.createdAt, creationTime: row._creationTime };
     const { task, readable } = row.taskId ? await taskOf(row.taskId) : { task: null, readable: false };
-    const page = task ? null : await pageOf(row);
-    if ((!task && !page) || (task && !(await shows(row)))) {
+    const page = task || row.about ? null : await pageOf(row);
+    if ((!task && !page && !row.about) || (!page && !(await shows(row)))) {
       // Deleted task or a page the caller may not open: dropped, as the app's inbox does.
       last = position;
       continue;
     }
     let text: { text: string; truncated: boolean; snapshot: boolean; deleted: boolean } | null = null;
     const said = page ? page.comment !== null : row.commentId !== undefined;
-    if (row.type === "agent_failed" || (row.runId && !said)) {
-      // About a run and not a comment: what the app wrote then.
+    if (row.type === "agent_failed" || row.workflowId || (row.runId && !said)) {
+      // About a run or from a workflow, and not a comment: what the app wrote then.
       text = row.previewText ? { text: row.previewText, truncated: false, snapshot: true, deleted: false } : null;
     } else if (page?.comment) {
       const capped = capText(await markdown.content(JSON.parse(page.comment.content)), CHANGE_COMMENT_TEXT_MAX);
@@ -225,9 +225,10 @@ export async function listInbox(ctx: QueryCtx, auth: McpAuthContext, args: Inbox
       unread: row.inboxState === "unread",
       type: row.type,
       at: row.createdAt,
-      actor: (await ownAgentOf(ctx, row)) ?? (await nameOf(row.actorId)),
+      actor: row.workflowName ?? (await ownAgentOf(ctx, row)) ?? (await nameOf(row.actorId)),
       task: task ? { identifier: task.identifier ?? task._id, title: task.title } : null,
       page: page ? { id: page.doc._id, title: docTitle(page.doc) } : null,
+      about: row.about ?? null,
       commentId: page?.comment?._id ?? row.commentId ?? null,
       text,
     };
@@ -340,7 +341,7 @@ async function markOne(ctx: MutationCtx, auth: McpAuthContext, resolver: ReturnT
       throw new ConvexError(`Inbox item ${raw} not found. ${INBOX_HINT}`);
     }
     const page = row.taskId ? null : await notifiedPages(ctx, auth)(row);
-    const label = row.taskId ? await taskLabel(ctx, row.taskId) : page ? docTitle(page.doc) : "a page you cannot open";
+    const label = row.taskId ? await taskLabel(ctx, row.taskId) : row.about ? row.about.title : page ? docTitle(page.doc) : "a page you cannot open";
     if (row.inboxState === "read") return { input, type: "notification", label, action: "already_read" };
     await markNotificationsReadForAuth(ctx, me, [notificationId]);
     return { input, type: "notification", label, action: "marked_read" };

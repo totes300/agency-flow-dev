@@ -203,6 +203,7 @@ describe("money is for admins", () => {
           "invoicePrefix",
           "logoStorageId",
           "name",
+          "noAutomaticEmail",
           "notes",
           "orgId",
           "prefix",

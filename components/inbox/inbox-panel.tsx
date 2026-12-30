@@ -20,6 +20,7 @@ import { buildTaskDeepLink } from "@/lib/task-detail"
 import { useOpenTaskId } from "@/components/task-detail/open-task-store"
 import { useOptionalQuery } from "@/lib/hooks/use-optional-query"
 import { useOrgTimezone } from "@/lib/hooks/use-org-timezone"
+import { APPROVALS_HREF, workflowRunsHref } from "@/lib/workflows/links"
 import { extractErrorMessage, toastError } from "@/lib/toast-helpers"
 import { cn } from "@/lib/utils"
 
@@ -113,9 +114,14 @@ export function InboxPanel({
         (err) => toastError(err, "Failed to mark notification as read"),
       )
     }
+    const { page, about, commentId, type, workflowId } = group.latest
+    // Nowhere to go: the message is all there is.
+    if (about && !about.path && type === "workflow") return
     if (variant === "sheet") onClose()
-    const { page, commentId } = group.latest
-    if (page) router.push(page.commentId ? commentHref(page.docId, page.commentId) : docHref(page.docId))
+    if (type === "workflow_failed" && workflowId) router.push(workflowRunsHref(workflowId))
+    else if (type === "workflow_ask") router.push(APPROVALS_HREF)
+    else if (about?.path) router.push(about.path)
+    else if (page) router.push(page.commentId ? commentHref(page.docId, page.commentId) : docHref(page.docId))
     else if (group.taskId) {
       const atComment = group.typeClass === "comment" || group.typeClass === "agent"
       router.push(buildTaskDeepLink(group.taskId, atComment ? commentId : undefined))

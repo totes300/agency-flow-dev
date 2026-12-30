@@ -166,3 +166,37 @@ it("with only unread ones shown and none left, the rest is one press away", () =
   fireEvent.click(within(screen.getByText("Nothing unread").closest("[data-slot=empty]") as HTMLElement).getByRole("button", { name: "Show all" }))
   expect(screen.getByText("Write the page")).toBeTruthy()
 })
+
+describe("Workflows", () => {
+  it("shows an icon for a workflow, and opens the runs of one that got stuck", () => {
+    server.rows = [
+      row({ type: "workflow_failed", workflowId: "w1", actorId: "adam", actorName: "Late task", actorIsAgent: false }),
+      row({ _id: "n2", type: "workflow", workflowId: "w1", taskId: "t2", taskTitle: "Call back", actorId: "adam", actorName: "Late task", actorIsAgent: false }),
+    ]
+    show()
+    const stuck = screen.getByRole("button", { name: /^Late task got stuck on Write the page/ })
+    fireEvent.click(stuck)
+    fireEvent.click(screen.getByRole("button", { name: /^Late task has a message about Call back/ }))
+    expect(server.push.mock.calls.map(([href]) => href)).toEqual(["/workflows/w1?view=runs", "/tasks?detail=t2"])
+  })
+
+  it("opens what a workflow ran for by its path, and only reads one that has none", () => {
+    const about = (over: Partial<InboxRowBase>) => row({ type: "workflow", taskId: null, taskTitle: "", workflowId: "w1", actorName: "Money", actorIsAgent: false, previewText: "Still not paid", ...over })
+    server.rows = [about({ about: { title: "INV-7 · Arlo", path: "/invoices/INV-7" } }), about({ _id: "n2", about: { title: "Set time", path: null } })]
+    const onClose = show()
+    fireEvent.click(screen.getByRole("button", { name: /Money has a message about Set time/ }))
+    expect(server.mutate).toHaveBeenCalledWith({ ids: ["n2"] })
+    expect(server.push).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: /Money has a message about INV-7 · Arlo/ }))
+    expect(server.push).toHaveBeenCalledWith("/invoices/INV-7")
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it("opens the emails that wait for an OK", () => {
+    server.rows = [row({ type: "workflow_ask", workflowId: "w1", actorId: "adam", actorName: "Client hears", actorIsAgent: false })]
+    show()
+    fireEvent.click(screen.getByRole("button", { name: /^Client hears has an email for your OK about Write the page/ }))
+    expect(server.push).toHaveBeenCalledWith("/workflows?tab=asking")
+  })
+})

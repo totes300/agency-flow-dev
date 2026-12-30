@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { Accessibility } from "@dnd-kit/dom"
 import { DragDropProvider, DragOverlay } from "@dnd-kit/react"
 import type { Id } from "@/convex/_generated/dataModel"
@@ -8,8 +8,9 @@ import type { Dragged, Editing, SitemapEditor } from "@/components/sitemap/page-
 import { buildTree, canGoUnder, placeBeside, type PageId, type SitemapPage } from "@/components/sitemap/sitemap-tree"
 import { SitemapTree } from "@/components/sitemap/sitemap-tree-view"
 import { useSitemapActions } from "@/components/sitemap/use-sitemap-actions"
-import { SITEMAP_DRAG_SENSORS, useSitemapDrag } from "@/components/sitemap/use-sitemap-drag"
+import { useSitemapDrag } from "@/components/sitemap/use-sitemap-drag"
 import { Button } from "@/components/ui/button"
+import { CANVAS_DRAG_SENSORS, panCanvas } from "@/lib/canvas"
 import { useIsMobile } from "@/lib/hooks/use-is-mobile"
 import { useLatest } from "@/lib/hooks/use-latest"
 import { cn } from "@/lib/utils"
@@ -105,7 +106,7 @@ export function SitemapCanvas({ projectId, pages, readOnly }: { projectId: Id<"p
   if (!home) return null
   return (
     <DragDropProvider
-      sensors={SITEMAP_DRAG_SENSORS}
+      sensors={CANVAS_DRAG_SENSORS}
       // Its words are about a space bar that picks up; here the keys below move things.
       plugins={(defaults) => defaults.filter((plugin) => plugin !== Accessibility)}
       {...handlers}
@@ -117,7 +118,7 @@ export function SitemapCanvas({ projectId, pages, readOnly }: { projectId: Id<"p
           aria-label="Sitemap"
           aria-describedby={!readOnly ? keysId : undefined}
           className={cn("canvas-dots absolute inset-0 overflow-auto", !narrow && "cursor-grab data-panning:cursor-grabbing data-panning:select-none")}
-          onPointerDown={pan}
+          onPointerDown={panCanvas}
           onKeyDown={onKeyDown}
         >
           <div className="flex min-h-full min-w-full justify-center px-4 pt-7 pb-20 md:w-max md:px-10">
@@ -149,33 +150,6 @@ function Lifted({ dragged, pages }: { dragged: Dragged; pages: SitemapPage[] }) 
   const page = pages.find((p) => p._id === dragged.pageId)
   const name = dragged.sectionId ? page?.sections.find((s) => s.id === dragged.sectionId)?.name : page?.name
   return <div className={cn("surface-float w-48 truncate rounded-lg px-3 py-1.5 shadow-lg", dragged.sectionId ? "text-ui" : "text-sm font-semibold")}>{name}</div>
-}
-
-/** Holding the empty canvas moves it. A finger scrolls it anyway. */
-function pan(event: PointerEvent<HTMLDivElement>) {
-  const el = event.currentTarget
-  // A menu's events arrive here too, from outside the canvas.
-  if (!el.contains(event.target as Node)) return
-  if (event.button !== 0 || event.pointerType === "touch" || (event.target as HTMLElement).closest("[data-page], button, input")) return
-  const box = el.getBoundingClientRect()
-  // Not on the scrollbars.
-  if (event.clientX > box.left + el.clientWidth || event.clientY > box.top + el.clientHeight) return
-  const from = { x: event.clientX + el.scrollLeft, y: event.clientY + el.scrollTop }
-  el.setPointerCapture(event.pointerId)
-  el.dataset.panning = ""
-  const move = (e: globalThis.PointerEvent) => {
-    el.scrollLeft = from.x - e.clientX
-    el.scrollTop = from.y - e.clientY
-  }
-  const stop = () => {
-    delete el.dataset.panning
-    el.removeEventListener("pointermove", move)
-    el.removeEventListener("pointerup", stop)
-    el.removeEventListener("pointercancel", stop)
-  }
-  el.addEventListener("pointermove", move)
-  el.addEventListener("pointerup", stop)
-  el.addEventListener("pointercancel", stop)
 }
 
 function centreHome(view: HTMLElement) {

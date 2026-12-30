@@ -2,19 +2,10 @@
 
 import { useMemo, useState, type ComponentProps } from "react"
 import type { DragDropProvider } from "@dnd-kit/react"
-import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom"
 import type { CardDrop, Dragged } from "@/components/sitemap/page-card"
 import { placeFor, type PageId, type PagePlace, type SitemapPage } from "@/components/sitemap/sitemap-tree"
 import type { SitemapActions } from "@/components/sitemap/use-sitemap-actions"
 import { useLatest } from "@/lib/hooks/use-latest"
-
-/** The pointer after 5px, so a click still edits the name. A finger scrolls; it has the menu. */
-export const SITEMAP_DRAG_SENSORS = [
-  PointerSensor.configure({
-    activationConstraints: [new PointerActivationConstraints.Distance({ value: 5 })],
-    preventActivation: (event) => event.pointerType === "touch",
-  }),
-]
 
 type Drop = { pageId: PageId; show: CardDrop; page?: PagePlace; index?: number }
 

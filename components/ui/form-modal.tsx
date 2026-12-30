@@ -23,12 +23,15 @@ const sizeClasses: Record<FormModalSize, string> = {
   "3xl": "sm:max-w-3xl",
 }
 
-type FormModalProps = React.ComponentProps<typeof Dialog> & { size?: FormModalSize }
+type FormModalProps = React.ComponentProps<typeof Dialog> &
+  Pick<React.ComponentProps<typeof DialogContent>, "onOpenAutoFocus" | "onCloseAutoFocus"> & { size?: FormModalSize }
 
-function FormModal({ size = "xl", children, ...props }: FormModalProps) {
+function FormModal({ size = "xl", onOpenAutoFocus, onCloseAutoFocus, children, ...props }: FormModalProps) {
   return (
     <Dialog {...props}>
       <DialogContent
+        onOpenAutoFocus={onOpenAutoFocus}
+        onCloseAutoFocus={onCloseAutoFocus}
         // Cancel in the footer closes it.
         showCloseButton={false}
         // The 85vh cap lives on the outer content; its one row may shrink

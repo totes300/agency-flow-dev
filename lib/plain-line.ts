@@ -14,3 +14,6 @@ export function cutText(text: string, max: number): string {
   if (text.length <= max) return text;
   return text.slice(0, /[\ud800-\udbff]/.test(text[max - 1] ?? "") ? max - 1 : max);
 }
+
+/** A web address in a text, without the mark that ends the sentence. */
+export const LINK = /(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)\]])/;

@@ -422,6 +422,9 @@ export function createRefResolver(ctx: QueryCtx, auth: AuthContext) {
         }
         return { ok: false, message: `"${parsed.input}" cannot be used here.` };
 
+      case "workflow":
+        return { ok: false, message: "A workflow is read with fetch and changed with save_workflow; control_workflow publishes, stops or deletes it." };
+
       case "task": {
         // A task key, unless it is an invoice number of the same shape
         // (`INV-120`): admins get both lookups, and both matches as candidates.

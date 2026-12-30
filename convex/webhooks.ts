@@ -84,7 +84,7 @@ export const WEBHOOK_EVENT_TYPES: readonly ActivityType[] = activityLogValidator
 // ─── Pure helpers ────────────────────────────────────────────────────────────
 
 /** The app origin, from the MCP resource URL (the app and /mcp share it). */
-function appOrigin(): string | null {
+export function appOrigin(): string | null {
   const resource = process.env.MCP_RESOURCE_URL;
   if (!resource) return null;
   try {

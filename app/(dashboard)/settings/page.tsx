@@ -1,6 +1,7 @@
 "use client"
 
-import { useState } from "react"
+import { Suspense } from "react"
+import { parseAsStringLiteral, useQueryState } from "nuqs"
 import dynamic from "next/dynamic"
 import { PageHeader } from "@/components/page-header"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -8,7 +9,10 @@ import { Tabs, TabsContent, TabsList, TabsScroller, TabsTrigger } from "@/compon
 import { SettingsGeneral } from "@/components/settings/settings-general"
 import { SettingsCompanyDetails } from "@/components/settings/settings-company-details"
 import { SettingsInvoicing } from "@/components/settings/settings-invoicing"
+import { SettingsConnections } from "@/components/settings/connections/settings-connections"
 import { SettingsIntegrations } from "@/components/settings/settings-integrations"
+import { SETTINGS_TABS, type SettingsTab } from "@/lib/settings-links"
+import SettingsLoading from "./loading"
 
 // ─── Content-aware loading skeletons ────────────────────────────────────────────
 
@@ -207,13 +211,22 @@ const SettingsAgents = dynamic(
 // ─── Page ───────────────────────────────────────────────────────────────────────
 
 export default function SettingsPage() {
-  const [tab, setTab] = useState("general")
+  // The tab lives in the URL, so the page renders below a Suspense boundary.
+  return (
+    <Suspense fallback={<SettingsLoading />}>
+      <SettingsTabs />
+    </Suspense>
+  )
+}
+
+function SettingsTabs() {
+  const [tab, setTab] = useQueryState("tab", parseAsStringLiteral(SETTINGS_TABS).withDefault("general"))
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6">
       <PageHeader title="Settings" description="Manage your organization and how the app looks for you." />
 
-      <Tabs value={tab} onValueChange={setTab} className="flex-1">
+      <Tabs value={tab} onValueChange={(next) => void setTab(next as SettingsTab)} className="flex-1">
         <TabsScroller value={tab}>
           <TabsList variant="line" className="w-max min-w-full justify-start">
             <TabsTrigger value="general">General</TabsTrigger>
@@ -266,8 +279,11 @@ export default function SettingsPage() {
           </div>
         </TabsContent>
 
-        <TabsContent value="integrations" className="mt-6">
-          <SettingsIntegrations />
+        <TabsContent value="integrations" className="mt-6 flex flex-col gap-10">
+          <SettingsConnections />
+          <div className="border-t pt-8">
+            <SettingsIntegrations />
+          </div>
         </TabsContent>
 
         <TabsContent value="agents" className="mt-6">

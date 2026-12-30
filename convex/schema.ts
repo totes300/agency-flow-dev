@@ -9,6 +9,17 @@ import {
   taskViewSpecValidator,
   taskViewSurfaceValidator,
 } from "./tasks/model";
+import {
+  checkedValidator,
+  connectionKindValidator,
+  definitionValidator,
+  messageContentValidator,
+  messageStatusValidator,
+  outputValidator,
+  runStatusValidator,
+  subjectRefValidator,
+  triggerTypeValidator,
+} from "./workflows/model";
 import { mcpWriteResultValidator } from "./lib/mcpWriteResults";
 import { layoutPreferencesValidator } from "./lib/layoutPreferences";
 import { planLogValidator } from "./lib/planLog";
@@ -168,6 +179,9 @@ export default defineSchema({
       v.object({ kind: v.string(), actorId: v.id("users"), at: v.number() }),
     ),
     completedAt: v.optional(v.number()),      // set iff statusCategory is closed (T4)
+    // Since when it is in its status. Missing on older tasks until the
+    // workflows' morning check fills it in (`ensureStatusChangedAt`).
+    statusChangedAt: v.optional(v.number()),
     archivedAt: v.optional(v.number()),
     // Title + description plain text for `search_text` (lib/searchText.ts, S5).
     searchText: v.optional(v.string()),
@@ -598,6 +612,8 @@ export default defineSchema({
     taxId: v.optional(v.string()),
     logoStorageId: v.optional(v.id("_storage")),
     notes: v.optional(v.string()),
+    /** Workflows send this client nothing (docs/prd-workflows.md M6). */
+    noAutomaticEmail: v.optional(v.boolean()),
     archivedAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -1113,8 +1129,18 @@ export default defineSchema({
       v.literal("agent_question"),
       v.literal("agent_done"),
       v.literal("agent_failed"),
+      // From a workflow: its message, or that one of its runs got stuck.
+      v.literal("workflow"),
+      v.literal("workflow_failed"),
+      // An email of a workflow waits for an OK.
+      v.literal("workflow_ask"),
     ),
     runId: v.optional(v.id("coworkerRuns")),
+    // Set when a workflow wrote the row; the name as it was then.
+    workflowId: v.optional(v.id("workflows")),
+    workflowName: v.optional(v.string()),
+    // Set instead of a task or page when that workflow runs for something else.
+    about: v.optional(v.object({ title: v.string(), path: v.union(v.string(), v.null()) })),
     // About a task, or about a comment on a page (docId, docThreadId and docCommentId).
     taskId: v.optional(v.id("tasks")),
     commentId: v.optional(v.id("comments")),
@@ -1517,4 +1543,187 @@ export default defineSchema({
     .index("by_agentId_active_createdAt", ["agentId", "active", "createdAt"])
     .index("by_orgId_active_createdAt", ["orgId", "active", "createdAt"])
     .index("by_orgId_reviewFor_endedAt", ["orgId", "reviewFor", "endedAt"]),
+
+  // ─── Workflows (docs/prd-workflows.md) — written only by convex/workflows* ─
+  // Read on every task write that could start one (workflows/hook.ts), so runs
+  // never stamp this row: "last run" is read from the runs.
+  workflows: defineTable({
+    orgId: v.string(),
+    name: v.string(),
+    /** Whose name and rights its steps use, and who hears when a run gets stuck. An admin. */
+    ownerId: v.id("users"),
+    draft: definitionValidator,
+    /** Goes up with every saved draft, so nobody saves over or publishes one they have not seen. */
+    revision: v.number(),
+    /** The published version new runs use; missing until the first publish. */
+    liveVersionId: v.optional(v.id("workflowVersions")),
+    enabled: v.boolean(),
+    /** The live version's trigger. */
+    triggerType: v.optional(triggerTypeValidator),
+    /** "Stays" and "late" only start for what got there after this day (YYYY-MM-DD); missing = for everything. */
+    onlyAfter: v.optional(v.string()),
+    /** Set while its versions and runs are being deleted. */
+    deletedAt: v.optional(v.number()),
+    createdBy: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_orgId_deletedAt", ["orgId", "deletedAt"])
+    .index("by_orgId_enabled_triggerType", ["orgId", "enabled", "triggerType"])
+    .index("by_enabled_triggerType", ["enabled", "triggerType"]),
+
+  // The address something outside calls to start a workflow (workflows/request.ts).
+  workflowHooks: defineTable({
+    orgId: v.string(),
+    workflowId: v.id("workflows"),
+    token: v.string(),
+    /** The last request, for the fields the editor offers. */
+    sample: v.optional(v.array(outputValidator)),
+    receivedAt: v.optional(v.number()),
+    /** Requests since `minuteAt`. */
+    minuteAt: v.number(),
+    count: v.number(),
+  })
+    .index("by_token", ["token"])
+    .index("by_workflowId", ["workflowId"]),
+
+  // Never changed once written: a run ends on the version it started with.
+  workflowVersions: defineTable({
+    orgId: v.string(),
+    workflowId: v.id("workflows"),
+    number: v.number(),
+    definition: definitionValidator,
+    publishedBy: v.id("users"),
+    publishedAt: v.number(),
+  }).index("by_workflowId_number", ["workflowId", "number"]),
+
+  workflowRuns: defineTable({
+    orgId: v.string(),
+    workflowId: v.id("workflows"),
+    versionId: v.id("workflowVersions"),
+    /** What it is about. `subjectId` is its record, or the moment or request itself. */
+    subject: subjectRefValidator,
+    subjectId: v.string(),
+    /** As it was called at the start: the run outlives it. */
+    record: v.object({ key: v.string(), title: v.string(), path: v.union(v.string(), v.null()) }),
+    /** What started it; one event starts one run of a workflow. */
+    eventKey: v.string(),
+    /** The workflows whose changes led here, oldest first. None of them starts again. */
+    chain: v.array(v.id("workflows")),
+    status: runStatusValidator,
+    /** Not finished yet: a second run of this record does not start. */
+    open: v.boolean(),
+    /** The step that comes next; on a failed run, the one that failed. Null = none left. */
+    nextStepId: v.union(v.string(), v.null()),
+    /** Goes up with every move, so a call scheduled for an earlier state does nothing. */
+    seq: v.number(),
+    wakeAt: v.optional(v.number()),
+    /** What "nothing has changed" compares with (subject.ts). */
+    stamp: v.string(),
+    outputs: v.array(outputValidator),
+    /** Why it ended, when no step says so. */
+    note: v.optional(v.string()),
+    startedAt: v.number(),
+    finishedAt: v.optional(v.number()),
+  })
+    .index("by_workflowId_startedAt", ["workflowId", "startedAt"])
+    .index("by_workflowId_status", ["workflowId", "status"])
+    .index("by_workflowId_subjectId_eventKey", ["workflowId", "subjectId", "eventKey"])
+    .index("by_workflowId_subjectId_startedAt", ["workflowId", "subjectId", "startedAt"])
+    .index("by_workflowId_subjectId_open", ["workflowId", "subjectId", "open"])
+    .index("by_orgId_status_startedAt", ["orgId", "status", "startedAt"]),
+
+  // One row per step a run went through, in order.
+  workflowRunSteps: defineTable({
+    orgId: v.string(),
+    runId: v.id("workflowRuns"),
+    stepId: v.string(),
+    type: v.string(),
+    status: v.union(v.literal("ok"), v.literal("waiting"), v.literal("ended"), v.literal("failed"), v.literal("skipped")),
+    /** What happened, for people. */
+    summary: v.string(),
+    /** The text it sent. */
+    text: v.optional(v.string()),
+    /** Of an email. */
+    subject: v.optional(v.string()),
+    /** What each condition found. */
+    checks: v.optional(v.array(checkedValidator)),
+    at: v.number(),
+  }).index("by_runId_at", ["runId", "at"]),
+
+  // The outbox (workflows/messages.ts): one row per message and place it goes
+  // to. The row's id is the key that keeps a retry from sending twice.
+  workflowMessages: defineTable({
+    orgId: v.string(),
+    workflowId: v.id("workflows"),
+    runId: v.id("workflowRuns"),
+    stepId: v.string(),
+    /** Set when it goes to a client, who may get no automatic email. */
+    clientId: v.optional(v.id("clients")),
+    content: messageContentValidator,
+    /** As the workflow wrote it, before somebody changed its words. */
+    original: messageContentValidator,
+    status: messageStatusValidator,
+    /** Goes up with every change of its words, so nobody sends or overwrites words they have not seen. */
+    revision: v.number(),
+    /** Goes up each time it is queued or called off, so a call for an earlier state does nothing. */
+    turn: v.number(),
+    tries: v.number(),
+    queuedAt: v.number(),
+    sendAt: v.optional(v.number()),
+    sentAt: v.optional(v.number()),
+    approvedBy: v.optional(v.id("users")),
+    /**
+     * An email as its first try sent it. Kept while that one may have arrived, so
+     * the next try is the same email to Resend, whatever changed since.
+     */
+    envelope: v.optional(v.object({ key: v.string(), from: v.string(), replyTo: v.optional(v.string()) })),
+    /** Why it failed or was skipped. */
+    error: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_runId_stepId", ["runId", "stepId"])
+    .index("by_workflowId_status", ["workflowId", "status"])
+    .index("by_orgId_status", ["orgId", "status"]),
+
+  // ─── Connections (convex/connections.ts) — an org's Slack and email account ─
+  connections: defineTable({
+    orgId: v.string(),
+    kind: connectionKindValidator,
+    /** The Slack token or Resend key, encrypted (lib/secretCrypto.ts). */
+    ciphertext: v.string(),
+    mask: v.optional(v.string()),
+    /** The Slack workspace's name, or the address emails come from. */
+    account: v.string(),
+    /** Slack gives every org of a workspace the same token. */
+    teamId: v.optional(v.string()),
+    fromName: v.optional(v.string()),
+    replyTo: v.optional(v.string()),
+    /** Whether Resend knew the sender's domain; missing when the key may not say. */
+    isVerified: v.optional(v.boolean()),
+    /** Why it stopped working; gone when it is connected again. */
+    problem: v.optional(v.string()),
+    connectedBy: v.id("users"),
+    connectedAt: v.number(),
+  })
+    .index("by_orgId_kind", ["orgId", "kind"])
+    .index("by_teamId", ["teamId"]),
+
+  // When the next message of an org may leave; apart from the connection, which
+  // people watch and this changes with every message.
+  connectionPaces: defineTable({
+    orgId: v.string(),
+    kind: connectionKindValidator,
+    nextAt: v.number(),
+  }).index("by_orgId_kind", ["orgId", "kind"]),
+
+  // An admin on the way to Slack and back; one row, used once.
+  connectionStates: defineTable({
+    orgId: v.string(),
+    userId: v.id("users"),
+    stateHash: v.string(),
+    expiresAt: v.number(),
+  })
+    .index("by_stateHash", ["stateHash"])
+    .index("by_userId", ["userId"]),
 });

@@ -30,7 +30,9 @@ logs, issue documents, or agent instructions.
 The application requires Convex and Clerk configuration. AI worksheet summaries
 also use Convex-side secret configuration:
 
-- `AI_KEY_ENCRYPTION_KEK` encrypts customer-provided API keys at rest.
+- `AI_KEY_ENCRYPTION_KEK` encrypts customer-provided API keys and Slack tokens at rest.
+- `SLACK_CLIENT_ID` and `SLACK_CLIENT_SECRET` belong to the Slack app of workflows.
+  Its redirect URL is `<app origin>/settings/slack`; without them Slack is not offered.
 - `AI_GATEWAY_API_KEY` and `ANTHROPIC_API_KEY` are optional operator fallbacks.
 
 Set Convex runtime variables through the Convex environment tooling for each target

@@ -117,6 +117,19 @@ export function getHourInTimezone(timestampMs: number, timezone: string): number
   );
 }
 
+/** The same wall-clock time some calendar days later, also across a clock change. */
+export function addLocalDays(timestampMs: number, days: number, timezone: string): number {
+  const offsetAt = (ms: number) => {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: timezone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",
+    }).formatToParts(ms);
+    const part = (type: string) => Number(parts.find((p) => p.type === type)!.value);
+    return Date.UTC(part("year"), part("month") - 1, part("day"), part("hour"), part("minute"), part("second")) - Math.floor(ms / 1000) * 1000;
+  };
+  const later = timestampMs + days * 86_400_000;
+  return later + offsetAt(timestampMs) - offsetAt(later);
+}
+
 /** A timestamp that reads as `date` (YYYY-MM-DD) in the given timezone. */
 export function timestampOnDate(date: string, timezone: string): number {
   const noon = Date.parse(`${date}T12:00:00Z`);

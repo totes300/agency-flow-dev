@@ -7,5 +7,6 @@ export const adminRoutePatterns: string[] = [
   "/projects(.*)",
   "/billing(.*)",
   "/invoices(.*)",
+  "/workflows(.*)",
   "/settings(.*)",
 ]

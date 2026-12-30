@@ -1,7 +1,8 @@
 "use client"
 
 import * as React from "react"
-import { HoverCard as HoverCardPrimitive } from "radix-ui"
+import { HoverCard as HoverCardPrimitive, Portal } from "radix-ui"
+import { Popper, Presence } from "radix-ui/internal"
 
 import { cn } from "@/lib/utils"
 
@@ -41,4 +42,63 @@ function HoverCardContent({
   )
 }
 
-export { HoverCard, HoverCardTrigger, HoverCardContent }
+/**
+ * The white card of `usePeek`: one for a whole list, placed at whatever is
+ * pointed at, instead of a `HoverCard` around every value of every row.
+ *
+ * It says more about what is there already, so it takes no focus and no keys
+ * and announces nothing: what it shows can always be reached by a click too.
+ */
+function PeekCard({
+  open,
+  anchor,
+  instant = false,
+  align = "start",
+  alignOffset = 0,
+  reserve = 0,
+  className,
+  ...props
+}: Omit<React.ComponentProps<"div">, "ref"> & {
+  open: boolean
+  /** Measured once, as the card opens: it closes when the page moves, it does not travel along. */
+  anchor: Element
+  /** It takes another card's place, so it does not grow in. */
+  instant?: boolean
+  align?: "start" | "end"
+  alignOffset?: number
+  /** How much taller (px) it can still get. It opens where there is room for that and stays on that side. */
+  reserve?: number
+}) {
+  const [virtualRef] = React.useState(() => ({ current: measuredOnce(anchor) }))
+  return (
+    <Popper.Root>
+      <Popper.Anchor virtualRef={virtualRef} />
+      <Presence.Root present={open}>
+        <Portal.Root asChild>
+          <Popper.Content
+            data-slot="peek-card"
+            data-state={open ? "open" : "closed"}
+            side="bottom"
+            sideOffset={6}
+            align={align}
+            alignOffset={alignOffset}
+            collisionPadding={{ top: 8 + reserve, bottom: 8 + reserve, left: 8, right: 8 }}
+            className={cn(
+              "surface-peek z-50 max-w-[calc(100vw-1rem)] origin-(--radix-popper-transform-origin) text-ui text-muted-foreground tabular-nums duration-150 ease-snap data-open:animate-in data-open:fade-in-0 data-open:zoom-in-98 data-closed:animate-out data-closed:duration-90 data-closed:fade-out-0 motion-reduce:animate-none key-input:animate-none",
+              instant && "data-open:animate-none",
+              className,
+            )}
+            {...props}
+          />
+        </Portal.Root>
+      </Presence.Root>
+    </Popper.Root>
+  )
+}
+
+function measuredOnce(element: Element) {
+  let rect: DOMRect | undefined
+  return { getBoundingClientRect: () => (rect ??= element.getBoundingClientRect()) }
+}
+
+export { HoverCard, HoverCardTrigger, HoverCardContent, PeekCard }

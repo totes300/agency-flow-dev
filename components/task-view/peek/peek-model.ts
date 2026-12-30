@@ -78,7 +78,7 @@ export type ProjectPreview = NonNullable<FunctionReturnType<typeof api.projects.
 /** In full: beside a client's name "T&M" and "Fixed" say too little. */
 export const BILLING_NAMES: Record<ProjectPreview["billingType"], string> = {
   retainer: "Monthly retainer",
-  fixed: "Fixed price",
+  fixed: "Fixed fee",
   t_and_m: "Time & materials",
   non_billable: "Non-billable",
 }

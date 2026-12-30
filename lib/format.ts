@@ -425,9 +425,9 @@ export function getInitials(name: string | undefined | null): string {
   return initials || "?"
 }
 
-/** Extract the first name from a full name string. */
+/** The first name of a full name. Who gave no name goes by their e-mail address: then the part before the @. */
 export function firstName(name: string): string {
-  return name.split(/\s+/)[0]
+  return name.split(/\s+/)[0].replace(/(?<=.)@.*$/, "")
 }
 
 /** Check if a YYYY-MM-DD date string is before today. */

@@ -89,6 +89,7 @@ export function InlineTimeCell({
 
   const time = running ? <RunningTotal totalMinutes={totalMinutes} /> : formatMinutes(totalMinutes)
   const tracked = totalMinutes > 0 ? `${formatHoursShort(totalMinutes)} tracked` : "none tracked"
+  const said = running ? `${tracked}, timer running` : tracked
   return (
     <div className={layout}>
       <TimerToggle
@@ -118,7 +119,7 @@ export function InlineTimeCell({
           <button
             type="button"
             data-peek={peek}
-            aria-label={taskTitle ? `Log time on ${taskTitle}, ${tracked}` : isRow ? `Log time, ${tracked}` : undefined}
+            aria-label={taskTitle ? `Log time on ${taskTitle}, ${said}` : isRow ? `Log time, ${said}` : undefined}
             onClick={(e) => e.stopPropagation()}
             className={cn(
               "cursor-pointer tabular-nums transition-colors duration-150 focus-ring",

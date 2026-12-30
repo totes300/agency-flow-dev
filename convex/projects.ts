@@ -14,7 +14,7 @@ import { generateNextProjectCode, ensureUniqueProjectCode, normalizeProjectCode 
 import { filterReadableTasks } from "./tasks/access";
 import { OPEN_ROW_CAP, loadOwnEdges, loadProjectTasks, topLevelOf } from "./tasks/read";
 import { rewriteProjectIdentifiers } from "./tasks/write";
-import { validateAssignees } from "./lib/task_helpers";
+import { onlyOrgMembers, validateAssignees } from "./lib/task_helpers";
 import { getDateInTimezone, ORG_TIMEZONE_FALLBACK } from "./lib/timer";
 import { getOrgSettings, getProjectCurrency } from "./lib/orgHelpers";
 import { fixedBilledMinor } from "./lib/billing/invoiceLifecycle";
@@ -161,8 +161,9 @@ export const hoverCard = query({
     const project = await ctx.db.get(projectId);
     if (!project || project.orgId !== auth.orgId) return null;
 
-    // Validated org members, so the list is small. Somebody deleted is on no team.
-    const people = await Promise.all((project.teamMembers ?? []).map((id) => ctx.db.get(id)));
+    // They were org members when they were added, so the list is small. Whoever left the org is on no team.
+    const memberIds = await onlyOrgMembers(ctx, auth.orgId, project.teamMembers ?? []);
+    const people = await Promise.all(memberIds.map((id) => ctx.db.get(id)));
     const team = people.flatMap((user) => (user && !user.deletedAt ? [user.name] : []));
 
     const { tasks } = await loadProjectTasks(ctx, auth.orgId, projectId, ["unstarted", "started"], OPEN_ROW_CAP);

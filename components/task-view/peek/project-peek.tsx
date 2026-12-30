@@ -32,7 +32,7 @@ export function ProjectPeek({ project, client, ...shell }: ShellProps & { projec
         {BILLING_NAMES[billingType]}
         {project.archived ? " · Archived" : null}
       </p>
-      <div className="mt-2.5 -mb-0.75 flex items-center gap-3.5 border-t border-border-subtle pt-2 text-xs whitespace-nowrap">
+      <div className="mt-2.5 -mb-0.75 flex items-center gap-3.5 border-t border-border-subtle pt-2 text-xs leading-5 whitespace-nowrap">
         {hours ? <Hours hours={hours} /> : null}
         <Figure value={activeTasks} label="active" />
         {names ? (

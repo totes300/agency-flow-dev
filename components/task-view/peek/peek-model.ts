@@ -14,7 +14,7 @@ const OPEN_COMMENTS_MAX = 3
 /** One line each, once "3 earlier" is pointed at. */
 const EARLIER_COMMENTS_MAX = 3
 
-/** The newest comment is always open, and so are new ones; the rest is counted and waits in one line each. */
+/** The newest comment is always open, and so are new ones, up to three; the rest is counted and waits in one line each. */
 export function splitComments({ comments, total }: CommentsPreview) {
   const lastUnread = comments.findLastIndex((c) => c.isUnread)
   const openCount = Math.min(Math.max(1, lastUnread + 1), OPEN_COMMENTS_MAX)
@@ -23,6 +23,7 @@ export function splitComments({ comments, total }: CommentsPreview) {
     open,
     earlier: comments.slice(openCount, openCount + EARLIER_COMMENTS_MAX),
     earlierCount: Math.max(total, comments.length) - open.length,
+    hasNewEarlier: lastUnread >= openCount,
   }
 }
 

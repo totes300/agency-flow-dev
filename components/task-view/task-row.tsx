@@ -196,8 +196,8 @@ function TaskRowView({
             // The clipped cell reaches out for its first button's fill and focus ring.
             key === "title" ? cn("@container/title -ml-1.5 self-stretch overflow-hidden pl-1.5 text-sm", !isNested && "gap-2") : !ICON_COLUMNS.has(key) && PROPERTY_CELL,
             isNested && key === "status" && "relative self-stretch",
-            // Full height, so the timer button's larger hit area is not clipped. `InlineTimeCell` pads itself.
-            key === "time" && "-mx-1.5 self-stretch",
+            // Nothing here is clipped: not the timer button's larger hit area, not the time's focus ring. `InlineTimeCell` pads itself.
+            key === "time" && "-mx-1.5 self-stretch overflow-visible",
             isNested && key === "title" && (hasIconColumn ? "pl-2" : TITLE_INDENT_CLASS),
           )}
         >

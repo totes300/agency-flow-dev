@@ -187,6 +187,11 @@ type TimePreview = {
   entries: { _id: Id<"timeEntries">; date: string; minutes: number; note: string | null; category: string | null }[];
 };
 
+async function categoryName(ctx: QueryCtx, { snapshotCategoryId, orgId }: Doc<"timeEntries">): Promise<string | null> {
+  const category = snapshotCategoryId && (await ctx.db.get(snapshotCategoryId));
+  return category && category.orgId === orgId ? category.name : null;
+}
+
 /**
  * A task's logged time for its hover card: everybody's for an admin, only their
  * own for a member, sum and count included. It never says who logged what.
@@ -216,7 +221,7 @@ export const taskPreview = query({
           date: e.date,
           minutes: e.durationMinutes,
           note: e.note?.trim() || null,
-          category: e.snapshotCategoryId ? ((await ctx.db.get(e.snapshotCategoryId))?.name ?? null) : null,
+          category: await categoryName(ctx, e),
         })),
       ),
     };

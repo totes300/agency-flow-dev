@@ -13,7 +13,7 @@ import schema from "../schema";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { selectPeriod } from "../../lib/billing/period-selection";
-import type { ProjectHours } from "../lib/billing/projectHours";
+import { FIXED_TASK_CAP, type ProjectHours } from "../lib/billing/projectHours";
 import {
   ORG_ID,
   addEntry,
@@ -242,19 +242,34 @@ describe("hours of a fixed fee", () => {
     await asAdmin(w).mutation(api.timeEntries.update, { id: entry as Id<"timeEntries">, taskId: open, durationMinutes: 90 });
     await expectHours(w, p, { kind: "budget", used: 130, budget: 60 });
   });
+
+  it("are left out rather than wrong on a project with too many tasks", async () => {
+    setToday("2026-06-10");
+    const w = await billingWorld();
+    const p = await addProject(w, { billingType: "fixed", fixedPrice: 1000, startDate: undefined });
+    await w.t.run(async (ctx) => {
+      const { _id, _creationTime, ...task } = (await ctx.db.get(p.taskId))!;
+      for (let i = 0; i < FIXED_TASK_CAP; i++) await ctx.db.insert("tasks", { ...task, archivedAt: 1 });
+    });
+    expect(await card(w, p)).toMatchObject({ billingType: "fixed", hours: null });
+  });
 });
 
 describe("team, tasks and who may see what", () => {
-  it("names two of the team in its order and counts the others, without the deleted", async () => {
+  it("names two of the team in its order and counts the others, without who was deleted or left the org", async () => {
     const w = await billingWorld();
-    const [ada, left, grace, linus] = await w.t.run(async (ctx) => {
-      const user = (name: string, over = {}) => ctx.db.insert("users", { name, externalId: name, createdAt: 1, updatedAt: 1, ...over });
-      return [await user("Ada Lovelace"), await user("Left", { deletedAt: 1 }), await user("Grace Hopper"), await user("Linus")];
+    const [ada, left, grace, linus, removed] = await w.t.run(async (ctx) => {
+      const user = async (name: string, over = {}, orgId = ORG_ID) => {
+        const userId = await ctx.db.insert("users", { name, externalId: name, createdAt: 1, updatedAt: 1, ...over });
+        await ctx.db.insert("orgMembers", { orgId, clerkUserId: name, userId, role: "member", joinedAt: 1 });
+        return userId;
+      };
+      return [await user("Ada Lovelace"), await user("Left", { deletedAt: 1 }), await user("Grace Hopper"), await user("Linus"), await user("Removed", {}, "org_other")];
     });
     const team = async (teamMembers: Id<"users">[] | undefined) =>
       (await card(w, await addProject(w, { ...retainer, teamMembers })))?.team;
-    expect(await team([left, grace, ada, linus, w.memberId])).toEqual({ names: ["Grace Hopper", "Ada Lovelace"], more: 2 });
-    expect(await team([ada, left])).toEqual({ names: ["Ada Lovelace"], more: 0 });
+    expect(await team([left, removed, grace, ada, linus, w.memberId])).toEqual({ names: ["Grace Hopper", "Ada Lovelace"], more: 2 });
+    expect(await team([ada, left, removed])).toEqual({ names: ["Ada Lovelace"], more: 0 });
     expect(await team(undefined)).toEqual({ names: [], more: 0 });
   });
 

@@ -40,7 +40,7 @@ function TimeCard({ row, today, isAdmin, data, timerMinutes, ...shell }: Props &
   if (data.count === 0 && timerMinutes === null) return null
   return (
     <PeekShell {...shell}>
-      <p className="flex items-baseline gap-1.5 border-b border-border-subtle pb-2 text-xs">
+      <p className="flex items-baseline gap-1.5 border-b border-border-subtle pb-2 text-xs leading-5">
         <span className="text-ui font-medium text-foreground">{formatMinutes(data.minutes + (timerMinutes ?? 0))}</span>
         {isAdmin ? "tracked" : "by you"}
       </p>

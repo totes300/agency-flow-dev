@@ -23,7 +23,7 @@ export function CommentsPeek({ taskId, ...shell }: ShellProps & { taskId: Id<"ta
   const [isUnfolded, setIsUnfolded] = useState(false)
   const now = useNow()
   if (!data || data.comments.length === 0) return null
-  const { open, earlier, earlierCount } = splitComments(data)
+  const { open, earlier, earlierCount, hasNewEarlier } = splitComments(data)
 
   return (
     <PeekShell {...shell} reserve={isUnfolded ? 0 : earlier.length * EARLIER_LINE_PX}>
@@ -39,14 +39,17 @@ export function CommentsPeek({ taskId, ...shell }: ShellProps & { taskId: Id<"ta
           onPointerLeave={() => setIsUnfolded(false)}
         >
           <p className="flex h-5.5 items-center justify-between">
-            {earlierCount} earlier
+            <span className="flex items-center gap-1.5">
+              {earlierCount} earlier
+              {hasNewEarlier && !isUnfolded ? <Dot size="sm" tone="primary" /> : null}
+            </span>
             <ChevronRightNavIcon
               size={12}
               className={cn("text-subtle-foreground transition-transform duration-160 ease-snap motion-reduce:transition-none", isUnfolded && "rotate-90")}
             />
           </p>
           {isUnfolded ? (
-            <ul className="animate-in duration-150 ease-snap fade-in-0 slide-in-from-top-0.75 motion-reduce:animate-none">
+            <ul className="animate-in duration-150 ease-snap fade-in-0 motion-safe:slide-in-from-top-1">
               {earlier.map((comment) => (
                 <EarlierComment key={comment._id} comment={comment} now={now} />
               ))}
@@ -77,8 +80,8 @@ function OpenComment({ comment, now }: { comment: CommentPreview; now: number })
         </p>
       )}
       {imageUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element -- from our own storage, any size
-        <img src={imageUrl} alt="" className="mt-2 h-11.25 w-18 rounded-sm bg-muted object-cover ring-1 ring-border" />
+        // eslint-disable-next-line @next/next/no-img-element -- a file of ours or an address from the web, any size
+        <img src={imageUrl} alt="" referrerPolicy="no-referrer" className="mt-2 h-11.25 w-18 rounded-sm bg-muted object-cover ring-1 ring-border" />
       ) : null}
     </li>
   )
@@ -87,7 +90,7 @@ function OpenComment({ comment, now }: { comment: CommentPreview; now: number })
 function EarlierComment({ comment, now }: { comment: CommentPreview; now: number }) {
   return (
     <li className="flex h-6 items-center gap-1.5">
-      <span className="shrink-0 font-medium text-foreground">{firstName(comment.author?.name ?? NO_AUTHOR)}</span>
+      <span className="shrink-0 font-medium text-foreground">{comment.author ? firstName(comment.author.name) : NO_AUTHOR}</span>
       <span className="min-w-0 truncate">{commentLine(comment).words}</span>
       {comment.isUnread ? <Dot size="sm" tone="primary" /> : null}
       <time className="ml-auto shrink-0 pl-2">{formatRelativeTime(comment.createdAt, now)}</time>

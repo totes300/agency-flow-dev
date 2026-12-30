@@ -93,6 +93,8 @@ describe("comments.latestPreview", () => {
     await comment(w, taskId, { at: 300 });
     const unread = async () =>
       (await asMember(w).query(api.comments.latestPreview, { taskId }))?.comments.map((c) => [c.createdAt, c.isUnread]);
+    // Somebody else's looking changes nothing.
+    await asAdmin(w).mutation(api.comments.markSeen, { taskId, seenAt: 300 });
     expect(await unread()).toEqual([[300, true], [200, false], [100, true]]);
     await asMember(w).mutation(api.comments.markSeen, { taskId, seenAt: 100 });
     expect(await unread()).toEqual([[300, true], [200, false], [100, false]]);

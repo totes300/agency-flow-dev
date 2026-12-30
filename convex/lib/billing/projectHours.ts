@@ -11,7 +11,6 @@
 
 import type { GenericDatabaseReader } from "convex/server";
 import type { DataModel, Doc } from "../../_generated/dataModel";
-import { getOpenProjectEntries } from "../projectEntries";
 import { isClosableProject, loadCloseContext, toScopeProject } from "./closeData";
 import { laterPeriod, monthKeyOf, monthPeriodOf, periodOfDate, type Period } from "./periods";
 import { buildPeriodView } from "./periodView";
@@ -23,7 +22,10 @@ export type ProjectHours =
   | { kind: "month"; minutes: number; /** YYYY-MM */ month: string }
   | { kind: "total"; minutes: number };
 
-/** Null when there is nothing to count: a retainer without a start date has no periods. */
+/** Tasks are large rows. A project with more says nothing rather than a wrong figure. */
+export const FIXED_TASK_CAP = 1_000;
+
+/** Null when there is nothing to count (a retainer without a start date has no periods) or too much. */
 export async function projectHours(
   ctx: Reader,
   project: Doc<"projects">,
@@ -38,10 +40,7 @@ export async function projectHours(
     case "t_and_m":
     case "non_billable": {
       const month = monthPeriodOf(todayStr);
-      const minutes =
-        project.billingType === "t_and_m"
-          ? await billableMinutesIn(ctx, project, month)
-          : await allMinutesIn(ctx, project, month);
+      const minutes = await minutesIn(ctx, project, month, project.billingType === "t_and_m");
       return { kind: "month", minutes, month: monthKeyOf(month.start) };
     }
   }
@@ -66,13 +65,13 @@ async function retainerHours(ctx: Reader, project: Doc<"projects">, todayStr: st
  * project is on one of its tasks, archived ones included: a task with time
  * cannot change project, and a deleted one takes its entries with it.
  */
-async function fixedHours(ctx: Reader, project: Doc<"projects">): Promise<ProjectHours> {
-  let used = 0;
-  for await (const task of ctx.db
+async function fixedHours(ctx: Reader, project: Doc<"projects">): Promise<ProjectHours | null> {
+  const tasks = await ctx.db
     .query("tasks")
-    .withIndex("by_orgId_projectId", (q) => q.eq("orgId", project.orgId).eq("projectId", project._id))) {
-    used += task.trackedMinutes;
-  }
+    .withIndex("by_orgId_projectId", (q) => q.eq("orgId", project.orgId).eq("projectId", project._id))
+    .take(FIXED_TASK_CAP + 1);
+  if (tasks.length > FIXED_TASK_CAP) return null;
+  const used = tasks.reduce((sum, task) => sum + task.trackedMinutes, 0);
   const estimates = await ctx.db
     .query("projectCategoryEstimates")
     .withIndex("by_projectId", (q) => q.eq("projectId", project._id))
@@ -81,47 +80,16 @@ async function fixedHours(ctx: Reader, project: Doc<"projects">): Promise<Projec
 }
 
 /**
- * Billable minutes dated in `month`: the open entries, plus those of a close
- * that starts in it or later. No earlier close can hold them, as an entry never
- * settles before its own month.
+ * Minutes dated in `month`, or only the billable ones, closed or not. Read by the
+ * month, not by the project: no close ever locks a non-billable entry, so a
+ * project's open ones are a history that only grows.
  */
-async function billableMinutesIn(ctx: Reader, project: Doc<"projects">, month: Period): Promise<number> {
-  const { orgId, _id: projectId } = project;
-  const entries = await getOpenProjectEntries(ctx, orgId, projectId);
-  const closes = ctx.db
-    .query("billingCloses")
-    .withIndex("by_orgId_projectId_periodStart", (q) =>
-      q.eq("orgId", orgId).eq("projectId", projectId).gte("periodStart", month.start),
-    );
-  for await (const close of closes) {
-    if (close.status !== "released") entries.push(...(await entriesOfClose(ctx, close)));
-  }
-  return entries.reduce(
-    (sum, e) => sum + (e.isBillable && e.date >= month.start && e.date <= month.end ? e.durationMinutes : 0),
-    0,
-  );
-}
-
-async function entriesOfClose(ctx: Reader, close: Doc<"billingCloses">): Promise<Doc<"timeEntries">[]> {
-  return await ctx.db
-    .query("timeEntries")
-    .withIndex("by_orgId_projectId_closeId", (q) =>
-      q.eq("orgId", close.orgId).eq("projectId", close.projectId).eq("closeId", close._id),
-    )
-    .collect();
-}
-
-/**
- * All minutes dated in `month`. Read by the month, not by the project: nothing
- * ever closes a non-billable project's entries, so its open ones are its whole
- * history, which only grows.
- */
-async function allMinutesIn(ctx: Reader, project: Doc<"projects">, month: Period): Promise<number> {
+async function minutesIn(ctx: Reader, project: Doc<"projects">, month: Period, isBillableOnly: boolean): Promise<number> {
   let minutes = 0;
   for await (const entry of ctx.db
     .query("timeEntries")
     .withIndex("by_orgId_date", (q) => q.eq("orgId", project.orgId).gte("date", month.start).lte("date", month.end))) {
-    if (entry.projectId === project._id) minutes += entry.durationMinutes;
+    if (entry.projectId === project._id && (entry.isBillable || !isBillableOnly)) minutes += entry.durationMinutes;
   }
   return minutes;
 }

@@ -47,7 +47,8 @@ function HoverCardContent({
  * pointed at, instead of a `HoverCard` around every value of every row.
  *
  * It says more about what is there already, so it takes no focus and no keys
- * and announces nothing: what it shows can always be reached by a click too.
+ * and is hidden from screen readers: what it shows can always be reached by a
+ * click too.
  */
 function PeekCard({
   open,
@@ -77,6 +78,7 @@ function PeekCard({
         <Portal.Root asChild>
           <Popper.Content
             data-slot="peek-card"
+            aria-hidden
             data-state={open ? "open" : "closed"}
             side="bottom"
             sideOffset={6}
@@ -84,7 +86,7 @@ function PeekCard({
             alignOffset={alignOffset}
             collisionPadding={{ top: 8 + reserve, bottom: 8 + reserve, left: 8, right: 8 }}
             className={cn(
-              "surface-peek z-50 max-w-[calc(100vw-1rem)] origin-(--radix-popper-transform-origin) text-ui text-muted-foreground tabular-nums duration-150 ease-snap data-open:animate-in data-open:fade-in-0 data-open:zoom-in-98 data-closed:animate-out data-closed:duration-90 data-closed:fade-out-0 motion-reduce:animate-none key-input:animate-none",
+              "surface-peek z-50 max-w-[calc(100vw-1rem)] origin-(--radix-popper-transform-origin) text-ui text-muted-foreground tabular-nums duration-150 ease-snap data-open:animate-in data-open:fade-in-0 motion-safe:data-open:zoom-in-98 data-closed:animate-out data-closed:duration-90 data-closed:fade-out-0 key-input:animate-none",
               instant && "data-open:animate-none",
               className,
             )}

@@ -88,7 +88,7 @@ describe("comments", () => {
     expect(lines(card)).toEqual(["KSKata Szabó3h ago@Bence look"])
     expect(screen.getByText("@Bence").className).toContain("font-medium")
     fireEvent.pointerEnter(screen.getByText("8 earlier").parentElement!)
-    expect(lines(card).slice(1)).toEqual(["KataText b3h ago", "KataPicture3h ago", "FormerText d3h ago"])
+    expect(lines(card).slice(1)).toEqual(["KataText b3h ago", "KataPicture3h ago", "Former memberText d3h ago"])
     fireEvent.pointerLeave(screen.getByText("8 earlier").parentElement!)
     expect(lines(card)).toHaveLength(1)
   })

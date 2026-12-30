@@ -32,6 +32,14 @@ describe("splitComments", () => {
     expect(split("rnr")).toEqual([2, 1, 1])
     expect(split("nnnnn")).toEqual([3, 2, 2])
   })
+
+  it("says when new ones are left among the earlier", () => {
+    const hasNewEarlier = (states: string) =>
+      splitComments({ comments: [...states].map((state) => comment({ isUnread: state === "n" })), total: states.length } as CommentsPreview).hasNewEarlier
+    expect(hasNewEarlier("nnnn")).toBe(true)
+    expect(hasNewEarlier("nnnr")).toBe(false)
+    expect(hasNewEarlier("rr")).toBe(false)
+  })
 })
 
 it("a comment without words says what it is", () => {

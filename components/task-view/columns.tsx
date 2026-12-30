@@ -158,6 +158,7 @@ function Comments({ count, unread }: { count: number; unread: number }) {
         "-ml-0.75 flex h-6 shrink-0 items-center gap-0.75 rounded-md px-1.25 text-xs tabular-nums data-peeked:bg-accent",
         unread > 0 ? "font-medium text-primary" : cn("text-muted-foreground pointed:text-foreground data-peeked:text-foreground", ROW_REVEAL),
       )}
+      role="img"
       aria-label={label}
       data-peek={count > 0 ? "comments" : undefined}
     >

@@ -39,7 +39,8 @@ export function usePeek<Kind extends string>(delays: Record<Kind, number>) {
       options,
     )
     window.addEventListener("resize", close, options)
-    window.addEventListener("blur", close, options)
+    // The window's own: the blur of a field inside it passes here too.
+    window.addEventListener("blur", (e) => e.target instanceof Node || controller.close(), options)
     return () => {
       listening.abort()
       controller.destroy()

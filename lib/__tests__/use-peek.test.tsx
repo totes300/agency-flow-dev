@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useLayoutEffect, type ReactNode } from "react"
 import { usePeek } from "@/lib/hooks/use-peek"
-import { EXIT_MS, HANDOVER_MS, LEAVE_GRACE_MS, LOAD_DELAY_MS } from "@/lib/peek"
+import { EXIT_MS, HANDOVER_DELAY_MS, HANDOVER_MS, LEAVE_GRACE_MS, LOAD_DELAY_MS } from "@/lib/peek"
 
 const DELAY = 220
 const SLOW = 420
@@ -142,6 +142,7 @@ describe("moving on", () => {
     open()
     expect(screen.getByRole("note").dataset.instant).toBe("false")
     go(el("A"), el("S"))
+    wait(HANDOVER_DELAY_MS)
     expect(card()).toBe("card of S")
     expect(screen.getByRole("note").dataset.instant).toBe("true")
     expect(peeked()).toEqual(["S"])
@@ -152,10 +153,34 @@ describe("moving on", () => {
     go(el("A"), el("beside A"))
     wait(LEAVE_GRACE_MS + HANDOVER_MS - 10)
     go(el("beside A"), el("B"))
+    wait(HANDOVER_DELAY_MS)
     expect(card()).toBe("card of B")
     go(el("B"), el("beside B"))
     wait(LEAVE_GRACE_MS + HANDOVER_MS + 10)
     go(el("beside B"), el("A"))
+    wait(HANDOVER_DELAY_MS)
+    expect(card()).toBeNull()
+  })
+
+  it("a sweep that starts on an open card loads nothing either", () => {
+    open()
+    let from = el("A")
+    for (const name of ["B", "S", "A", "B", "S"]) {
+      go(from, el(name))
+      from = el(name)
+      wait(HANDOVER_DELAY_MS - 10)
+    }
+    go(from, el("beside S"))
+    wait(1000)
+    expect(loaded).toHaveBeenCalledTimes(1)
+  })
+
+  it("closes on time while the pointer keeps moving over what has no card", () => {
+    open()
+    go(el("A"), el("beside A"))
+    wait(LEAVE_GRACE_MS / 2)
+    go(el("beside A"), el("beside B"))
+    wait(LEAVE_GRACE_MS / 2)
     expect(card()).toBeNull()
   })
 
@@ -197,6 +222,18 @@ describe("closing", () => {
     expect(card()).toBe("card of A")
   })
 
+  it("a pressed button that gets a card only by the press stays quiet too", () => {
+    render(<List>{rows}</List>)
+    const button = el("A").closest("button")!
+    button.removeAttribute("data-peek")
+    go(null, el("A"))
+    fireEvent.pointerDown(el("A"), { clientX: x, clientY: 0 })
+    button.setAttribute("data-peek", "quick")
+    fireEvent.pointerMove(el("A"), { clientX: x + 20, clientY: 0 })
+    wait(1000)
+    expect(loaded).not.toHaveBeenCalled()
+  })
+
   it("a press on the card itself leaves it open", () => {
     open()
     fireEvent.pointerDown(screen.getByRole("note"))
@@ -232,6 +269,29 @@ describe("closing", () => {
     fireEvent.pointerMove(el("B"), { clientX: 56, clientY: 50 })
     wait(DELAY)
     expect(card()).toBe("card of B")
+  })
+
+  it("a field in the list may lose the focus, the window may not", () => {
+    open()
+    fireEvent.blur(el("A"))
+    expect(card()).toBe("card of A")
+    fireEvent.blur(window)
+    expect(card()).toBeNull()
+  })
+
+  it("a row that moves away from under its card, or has none any more, closes it", () => {
+    const { rerender } = open()
+    const button = el("A").closest("button")!
+    rerender(<List>{rows}</List>)
+    expect(card()).toBe("card of A")
+    button.getBoundingClientRect = () => new DOMRect(0, 44)
+    rerender(<List>{[...rows]}</List>)
+    expect(card()).toBeNull()
+    cleanup()
+    const again = open()
+    el("A").closest("button")!.removeAttribute("data-peek")
+    again.rerender(<List>{[...rows]}</List>)
+    expect(card()).toBeNull()
   })
 
   it("goes with its row", () => {

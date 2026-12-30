@@ -400,7 +400,8 @@ export async function loadParentRefs(
   return parents.map((p) => toParentRef(p, edges.has(p._id)));
 }
 
-async function loadOwnEdges(ctx: ReadCtx, auth: AuthContext): Promise<ReadonlySet<Id<"tasks">>> {
+/** The tasks the caller is assigned to, in one range: what `filterReadableTasks` takes as `ownEdges`. */
+export async function loadOwnEdges(ctx: ReadCtx, auth: AuthContext): Promise<ReadonlySet<Id<"tasks">>> {
   const edges = await ctx.db
     .query("taskAssignees")
     .withIndex("by_orgId_userId_taskId", (q) => q.eq("orgId", auth.orgId).eq("userId", auth.userId))

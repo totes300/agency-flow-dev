@@ -585,7 +585,7 @@ describe("T1: task-scoped reads go through access.ts", () => {
       const ok = allowed.has(caller);
       expect((await q.query(api.tasks.queries.getDetail, { taskId: f.S }))?._id ?? null, caller).toBe(ok ? f.S : null);
       expect((await q.query(api.comments.byTask, { taskId: f.S })).length > 0, `comments ${caller}`).toBe(ok);
-      expect((await q.query(api.comments.latestPreview, { taskId: f.S })).length > 0).toBe(ok);
+      expect((await q.query(api.comments.latestPreview, { taskId: f.S })) !== null, `preview ${caller}`).toBe(ok);
       expect((await q.query(api.comments.unreadCount, { taskId: f.S })).total > 0).toBe(ok);
       expect((await q.query(api.activityLog.byTask, { taskId: f.S })).length > 0, `activity ${caller}`).toBe(ok);
       expect((await q.query(api.activityLog.latestForTask, { taskId: f.S })).length > 0).toBe(ok);

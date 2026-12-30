@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils"
 import type { ColumnKey } from "@/components/task-view/column-rules"
 import { PlaceCell } from "@/components/task-view/place-cell"
 import {
-  EmptyHint,
+  EmptyValue,
   PROPERTY_BUTTON,
   ROW_REVEAL,
   menuButton,
@@ -54,8 +54,8 @@ export {
  * keyboard (`ROW_REVEAL`); touch screens show it always.
  *
  * Only the title is in ink; every other value is plain muted text. Editable
- * cells are `row` buttons that open the shared `PropertyMenu` and fill the cell
- * (`PROPERTY_BUTTON`), so their content starts exactly on the column's edge.
+ * cells are `row` buttons as wide as their value (`PROPERTY_BUTTON`) that open
+ * the shared `PropertyMenu`; an empty one is a single icon (`EmptyValue`).
  *
  * In a nested list (`RowNest`) a sub-task leads its title with its own status,
  * and leaves client, category and priority blank while they equal the parent's.
@@ -120,6 +120,21 @@ export function AssigneeAvatars({ assignees, max = 3, className }: { assignees: 
   )
 }
 
+/** The plus beside a row's people, while their button is pointed at, holds the keyboard or has its menu open. */
+function AddPerson({ className }: { className: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "relative flex size-5 shrink-0 items-center justify-center rounded-full bg-card text-foreground ring-1 ring-connector transition-opacity duration-120 ring-inset button-active:opacity-100",
+        className,
+      )}
+    >
+      <PlusNavIcon className="size-3" />
+    </span>
+  )
+}
+
 /** The grey ring stands for a status that is said already: by the group bar, or by the parent above. */
 function isStatusSaid(row: TaskRowModel, ctx: CellContext, nest: RowNest | undefined): boolean {
   if (!ctx.isStatusGrouped || row.isHeld) return false
@@ -155,7 +170,7 @@ function Comments({ count, unread }: { count: number; unread: number }) {
 export const CELL_RENDERERS: Record<ColumnKey, CellRenderer> = {
   today: (row, ctx) => (ctx.marks ? <TodayMark row={row} marks={ctx.marks} inRow /> : null),
 
-  id: (row) => <span className="truncate px-1.5 text-muted-foreground tabular-nums">{row.task.identifier ?? ""}</span>,
+  id: (row) => <span className="truncate px-2.5 text-muted-foreground tabular-nums">{row.task.identifier ?? ""}</span>,
 
   status: statusCell,
 
@@ -196,7 +211,7 @@ export const CELL_RENDERERS: Record<ColumnKey, CellRenderer> = {
           <Button
             variant="row"
             size="icon-xs"
-            className="text-subtle-foreground hover:text-foreground row-rest:sr-only"
+            className="text-subtle-foreground row-rest:sr-only"
             aria-label={`Add sub-task to ${task.title}`}
             title="Add sub-task"
             onClick={(e) => {
@@ -213,34 +228,37 @@ export const CELL_RENDERERS: Record<ColumnKey, CellRenderer> = {
 
   place: (row, ctx, nest) => <PlaceCell row={row} ctx={ctx} nest={nest} />,
 
-  labels: (row, ctx) => (
+  labels: (row, ctx) => row.labels.length === 0 ? (
+    <EmptyValue ctx={ctx} kind="labels" taskId={row.task._id} label="Add labels" icon={LabelNavIcon} />
+  ) : (
     <Button
       {...menuButton(ctx, "labels", row.task._id)}
       className={cn(PROPERTY_BUTTON, "gap-1 overflow-hidden")}
-      aria-label={row.labels.length > 0 ? `Labels: ${row.labels.map((l) => l.name).join(", ")}` : "Add labels"}
+      aria-label={`Labels: ${row.labels.map((l) => l.name).join(", ")}`}
     >
       {row.labels.map((label) => (
         <Tag key={label._id} hue={label.color}>
           {label.name}
         </Tag>
       ))}
-      {row.labels.length === 0 ? <EmptyHint icon={LabelNavIcon} /> : null}
     </Button>
   ),
 
   due: (row, ctx) => {
     const due = row.task.dueDate
-    const overdue = !!due && !row.isClosed && due < ctx.today
+    // Where the dates start, not where the late icon does.
+    if (!due) return <EmptyValue ctx={ctx} kind="due" taskId={row.task._id} label="Set due date" icon={CalendarNavIcon} className="ml-5" />
+    const overdue = !row.isClosed && due < ctx.today
     return (
       <Button
         {...menuButton(ctx, "due", row.task._id)}
         // Room for the icon on every row, so the dates start on one line.
-        className={cn(PROPERTY_BUTTON, "relative tabular-nums", due && "pl-5.75")}
-        aria-label={due ? `${overdue ? "Overdue, due" : "Due"} ${formatDue(due, ctx.today)}` : "Set due date"}
+        className={cn(PROPERTY_BUTTON, "relative pl-6.75 tabular-nums")}
+        aria-label={`${overdue ? "Overdue, due" : "Due"} ${formatDue(due, ctx.today)}`}
       >
         {/* The colour is on the icon only: a column of late tasks stays readable. */}
-        {overdue ? <CalendarNavIcon size={13} className="absolute left-1.5 text-destructive" /> : null}
-        {due ? formatDue(due, ctx.today) : <EmptyHint icon={CalendarNavIcon} />}
+        {overdue ? <CalendarNavIcon size={13} className="absolute left-2.5 text-destructive" /> : null}
+        {formatDue(due, ctx.today)}
       </Button>
     )
   },
@@ -263,15 +281,22 @@ export const CELL_RENDERERS: Record<ColumnKey, CellRenderer> = {
     return (
       <Button
         {...menuButton(ctx, "assignee", row.task._id)}
-        className={PROPERTY_BUTTON}
+        // The people answer the pointer, not the field: a plus joins them.
+        className={cn(PROPERTY_BUTTON, "gap-0 pointed:bg-transparent aria-expanded:bg-transparent")}
         aria-label={names ? `Assignees: ${names}` : "Assign"}
         title={names || "No assignee"}
       >
         {assignees.length > 0 ? (
-          <AssigneeAvatars assignees={assignees} max={2} className={cn(isOnlyMine && ROW_REVEAL)} />
+          <>
+            <AssigneeAvatars assignees={assignees} max={2} className={cn(isOnlyMine && cn(ROW_REVEAL, "group-aria-expanded/button:opacity-100"))} />
+            {assignees.length <= 2 ? <AddPerson className={cn("opacity-0", assignees.length === 1 ? "ml-0.75" : "-ml-1.5")} /> : null}
+          </>
         ) : (
           // A task without anyone is worth seeing; a sub-task has its parent's people.
-          <span className={cn("size-5 rounded-full border-[1.3px] border-dashed border-subtle-foreground", nest?.parent && ROW_REVEAL)} />
+          <span className={cn("grid *:col-start-1 *:row-start-1", nest?.parent && cn(ROW_REVEAL, "group-aria-expanded/button:opacity-100"))}>
+            <span className="size-5 rounded-full border-[1.3px] border-dashed border-subtle-foreground" />
+            <AddPerson className="opacity-0" />
+          </span>
         )}
       </Button>
     )
@@ -279,7 +304,7 @@ export const CELL_RENDERERS: Record<ColumnKey, CellRenderer> = {
 
   estimate: (row) =>
     row.task.estimateMinutes ? (
-      <span className="w-full px-1.5 text-right text-muted-foreground tabular-nums" title="Estimate">
+      <span className="w-full px-2.5 text-right text-muted-foreground tabular-nums" title="Estimate">
         {formatHoursShort(row.task.estimateMinutes)}
       </span>
     ) : null,
@@ -297,7 +322,7 @@ export const CELL_RENDERERS: Record<ColumnKey, CellRenderer> = {
   ),
 
   created: (row) => (
-    <span className="px-1.5 text-muted-foreground tabular-nums" title="Created">
+    <span className="px-2.5 text-muted-foreground tabular-nums" title="Created">
       {formatShortDate(ymdOf(row.task.createdAt))}
     </span>
   ),
@@ -307,7 +332,7 @@ export const CELL_RENDERERS: Record<ColumnKey, CellRenderer> = {
     if (!last) return null
     const actor = ctx.memberById.get(last.actorId)
     return (
-      <span className="truncate px-1.5 text-muted-foreground">
+      <span className="truncate px-2.5 text-muted-foreground">
         {actor ? `${firstName(actor.name)} ` : ""}
         {ACTIVITY_VERBS[last.kind] ?? "updated the task"} · {formatRelativeTime(last.at)}
       </span>

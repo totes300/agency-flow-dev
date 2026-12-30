@@ -26,6 +26,17 @@
     }
   }
 }
+/* In a `Button` that is pointed at, holds the keyboard or has its menu open: what only shows then. */
+@custom-variant button-active {
+  .group\/button:is(:focus-visible, [aria-expanded="true"]) & {
+    @slot;
+  }
+  @media (hover: hover) {
+    :root:not([data-input="key"]) .group\/button:hover & {
+      @slot;
+    }
+  }
+}
 /* The other rows, while the pointer is a fine one: for a control that also gives up its room (`row-rest:sr-only`). */
 @custom-variant row-rest {
   @media (pointer: fine) {
@@ -62,6 +73,8 @@
   /* The one quieter step of a line and of a fill. Never write `border-border/40` or `bg-muted/60`. */
   --color-border-subtle: color-mix(in oklab, var(--border) 60%, transparent);
   --color-muted-subtle: color-mix(in oklab, var(--muted) 50%, transparent);
+  /* A task row under the pointer: lighter than the group bar above it, so the two don't look alike. */
+  --color-muted-hover: color-mix(in oklab, var(--muted) 70%, transparent);
   --color-connector: var(--connector);
   --color-stage: var(--stage);
   --color-accent-foreground: var(--accent-foreground);

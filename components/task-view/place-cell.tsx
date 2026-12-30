@@ -1,10 +1,10 @@
 "use client"
 
 import type { ReactNode } from "react"
-import { ClientsNavIcon, LabelNavIcon } from "@/components/icons/nav-icons"
+import { LabelNavIcon, ProjectsNavIcon } from "@/components/icons/nav-icons"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-import { EmptyHint, PROPERTY_BUTTON, ROW_REVEAL, menuButton, repeatsParent, type CellContext, type RowNest } from "@/components/task-view/row-parts"
+import { EmptyValue, PROPERTY_BUTTON, PROPERTY_PAD, ROW_REVEAL, menuButton, repeatsParent, type CellContext, type RowNest } from "@/components/task-view/row-parts"
 import type { TaskRowModel } from "@/components/task-view/row-model"
 
 /**
@@ -27,17 +27,17 @@ export function PlaceCell({ row, ctx, nest }: { row: TaskRowModel; ctx: CellCont
     const label = [client.name, isRepeated ? null : category].filter(Boolean).join(" · ")
     const text = (
       <Truncated>
-        <span className="group-hover/button:text-foreground">{client.name}</span>
+        {client.name}
         {category && !isRepeated ? <> <span className="text-subtle-foreground">·</span> {category}</> : null}
       </Truncated>
     )
     const { onFilterClient, clientFilter } = ctx
-    if (!onFilterClient) return <span className="flex min-w-0 px-1.5" title={label}>{text}</span>
+    if (!onFilterClient) return <span className={cn("flex min-w-0", PROPERTY_PAD)} title={label}>{text}</span>
     return (
       <Button
         variant="row"
         size="sm"
-        className={cn(PROPERTY_BUTTON, "w-auto max-w-full")}
+        className={PROPERTY_BUTTON}
         title={`${label}: click to show ${clientFilter ? "all clients" : "only this client"}`}
         aria-pressed={clientFilter?.has(client._id) ?? false}
         data-client-name={client.name}
@@ -55,21 +55,20 @@ export function PlaceCell({ row, ctx, nest }: { row: TaskRowModel; ctx: CellCont
   // Members change neither project nor category (D5); a sub-task moves with its parent (T8).
   if (showsClient && !row.project && !category && !row.task.parentTaskId) {
     return ctx.canEditBilling ? (
-      <Button {...menuButton(ctx, "project", row.task._id)} className={PROPERTY_BUTTON} aria-label="Set project">
-        <EmptyHint icon={ClientsNavIcon} />
-      </Button>
+      <EmptyValue ctx={ctx} kind="project" taskId={row.task._id} label="Set project" icon={ProjectsNavIcon} />
     ) : null
   }
   // Under its parent the client is left out because it is the same; so is the category.
   if (!showsCategory || (isRepeated && (showsClient || !ctx.canEditBilling)) || (isNested && !category)) return null
-  if (!ctx.canEditBilling) return <span className="flex min-w-0 px-1.5"><Truncated>{category}</Truncated></span>
+  if (!ctx.canEditBilling) return <span className={cn("flex min-w-0", PROPERTY_PAD)}><Truncated>{category}</Truncated></span>
+  if (!category) return <EmptyValue ctx={ctx} kind="category" taskId={row.task._id} label="Set category" icon={LabelNavIcon} />
   return (
     <Button
       {...menuButton(ctx, "category", row.task._id)}
-      className={PROPERTY_BUTTON}
-      aria-label={category ? `Category: ${category}` : "Set category"}
+      className={cn(PROPERTY_BUTTON, isRepeated && ROW_REVEAL)}
+      aria-label={`Category: ${category}`}
     >
-      {category ? <span className={cn("truncate", isRepeated && ROW_REVEAL)}>{category}</span> : <EmptyHint icon={LabelNavIcon} />}
+      <Truncated>{category}</Truncated>
     </Button>
   )
 }

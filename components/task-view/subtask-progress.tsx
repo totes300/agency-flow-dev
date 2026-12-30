@@ -60,7 +60,7 @@ export function SubtaskProgress({
         <Button
           variant="row"
           size="xs"
-          className="-ml-1 gap-0.75 pr-0.75 pl-1.5 tabular-nums hover:text-foreground aria-expanded:not-hover:bg-transparent"
+          className="-ml-1 gap-0.75 pr-0.75 pl-1.5 tabular-nums aria-expanded:not-hover:bg-transparent aria-expanded:not-hover:text-muted-foreground"
           aria-expanded={!folded}
           aria-label={label}
           onPointerEnter={() => setIsPointed(true)}

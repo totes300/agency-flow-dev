@@ -48,7 +48,10 @@ describe("PlaceCell", () => {
 
   it("without a project it offers to set one, to admins only", () => {
     const { unmount } = cell(row("a", null))
-    fireEvent.click(screen.getByRole("button", { name: "Set project" }))
+    const button = screen.getByRole("button", { name: "Set project" })
+    // One icon, not a field as wide as the column.
+    expect(button.dataset.size).toBe("icon-sm")
+    fireEvent.click(button)
     expect(openMenu).toHaveBeenCalledWith("project", "a", expect.anything())
     unmount()
     expect(cell(row("a", null), ctx({ canEditBilling: false })).container.textContent).toBe("")

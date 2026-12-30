@@ -20,6 +20,7 @@ Areas are separated by one step of grey, not by divider lines.
 | `bg-background` | The page sheet |
 | `bg-card` | White: cards, fields, menus |
 | `bg-muted` | A fill on a surface: group bars, hover |
+| `bg-muted-hover` | A task row under the pointer: lighter than the group bar above it |
 | `bg-muted-subtle` | The quieter fill: footers, read-only blocks |
 | `bg-accent` | Selected or pressed, and hover on something already `bg-muted` |
 
@@ -146,6 +147,10 @@ a touch screen.
   comments, time on it, a running timer, a star that is on.
 - When pointed at: your own avatar, the play button and `00:00`, comments
   already read, the empty star, the checkbox, what an empty cell offers.
+- A pointed row is `bg-muted-hover`. The value under the pointer turns to ink on
+  `bg-accent`: `Button variant="row"`, as wide as the value and never as the
+  cell. No frame, no raised chip, no extra icon. An empty cell is one icon
+  (`EmptyValue`); beside people a small plus appears instead of a fill.
 - Grouped by status the ring is grey, since the bar names the status. In any
   other grouping, and on a sub-task that stands elsewhere than its parent, the
   icon keeps its colour. A press on it always opens the menu, never ticks.

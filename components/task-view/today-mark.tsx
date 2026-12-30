@@ -37,7 +37,7 @@ export function TodayMark({ row, marks, inRow = false }: { row: TaskRowModel; ma
         inRow && "-mx-0.5",
         "size-7 shrink-0 aria-expanded:bg-accent aria-expanded:opacity-100 [&_svg]:transition-transform active:[&_svg]:scale-85",
         on
-          ? "text-today hover:text-today aria-expanded:text-today"
+          ? "text-today hover:text-today aria-expanded:text-today pointed:text-today"
           : cn(
               "reveal text-subtle-foreground transition-opacity hover:text-foreground focus-visible:opacity-100",
               inRow

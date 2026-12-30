@@ -3,6 +3,7 @@
 import type { Id } from "@/convex/_generated/dataModel"
 import type { ParentRef } from "@/convex/tasks/read"
 import type { LabelNavIcon } from "@/components/icons/nav-icons"
+import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import type { PropertyMenuKind } from "@/components/task-view/property-menus"
 import type { ClientRef, MemberRef, StatusRef, TaskRowModel } from "@/components/task-view/row-model"
@@ -69,13 +70,16 @@ export function repeatsParent(row: TaskRowModel, nest: RowNest | undefined, prop
 /** Shown only while the row is pointed at or holds the keyboard; touch screens always show it. */
 export const ROW_REVEAL = "reveal transition-opacity duration-120 row-active:opacity-100"
 
-/** An editable cell's button: as wide as the cell, content on the column's left edge. */
-export const PROPERTY_BUTTON = "h-7 w-full min-w-0 justify-start gap-1.5 px-1.5"
+/**
+ * A property cell reaches 10px into the gap on both sides and its content (a
+ * button or plain text) pads those 10px back. So a button's fill has air round
+ * the value and the text still starts exactly on the column's edge.
+ */
+export const PROPERTY_CELL = "-mx-2.5 overflow-hidden"
+export const PROPERTY_PAD = "px-2.5"
 
-/** What an empty editable cell offers on hover. */
-export function EmptyHint({ icon: Icon }: { icon: typeof LabelNavIcon }) {
-  return <Icon size={14} className={cn("text-subtle-foreground", ROW_REVEAL)} />
-}
+/** A value that can be changed: its button is as wide as the value, never as the cell. */
+export const PROPERTY_BUTTON = cn("max-w-full min-w-0 justify-start gap-1.5", PROPERTY_PAD)
 
 export function menuClick(ctx: CellContext, kind: PropertyMenuKind, taskId: Id<"tasks">) {
   return (e: React.MouseEvent<HTMLElement>) => {
@@ -87,4 +91,33 @@ export function menuClick(ctx: CellContext, kind: PropertyMenuKind, taskId: Id<"
 /** The props of a cell's button that opens a property menu, also from its key (`data-menu-anchor`). */
 export function menuButton(ctx: CellContext, kind: PropertyMenuKind, taskId: Id<"tasks">) {
   return { variant: "row", size: "sm", onClick: menuClick(ctx, kind, taskId), "data-menu-anchor": kind } as const
+}
+
+/** What an empty cell offers where you point: only the icon, on the column's edge. */
+export function EmptyValue({
+  ctx,
+  kind,
+  taskId,
+  label,
+  icon: Icon,
+  className,
+}: {
+  ctx: CellContext
+  kind: PropertyMenuKind
+  taskId: Id<"tasks">
+  label: string
+  icon: typeof LabelNavIcon
+  className?: string
+}) {
+  return (
+    <Button
+      {...menuButton(ctx, kind, taskId)}
+      size="icon-sm"
+      className={cn("ml-0.75 text-subtle-foreground", ROW_REVEAL, className)}
+      aria-label={label}
+      title={label}
+    >
+      <Icon size={14} />
+    </Button>
+  )
 }

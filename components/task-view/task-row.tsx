@@ -8,7 +8,7 @@ import { StatusIcon } from "@/components/icons/status-icon"
 import { cn } from "@/lib/utils"
 import type { ParentRef } from "@/convex/tasks/read"
 import { CELL_RENDERERS, type CellContext, type ColumnKey, type RowNest } from "@/components/task-view/columns"
-import { ROW_REVEAL } from "@/components/task-view/row-parts"
+import { PROPERTY_CELL, ROW_REVEAL } from "@/components/task-view/row-parts"
 import type { StatusRef, TaskRowModel } from "@/components/task-view/row-model"
 
 /** Shared by every row of a list so all tracks line up (U2). Inset like the group bars. A sub-task's row is lower. */
@@ -16,12 +16,6 @@ export const ROW_GRID_CLASS =
   "mx-2 grid h-11 items-center gap-x-3 rounded-lg pr-2 pl-8 text-ui [grid-template-columns:var(--task-cols)]"
 export const SUBTASK_ROW_CLASS = "h-9"
 
-/**
- * A property cell reaches 6px into the gap on both sides; its content (a
- * button or plain text) pads those 6px back. So the hover fill has room and
- * the text still starts exactly on the column's edge.
- */
-const PROPERTY_CELL_CLASS = "-mx-1.5 overflow-hidden"
 const ICON_COLUMNS: ReadonlySet<ColumnKey> = new Set(["today", "status", "priority"])
 
 /**
@@ -38,8 +32,9 @@ function rowStateClass({ isDragging, isSelected, isOpen, isFocused }: Record<"is
   if (isSelected) return "bg-primary/10 hover:bg-primary/15"
   if (isOpen) return "z-1 surface-float"
   // The ring is the keyboard's: after a click the row is only the one you were on.
-  if (isFocused) return "bg-muted key-input:inset-ring-[1.5px] key-input:inset-ring-ring/65"
-  return "pointed:bg-muted has-focus-visible:bg-muted"
+  if (isFocused) return "bg-muted-hover key-input:inset-ring-[1.5px] key-input:inset-ring-ring/65"
+  // Also while one of its menus is open and the pointer is in there.
+  return "pointed:bg-muted-hover has-focus-visible:bg-muted-hover has-[[data-menu-anchor][aria-expanded=true]]:bg-muted-hover"
 }
 
 /**
@@ -200,10 +195,10 @@ function TaskRowView({
           className={cn(
             "flex min-w-0 items-center gap-1.5",
             // The clipped cell reaches out for its first button's fill and focus ring.
-            key === "title" ? cn("@container/title -ml-1.5 self-stretch overflow-hidden pl-1.5 text-sm", !isNested && "gap-2") : !ICON_COLUMNS.has(key) && PROPERTY_CELL_CLASS,
+            key === "title" ? cn("@container/title -ml-1.5 self-stretch overflow-hidden pl-1.5 text-sm", !isNested && "gap-2") : !ICON_COLUMNS.has(key) && PROPERTY_CELL,
             isNested && key === "status" && "relative self-stretch",
-            // Full height, so the timer button's larger hit area is not clipped.
-            key === "time" && "self-stretch",
+            // Full height, so the timer button's larger hit area is not clipped. `InlineTimeCell` pads itself.
+            key === "time" && "-mx-1.5 self-stretch",
             isNested && key === "title" && (hasIconColumn ? "pl-2" : TITLE_INDENT_CLASS),
           )}
         >
@@ -246,7 +241,7 @@ export function ContextParentRow({
     <div
       ref={setRowElement}
       role="row"
-      className={cn(ROW_GRID_CLASS, "text-muted-foreground", parent.canOpen && "pointed:bg-muted")}
+      className={cn(ROW_GRID_CLASS, "text-muted-foreground", parent.canOpen && "pointed:bg-muted-hover")}
       onClick={parent.canOpen ? () => onOpen(parent) : undefined}
     >
       {columns.map((key) => (

@@ -90,7 +90,7 @@ export function menuClick(ctx: CellContext, kind: PropertyMenuKind, taskId: Id<"
 
 /** The props of a cell's button that opens a property menu, also from its key (`data-menu-anchor`). */
 export function menuButton(ctx: CellContext, kind: PropertyMenuKind, taskId: Id<"tasks">) {
-  return { variant: "row", size: "sm", onClick: menuClick(ctx, kind, taskId), "data-menu-anchor": kind } as const
+  return { variant: "row", size: "sm", onClick: menuClick(ctx, kind, taskId), "data-menu-anchor": kind, "aria-haspopup": "dialog" } as const
 }
 
 /** What an empty cell offers where you point: only the icon, on the column's edge. */

@@ -167,11 +167,15 @@ a touch screen.
   the time opens the log with its entries. It opens only with content in it,
   never as a spinner. The time card never says who logged what, and members get
   their own time and no project hours. A trigger with a card has no tooltip.
+- Client and category share a cell. When both do not fit, a long client name is
+  cut first: its card has it in full, but not the category.
 - A press on a client filters to it. Project and category are changed in the
   task panel and the selection bar.
 - A thin line (`block-line`) separates tasks, not a task from its sub-tasks.
 - Columns have a maximum and stay on the left, so a row is short on any screen.
 - A change you can see needs no toast: `Z` takes it back all the same.
+- What leaves your sight says so: a task added by title that lands further down
+  has a toast that opens it, an archived one has a toast with Undo.
 
 **Icons.** `components/icons/nav-icons` for navigation and toolbars, lucide
 elsewhere. Components size their icons, so don't add `size-*` inside a `Button`,

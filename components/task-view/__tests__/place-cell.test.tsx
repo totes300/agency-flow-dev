@@ -55,6 +55,18 @@ describe("PlaceCell", () => {
     expect(container.querySelector("[data-peek='project']")).toBeTruthy()
   })
 
+  it("a long client name gives way before the category does; a short one is never cut", () => {
+    const parts = (client: string) => {
+      cleanup()
+      cell(row("a", client, "Design"))
+      return screen.getByRole("button").firstElementChild!.children
+    }
+    const [long, , category] = parts("nordlicht architekten")
+    expect(long.className).toContain("truncate")
+    expect(category.textContent).toBe("Design")
+    expect(parts("arlo")[0].className).toBe("shrink-0")
+  })
+
   it("without a project it offers to set one, to admins only", () => {
     const { unmount } = cell(row("a", null))
     const button = screen.getByRole("button", { name: "Set project" })

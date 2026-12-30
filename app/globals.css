@@ -265,7 +265,7 @@
    show it without that. */
 @utility reveal {
   @media (pointer: fine) {
-    &:where(:not(:focus-within, [aria-expanded="true"])) {
+    &:where(:not(:focus-visible, :has(:focus-visible), [aria-expanded="true"])) {
       opacity: 0;
     }
   }

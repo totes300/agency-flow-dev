@@ -59,7 +59,8 @@ const fixed = (key: ColumnKey, width: number, header: string): ColumnMeta => ({ 
  */
 export const COLUMNS: readonly ColumnMeta[] = [
   fixed("today", 24, "Today"),
-  fixed("id", 64, "ID"),
+  // Room for a seven-letter project code and three digits.
+  fixed("id", 84, "ID"),
   fixed("status", 20, "Status"),
   { key: "title", minWidth: 232, maxWidth: 480, header: "Task" },
   { key: "place", minWidth: 112, maxWidth: 180, header: "Client and category" },

@@ -96,7 +96,7 @@ import { NO_MOVES, applyMoves } from "@/components/task-view/status-moves"
 import { PAGE_FOLDS, SEARCH_FOLDS, SUBTASK_FOLDS, useFolds } from "@/components/task-view/use-folds"
 import { undoLastStatusChange } from "@/components/task-view/use-set-status"
 import { useStatusAdvance } from "@/components/task-view/use-status-advance"
-import { useStatusMoves } from "@/components/task-view/use-status-moves"
+import { isInSight, useStatusMoves } from "@/components/task-view/use-status-moves"
 import { useUnfoldedSubtasks } from "@/components/task-view/use-unfolded-subtasks"
 import { useTaskActions } from "@/components/task-view/use-task-actions"
 import {
@@ -704,15 +704,26 @@ export function TaskView({
     () => (refs ? scopeDefaultStatusId(spec, refs.statuses) : undefined),
     [refs, spec],
   )
+  /** A new task takes its place in the group's order, which may be far below the field it was typed in. */
+  const sayIfOutOfSight = useCallback(
+    (id: Id<"tasks">) => {
+      // Once the list has drawn it.
+      requestAnimationFrame(() => {
+        if (isInSight(gridRef.current, listRef.current, id)) return
+        toast.success("Task created", { id: "task-created", action: { label: "Open task", onClick: () => openTask(id) } })
+      })
+    },
+    [openTask],
+  )
   const inlineAdd = useCallback(
     (group: TaskGroup) => {
       const prefill = inlineAddPrefill(group, { defaultStatusId, isAdmin, me: refs?.me })
       if (!prefill) return undefined
       return (title: string) => {
-        createTask({ projectId: scopedProjectId, ...prefill, title }).catch((err) => toastError(err, "Failed to create task"))
+        createTask({ projectId: scopedProjectId, ...prefill, title }).then(sayIfOutOfSight, (err) => toastError(err, "Failed to create task"))
       }
     },
-    [createTask, defaultStatusId, isAdmin, refs?.me, scopedProjectId],
+    [createTask, defaultStatusId, isAdmin, refs?.me, sayIfOutOfSight, scopedProjectId],
   )
 
   const createPageTask = useMutation(api.sitemap.pages.createTasks)

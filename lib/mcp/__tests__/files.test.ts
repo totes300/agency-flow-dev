@@ -402,6 +402,29 @@ describe("project billing terms", () => {
     );
   });
 
+  it("with a workspace default rate: the category's default and the workspace's are told apart", () => {
+    const row = { archived: false, estimateMinutes: null };
+    const categories = [
+      { ...row, category: "Design", rate: 80, rateSource: "project" as const, defaultRate: 70 },
+      { ...row, category: "PM", rate: 80, rateSource: "project" as const, defaultRate: null },
+      { ...row, category: "Development", rate: 90, rateSource: "default" as const, defaultRate: 90 },
+      { ...row, category: "Copywriting", rate: 65, rateSource: "workspace" as const, defaultRate: null },
+    ];
+    const lines = [
+      "- rates per work category:",
+      "  - Design · €80.00/h (project rate; category default €70.00/h)",
+      "  - PM · €80.00/h (project rate; workspace default €65.00/h)",
+      "  - Development · €90.00/h (category default)",
+      "  - Copywriting · €65.00/h (workspace default; the category has no rate)",
+      "  - time without a category · €65.00/h (workspace default)",
+    ].join("\n");
+    const terms = { currency: "EUR", categories, workspaceRate: 65 };
+    expect(renderRecord({ ...base, terms: { billingType: "t_and_m" as const, ...terms } }, CTX)).toContain(lines);
+    expect(renderRecord({ ...base, terms: { billingType: "fixed" as const, fixedFee: 1000, ...terms } }, CTX)).toContain(
+      "  - time without a category · €65.00/h (workspace default)",
+    );
+  });
+
   it("members: no billing data", () => {
     expect(renderRecord({ ...base, terms: null }, CTX)).toBe(`${head}\n- Billing: admin-only, as in the app.`);
   });

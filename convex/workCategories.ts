@@ -1,4 +1,5 @@
-import { query, mutation, internalMutation, type QueryCtx } from "./_generated/server";
+import { query, mutation, type MutationCtx, type QueryCtx } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
 import { v, ConvexError } from "convex/values";
 import { getAuthContext, requireAdmin, type AuthContext } from "./lib/auth";
 import { categoryColorValidator } from "./lib/validators";
@@ -190,38 +191,18 @@ export const reorder = mutation({
   },
 });
 
-/**
- * Seeds the default set of work categories for a newly created organization.
- * Called internally during org setup — not exposed as a public mutation.
- * No-ops if categories already exist for the org.
- */
-export const seed = internalMutation({
-  args: {
-    orgId: v.string(),
-    createdBy: v.id("users"),
-  },
-  handler: async (ctx, args) => {
-    // Only seed if org has 0 categories
-    const existing = await ctx.db
-      .query("workCategories")
-      .withIndex("by_orgId", (q) => q.eq("orgId", args.orgId))
-      .collect();
-
-    if (existing.length > 0) return;
-
-    const now = Date.now();
-
-    for (let i = 0; i < DEFAULT_CATEGORIES.length; i++) {
-      const cat = DEFAULT_CATEGORIES[i];
-      await ctx.db.insert("workCategories", {
-        orgId: args.orgId,
-        name: cat.name,
-        color: cat.color,
-        sortOrder: i,
-        createdAt: now,
-        updatedAt: now,
-        createdBy: args.createdBy,
-      });
-    }
-  },
-});
+/** Inserts an org's starting work categories, in order. No-op when the org has categories. */
+export async function seedWorkCategories(
+  ctx: MutationCtx,
+  { orgId, createdBy }: { orgId: string; createdBy: Id<"users"> },
+): Promise<void> {
+  const existing = await ctx.db
+    .query("workCategories")
+    .withIndex("by_orgId", (q) => q.eq("orgId", orgId))
+    .first();
+  if (existing) return;
+  const now = Date.now();
+  for (const [sortOrder, { name, color }] of DEFAULT_CATEGORIES.entries()) {
+    await ctx.db.insert("workCategories", { orgId, name, color, sortOrder, createdAt: now, updatedAt: now, createdBy });
+  }
+}

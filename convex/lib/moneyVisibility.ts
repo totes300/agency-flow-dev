@@ -68,8 +68,12 @@ export function visibleTimeEntry(auth: Role, entry: Doc<"timeEntries">): Visible
   return rest;
 }
 
-/** The agency's own invoicing record: bank details, tax number and numbering (owner, 2026-12-25). */
+/**
+ * The agency's own invoicing record (bank details, tax number and numbering,
+ * owner, 2026-12-25), and what an hour is billed at and costs by default.
+ */
 type AgencyBilling =
+  | "defaultRates"
   | "brandTaxId"
   | "nextInvoiceNumber"
   | "invoicePrefix"
@@ -84,6 +88,7 @@ export function visibleOrgSettings<T extends Partial<Pick<Doc<"orgSettings">, Ag
 ): Omit<T, AgencyBilling> & Partial<Pick<Doc<"orgSettings">, AgencyBilling>> {
   if (auth.isAdmin) return settings;
   const {
+    defaultRates: _rates,
     brandTaxId: _taxId,
     nextInvoiceNumber: _next,
     invoicePrefix: _prefix,
@@ -92,6 +97,6 @@ export function visibleOrgSettings<T extends Partial<Pick<Doc<"orgSettings">, Ag
     invoiceMessageTemplate: _template,
     ...rest
   } = settings;
-  void [_taxId, _next, _prefix, _terms, _instructions, _template];
+  void [_rates, _taxId, _next, _prefix, _terms, _instructions, _template];
   return rest;
 }

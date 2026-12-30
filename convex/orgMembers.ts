@@ -1,7 +1,9 @@
 import { query, mutation, internalMutation } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import { getAuthContext } from "./lib/auth";
+import { getAuthContext, requireAdmin } from "./lib/auth";
+import { inviteStatusIn, normalizeInviteEmail, type InviteStatus } from "./lib/invitations";
+import { saveMembership } from "./lib/memberships";
 import { assertPerson } from "./lib/task_helpers";
 import { plainLine } from "../lib/plain-line";
 import { demoteAgentsOf, isAgentExternalId, removeAgentsOf } from "./agents/model";
@@ -44,6 +46,45 @@ export const listOrgMembers = query({
       role: "admin" | "member";
       defaultWorkCategoryId: Id<"workCategories"> | undefined;
     }>;
+  },
+});
+
+/** Addresses checked in one call. */
+const INVITE_CHECK_MAX = 50;
+
+/**
+ * What becomes of each address an admin wants to invite, normalized and once
+ * each. The organization and the inviter come from the session; the server
+ * action that sends the invitations takes them from here.
+ */
+export const inviteCheck = query({
+  args: { emails: v.array(v.string()) },
+  returns: v.object({
+    orgId: v.string(),
+    inviterClerkUserId: v.string(),
+    items: v.array(
+      v.object({
+        email: v.string(),
+        status: v.union(v.literal("invite"), v.literal("already_member"), v.literal("invalid")),
+      }),
+    ),
+  }),
+  handler: async (ctx, args) => {
+    const { orgId, user } = await requireAdmin(ctx);
+    if (args.emails.length > INVITE_CHECK_MAX) throw new ConvexError(`Invite at most ${INVITE_CHECK_MAX} people at a time`);
+    const statusOf = await inviteStatusIn(ctx, orgId);
+    if (!statusOf) throw new ConvexError("This workspace has too many members to check these addresses");
+    const items = new Map<string, InviteStatus | "invalid">();
+    for (const raw of args.emails) {
+      const email = normalizeInviteEmail(raw);
+      if (email === null) items.set(raw.trim().toLowerCase(), "invalid");
+      else items.set(email, statusOf(email));
+    }
+    return {
+      orgId,
+      inviterClerkUserId: user.externalId,
+      items: [...items].map(([email, status]) => ({ email, status })),
+    };
   },
 });
 
@@ -135,29 +176,7 @@ export const upsertMembership = internalMutation({
       user = await ctx.db.get(userId);
     }
 
-    // Upsert the membership record (keyed by orgId + clerkUserId)
-    const existing = await ctx.db
-      .query("orgMembers")
-      .withIndex("by_orgId_clerkUserId", (q) =>
-        q.eq("orgId", args.orgId).eq("clerkUserId", args.clerkUserId)
-      )
-      .unique();
-
-    if (existing) {
-      await ctx.db.patch(existing._id, {
-        role,
-        userId: user?._id ?? existing.userId,
-      });
-    } else {
-      await ctx.db.insert("orgMembers", {
-        orgId: args.orgId,
-        clerkUserId: args.clerkUserId,
-        userId: user?._id,
-        role,
-        joinedAt: Date.now(),
-      });
-    }
-    const userId = user?._id ?? existing?.userId;
+    const userId = await saveMembership(ctx, { orgId: args.orgId, clerkUserId: args.clerkUserId, userId: user?._id, role });
     if (role === "member" && userId) await demoteAgentsOf(ctx, userId, args.orgId);
   },
 });

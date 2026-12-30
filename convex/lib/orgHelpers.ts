@@ -2,9 +2,9 @@ import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { RateSnapshot } from "./rates";
-import { resolveRate } from "./rates";
+import { defaultRatesFor, resolveRate } from "./rates";
 
-export async function getOrgSettings(ctx: QueryCtx | MutationCtx, orgId: string) {
+export async function getOrgSettings(ctx: Pick<QueryCtx, "db">, orgId: string) {
   return await ctx.db
     .query("orgSettings")
     .withIndex("by_orgId", (q) => q.eq("orgId", orgId))
@@ -54,11 +54,39 @@ export async function resolveEntryCategory(
   return args.task.workCategoryId;
 }
 
+/** What this project bills an hour of the category at: its own rate, else the category's. Null when neither is set. */
+async function categoryBillRate(
+  ctx: QueryCtx | MutationCtx,
+  args: { orgId: string; projectId: Id<"projects">; workCategoryId: Id<"workCategories">; currency: string },
+): Promise<number | null> {
+  const { orgId, projectId, workCategoryId, currency } = args;
+  const override = await ctx.db
+    .query("projectRateOverrides")
+    .withIndex("by_projectId_workCategoryId", (q) =>
+      q.eq("projectId", projectId).eq("workCategoryId", workCategoryId)
+    )
+    .unique();
+  if (override) return override.billableRate;
+  const categoryRate = await ctx.db
+    .query("categoryRates")
+    .withIndex("by_orgId_workCategoryId_currency", (q) =>
+      q.eq("orgId", orgId).eq("workCategoryId", workCategoryId).eq("currency", currency)
+    )
+    .unique();
+  return categoryRate?.defaultBillRate ?? null;
+}
+
 /**
  * Resolve a rate snapshot for a time entry.
  *
- * Looks up: userRates for costRate, projectRateOverrides → categoryRates for billableRate.
- * Throws ConvexError with a user-friendly message if a required rate is missing.
+ * - Cost: the person's own rate, then the workspace default.
+ * - Billable (T&M and fixed): the project's rate for the category, then the
+ *   category's rate, then the workspace default. An entry without a category
+ *   goes straight to the default.
+ *
+ * A rate of 0 is a rate. The default applies only in its own currency
+ * (`defaultRatesFor`). Throws ConvexError with a user-friendly message if a
+ * required rate is missing everywhere.
  *
  * The billing category is supplied by the caller (resolved via
  * resolveEntryCategory), not read from the task — the entry's category, not
@@ -78,67 +106,37 @@ export async function resolveRateSnapshot(
   },
 ): Promise<RateSnapshot> {
   const { userId, orgId, workCategoryId, project, isBillable } = args;
-
-  // 1. Get currency from client
   const currency = await getProjectCurrency(ctx, project);
 
-  // 2. Look up user cost rate
   const userRate = await ctx.db
     .query("userRates")
     .withIndex("by_orgId_userId_currency", (q) =>
       q.eq("orgId", orgId).eq("userId", userId).eq("currency", currency)
     )
     .unique();
+  const ownCostRate = userRate?.costRate ?? null;
 
-  const userCostRate = userRate?.costRate ?? null;
+  // Retainer: billableRate is always 0 on individual entries. Its revenue is
+  // cycle-level (monthlyFee + overage from the cycle balance), not entry-level.
+  const isRetainer = project.billingType === "retainer";
+  const needsBillRate = isBillable && !isRetainer && project.billingType !== "non_billable";
+  const ownBillRate =
+    needsBillRate && workCategoryId
+      ? await categoryBillRate(ctx, { orgId, projectId: project._id, workCategoryId, currency })
+      : null;
 
-  // 3. Look up billable rate
-  let resolvedBillableRate: number | null = null;
-  let billableRateError: string | null = null;
+  // The settings are read only when something closer is missing.
+  const needsDefault = ownCostRate === null || (needsBillRate && ownBillRate === null);
+  const defaults = needsDefault ? defaultRatesFor(await getOrgSettings(ctx, orgId), currency) : null;
 
-  if (isBillable && project.billingType !== "non_billable") {
-    if (project.billingType === "retainer") {
-      // Retainer: billableRate is always 0 on individual entries.
-      // Retainer revenue is cycle-level (monthlyFee + overageDue), not entry-level.
-      // Overage is computed from cycle balance in getRetainerData, not per-entry.
-      resolvedBillableRate = 0;
-    } else if (!workCategoryId) {
-      // T&M / Fixed without category — can't resolve billable rate
-      billableRateError = "Choose a work category before logging billable time";
-    } else {
-      // T&M / Fixed: project override → category default
-      const override = await ctx.db
-        .query("projectRateOverrides")
-        .withIndex("by_projectId_workCategoryId", (q) =>
-          q.eq("projectId", project._id).eq("workCategoryId", workCategoryId)
-        )
-        .unique();
-
-      if (override) {
-        resolvedBillableRate = override.billableRate;
-      } else {
-        const catRate = await ctx.db
-          .query("categoryRates")
-          .withIndex("by_orgId_workCategoryId_currency", (q) =>
-            q.eq("orgId", orgId).eq("workCategoryId", workCategoryId).eq("currency", currency)
-          )
-          .unique();
-        resolvedBillableRate = catRate?.defaultBillRate ?? null;
-      }
-
-      if (resolvedBillableRate === null) {
-        billableRateError = `Set a billable rate for this category in ${currency}`;
-      }
-    }
-  }
-
-  // 4. Resolve
   const result = resolveRate({
     isBillable,
     isNonBillableProject: project.billingType === "non_billable",
-    userCostRate,
-    resolvedBillableRate,
-    billableRateError,
+    userCostRate: ownCostRate ?? defaults?.costRate ?? null,
+    resolvedBillableRate: isRetainer ? 0 : ownBillRate ?? defaults?.billRate ?? null,
+    billableRateError: workCategoryId
+      ? `Set a billable rate for this category in ${currency}`
+      : "Choose a work category before logging billable time",
     currency,
   });
 

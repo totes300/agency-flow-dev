@@ -1292,7 +1292,7 @@
                 }
               },
               "rates": {
-                "description": "Rate per category; null = the category default.",
+                "description": "Rate per category; null = the default.",
                 "type": "array",
                 "items": {
                   "type": "object",

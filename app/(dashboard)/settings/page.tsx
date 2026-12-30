@@ -70,6 +70,20 @@ function LabelsSkeleton() {
   )
 }
 
+function DefaultRatesSkeleton() {
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-1">
+        <Skeleton className="h-5 w-28" />
+        <Skeleton className="h-4 w-72" />
+      </div>
+      {Array.from({ length: 3 }).map((_, i) => (
+        <Skeleton key={i} className="h-10 w-full" />
+      ))}
+    </div>
+  )
+}
+
 function UserRatesSkeleton() {
   return (
     <div className="flex flex-col gap-4">
@@ -152,6 +166,14 @@ const SettingsWorkCategories = dynamic(
       default: m.SettingsWorkCategories,
     })),
   { loading: () => <WorkCategoriesSkeleton /> },
+)
+
+const SettingsDefaultRates = dynamic(
+  () =>
+    import("@/components/settings/settings-default-rates").then((m) => ({
+      default: m.SettingsDefaultRates,
+    })),
+  { loading: () => <DefaultRatesSkeleton /> },
 )
 
 const SettingsUserRates = dynamic(
@@ -250,8 +272,11 @@ function SettingsTabs() {
           <SettingsWorkCategories />
         </TabsContent>
 
-        <TabsContent value="user-rates" className="mt-6">
-          <SettingsUserRates />
+        <TabsContent value="user-rates" className="mt-6 flex flex-col gap-10">
+          <SettingsDefaultRates />
+          <div className="border-t pt-8">
+            <SettingsUserRates />
+          </div>
         </TabsContent>
 
         <TabsContent value="integrations" className="mt-6 flex flex-col gap-10">

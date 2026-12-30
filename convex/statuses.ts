@@ -312,49 +312,33 @@ export const remove = mutation({
 // ─── New orgs ────────────────────────────────────────────────────────────────
 
 /**
- * Inserts an org's starting statuses (onboarding). `drafts` default to the
- * §4.1 seed; every category must get at least one, and the first status of
- * each category becomes its default. No-op when the org has statuses.
+ * Inserts an org's starting statuses (§4.1), in order within each category;
+ * the first of a category is its default. No-op when the org has statuses.
  */
 export async function seedOrgStatuses(
   ctx: MutationCtx,
-  input: {
-    orgId: string;
-    createdBy: Id<"users">;
-    drafts?: ReadonlyArray<{ name: string; color: string; category: TaskCategory }>;
-  },
-): Promise<number> {
+  { orgId, createdBy }: { orgId: string; createdBy: Id<"users"> },
+): Promise<void> {
   const existing = await ctx.db
     .query("statuses")
-    .withIndex("by_orgId", (q) => q.eq("orgId", input.orgId))
+    .withIndex("by_orgId", (q) => q.eq("orgId", orgId))
     .first();
-  if (existing) return 0;
-  const drafts = input.drafts ?? DEFAULT_STATUS_SEED;
-  for (const category of TASK_CATEGORIES) {
-    if (!drafts.some((d) => d.category === category)) {
-      throw new ConvexError(`Add at least one ${category} status`);
-    }
-  }
-  const names = new Set<string>();
+  if (existing) return;
   const last = new Map<TaskCategory, string>();
   const now = Date.now();
-  for (const draft of drafts) {
-    const name = normalizeName(draft.name);
-    if (names.has(name.toLowerCase())) throw new ConvexError(`A status named "${name}" already exists`);
-    names.add(name.toLowerCase());
-    const position = generateKeyBetween(last.get(draft.category) ?? null, null);
+  for (const { name, color, category } of DEFAULT_STATUS_SEED) {
+    const position = generateKeyBetween(last.get(category) ?? null, null);
     await ctx.db.insert("statuses", {
-      orgId: input.orgId,
+      orgId,
       name,
-      color: draft.color,
-      category: draft.category,
+      color,
+      category,
       position,
-      isDefault: !last.has(draft.category),
+      isDefault: !last.has(category),
       createdAt: now,
       updatedAt: now,
-      createdBy: input.createdBy,
+      createdBy,
     });
-    last.set(draft.category, position);
+    last.set(category, position);
   }
-  return drafts.length;
 }

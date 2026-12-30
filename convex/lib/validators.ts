@@ -7,6 +7,13 @@ export const currencyValidator = v.union(
   ...CURRENCIES.map((c) => v.literal(c))
 );
 
+/** The workspace's default rates (`orgSettings.defaultRates`). */
+export const defaultRatesValidator = v.object({
+  currency: currencyValidator,
+  billRate: v.number(),
+  costRate: v.number(),
+});
+
 export const roundingValidator = v.union(
   ...ROUNDING_OPTIONS.map((r) => v.literal(r)),
   ...LEGACY_ROUNDING_OPTIONS.map((r) => v.literal(r)),

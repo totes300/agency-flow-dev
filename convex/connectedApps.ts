@@ -51,3 +51,13 @@ export const allowAgain = mutation({
     return null;
   },
 });
+
+/** The address an AI app connects to, or null where the MCP server is not set up. The Connected apps page shows the same one. */
+export const serverAddress = query({
+  args: {},
+  returns: v.union(v.null(), v.string()),
+  handler: async (ctx) => {
+    await getAuthContext(ctx);
+    return process.env.MCP_RESOURCE_URL ?? null;
+  },
+});

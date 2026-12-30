@@ -44,6 +44,7 @@ import {
 } from "lucide-react"
 import { CategoryBadge } from "@/components/category-badge"
 import { RateBadge, NoRatesPlaceholder } from "@/components/rate-badge"
+import { formatCurrencyPrecise } from "@/lib/format"
 import { ColorSwatchPicker } from "@/components/color-swatch-picker"
 
 function SettingsWorkCategoriesSkeleton() {
@@ -82,6 +83,8 @@ export function SettingsWorkCategories() {
   if (!categories || !orgSettings || !categoryRates) return <SettingsWorkCategoriesSkeleton />
 
   const defaultCurrency = orgSettings.defaultCurrency as Currency
+  const defaultRates = orgSettings.defaultRates
+  const fallbackRate = defaultRates && { amount: defaultRates.billRate, currency: defaultRates.currency }
 
   // Group categoryRates by workCategoryId
   const ratesByCategoryId = new Map<string, typeof categoryRates>()
@@ -134,7 +137,7 @@ export function SettingsWorkCategories() {
                 </TableCell>
                 <TableCell>
                   {rates.length === 0 ? (
-                    <NoRatesPlaceholder />
+                    <NoRatesPlaceholder fallback={fallbackRate} />
                   ) : (
                     <div className="flex flex-wrap gap-1.5">
                       {rates.map((rate) => (
@@ -241,6 +244,7 @@ export function SettingsWorkCategories() {
               initialColor={editingCategory.color as CategoryColor}
               rates={ratesByCategoryId.get(editingId!.toString()) ?? []}
               defaultCurrency={defaultCurrency}
+              fallbackRate={fallbackRate}
               onSaveName={async (values) => {
                 await updateCategory({ id: editingId!, ...values })
               }}
@@ -343,6 +347,7 @@ function CategoryEditForm({
   initialColor,
   rates,
   defaultCurrency,
+  fallbackRate,
   onSaveName,
   onAddRate,
   onRemoveRate,
@@ -353,6 +358,8 @@ function CategoryEditForm({
   initialColor: CategoryColor
   rates: CatRate[]
   defaultCurrency: Currency
+  /** What the workspace bills an hour at when the category has no rate. */
+  fallbackRate?: { amount: number; currency: string }
   onSaveName: (values: { name: string; color: CategoryColor }) => Promise<void>
   onAddRate: (currency: Currency, rate: number) => Promise<void>
   onRemoveRate: (rateId: Id<"categoryRates">) => Promise<void>
@@ -425,7 +432,11 @@ function CategoryEditForm({
       <div className="flex flex-col gap-3">
         <span className="text-sm font-medium">Default bill rates</span>
         {rates.length === 0 && !addingRate && (
-          <p className="text-xs text-muted-foreground">No rates set. Add a rate per currency.</p>
+          <p className="text-xs text-muted-foreground">
+            {fallbackRate
+              ? `The default of ${formatCurrencyPrecise(fallbackRate.amount, fallbackRate.currency)} applies. Add a rate per currency to use another.`
+              : "No rates set. Add a rate per currency."}
+          </p>
         )}
         {rates.length > 0 && (
           <div className="flex flex-wrap gap-1.5">

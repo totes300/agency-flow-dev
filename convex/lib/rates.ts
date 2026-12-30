@@ -1,9 +1,26 @@
+import type { Doc } from "../_generated/dataModel";
+
 /**
- * Pure rate snapshot resolver.
- *
- * Determines the costRate and billableRate for a time entry based on
- * user cost rates, category billable rates, and billability.
+ * Pure rate rules, no reads: the workspace's default rates, and the
+ * costRate and billableRate of a time entry from the rates that apply to it.
  */
+
+/** What an hour is billed at and costs when nothing closer is set, in one currency. */
+export type DefaultRates = { billRate: number; costRate: number };
+
+/**
+ * The workspace's default rates for work in `currency`, or null: none are set,
+ * or they are in another currency. The only place that compares the two, so
+ * €80 can never be used as HUF 80.
+ */
+export function defaultRatesFor(
+  settings: Pick<Doc<"orgSettings">, "defaultRates"> | null | undefined,
+  currency: string,
+): DefaultRates | null {
+  const rates = settings?.defaultRates;
+  if (!rates || rates.currency !== currency) return null;
+  return { billRate: rates.billRate, costRate: rates.costRate };
+}
 
 export type RateSnapshot = {
   costRate: number;

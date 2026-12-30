@@ -28,15 +28,14 @@ export const CATEGORY_COLOR_NAMES = [
 
 export type CategoryColor = (typeof CATEGORY_COLOR_NAMES)[number];
 
-export const DEFAULT_CATEGORIES: Array<{
-  name: string;
-  color: CategoryColor;
-}> = [
+export const DEFAULT_CATEGORIES = [
   { name: "Copywriting", color: "yellow" },
   { name: "Design", color: "blue" },
   { name: "Development", color: "purple" },
   { name: "PM", color: "green" },
-];
+] as const satisfies ReadonlyArray<{ name: string; color: CategoryColor }>;
+
+export type DefaultCategoryName = (typeof DEFAULT_CATEGORIES)[number]["name"];
 
 // ─── Status and label colors ─────────────────────────────────────────────────────
 

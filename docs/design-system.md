@@ -34,7 +34,7 @@ Areas are separated by one step of grey, not by divider lines.
 |---|---|
 | Text | `text-foreground`, `text-muted-foreground` for secondary |
 | Placeholder, idle icon | `text-subtle-foreground` (3:1, so never for information) |
-| Action, focus | `primary`, `ring` |
+| Action, focus | `primary`, `ring`; `primary-strong` for text on a primary tint and for a darker hover |
 | State | `success`, `warning`, `destructive`, `info` |
 | Planned for today | `today` |
 

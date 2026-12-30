@@ -33,8 +33,8 @@ function rowStateClass({ isDragging, isSelected, isOpen, isFocused }: Record<"is
   if (isOpen) return "z-1 surface-float"
   // The ring is the keyboard's: after a click the row is only the one you were on.
   if (isFocused) return "bg-muted-hover key-input:inset-ring-[1.5px] key-input:inset-ring-ring/65"
-  // Also while one of its menus is open and the pointer is in there.
-  return "pointed:bg-muted-hover has-focus-visible:bg-muted-hover has-data-peeked:bg-muted-hover has-[[data-menu-anchor][aria-expanded=true]]:bg-muted-hover"
+  // Also while one of its menus or its time log is open and the pointer is in there.
+  return "pointed:bg-muted-hover has-focus-visible:bg-muted-hover has-data-peeked:bg-muted-hover has-[[aria-haspopup=dialog][aria-expanded=true]]:bg-muted-hover"
 }
 
 /**
@@ -179,6 +179,8 @@ function TaskRowView({
       >
         <Checkbox
           checked={isSelected}
+          // Its press area is wider than the box, and would cover the drag handle.
+          className={setHandleElement && "after:left-0"}
           aria-label={`Select ${row.task.title}`}
           onClick={(e) => {
             e.stopPropagation()

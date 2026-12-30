@@ -219,6 +219,10 @@ describe("firstName", () => {
   it("returns single name as-is", () => {
     expect(firstName("Alice")).toBe("Alice")
   })
+
+  it("shortens an e-mail address that stands in for a name", () => {
+    expect(firstName("alice@example.com")).toBe("alice")
+  })
 })
 
 // ─── isOverdue ──────────────────────────────────────────────────────────────────

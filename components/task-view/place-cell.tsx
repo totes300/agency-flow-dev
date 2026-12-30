@@ -25,13 +25,9 @@ export function PlaceCell({ row, ctx, nest }: { row: TaskRowModel; ctx: CellCont
   const isRepeated = repeatsParent(row, nest, "category")
 
   if (client) {
-    const label = [client.name, isRepeated ? null : category].filter(Boolean).join(" · ")
-    const text = (
-      <Truncated>
-        {client.name}
-        {category && !isRepeated ? <> <span className="text-subtle-foreground">·</span> {category}</> : null}
-      </Truncated>
-    )
+    const ownCategory = isRepeated ? null : category
+    const label = [client.name, ownCategory].filter(Boolean).join(" · ")
+    const text = <ClientAndCategory client={client.name} category={ownCategory} />
     const { onFilterClient, clientFilter } = ctx
     // Without a project there is no card, so a cut name has its tooltip.
     const says = row.project ? { "data-peek": "project" } : { title: label }
@@ -73,6 +69,24 @@ export function PlaceCell({ row, ctx, nest }: { row: TaskRowModel; ctx: CellCont
     >
       <Truncated>{category}</Truncated>
     </Button>
+  )
+}
+
+/** A client's name of up to 10 characters is never cut; a longer one gives way to its neighbours down to those. */
+export const clientNameClass = (name: string) => (name.length > 10 ? "min-w-[10ch] shrink-[99999] truncate" : "shrink-0")
+
+/**
+ * When both do not fit, a long client name gives way first and the category
+ * stays readable: the project card has the full name, but not the category.
+ */
+function ClientAndCategory({ client, category }: { client: string; category: string | null }) {
+  if (!category) return <Truncated>{client}</Truncated>
+  return (
+    <span className="flex min-w-0 whitespace-pre">
+      <span className={clientNameClass(client)}>{client}</span>
+      <span className="shrink-0 text-subtle-foreground"> · </span>
+      <Truncated>{category}</Truncated>
+    </span>
   )
 }
 

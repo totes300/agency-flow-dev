@@ -25,12 +25,13 @@ export function ProjectPeek({ project, client, ...shell }: ShellProps & { projec
         <span className="min-w-0 truncate font-medium text-foreground">{project.name}</span>
         <span className="ml-auto shrink-0 pl-2.5 text-2xs tracking-wide">{project.code}</span>
       </p>
-      {/* A long client name is cut before the terms are. */}
-      <p className="mt-px flex text-xs leading-4.5 whitespace-pre">
-        {client ? <span className="min-w-0 truncate">{client.name}</span> : null}
-        {client ? " · " : null}
-        {BILLING_NAMES[billingType]}
-        {project.archived ? " · Archived" : null}
+      {/* Never cut: the row may show only the start of a long client name. */}
+      <p className="mt-px text-xs leading-4.5">
+        {client ? `${client.name} · ` : null}
+        <span className="whitespace-nowrap">
+          {BILLING_NAMES[billingType]}
+          {project.archived ? " · Archived" : null}
+        </span>
       </p>
       <div className="mt-2.5 -mb-0.75 flex items-center gap-3.5 border-t border-border-subtle pt-2 text-xs leading-5 whitespace-nowrap">
         {hours ? <Hours hours={hours} /> : null}

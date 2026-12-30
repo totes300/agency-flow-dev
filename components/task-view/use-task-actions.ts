@@ -187,29 +187,41 @@ export function useTaskActions() {
     [reorderTask],
   )
 
+  const restore = useCallback(
+    async (taskIds: readonly Id<"tasks">[]) => {
+      try {
+        for (const ids of chunk(taskIds, BULK_LIMIT)) await bulkUpdate({ taskIds: ids, action: { type: "restore" } })
+      } catch (err) {
+        toastError(err, "Failed to undo")
+      }
+    },
+    [bulkUpdate],
+  )
+
   const archive = useCallback(
     async (taskIds: readonly Id<"tasks">[]) => {
       try {
         let updated = 0
-        let skipped = 0
+        const skipped = new Set<Id<"tasks">>()
         const autoSavedTimers: { userName: string; minutes: number }[] = []
         const timerSaveFailures: { userName: string; reason: string }[] = []
         for (const ids of chunk(taskIds, BULK_LIMIT)) {
           const result = await bulkUpdate({ taskIds: ids, action: { type: "archive" } })
           updated += result.updated
-          skipped += result.skipped.length
+          for (const { taskId } of result.skipped) skipped.add(taskId)
           autoSavedTimers.push(...result.autoSavedTimers)
           timerSaveFailures.push(...result.timerSaveFailures)
         }
         toastArchiveSuccess(
           { autoSavedTimers, timerSaveFailures },
-          `${plural(updated, "task")} archived${skipped > 0 ? ` · ${skipped} skipped` : ""}`,
+          `${plural(updated, "task")} archived${skipped.size > 0 ? ` · ${skipped.size} skipped` : ""}`,
+          updated > 0 ? { action: { label: "Undo", onClick: () => void restore(taskIds.filter((id) => !skipped.has(id))) } } : undefined,
         )
       } catch (err) {
         toastError(err, "Failed to archive")
       }
     },
-    [bulkUpdate],
+    [bulkUpdate, restore],
   )
 
   return useMemo(

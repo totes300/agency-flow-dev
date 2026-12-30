@@ -163,7 +163,7 @@ export function useStatusMoves({
 const rowElement = (grid: HTMLElement | null, id: Id<"tasks">) => grid?.querySelector<HTMLElement>(`[data-task-id="${id}"]`) ?? null
 
 /** Whether the whole row can be seen where it belongs, also while it is still gliding there. */
-function isInSight(grid: HTMLElement | null, scroller: HTMLElement | null, id: Id<"tasks">): boolean {
+export function isInSight(grid: HTMLElement | null, scroller: HTMLElement | null, id: Id<"tasks">): boolean {
   const row = rowElement(grid, id)
   if (!grid || !scroller || !row) return false
   // The list may be longer than the page it is on (a project's Overview).

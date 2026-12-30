@@ -12,7 +12,7 @@ import { CalendarNavIcon, CommentNavIcon, LabelNavIcon, PlusNavIcon } from "@/co
 import { firstName, formatHoursShort, formatRelativeTime, formatShortDate, pluralize } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { ColumnKey } from "@/components/task-view/column-rules"
-import { PlaceCell } from "@/components/task-view/place-cell"
+import { clientNameClass, PlaceCell } from "@/components/task-view/place-cell"
 import {
   EmptyValue,
   PROPERTY_BUTTON,
@@ -194,7 +194,11 @@ export const CELL_RENDERERS: Record<ColumnKey, CellRenderer> = {
           </span>
         ) : ctx.titleDetails === "client" && row.client && !repeatsParent(row, nest, "client") ? (
           <span
-            className="-mx-2 max-w-36 shrink-0 truncate rounded-md px-2 text-ui leading-6 text-muted-foreground data-peeked:bg-accent data-peeked:text-foreground"
+            // The title is what the row is for: a long client name is cut before it is.
+            className={cn(
+              "-mx-2 box-content max-w-32 rounded-md px-2 text-ui leading-6 text-muted-foreground data-peeked:bg-accent data-peeked:text-foreground",
+              clientNameClass(row.client.name),
+            )}
             data-peek={row.project ? "project" : undefined}
           >
             {row.client.name}

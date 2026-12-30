@@ -11,6 +11,7 @@ repository and provider dashboards at deployment time.
 
    ```bash
    npx tsc --noEmit
+   npx tsc --noEmit -p convex   # what `convex deploy` checks; it does not know the `@/` alias
    npm run lint
    npm test
    npm run build

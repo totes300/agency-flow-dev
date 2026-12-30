@@ -248,8 +248,9 @@ describe("hours of a fixed fee", () => {
     const w = await billingWorld();
     const p = await addProject(w, { billingType: "fixed", fixedPrice: 1000, startDate: undefined });
     await w.t.run(async (ctx) => {
-      const { _id, _creationTime, ...task } = (await ctx.db.get(p.taskId))!;
-      for (let i = 0; i < FIXED_TASK_CAP; i++) await ctx.db.insert("tasks", { ...task, archivedAt: 1 });
+      const { statusId } = (await ctx.db.get(p.taskId))!;
+      const task = taskRow({ orgId: ORG_ID, title: "T", statusId, createdBy: w.userId, projectId: p.projectId });
+      for (let i = 0; i < FIXED_TASK_CAP; i++) await ctx.db.insert("tasks", task);
     });
     expect(await card(w, p)).toMatchObject({ billingType: "fixed", hours: null });
   });

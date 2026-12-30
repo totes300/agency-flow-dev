@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { Id, TableNames } from "@/convex/_generated/dataModel"
 import { addDaysToDateString } from "@/convex/lib/todayPlan"
 import { formatDateToYMD } from "@/lib/format"
+import { boardProperties } from "@/components/task-view/column-rules"
 import { buildRowModels, indexRefs, type TaskRowDTO, type WorkspaceRefs } from "@/components/task-view/row-model"
 import {
   MY_WORK_SPEC,
@@ -88,6 +89,10 @@ describe("my work board — preset", () => {
       { property: "statusCategory", operator: "is", values: ["started", "completed"] },
     ])
     expect(MY_WORK_SPEC.visibleProperties).not.toContain("assignee")
+  })
+
+  it("its cards say their status: the columns are not statuses", () => {
+    expect(boardProperties(MY_WORK_SPEC)).toContain("status")
   })
 
   it("weeks start on Monday; done days read Today / Yesterday / weekday", () => {

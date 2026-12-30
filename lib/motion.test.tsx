@@ -30,6 +30,14 @@ describe("play", () => {
   }
   const run = () => play(document.body, [], { duration: 100, easing: "snap" })
 
+  it("a modifier pressed alone (a screenshot) is no use of the keyboard", () => {
+    render(<Page />)
+    for (const key of ["Meta", "Shift", "Alt", "Control"]) fireEvent.keyDown(document.body, { key })
+    expect(lastInputWasKey()).toBe(false)
+    fireEvent.keyDown(document.body, { key: "k", metaKey: true })
+    expect(lastInputWasKey()).toBe(true)
+  })
+
   it("answers the pointer and not a key", async () => {
     const { unmount } = render(<Page />)
     fireEvent.keyDown(document.body, { key: "d" })

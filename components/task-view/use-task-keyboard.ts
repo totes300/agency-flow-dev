@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { PropertyMenuKind } from "@/components/task-view/property-menus"
-import { isPointerUse, lastInputWasKey } from "@/lib/motion"
+import { isPointerUse } from "@/lib/motion"
 import { overlayOpen } from "@/lib/overlay-open"
 
 /**
@@ -163,8 +163,8 @@ export function visibleFocus(
 }
 
 /**
- * A row stepped to with a key gives the focus back when the pointer is used
- * again, so there is never one row for each. A row you opened keeps it.
+ * The focused row is the keyboard's. Once the pointer is used it gives the
+ * focus back, also a row that was clicked: the pointer shows where you are.
  */
 export function usePointerClearsFocus(enabled: boolean, clear: () => void) {
   const latest = useRef(clear)
@@ -174,9 +174,8 @@ export function usePointerClearsFocus(enabled: boolean, clear: () => void) {
   useEffect(() => {
     if (!enabled) return
     const onPointer = (e: PointerEvent) => {
-      if (isPointerUse(e) && lastInputWasKey() && !overlayOpen()) latest.current()
+      if (isPointerUse(e) && !overlayOpen()) latest.current()
     }
-    // On the window: before `useLastInput` hears of it and forgets the key.
     window.addEventListener("pointermove", onPointer, true)
     window.addEventListener("pointerdown", onPointer, true)
     return () => {

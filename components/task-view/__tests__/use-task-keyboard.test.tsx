@@ -1,7 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Id } from "@/convex/_generated/dataModel"
-import { useLastInput } from "@/lib/motion"
 import {
   LIST_POINTED_KEYS,
   TODAY_POINTED_KEYS,
@@ -228,14 +227,12 @@ describe("useTaskKeyboard on the row under the pointer", () => {
 describe("usePointerClearsFocus", () => {
   afterEach(cleanup)
 
-  it("once the pointer moves after a key, not when the list scrolls under it", () => {
+  const move = (movementX: number) =>
+    fireEvent(document.body, Object.assign(new Event("pointermove", { bubbles: true }), { movementX, movementY: 0 }))
+
+  it("once the pointer moves, also after a click, not when the list scrolls under it", () => {
     const clear = vi.fn()
     render(<Probe clear={clear} />)
-    const move = (movementX: number) =>
-      fireEvent(document.body, Object.assign(new Event("pointermove", { bubbles: true }), { movementX, movementY: 0 }))
-    move(5)
-    expect(clear).not.toHaveBeenCalled()
-    fireEvent.keyDown(document.body, { key: "j" })
     move(0)
     expect(clear).not.toHaveBeenCalled()
     move(1)
@@ -245,6 +242,5 @@ describe("usePointerClearsFocus", () => {
 
 function Probe({ clear }: { clear: () => void }) {
   usePointerClearsFocus(true, clear)
-  useLastInput()
   return null
 }

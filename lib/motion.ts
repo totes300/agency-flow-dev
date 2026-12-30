@@ -9,8 +9,11 @@ const EASING = {
 const POINTER_EVENTS = ["pointerdown", "pointermove"] as const
 let watchers = 0
 
-function onKey() {
-  document.documentElement.dataset.input = "key"
+/** Held for a click, a screenshot or another app: pressed alone they do nothing here. */
+const MODIFIERS: ReadonlySet<string> = new Set(["Alt", "CapsLock", "Control", "Fn", "Meta", "Shift"])
+
+function onKey(e: KeyboardEvent) {
+  if (!MODIFIERS.has(e.key)) document.documentElement.dataset.input = "key"
 }
 function onPointer(e: Event) {
   if (isPointerUse(e)) forgetKey()

@@ -136,6 +136,13 @@ export function useViewState(surface: TaskViewSurface, fixedView?: ViewOption, p
     [navigate, paramsKey],
   )
 
+  /** Filters and search in one step: each alone would write back what the other has just cleared. */
+  const clearFilters = useCallback(() => {
+    const params = new URLSearchParams(paramsKey)
+    params.delete(SEARCH_PARAM)
+    navigate(writeViewParams(params, surface, view, { ...draft, chips: [] }, defaultKey), "replace")
+  }, [defaultKey, draft, navigate, paramsKey, surface, view])
+
   return {
     surface,
     ready,
@@ -157,6 +164,7 @@ export function useViewState(surface: TaskViewSurface, fixedView?: ViewOption, p
     setChips,
     reset,
     setSearch,
+    clearFilters,
   }
 }
 

@@ -135,6 +135,22 @@ describe("ClientSpotlight", () => {
     expect(dimmed()).toEqual([])
   })
 
+  it("does not come back when the filter a press has set is cleared again", () => {
+    // The name keeps its click from the row.
+    const Names = ({ enabled = true }: { enabled?: boolean }) => (
+      <div><ClientSpotlight enabled={enabled}><div onClick={(e) => e.stopPropagation()}>{list}</div></ClientSpotlight></div>
+    )
+    const { rerender } = render(<Names />)
+    fireEvent.pointerOver(screen.getByText("a"))
+    rest(500)
+    expect(dimmed()).toEqual(["b", "d"])
+    fireEvent.click(screen.getByText("a"))
+    rerender(<Names enabled={false} />)
+    rerender(<Names />)
+    rest(1000)
+    expect(dimmed()).toEqual([])
+  })
+
   it("not for a pointer passing by, a press, a finger, or while it is off", () => {
     const { rerender } = render(<Page />)
     fireEvent.pointerOver(screen.getByText("a"))

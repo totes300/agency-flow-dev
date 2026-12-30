@@ -148,8 +148,11 @@ export function useStatusMoves({
         onUndo: changesPlace ? undone : options?.onUndo,
         isInSight: () => isInSight(gridRef.current, scrollerRef.current, id),
       })
-      // Refused: it goes back.
-      if (!saved) arm()
+      // Refused: it goes back, and does not light up when it gets this status some other time.
+      if (!saved) {
+        if (awaited.current?.id === id) awaited.current = null
+        arm()
+      }
       settle()
       return saved
     },

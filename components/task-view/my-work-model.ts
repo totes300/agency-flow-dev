@@ -34,6 +34,8 @@ export const MY_WORK_SPEC: TaskViewSpec = {
     { property: "statusCategory", operator: "is", values: ["started", "completed"] },
   ],
   layout: "board",
+  // Its columns are not statuses: a card has to say its own.
+  groupBy: "none",
   orderBy: "priority",
 }
 

@@ -282,7 +282,11 @@ export function TaskView({
   const searchFolds = useFolds(SEARCH_FOLDS)
   const pageFolds = useFolds(PAGE_FOLDS)
   const { isFolded: isFoldedIn, toggle: toggleFold, unfold } = view.search === "" ? subtaskFolds : searchFolds
-  const foldPlace = useCallback((groupKey: string) => (isInOneGroup(spec.groupBy) ? "" : groupKey), [spec.groupBy])
+  // A search's folds are its own: the next one may match what this one folded away.
+  const foldPlace = useCallback(
+    (groupKey: string) => `${view.search}${isInOneGroup(spec.groupBy) ? "" : groupKey}`,
+    [spec.groupBy, view.search],
+  )
   const isFolded = useCallback((groupKey: string, id: Id<"tasks">) => isFoldedIn(foldPlace(groupKey), id), [foldPlace, isFoldedIn])
   /** Unfolding shows every sub-task, unless something was asked for that not all of them answer to. */
   const listsAllSubtasks =
@@ -325,6 +329,12 @@ export function TaskView({
   const allRows = isToday ? todayList.rows : isTeamToday ? teamRows : isByPage ? pageTaskRows : listRows
   const searched = useMemo(() => applySearch(allRows, view.search), [allRows, view.search])
   const rows = useMemo(() => applyChips(searched, draft.chips, me), [searched, draft.chips, me])
+  // The filter menu offers what the view itself holds: a filter folds away what only unfolding brought in.
+  const facetRows = useMemo(() => {
+    if (unfolded.rows.length === 0 || !result) return searched
+    const own = new Set(result.rows.map((r) => r._id))
+    return searched.filter((r) => own.has(r.task._id))
+  }, [result, searched, unfolded])
   const rowById = useMemo(() => new Map(allRows.map((r) => [r.task._id, r])), [allRows])
   // Before search and chips: a parent they hide still names its matching sub-tasks.
   const parentRefs = useMemo(
@@ -816,7 +826,7 @@ export function TaskView({
     () =>
       index
         ? {
-            rows: searched,
+            rows: facetRows,
             chips: draft.chips,
             index,
             me,
@@ -824,7 +834,7 @@ export function TaskView({
             hiddenFields: projectScoped ? PROJECT_CONTEXT_HIDDEN_FIELDS : undefined,
           }
         : null,
-    [draft.chips, index, me, projectScoped, searched, view.setChips],
+    [draft.chips, facetRows, index, me, projectScoped, view.setChips],
   )
   const [filterOpen, setFilterOpen] = useState(false)
   const searchRef = useRef<SearchBoxHandle>(null)
@@ -906,7 +916,7 @@ export function TaskView({
   return (
     <ActiveRunsProvider>
       <div
-        className={workList ? "flex w-full flex-col" : embedded ? TASK_VIEW_EMBEDDED_PANEL_CLASS : TASK_VIEW_PANEL_CLASS}
+        className={cn("pointer-motion", workList ? "flex w-full flex-col" : embedded ? TASK_VIEW_EMBEDDED_PANEL_CLASS : TASK_VIEW_PANEL_CLASS)}
         data-full-bleed={embedded || workList ? undefined : true}
         data-fill={embedded || workList ? undefined : true}
       >
@@ -932,7 +942,8 @@ export function TaskView({
             />
           </div>
         ) : (
-        <div className="flex h-12 shrink-0 items-center gap-2 px-3">
+        <div className="@container shrink-0">
+        <div className="flex h-12 items-center gap-2 px-3">
           {view.pending ? <ViewTabsSkeleton /> : <ViewTabs
             views={view.options}
             activeKey={viewKey}
@@ -1016,8 +1027,10 @@ export function TaskView({
             <ComposeIcon />
           </Button>
         </div>
+        {facetCtx && !isPlan && !view.pending ? <FilterChips ctx={facetCtx} placement="underToolbar" /> : null}
+        </div>
         )}
-        {facetCtx && !isPlan && !view.pending ? <FilterChips ctx={facetCtx} /> : null}
+        {workList && facetCtx ? <FilterChips ctx={facetCtx} /> : null}
 
         {(isTeamToday ? team : isPlan ? null : result)?.truncated ? (
           <p className="shrink-0 border-t border-border-subtle px-4 py-2 text-xs text-muted-foreground">
@@ -1098,7 +1111,7 @@ export function TaskView({
                 title="No tasks match"
                 description="Nothing in this view matches the current filters or search."
                 action={
-                  <Button variant="outline" size="sm" onClick={() => { view.setChips([]); view.setSearch("") }}>
+                  <Button variant="outline" size="sm" onClick={view.clearFilters}>
                     Clear filters
                   </Button>
                 }

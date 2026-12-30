@@ -62,7 +62,8 @@ export function ClientSpotlight({ enabled, children }: { enabled: boolean; child
         const name = nameUnder(e.target)
         if (name && name !== nameUnder(e.relatedTarget)) leave()
       }}
-      onClick={leave}
+      // On the way down: the name keeps its click from the row, and so from here.
+      onClickCapture={leave}
     >
       <SpotContext value={spot}>{children}</SpotContext>
     </div>

@@ -11,9 +11,9 @@
  *   - Before the first period → the first one; after today → the current one.
  */
 
-import type { PeriodRow } from "@/convex/lib/billing/projectPeriods"
-import { periodRangeLabel } from "@/convex/lib/billing/projectPeriods"
-import { absMonthOf, monthEndOfAbs, monthKeyFromAbs, monthStartOfAbs } from "@/convex/lib/billing/periods"
+import type { PeriodRow } from "../../convex/lib/billing/projectPeriods"
+import { periodRangeLabel } from "../../convex/lib/billing/projectPeriods"
+import { absMonthOf, monthEndOfAbs, monthKeyFromAbs, monthStartOfAbs } from "../../convex/lib/billing/periods"
 
 export type SelectedPeriod = {
   /** YYYY-MM of the period start — the `?period=` value. */

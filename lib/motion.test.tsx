@@ -91,4 +91,59 @@ describe("useGlide", () => {
     rerender(<List items={["a", "b", "c"]} />)
     expect(moved()).toEqual(["c"])
   })
+
+  describe("in a list that scrolls", () => {
+    let arm: () => void
+    const places: Record<string, number> = {}
+    function Scrolled({ items }: { items: string[] }) {
+      const scroller = useRef<HTMLDivElement>(null)
+      const ref = useRef<HTMLUListElement>(null)
+      const glide = useGlide(ref, scroller)
+      return (
+        <div ref={scroller} data-top={0} data-height={300}>
+          <ul ref={ref} onClick={() => (arm = glide)}>
+            {items.map((item) => (
+              <li key={item} data-glide={item} data-top={places[item]} data-height={44}>
+                {item}
+                <i data-glide-in={item} data-top={places[item]} data-height={36} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )
+    }
+    const placeOf = (el: Element) => Number((el as HTMLElement).dataset.top ?? 0)
+    const from = () =>
+      (animate.mock.calls as unknown as [Keyframe[]][]).map(([[first]], i) => [
+        (animate.mock.contexts[i] as unknown as Element).textContent,
+        first.transform,
+        first.opacity,
+      ])
+
+    beforeEach(() => {
+      vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+        return placeOf(this)
+      })
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+        const height = Number((this as HTMLElement).dataset.height ?? 0)
+        return { top: placeOf(this), bottom: placeOf(this) + height, height } as DOMRect
+      })
+    })
+    afterEach(() => vi.restoreAllMocks())
+
+    it("glides between places in sight; from or to elsewhere it only comes in from that side", () => {
+      Object.assign(places, { near: 0, leaves: 100, comes: 2000 })
+      const items = ["near", "leaves", "comes"]
+      const { rerender, container } = render(<Scrolled items={items} />)
+      fireEvent.click(container.querySelector("ul")!)
+      arm()
+      Object.assign(places, { near: 200, leaves: 1500, comes: 50 })
+      rerender(<Scrolled items={[...items]} />)
+      expect(from()).toEqual([
+        ["near", "translateY(-200px)", undefined],
+        ["leaves", "translateY(-32px)", 0],
+        ["comes", "translateY(32px)", 0],
+      ])
+    })
+  })
 })

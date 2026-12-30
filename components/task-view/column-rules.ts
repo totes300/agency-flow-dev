@@ -1,48 +1,76 @@
 import type { TaskViewSpec } from "@/convex/tasks/model"
 
 /**
- * Column registry metadata and the U3 visibility rules
- * (docs/prd-tasks-refactor.md §6.3, U2, U3). Pure: `columns.tsx` adds the
- * cell renderers on top. Every row shares one CSS grid template built from the
- * visible columns, so each property sits on one vertical line.
+ * What a view shows and where (docs/prd-tasks-refactor.md §6.3, U2, U3). Pure:
+ * `columns.tsx` adds the cell renderers on top.
+ *
+ * Two lists, on purpose:
+ * - **properties** are what a view stores and the Display menu toggles. The
+ *   board's cards read them directly.
+ * - **columns** are the list's tracks. Client and category are two properties
+ *   in one column ("Kairos · Design"), and the status is always an icon.
+ *
+ * Every row shares one CSS grid template built from the visible columns, so
+ * each value sits on one vertical line.
  */
 
-type ViewProperty = TaskViewSpec["visibleProperties"][number]
+export type ViewProperty = TaskViewSpec["visibleProperties"][number]
+/** `statusIcon` is a leftover of stored views: the list derives the icon from `status`. */
+type ShownProperty = Exclude<ViewProperty, "statusIcon">
 
-/** The view properties, plus the star: no property of its own, it stands before the people on every list. */
-export type ColumnKey = ViewProperty | "today"
+export type ColumnKey =
+  | Exclude<ShownProperty, "client" | "category">
+  /** The star: no property of a view, every list has it. */
+  | "today"
+  /** Client · Category. */
+  | "place"
+
+/** The properties a person can turn on and off, in the Display menu's order. */
+export const DISPLAY_PROPERTIES: readonly { key: Exclude<ShownProperty, "title">; label: string }[] = [
+  { key: "priority", label: "Priority" },
+  { key: "id", label: "ID" },
+  { key: "status", label: "Status" },
+  { key: "client", label: "Client" },
+  { key: "category", label: "Category" },
+  { key: "labels", label: "Labels" },
+  { key: "assignee", label: "Assignee" },
+  { key: "due", label: "Due date" },
+  { key: "estimate", label: "Estimate" },
+  { key: "time", label: "Time" },
+  { key: "created", label: "Created" },
+  { key: "activity", label: "Last activity" },
+]
 
 export type ColumnMeta = {
   key: ColumnKey
-  /** CSS grid track. */
-  track: string
-  /** Minimum width of the track in px (for the table min-width). */
+  /** Where the track stops growing; the same as `minWidth` = it never grows. */
+  maxWidth: number
   minWidth: number
-  /** The property's name: the Display menu, and the column's name for screen readers. */
+  /** The column's name for screen readers. */
   header: string
 }
 
+const fixed = (key: ColumnKey, width: number, header: string): ColumnMeta => ({ key, minWidth: width, maxWidth: width, header })
+
 /**
- * Registry in display order. Every column stops growing at a comfortable
- * width, so on a wide screen a row stays short enough to read in one glance
- * and the spare space is left empty at the right.
+ * The columns in display order. Each stops growing at a comfortable width, so
+ * on a wide screen a row stays short enough to read in one glance and the
+ * spare space is left empty at the right.
  */
 export const COLUMNS: readonly ColumnMeta[] = [
-  { key: "priority", track: "22px", minWidth: 22, header: "Priority" },
-  { key: "id", track: "64px", minWidth: 64, header: "ID" },
-  { key: "statusIcon", track: "18px", minWidth: 18, header: "Status" },
-  { key: "title", track: "minmax(240px,440px)", minWidth: 240, header: "Task" },
-  { key: "status", track: "minmax(120px,140px)", minWidth: 120, header: "Status" },
-  { key: "client", track: "minmax(100px,132px)", minWidth: 100, header: "Client" },
-  { key: "category", track: "minmax(96px,108px)", minWidth: 96, header: "Category" },
-  { key: "labels", track: "minmax(140px,200px)", minWidth: 140, header: "Labels" },
-  { key: "today", track: "28px", minWidth: 28, header: "Today" },
-  { key: "assignee", track: "52px", minWidth: 52, header: "Assignee" },
-  { key: "due", track: "78px", minWidth: 78, header: "Due date" },
-  { key: "estimate", track: "64px", minWidth: 64, header: "Estimate" },
-  { key: "time", track: "84px", minWidth: 84, header: "Time" },
-  { key: "created", track: "72px", minWidth: 72, header: "Created" },
-  { key: "activity", track: "minmax(200px,320px)", minWidth: 200, header: "Last activity" },
+  fixed("today", 24, "Today"),
+  fixed("id", 64, "ID"),
+  fixed("status", 20, "Status"),
+  { key: "title", minWidth: 232, maxWidth: 480, header: "Task" },
+  { key: "place", minWidth: 112, maxWidth: 180, header: "Client and category" },
+  { key: "labels", minWidth: 140, maxWidth: 200, header: "Labels" },
+  fixed("due", 82, "Due date"),
+  fixed("priority", 20, "Priority"),
+  fixed("assignee", 52, "Assignee"),
+  fixed("estimate", 64, "Estimate"),
+  fixed("time", 76, "Time"),
+  fixed("created", 72, "Created"),
+  { key: "activity", minWidth: 200, maxWidth: 320, header: "Last activity" },
 ]
 
 const COLUMN_BY_KEY = new Map(COLUMNS.map((c) => [c.key, c]))
@@ -58,12 +86,21 @@ export const COLUMN_GAP_PX = 12
 export const ROW_PADDING_LEFT_PX = 40
 export const ROW_PADDING_RIGHT_PX = 16
 
+// ─── What shows ──────────────────────────────────────────────────────────────
+
 /**
- * The column a grouping already shows in its group header, so rows must not
- * repeat it (U3). Grouped by status is special-cased: the status moves to an
- * icon before the title instead of disappearing.
+ * A view inside one project (the project Tasks tab, §6.1): every row has the
+ * same project and client, so the client, project/client grouping and
+ * project/client filters would only repeat the context (U3).
  */
-const COLUMN_SHOWN_BY_GROUP: Partial<Record<TaskViewSpec["groupBy"], ColumnKey>> = {
+export type ViewContext = { projectScoped?: boolean }
+
+export const PROJECT_CONTEXT_HIDDEN_GROUPS: ReadonlySet<TaskViewSpec["groupBy"]> = new Set(["project", "client"])
+export const PROJECT_CONTEXT_HIDDEN_PROPERTIES: ReadonlySet<ViewProperty> = new Set(["client"])
+
+/** The property a grouping already shows in its group header, so rows and cards must not repeat it (U3). */
+const PROPERTY_SHOWN_BY_GROUP: Partial<Record<TaskViewSpec["groupBy"], ViewProperty>> = {
+  status: "status",
   priority: "priority",
   assignee: "assignee",
   project: "client",
@@ -72,110 +109,108 @@ const COLUMN_SHOWN_BY_GROUP: Partial<Record<TaskViewSpec["groupBy"], ColumnKey>>
   label: "labels",
 }
 
+type ShownSpec = Pick<TaskViewSpec, "visibleProperties" | "groupBy">
+
+/** The view's own properties, without what the group header or the context already says. */
+export function visibleProperties(spec: ShownSpec, context: ViewContext = {}): ReadonlySet<ViewProperty> {
+  const hiddenByGroup = PROPERTY_SHOWN_BY_GROUP[spec.groupBy]
+  return new Set(
+    spec.visibleProperties.filter(
+      (p) =>
+        p !== "statusIcon" &&
+        p !== hiddenByGroup &&
+        !(context.projectScoped && PROJECT_CONTEXT_HIDDEN_PROPERTIES.has(p)),
+    ),
+  )
+}
+
+/** What a board card never shows: the ID (U3) and what only a list has room for. */
+const LIST_ONLY: ReadonlySet<ViewProperty> = new Set(["id", "created", "activity"])
+
+export function boardProperties(spec: ShownSpec, context: ViewContext = {}): ReadonlySet<ViewProperty> {
+  return new Set([...visibleProperties(spec, context)].filter((p) => !LIST_ONLY.has(p)))
+}
+
 /**
- * The visible columns, in registry order (U2/U3):
- * - The title and the star (Today) are always shown, the star before the assignees or where they would be.
- * - A column is shown when its property is in `visibleProperties`, unless the
- *   list is grouped by that property (by project/client → no Client column,
- *   by assignee → no Assignee column, …).
- * - Grouped by status with Status visible → the status renders as an icon
- *   column (`statusIcon`) right before the title instead of the Status column.
- * - `statusIcon` is derived only; listing it in `visibleProperties` has no effect.
+ * The list's columns, in display order (U2/U3). The star and the title always
+ * show. The status keeps its place when the list is grouped by status: it is
+ * the button that changes it, only grey until you point at it.
  */
-/**
- * A view inside one project (the project Tasks tab, §6.1): every row has the
- * same project and client, so the Client column, project/client grouping and
- * project/client filters would only repeat the context (U3).
- */
-export type ViewContext = { projectScoped?: boolean }
-
-export const PROJECT_CONTEXT_HIDDEN_GROUPS: ReadonlySet<TaskViewSpec["groupBy"]> = new Set(["project", "client"])
-export const PROJECT_CONTEXT_HIDDEN_COLUMNS: ReadonlySet<ViewProperty> = new Set(["client"])
-
-export function visibleColumnKeys(
-  spec: Pick<TaskViewSpec, "visibleProperties" | "groupBy">,
-  context: ViewContext = {},
-): ColumnKey[] {
-  const visible = new Set<ColumnKey>(spec.visibleProperties)
-  const hiddenByGroup = COLUMN_SHOWN_BY_GROUP[spec.groupBy]
-  const statusAsIcon = spec.groupBy === "status" && visible.has("status")
-
+export function listColumns(spec: ShownSpec, context: ViewContext = {}): ColumnKey[] {
+  const shown = visibleProperties(spec, context)
   return COLUMNS.map((c) => c.key).filter((key) => {
-    if (key === "title" || key === "today") return true
-    if (key === "statusIcon") return statusAsIcon
-    if (key === "status") return visible.has("status") && !statusAsIcon
-    if (context.projectScoped && PROJECT_CONTEXT_HIDDEN_COLUMNS.has(key)) return false
-    return visible.has(key) && key !== hiddenByGroup
+    if (key === "today" || key === "title") return true
+    if (key === "status") return spec.visibleProperties.includes("status")
+    if (key === "place") return shown.has("client") || shown.has("category")
+    return shown.has(key)
   })
 }
 
-/** `fluid`: the title takes the spare width (lists whose group totals sit at the right edge). */
-export function gridTemplateFor(keys: readonly ColumnKey[], { fluid = false }: { fluid?: boolean } = {}): string {
-  return keys.map((k) => (fluid && k === "title" ? "minmax(240px,1fr)" : columnMeta(k).track)).join(" ")
-}
+// ─── Tracks ──────────────────────────────────────────────────────────────────
 
-/** Tracks of the compact list beside the docked task panel; the panel shows the other properties. */
-const COMPACT_TRACKS: Partial<Record<ColumnKey, string>> = {
-  priority: "22px",
-  statusIcon: "18px",
-  title: "minmax(0,1fr)",
-  today: "28px",
-  assignee: "52px",
-  due: "70px",
-  time: "84px",
-}
+const trackOf = ({ minWidth, maxWidth }: ColumnMeta) =>
+  minWidth === maxWidth ? `${minWidth}px` : `minmax(${minWidth}px,${maxWidth}px)`
 
 /**
- * The compact list's columns: the ones needed to scan (status as its icon).
- * The client moves next to the title, see `CellContext.titleDetails`.
+ * One track per column. The title grows first and the client column takes what
+ * is left (`100cqw` is the grid's own width, see `TaskGrid`).
+ * `fluid`: the title takes the spare width (lists whose group totals sit at the right edge).
  */
-export function compactColumnKeys(keys: readonly ColumnKey[]): ColumnKey[] {
-  const wanted = new Set<ColumnKey>(keys)
-  if (wanted.has("status")) wanted.add("statusIcon")
-  return COLUMNS.map((c) => c.key).filter((k) => wanted.has(k) && COMPACT_TRACKS[k] !== undefined)
+export function gridTemplateFor(keys: readonly ColumnKey[], { fluid = false }: { fluid?: boolean } = {}): string {
+  const others = keys.reduce((sum, k) => (k === "place" ? sum : sum + (k === "title" ? columnMeta(k).maxWidth : columnMeta(k).minWidth)), 0)
+  const taken = others + gapsOf(keys) + ROW_PADDING_LEFT_PX + ROW_PADDING_RIGHT_PX
+  return keys
+    .map((k) => {
+      const meta = columnMeta(k)
+      if (fluid) return k === "title" ? `minmax(${meta.minWidth}px,1fr)` : trackOf(meta)
+      return k === "place" ? `clamp(${meta.minWidth}px,100cqw - ${taken}px,${meta.maxWidth}px)` : trackOf(meta)
+    })
+    .join(" ")
 }
 
-/** The title keeps at least this much; other columns go first. */
-const COMPACT_TITLE_MIN = 220
-/** From this list width the title has room for details next to it (client, sub-task count). */
-const COMPACT_DETAILS_MIN = 600
-/** Dropped in this order when the list gets narrow; the open task shows them. */
-const COMPACT_OPTIONAL: readonly ColumnKey[] = ["assignee", "due"]
+const gapsOf = (keys: readonly ColumnKey[]) => Math.max(0, keys.length - 1) * COLUMN_GAP_PX
 
-function compactTitleWidth(keys: readonly ColumnKey[], listWidth: number): number {
-  const fixed = keys.reduce((sum, k) => sum + (k === "title" ? 0 : parseInt(COMPACT_TRACKS[k] ?? "0", 10)), 0)
-  return listWidth - fixed - (keys.length - 1) * COLUMN_GAP_PX - ROW_PADDING_LEFT_PX - ROW_PADDING_RIGHT_PX
+/** Sum of track minimums + gaps + row padding: below this the list turns compact, or scrolls sideways. */
+export function tableMinWidthFor(keys: readonly ColumnKey[]): number {
+  return keys.reduce((sum, k) => sum + columnMeta(k).minWidth, 0) + gapsOf(keys) + ROW_PADDING_LEFT_PX + ROW_PADDING_RIGHT_PX
 }
 
-/** The compact columns that leave a readable title at this list width, and whether details fit next to it. */
+// ─── The compact list ────────────────────────────────────────────────────────
+
+/** What a narrow list keeps (beside the task panel, on a phone): the columns needed to scan. The open task shows the rest. */
+const COMPACT_COLUMNS: ReadonlySet<ColumnKey> = new Set(["today", "status", "title", "due", "priority", "assignee", "time"])
+/** From this width of its own the title has room for the client next to it. */
+const COMPACT_TITLE_WITH_CLIENT = 300
+/** Dropped in this order, each once the title would get less than its `titleMin`: the due date and the time hold out longest. */
+const COMPACT_OPTIONAL: readonly { key: ColumnKey; titleMin: number }[] = [
+  { key: "priority", titleMin: 220 },
+  { key: "assignee", titleMin: 220 },
+  { key: "due", titleMin: 180 },
+  { key: "time", titleMin: 180 },
+]
+
+export function compactTemplateFor(keys: readonly ColumnKey[]): string {
+  return keys.map((k) => (k === "title" ? "minmax(0,1fr)" : `${columnMeta(k).minWidth}px`)).join(" ")
+}
+
+/** The compact columns that leave a readable title at this list width, and whether the client fits next to it. */
 export function fitCompactColumns(keys: readonly ColumnKey[], listWidth: number): { keys: ColumnKey[]; details: boolean } {
-  let fitted = compactColumnKeys(keys)
-  for (const drop of COMPACT_OPTIONAL) {
-    if (compactTitleWidth(fitted, listWidth) >= COMPACT_TITLE_MIN) break
-    fitted = fitted.filter((k) => k !== drop)
+  let fitted = keys.filter((k) => COMPACT_COLUMNS.has(k))
+  const titleWidth = () => listWidth - (tableMinWidthFor(fitted) - columnMeta("title").minWidth)
+  for (const { key, titleMin } of COMPACT_OPTIONAL) {
+    if (titleWidth() < titleMin) fitted = fitted.filter((k) => k !== key)
   }
-  return { keys: fitted, details: listWidth > COMPACT_DETAILS_MIN }
+  return { keys: fitted, details: titleWidth() >= COMPACT_TITLE_WITH_CLIENT }
 }
 
 /**
- * How a list lays out its tracks: `compact` beside the docked task panel,
- * `fluid` for a list whose group totals sit at the right edge, otherwise the
- * registry's own tracks.
+ * How a list lays out its tracks: `compact` when it is narrow, `fluid` for a
+ * list whose group totals sit at the right edge, otherwise the registry's own
+ * tracks.
  */
 export type ListLayout = "compact" | "fluid"
 
 export function listTemplate(keys: readonly ColumnKey[], layout: ListLayout | undefined): string | undefined {
   if (layout === "compact") return compactTemplateFor(keys)
   return layout === "fluid" ? gridTemplateFor(keys, { fluid: true }) : undefined
-}
-
-export function compactTemplateFor(keys: readonly ColumnKey[]): string {
-  return keys.map((k) => COMPACT_TRACKS[k] ?? columnMeta(k).track).join(" ")
-}
-
-/** Sum of track minimums + gaps + row padding; the table scrolls horizontally only below this. */
-export function tableMinWidthFor(keys: readonly ColumnKey[]): number {
-  const tracks = keys.reduce((sum, k) => sum + columnMeta(k).minWidth, 0)
-  const gaps = Math.max(0, keys.length - 1) * COLUMN_GAP_PX
-  return tracks + gaps + ROW_PADDING_LEFT_PX + ROW_PADDING_RIGHT_PX
 }

@@ -1,13 +1,14 @@
 "use client"
 
-import { Fragment, useMemo, type ReactNode } from "react"
+import { Fragment, type ReactNode } from "react"
 import { DragDropProvider, useDroppable } from "@dnd-kit/react"
 import { KeyboardSensor, PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom"
 import type { Id } from "@/convex/_generated/dataModel"
 import { Button } from "@/components/ui/button"
 import { PlusNavIcon } from "@/components/icons/nav-icons"
 import { cn } from "@/lib/utils"
-import type { CellContext, ColumnKey } from "@/components/task-view/columns"
+import type { CellContext } from "@/components/task-view/columns"
+import type { ViewProperty } from "@/components/task-view/column-rules"
 import { GroupIcon } from "@/components/task-view/group-header"
 import { BoardCard, type BoardCardDragData } from "@/components/task-view/board-card"
 import type { TaskGroup, TaskRowModel } from "@/components/task-view/row-model"
@@ -39,7 +40,7 @@ export function TaskBoard({
   emptyFor,
 }: {
   columns: readonly TaskGroup[]
-  keys: readonly ColumnKey[]
+  keys: ReadonlySet<ViewProperty>
   ctx: CellContext
   draggable: boolean
   focusedId: Id<"tasks"> | null
@@ -52,7 +53,6 @@ export function TaskBoard({
   dividerFor?: (column: TaskGroup, row: TaskRowModel) => string | null
   emptyFor?: (column: TaskGroup) => ReactNode
 }) {
-  const keySet = useMemo(() => new Set(keys), [keys])
   return (
     <DragDropProvider
       sensors={BOARD_DRAG_SENSORS}
@@ -69,7 +69,7 @@ export function TaskBoard({
           <BoardColumn
             key={column.key}
             column={column}
-            keys={keySet}
+            keys={keys}
             ctx={ctx}
             draggable={draggable}
             focusedId={focusedId}
@@ -100,7 +100,7 @@ function BoardColumn({
   empty,
 }: {
   column: TaskGroup
-  keys: ReadonlySet<ColumnKey>
+  keys: ReadonlySet<ViewProperty>
   ctx: CellContext
   draggable: boolean
   focusedId: Id<"tasks"> | null

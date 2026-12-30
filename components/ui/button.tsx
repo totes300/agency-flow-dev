@@ -25,6 +25,8 @@ const buttonVariants = cva(
         /** Secondary actions and icon buttons that should sit back until needed. */
         quiet:
           "text-muted-foreground hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground",
+        /** A value in a list row: the row is --muted under the pointer, so its button is a step past that. */
+        row: "font-normal text-muted-foreground pointed:bg-accent aria-expanded:bg-accent",
         /** An optional value nobody has set yet (the pickers under a new task). */
         dashed:
           "border-dashed border-border bg-card font-normal text-muted-foreground hover:bg-muted aria-expanded:bg-muted",

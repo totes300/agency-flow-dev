@@ -1,11 +1,12 @@
 "use client"
 
-import { useCallback } from "react"
+import { createElement, useCallback } from "react"
 import { useConvex, useMutation } from "convex/react"
 import { toast, type ExternalToast } from "sonner"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { isClosedCategory } from "@/convex/tasks/model"
+import { UndoLabel } from "@/components/task-view/undo-label"
 import { toastError } from "@/lib/toast-helpers"
 import { closedTimerNote, warnTimerRuns } from "@/components/task-view/closed-timer"
 import type { TaskRowDTO } from "@/components/task-view/row-model"
@@ -35,6 +36,12 @@ export type SetStatusOptions = {
   position?: ExternalToast["position"]
   /** Runs when the change is taken back, before the statuses are restored. */
   onUndo?: () => void
+  /**
+   * For a list that shows the change itself; asked once it is saved. One task
+   * whose new place is in sight needs no toast (Z takes it back all the same),
+   * one that went out of sight always gets one.
+   */
+  isInSight?: () => boolean
 }
 
 type StatusChange = { taskId: Id<"tasks">; statusId: Id<"statuses"> }
@@ -83,7 +90,7 @@ function showStatusToast(
   title: string,
   taskIds: readonly Id<"tasks">[],
   undo: () => void,
-  { description, position }: SetStatusOptions,
+  { description, position, isInSight }: SetStatusOptions,
   { closeSubtasks, isFollowUp = false }: {
     closeSubtasks?: () => void
     /** The answer to an earlier toast: a change made since then keeps its own toast, and Z. */
@@ -113,7 +120,8 @@ function showStatusToast(
         closeSubtasks()
       },
     },
-    action: { label: "Undo", onClick: () => takeBack(change) },
+    // The lists that show the change are also the ones that listen to Z.
+    action: { label: isInSight ? createElement(UndoLabel) : "Undo", onClick: () => takeBack(change) },
     onAutoClose: forget,
     onDismiss: forget,
   })
@@ -125,7 +133,8 @@ function showStatusToast(
  * Status changes from every surface. Closing says so, with one Undo that
  * restores every status the change touched; when sub-tasks stay open it also
  * offers to close them. A bulk change always reports, other single changes
- * are quiet. Resolves to whether a status was changed.
+ * are quiet. A list that shows the change itself (`isInSight`) only needs the
+ * toast for a task that went out of sight. Resolves to whether a status was changed.
  */
 export function useSetStatus() {
   const convex = useConvex()
@@ -213,7 +222,7 @@ export function useSetStatus() {
           toast.info(`${plural(skipped, "task")} skipped`)
           return false
         }
-        if (single && !closing && !options.always) {
+        if (single && !closing && !options.always && !options.isInSight) {
           dropOutdatedUndo(targets[0]._id)
           return true
         }
@@ -221,6 +230,12 @@ export function useSetStatus() {
         const undo = (restored: readonly StatusChange[]) => () => {
           options.onUndo?.()
           void restore(restored)
+        }
+        const hasMoreToSay = options.always || timerNote !== null || openSubtasks > 0
+        if (single && !hasMoreToSay && options.isInSight?.()) {
+          if (current?.id) toast.dismiss(current.id)
+          offerUndo(targets[0]._id, undo(previous))
+          return true
         }
 
         const parts = [single ? `Moved to ${status?.name ?? "the new status"}` : `${plural(updated, "task")} updated`]

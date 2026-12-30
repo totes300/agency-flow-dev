@@ -12,8 +12,16 @@ let watchers = 0
 function onKey() {
   document.documentElement.dataset.input = "key"
 }
-function onPointer() {
+function onPointer(e: Event) {
+  if (isPointerUse(e)) forgetKey()
+}
+function forgetKey() {
   delete document.documentElement.dataset.input
+}
+
+/** Whether somebody used the pointer: a page that scrolls under a still one sends `pointermove` too. */
+export function isPointerUse(e: Event): boolean {
+  return e.type !== "pointermove" || (e as PointerEvent).movementX !== 0 || (e as PointerEvent).movementY !== 0
 }
 
 /**
@@ -30,7 +38,7 @@ export function useLastInput() {
       if (--watchers > 0) return
       document.removeEventListener("keydown", onKey, true)
       for (const type of POINTER_EVENTS) document.removeEventListener(type, onPointer, true)
-      onPointer()
+      forgetKey()
     }
   }, [])
 }

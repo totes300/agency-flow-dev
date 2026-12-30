@@ -7,6 +7,34 @@
 @custom-variant dark (&:is(.dark *));
 /* The last thing pressed was a key (`useLastInput`): what opens then, opens at once. */
 @custom-variant key-input (:root[data-input="key"] &);
+/* Under the pointer, unless a key was pressed last: then the row that holds the keyboard is the bright one. */
+@custom-variant pointed {
+  @media (hover: hover) {
+    :root:not([data-input="key"]) &:hover {
+      @slot;
+    }
+  }
+}
+/* In a `group/row` that is pointed at, stepped to or holds the keyboard: what a row keeps back at rest. Pair with `reveal`. */
+@custom-variant row-active {
+  .group\/row:is(:has(:focus-visible), [data-focused]) & {
+    @slot;
+  }
+  @media (hover: hover) {
+    :root:not([data-input="key"]) .group\/row:hover & {
+      @slot;
+    }
+  }
+}
+/* The other rows, while the pointer is a fine one: for a control that also gives up its room (`row-rest:sr-only`). */
+@custom-variant row-rest {
+  @media (pointer: fine) {
+    .group\/row:not(:hover, :has(:focus-visible), [data-focused]) &,
+    :root[data-input="key"] .group\/row:not(:has(:focus-visible), [data-focused]) & {
+      @slot;
+    }
+  }
+}
 
 @theme inline {
   --color-background: var(--background);
@@ -183,6 +211,11 @@
   50% { opacity: 0.35; }
 }
 
+@keyframes light-up {
+  35% { opacity: 1; }
+  to { opacity: 0; }
+}
+
 /* A soft fill with readable text of the same hue, both derived from --tint.
    Set the colour with `tint-<token>` (tint-success) or, for a hue a person
    picked, with style={tintStyle(name)} from lib/hues.ts. */
@@ -235,6 +268,50 @@
     transition:
       background-size 200ms var(--ease-snap) 60ms,
       color 200ms;
+  }
+}
+
+/* The thin line under a block of the task list, from the title's icon to the row's
+   end. It steps aside for the block that is pointed at or stepped to, on both sides. */
+@utility block-line {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    inset-inline: 74px 16px;
+    bottom: 0;
+    height: 1px;
+    background: var(--color-border-subtle);
+    transition: opacity 120ms;
+    pointer-events: none;
+  }
+  &:has([data-focused])::after,
+  &:has(+ * [data-focused])::after {
+    opacity: 0;
+  }
+  @media (hover: hover) {
+    :root:not([data-input="key"]) &:hover::after,
+    :root:not([data-input="key"]) &:has(+ :hover)::after {
+      opacity: 0;
+    }
+  }
+}
+
+/* A row that has just come to its place: a veil that fades (`data-lit`, set by `useStatusMoves`). */
+@utility light-up {
+  &[data-lit]::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 1px;
+    border-radius: inherit;
+    background: color-mix(in oklab, var(--primary) 12%, transparent);
+    animation: light-up 1.1s ease-out forwards;
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &[data-lit]::before {
+      display: none;
+    }
   }
 }
 

@@ -26,7 +26,7 @@ Areas are separated by one step of grey, not by divider lines.
 - `surface-float`: a white panel floating on the sheet (docked task panel, daily notes, hover toolbars, the open row).
 - `surface-raised` + `bg-background`: a white area whose children paint with `bg-background` (sticky bars, avatar rings).
 - `ruled-page` (`tiptap-editor.css`): ruled paper around a document editor, every word on a line. Only for daily notes.
-- Lines: `border` (default colour), `border-border-subtle` inside a surface.
+- Lines: `border` (default colour), `border-border-subtle` inside a surface. No lines between rows; the task list is the exception (`block-line`, see Lists).
 
 ## Colour
 
@@ -77,6 +77,8 @@ URLs. Sentence case everywhere ("New client",
 - **Spacing:** `gap-*` on the parent, never `space-*`.
 - **Focus:** Button, Input and co. have it. On your own control: `focus-ring`.
 - **Row actions on hover:** `reveal group-hover/row:opacity-100`. Keyboard focus, an open menu and touch screens show them too.
+  In a row that is also stepped to with keys (the task list) use `ROW_REVEAL`, built on `row-active:`; `row-rest:sr-only` when it must give up its room too.
+  `pointed:` is a hover that rests while the keyboard is in use, so there is never one bright row for each.
 - **Toggles:** set `aria-pressed`; `outline` and `quiet` Buttons fill themselves.
 - **Motion:** name the property (`transition-colors`), up to 200 ms. No motion on keyboard actions.
 
@@ -88,7 +90,8 @@ Motion answers a press or shows where something went. Only `transform` and
 | Need | Use |
 |---|---|
 | A curve | `ease-snap` answers a press, `ease-glide` takes something to its new place |
-| A list whose rows change places | `useGlide` (`lib/hooks/use-glide.ts`): mark the rows with `data-glide`, call the returned `arm` right before the change. A row travels for 280 ms, the one thing above 200 |
+| A list whose rows change places | `useGlide` (`lib/hooks/use-glide.ts`): mark the rows with `data-glide`, call the returned `arm` right before the change. A row travels for 280 ms, the one thing above 200. Give it the scroller too and a row never flies in from out of sight. `data-glide-in` for a part inside a glided one |
+| A row that arrived somewhere else | `light-up` with `data-lit`: a veil that fades in 1.1 s. It is a mark, not a movement, so it also follows a key |
 | A motion started from code | `play` (`lib/motion.ts`), never `element.animate` |
 | A number that changes in place | `RollingDigits`: only the digits that changed roll |
 | A line through a finished title | `strike` on inline text, drawn while `data-struck` is set; runs through every line |
@@ -104,7 +107,7 @@ same rule. A shared overlay that must open at once from a key takes `key-input:`
 
 | Need | Use |
 |---|---|
-| Action | `Button`: one `default` per area, then `outline`, `ghost`, `quiet` (muted icon), `dashed` (optional value not set yet), `link`; `shape="pill"` for the round toolbar buttons |
+| Action | `Button`: one `default` per area, then `outline`, `ghost`, `quiet` (muted icon), `dashed` (optional value not set yet), `row` (a value in a list row that can be changed), `link`; `shape="pill"` for the round toolbar buttons |
 | A picker that looks like a field | `Button variant="field" size="lg"` |
 | Text field | `Input` / `Textarea`; `inputSize="sm"` in toolbars; `variant="cell"` for an editable value in a row or table, `variant="ghost"` for a title or note typed straight onto the page |
 | Form row | `Field` + `FieldLabel` + `FieldDescription` / `FieldError` |
@@ -118,7 +121,7 @@ same rule. A shared overlay that must open at once from a key takes `key-input:`
 | Tick to select or agree | `Checkbox` |
 | Tick to finish a line of a list | `Checkbox variant="done"`: green, the tick is drawn |
 | A closer look at a line of text | `HoverCard`; the same must be reachable by a click |
-| Time on a task | `TimeToggle` in a journal line, on hover (`size="row"`) and an open task's head (`"header"`): the time is the button. `InlineTimeCell` in other lists: a timer button, and the total logs by hand. `HeaderTimer` is the running timer itself and the only place that shows seconds |
+| Time on a task | `TimeToggle` in a journal line, on hover (`size="row"`) and an open task's head (`"header"`): the time is the button. `InlineTimeCell` in other lists: a timer button, and the total logs by hand (`variant="row"` in the task list: nothing at rest until there is time on it). `HeaderTimer` is the running timer itself and the only place that shows seconds |
 | Log time | `TimeLogForm`: one line, the time first, then the note |
 | Number on a nav item or tab | `CountBadge` |
 | Person | `UserAvatar` (`xs` 20, `sm` 24, default 32), `AvatarGroup` |
@@ -134,6 +137,26 @@ left (`Tabs` pill), then `SearchBox`, filter, display and create on the right.
 Every list filters with `components/filters/filter-menu.tsx`: one quiet button,
 only active filters show as chips, values carry counts. A new list describes its
 properties for `FacetFilterButton` / `FacetFilterChips` (`lib/facet-filter.ts`).
+
+**The task list.** At rest a row shows only what differs from its neighbours;
+the rest comes when the row is pointed at or stepped to, and is always there on
+a touch screen.
+
+- Always: the title, other people's avatars, a dashed ring for nobody, unread
+  comments, time on it, a running timer, a star that is on.
+- When pointed at: your own avatar, the play button and `00:00`, comments
+  already read, the empty star, the checkbox, what an empty cell offers.
+- Grouped by status the ring is grey, since the bar names the status. In any
+  other grouping, and on a sub-task that stands elsewhere than its parent, the
+  icon keeps its colour. A press on it always opens the menu, never ticks.
+- News is blue and has no pill: a dot after the title, and the count of unread
+  comments. Red is for an overdue date's icon.
+- Sub-tasks are folded behind their count (`0/8`), which carries their news.
+- A press on a client filters to it. Project and category are changed in the
+  task panel and the selection bar.
+- A thin line (`block-line`) separates tasks, not a task from its sub-tasks.
+- Columns have a maximum and stay on the left, so a row is short on any screen.
+- A change you can see needs no toast: `Z` takes it back all the same.
 
 **Icons.** `components/icons/nav-icons` for navigation and toolbars, lucide
 elsewhere. Components size their icons, so don't add `size-*` inside a `Button`,

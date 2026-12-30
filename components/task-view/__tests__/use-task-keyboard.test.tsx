@@ -1,7 +1,15 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Id } from "@/convex/_generated/dataModel"
-import { useTaskKeyboard, visibleFocus, type TaskKeyboardHandlers } from "@/components/task-view/use-task-keyboard"
+import { useLastInput } from "@/lib/motion"
+import {
+  LIST_POINTED_KEYS,
+  TODAY_POINTED_KEYS,
+  usePointerClearsFocus,
+  useTaskKeyboard,
+  visibleFocus,
+  type TaskKeyboardHandlers,
+} from "@/components/task-view/use-task-keyboard"
 
 const id = (s: string) => s as Id<"tasks">
 const ids = ["a", "p", "b"].map(id)
@@ -89,7 +97,7 @@ describe("useTaskKeyboard on Today", () => {
   function Today(props: Partial<TaskKeyboardHandlers>) {
     useTaskKeyboard({
       enabled: true, orderedIds: ids, focusedId: id("a"), targetId: id("a"), setFocusedId: vi.fn(), hasSelection: false,
-      onDone, onMove, onToggleTimer, timesPointedRow: true, ...props,
+      onDone, onMove, onToggleTimer, pointed: TODAY_POINTED_KEYS, ...props,
     } as unknown as TaskKeyboardHandlers)
     return <input aria-label="line" />
   }
@@ -136,3 +144,107 @@ describe("useTaskKeyboard on Today", () => {
     expect(onToggleTimer).not.toHaveBeenCalled()
   })
 })
+
+describe("useTaskKeyboard on the row under the pointer", () => {
+  const handlers = {
+    setFocusedId: vi.fn(), onDone: vi.fn(), onToday: vi.fn(), onOpenMenu: vi.fn(), onToggleTimer: vi.fn(), onOpen: vi.fn(),
+    onEscape: vi.fn(), onClearSelection: vi.fn(),
+  }
+  function List(props: Partial<TaskKeyboardHandlers>) {
+    useTaskKeyboard({
+      enabled: true, orderedIds: ids, focusedId: null, targetId: null, hasSelection: false, pointed: LIST_POINTED_KEYS, ...handlers, ...props,
+    } as unknown as TaskKeyboardHandlers)
+    return null
+  }
+  const press = (key: string) => void fireEvent.keyDown(document.body, { key })
+  /** jsdom has no pointer: `:hover` finds this row. */
+  const pointed = document.createElement("div")
+  const point = (taskId: string) => void (pointed.dataset.taskId = taskId)
+  beforeEach(() => {
+    vi.clearAllMocks()
+    const find = document.querySelector.bind(document)
+    vi.spyOn(document, "querySelector").mockImplementation((selector: string) => (selector.includes(":hover") ? pointed : find(selector)))
+  })
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  it("S, D and T act on it, and it takes the focus", () => {
+    render(<List />)
+    point("p")
+    press("s")
+    press("d")
+    press("t")
+    expect(handlers.onOpenMenu).toHaveBeenCalledWith("status", "p")
+    expect(handlers.onDone).toHaveBeenCalledWith("p")
+    expect(handlers.onToday).toHaveBeenCalledWith("p")
+    expect(handlers.setFocusedId.mock.calls).toEqual([["p"], ["p"], ["p"]])
+  })
+
+  it("a focused row comes first, and a row of another list never counts", () => {
+    render(<List focusedId={id("a")} targetId={id("a")} />)
+    point("b")
+    press("d")
+    expect(handlers.onDone).toHaveBeenCalledExactlyOnceWith("a")
+    cleanup()
+    render(<List />)
+    point("elsewhere")
+    press("d")
+    expect(handlers.onDone).toHaveBeenCalledOnce()
+  })
+
+  it("J starts from it", () => {
+    render(<List />)
+    point("p")
+    press("j")
+    expect(handlers.setFocusedId).toHaveBeenCalledExactlyOnceWith("p")
+  })
+
+  it("on Today it is only timed, and not focused", () => {
+    render(<List pointed={TODAY_POINTED_KEYS} />)
+    point("p")
+    press("d")
+    press("y")
+    expect(handlers.onDone).not.toHaveBeenCalled()
+    expect(handlers.onToggleTimer).toHaveBeenCalledWith("p")
+    expect(handlers.setFocusedId).not.toHaveBeenCalled()
+  })
+
+  it("Esc gives up the selection, then the focus, then what the list has left", () => {
+    const { rerender } = render(<List hasSelection focusedId={id("a")} targetId={id("a")} />)
+    press("Escape")
+    expect(handlers.onClearSelection).toHaveBeenCalledOnce()
+    rerender(<List focusedId={id("a")} targetId={id("a")} />)
+    press("Escape")
+    expect(handlers.setFocusedId).toHaveBeenCalledExactlyOnceWith(null)
+    expect(handlers.onEscape).not.toHaveBeenCalled()
+    rerender(<List />)
+    press("Escape")
+    expect(handlers.onEscape).toHaveBeenCalledOnce()
+  })
+})
+
+describe("usePointerClearsFocus", () => {
+  afterEach(cleanup)
+
+  it("once the pointer moves after a key, not when the list scrolls under it", () => {
+    const clear = vi.fn()
+    render(<Probe clear={clear} />)
+    const move = (movementX: number) =>
+      fireEvent(document.body, Object.assign(new Event("pointermove", { bubbles: true }), { movementX, movementY: 0 }))
+    move(5)
+    expect(clear).not.toHaveBeenCalled()
+    fireEvent.keyDown(document.body, { key: "j" })
+    move(0)
+    expect(clear).not.toHaveBeenCalled()
+    move(1)
+    expect(clear).toHaveBeenCalledOnce()
+  })
+})
+
+function Probe({ clear }: { clear: () => void }) {
+  usePointerClearsFocus(true, clear)
+  useLastInput()
+  return null
+}

@@ -12,7 +12,8 @@ import { useOptionalQuery } from "@/lib/hooks/use-optional-query"
 import { parseTaskRef } from "@/lib/task-detail"
 import { Skeleton } from "@/components/ui/skeleton"
 import { TaskDetailDrawer } from "@/components/task-detail/task-detail-drawer"
-import { visibleColumnKeys, type CellContext, type ColumnKey } from "@/components/task-view/columns"
+import type { CellContext } from "@/components/task-view/columns"
+import { boardProperties } from "@/components/task-view/column-rules"
 import {
   MY_WORK_EMPTY,
   MY_WORK_SPEC,
@@ -30,10 +31,7 @@ import { useTaskOpener } from "@/components/task-view/use-task-opener"
 import { useTodayActions } from "@/components/task-view/use-today-actions"
 import { buildTodaySections } from "@/components/my-tasks/today-model"
 
-/** Card properties: the preset's columns without the ID and the long list-only cells (as the task view's board). */
-const BOARD_KEYS: readonly ColumnKey[] = visibleColumnKeys(MY_WORK_SPEC).filter(
-  (k) => k !== "id" && k !== "created" && k !== "activity",
-)
+const BOARD_KEYS = boardProperties(MY_WORK_SPEC)
 
 /**
  * The dashboard "My work" board (§11.8): the `MY_WORK_SPEC` board preset on
@@ -101,7 +99,9 @@ export function MyWorkBoard() {
   const cellContext: CellContext = useMemo(
     () => ({
       today,
+      me: me ?? null,
       memberById,
+      statusById: index?.statusById ?? new Map(),
       canEditBilling: isAdmin,
       openMenu,
       marks: me
@@ -115,7 +115,7 @@ export function MyWorkBoard() {
           }
         : undefined,
     }),
-    [isAdmin, me, memberById, openMenu, planned, today, todayActions, todayIds],
+    [index, isAdmin, me, memberById, openMenu, planned, today, todayActions, todayIds],
   )
 
   const statuses = index?.refs.statuses

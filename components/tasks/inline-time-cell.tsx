@@ -11,8 +11,9 @@ import { Dot } from "@/components/ui/dot"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { PlayIcon, SquareIcon } from "lucide-react"
 import type { Id } from "@/convex/_generated/dataModel"
+import { ROW_REVEAL } from "@/components/task-view/row-parts"
 
-type Variant = "inline" | "list"
+type Variant = "inline" | "list" | "row"
 
 /** A larger target than the 18px glyph in a row whose every other pixel opens the task. */
 const LIST_HIT_AREA = "relative after:absolute after:-inset-y-2 after:-left-2 after:right-0"
@@ -20,6 +21,7 @@ const LIST_HIT_AREA = "relative after:absolute after:-inset-y-2 after:-left-2 af
 const TIME_CLASS: Record<Variant, string> = {
   inline: "text-xs font-medium",
   list: "text-ui",
+  row: "text-ui",
 }
 
 /**
@@ -27,9 +29,10 @@ const TIME_CLASS: Record<Variant, string> = {
  * the timer runs the button is a breathing dot (stop, once pointed at) and the
  * total grows by the minute; the seconds are the header timer's alone.
  *
- * `variant="list"` is the task table's cell (and the board card's): a bare
- * glyph. A task without time shows its 00:00 only on row hover, so the column
- * reads as real numbers. The head of an open task has `TimeToggle` instead.
+ * `variant="list"` is a bare glyph (board cards, an open task's sub-tasks): a
+ * task without time shows its 00:00 only on row hover. `variant="row"` is the
+ * task table's cell: play waits for the row's hover too, so the column reads
+ * as real numbers. The head of an open task has `TimeToggle` instead.
  *
  * `taskTitle` puts the task's name in the buttons' labels, for places where a
  * screen reader has no row or heading to go by.
@@ -59,7 +62,7 @@ export function InlineTimeCell({
   const { toggleRef, onToggle } = useToggleFocus(running)
   const layout = cn(
     "flex items-center gap-1.5",
-    variant === "list" && align === "end" && "w-full px-1.5",
+    variant !== "inline" && align === "end" && "w-full px-1.5",
     align === "end" && "justify-end",
   )
 
@@ -116,6 +119,7 @@ export function InlineTimeCell({
                   ? "text-muted-foreground hover:text-foreground"
                   : "text-subtle-foreground hover:text-muted-foreground group-hover/row:text-muted-foreground",
               !hasTime && variant === "list" && "reveal group-hover/row:opacity-100",
+              !hasTime && variant === "row" && cn(ROW_REVEAL, "transition"),
             )}
           >
             {time}
@@ -208,9 +212,11 @@ function TimerToggle({
           aria-label={label}
           className={cn(
             "group/toggle flex size-4.5 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors duration-150 hover:text-foreground focus-ring",
-            variant === "list"
-              ? cn(LIST_HIT_AREA, "hover:bg-accent", running ? "text-foreground" : "text-subtle-foreground")
-              : "bg-accent text-muted-foreground",
+            variant === "inline"
+              ? "bg-accent text-muted-foreground"
+              : cn(LIST_HIT_AREA, "hover:bg-accent", running ? "text-foreground" : "text-subtle-foreground"),
+            variant === "row" && "size-5.5 active:scale-90",
+            variant === "row" && !running && cn(ROW_REVEAL, "transition"),
           )}
         >
           {glyph}

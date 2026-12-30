@@ -46,13 +46,14 @@ export function TeamToday({
 }) {
   return (
     <TaskGrid columns={columns} template={listTemplate(columns, layout)}>
-      {people.map(({ userId, off, taskIds }) => {
+      {people.map(({ userId, off, taskIds }, i) => {
         const person = ctx.memberById.get(userId)
         if (!person) return null
         return (
           <PersonToday
             key={userId}
             person={person}
+            isFirst={i === 0}
             off={off}
             rows={taskIds.flatMap((id) => rowById.get(id) ?? [])}
             columns={columns}
@@ -71,6 +72,7 @@ export function TeamToday({
 
 function PersonToday({
   person,
+  isFirst,
   off,
   rows,
   columns,
@@ -82,6 +84,7 @@ function PersonToday({
   onOpen,
 }: {
   person: MemberRef
+  isFirst: boolean
   off: boolean
   rows: readonly TaskRowModel[]
 } & Pick<Parameters<typeof TeamToday>[0], "columns" | "ctx" | "me" | "takeOff" | "focusedId" | "openId" | "onOpen">) {
@@ -98,6 +101,7 @@ function PersonToday({
   return (
     <div role="rowgroup" aria-label={person.name}>
       <GroupHeaderRow
+        isFirst={isFirst}
         label={person.name}
         count={rows.length > 0 ? rows.length : null}
         icon={<UserAvatar size="xs" name={person.name} imageUrl={person.imageUrl} />}

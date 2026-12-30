@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { PropertyMenuKind } from "@/components/task-view/property-menus"
+import { isPointerUse, lastInputWasKey } from "@/lib/motion"
 import { overlayOpen } from "@/lib/overlay-open"
 
 /**
@@ -14,9 +15,9 @@ import { overlayOpen } from "@/lib/overlay-open"
  * Today, the line to write the next task on), Y timer,
  * F filter, / search, Z undo the last status change while its toast is up (or
  * the last check-off, which has none),
- * Esc clear, ? shortcuts. My Tasks Today adds D (check off the focused task),
- * Alt+↑/↓ (move it) and Y on the row under the pointer. (D, M comment and ⌘⇧O
- * sub-task on an open task are `useTaskDetailKeys`.) J/K inside an open task is the
+ * D done, Esc clear, ? shortcuts. With no focused row they act on the row
+ * under the pointer (`pointed`). My Tasks Today adds Alt+↑/↓ (move the task).
+ * (D, M comment and ⌘⇧O sub-task on an open task are `useTaskDetailKeys`.) J/K inside an open task is the
  * detail's own stepping, except while the task is docked beside the list: then
  * the list keeps the keyboard and moving the focus opens the next task.
  *
@@ -53,9 +54,18 @@ export type TaskKeyboardHandlers = {
   onDone?: (id: Id<"tasks">) => void
   /** Alt+↑ / Alt+↓: the target task one place up or down. */
   onMove?: (id: Id<"tasks">, step: 1 | -1) => void
-  /** With no target, Y starts or stops the timer of the row under the pointer. */
-  timesPointedRow?: boolean
+  /**
+   * With no target, these keys act on the row under the pointer. Where
+   * `takesFocus`, that row then has the focus, and J/K begin there.
+   */
+  pointed?: { keys: ReadonlySet<string>; takesFocus: boolean }
+  /** Esc with nothing selected, open or focused. */
+  onEscape?: () => void
 }
+
+/** What a list does to the row you point at; Today only times it. */
+export const LIST_POINTED_KEYS = { keys: new Set(["s", "p", "a", "l", "d", "t", "x", "y"]), takesFocus: true } as const
+export const TODAY_POINTED_KEYS = { keys: new Set(["y"]), takesFocus: false } as const
 
 export type Shortcut = { keys: string[]; label: string }
 
@@ -92,13 +102,13 @@ export const TASK_LIST_SHORTCUTS: readonly Shortcut[] = [
   { keys: ["L"], label: "Labels (then 1–9)" },
   { keys: ["T"], label: "Put on Today for…" },
   { keys: ["Y"], label: "Start / stop timer" },
-  { keys: ["D"], label: "Mark the open task done" },
+  { keys: ["D"], label: "Done" },
   { keys: ["M"], label: "Comment on the open task" },
   { keys: ["⌘", "⇧", "O"], label: "Add a sub-task to the open task" },
   { keys: ["Z"], label: "Undo the last status change" },
   { keys: ["F"], label: "Filter" },
   { keys: ["/"], label: "Search" },
-  { keys: ["Esc"], label: "Clear selection / close task" },
+  { keys: ["Esc"], label: "Clear selection / close task / clear client filter" },
   { keys: ["?"], label: "Keyboard shortcuts" },
 ]
 
@@ -109,10 +119,10 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return target.isContentEditable || target.closest("input, textarea, select, [contenteditable='true']") !== null
 }
 
-/** D and Y flip something: held down they act once, not on every task that comes next. */
+/** D, T and Y flip something: held down they act once, not on every task that comes next. */
 export function isHeldToggle(e: KeyboardEvent): boolean {
   const key = e.key.toLowerCase()
-  return e.repeat && (key === "d" || key === "y")
+  return e.repeat && (key === "d" || key === "t" || key === "y")
 }
 
 /** Enter and Space press the control that has the browser's focus (a ring, a "+", a cell), not the focused row. */
@@ -120,9 +130,10 @@ function isControl(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest("button, a[href], summary, [role='button']") !== null
 }
 
-function pointedRow(): Id<"tasks"> | null {
-  const row = document.querySelector<HTMLElement>("[data-task-id]:hover")
-  return (row?.dataset.taskId as Id<"tasks"> | undefined) ?? null
+/** The list's row under the pointer. */
+function pointedRow({ orderedIds }: Pick<TaskKeyboardHandlers, "orderedIds">): Id<"tasks"> | null {
+  const id = document.querySelector<HTMLElement>("[data-task-id]:hover")?.dataset.taskId as Id<"tasks"> | undefined
+  return id && orderedIds.includes(id) ? id : null
 }
 
 /** Next focus for J/K: the first row when nothing is focused, clamped at the ends. */
@@ -149,6 +160,30 @@ export function visibleFocus(
   if (!focusedId || orderedIds.includes(focusedId)) return focusedId
   const parentId = parentOf(focusedId)
   return parentId && orderedIds.includes(parentId) ? parentId : null
+}
+
+/**
+ * A row stepped to with a key gives the focus back when the pointer is used
+ * again, so there is never one row for each. A row you opened keeps it.
+ */
+export function usePointerClearsFocus(enabled: boolean, clear: () => void) {
+  const latest = useRef(clear)
+  useEffect(() => {
+    latest.current = clear
+  })
+  useEffect(() => {
+    if (!enabled) return
+    const onPointer = (e: PointerEvent) => {
+      if (isPointerUse(e) && lastInputWasKey() && !overlayOpen()) latest.current()
+    }
+    // On the window: before `useLastInput` hears of it and forgets the key.
+    window.addEventListener("pointermove", onPointer, true)
+    window.addEventListener("pointerdown", onPointer, true)
+    return () => {
+      window.removeEventListener("pointermove", onPointer, true)
+      window.removeEventListener("pointerdown", onPointer, true)
+    }
+  }, [enabled])
 }
 
 export function useTaskKeyboard(handlers: TaskKeyboardHandlers) {
@@ -182,7 +217,15 @@ export function useTaskKeyboard(handlers: TaskKeyboardHandlers) {
         // The keyboard is back on the rows: a control clicked earlier must not take the next Enter.
         const active = document.activeElement
         if (active instanceof HTMLElement && !active.closest("[data-task-panel]")) active.blur()
-        h.setFocusedId(nextFocus(h.orderedIds, focused, step))
+        const start = focused === null && h.pointed?.takesFocus ? pointedRow(h) : null
+        h.setFocusedId(start ?? nextFocus(h.orderedIds, focused, step))
+      }
+      /** The target, or the row under the pointer, which takes the focus. */
+      const targetFor = (key: string) => {
+        if (h.targetId || h.panelOpen || !h.pointed?.keys.has(key)) return h.targetId
+        const id = pointedRow(h)
+        if (id && h.pointed.takesFocus) h.setFocusedId(id)
+        return id
       }
 
       switch (key) {
@@ -208,12 +251,16 @@ export function useTaskKeyboard(handlers: TaskKeyboardHandlers) {
           return h.onUndo?.()
         case "t":
           e.preventDefault()
-          return h.onToday(h.targetId)
+          if (isHeldToggle(e)) return
+          return h.onToday(h.hasSelection ? h.targetId : targetFor(key))
         case "Escape":
           if (h.hasSelection) {
             e.preventDefault()
             h.onClearSelection()
-          } else if (!h.panelOpen) h.setFocusedId(null)
+          } else if (!h.panelOpen) {
+            if (focused) h.setFocusedId(null)
+            else h.onEscape?.()
+          }
           return
       }
 
@@ -228,7 +275,7 @@ export function useTaskKeyboard(handlers: TaskKeyboardHandlers) {
       }
 
       if (isHeldToggle(e)) return e.preventDefault()
-      const target = h.targetId ?? (key === "y" && h.timesPointedRow && !h.panelOpen ? pointedRow() : null)
+      const target = targetFor(key)
       if (!target) return
       switch (key) {
         case "d":

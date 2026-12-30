@@ -8,6 +8,8 @@ import type { ColumnKey } from "@/components/task-view/column-rules"
 import type { StatusRef } from "@/components/task-view/row-model"
 import {
   ROW_GRID_CLASS,
+  SUBTASK_LINE_END,
+  SUBTASK_ROW_CLASS,
   TITLE_INDENT_CLASS,
   TITLE_TREE_LINE_CLASS,
   TreeLine,
@@ -59,22 +61,22 @@ export function InlineSubtaskRow({
   onClose: () => void
 }) {
   const { inputRef, title, setTitle, handleKeyDown, handleBlur } = useInlineAdd((value) => onCreate([value]), onClose)
-  const hasIconColumn = columns.includes("statusIcon")
+  const hasIconColumn = columns.includes("status")
   const titleColumn = columns.indexOf("title") + 1
   return (
-    <div role="row" className={cn(ROW_GRID_CLASS, "relative")}>
+    <div role="row" className={cn(ROW_GRID_CLASS, SUBTASK_ROW_CLASS, "relative")}>
       {hasIconColumn ? (
         <div role="gridcell" style={{ gridColumnStart: titleColumn - 1 }} className="relative self-stretch">
-          <TreeLine isLast className="left-1/2" />
+          <TreeLine isLast className={cn("left-1/2", SUBTASK_LINE_END)} />
         </div>
       ) : null}
       <div
         role="gridcell"
         style={{ gridColumnStart: titleColumn }}
-        className={cn("flex min-w-0 items-center gap-1.5", !hasIconColumn && TITLE_INDENT_CLASS)}
+        className={cn("flex min-w-0 items-center gap-1.5", hasIconColumn ? "pl-0.5" : cn("-ml-1.5", TITLE_INDENT_CLASS))}
       >
-        {hasIconColumn ? null : <TreeLine isLast className={TITLE_TREE_LINE_CLASS} />}
-        <span className="flex size-4.5 shrink-0 items-center justify-center">
+        {hasIconColumn ? null : <TreeLine isLast className={cn(TITLE_TREE_LINE_CLASS, SUBTASK_LINE_END)} />}
+        <span className="flex size-5 shrink-0 items-center justify-center">
           {status ? <StatusIcon icon={status.icon} color={status.color} className="size-3.5" /> : null}
         </span>
         <Input

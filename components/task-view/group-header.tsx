@@ -9,6 +9,7 @@ import { ChevronDownNavIcon, ChevronRightNavIcon, NoAssigneeNavIcon, PlusNavIcon
 import { cn } from "@/lib/utils"
 import type { GroupHeader as GroupHeaderData, NestedGroup } from "@/components/task-view/row-model"
 import { Dot } from "@/components/ui/dot"
+import { GroupCount } from "@/components/task-view/client-spotlight"
 
 /** The icon a group shows in its header (status, priority, avatar, colour dot, the star). */
 export function GroupIcon({ header }: { header: GroupHeaderData }) {
@@ -46,12 +47,14 @@ export function GroupIcon({ header }: { header: GroupHeaderData }) {
  */
 export function GroupHeader({
   group,
+  isFirst,
   collapsed,
   onToggle,
   onCreate,
   total,
 }: {
   group: NestedGroup
+  isFirst: boolean
   collapsed: boolean
   onToggle: () => void
   onCreate?: () => void
@@ -60,8 +63,10 @@ export function GroupHeader({
 }) {
   return (
     <GroupHeaderRow
+      glideKey={`group:${group.key}`}
       label={group.label}
-      count={group.count}
+      count={<GroupCount group={group} />}
+      isFirst={isFirst}
       icon={<GroupIcon header={group.header} />}
       collapsed={collapsed}
       onToggle={onToggle}
@@ -79,7 +84,7 @@ export function GroupHeader({
 type GroupHeaderRowProps = {
   label: string
   /** Null = none is said. */
-  count: number | null
+  count: React.ReactNode
   icon?: React.ReactNode
   note?: string
   collapsed?: boolean
@@ -99,12 +104,13 @@ export const WIDE_COLUMN_CLASS = "hidden @5xl:table-cell"
 /**
  * The group header row itself: chevron (when collapsible), icon, name, the
  * count as plain muted text, an optional muted note, then right-aligned
- * actions. Shared by the grouped table and My Tasks Today's sections.
+ * actions. Shared by the grouped table and everybody's Today. The air is above
+ * the bar: it belongs to the rows under it.
  */
-export function GroupHeaderRow(props: GroupHeaderRowProps) {
+export function GroupHeaderRow({ isFirst, glideKey, ...props }: GroupHeaderRowProps & { isFirst: boolean; glideKey?: string }) {
   return (
     // The sticky row carries the surface's own colour, so rows scroll away behind the bar's margins.
-    <div role="row" className={cn("sticky top-0 z-2 bg-background px-2", GROUP_BAR_SPACING_CLASS)}>
+    <div role="row" data-glide={glideKey} className={cn("sticky top-0 z-2 bg-background px-2 pt-1.5 pb-0.5", !isFirst && "mt-3.5")}>
       <div role="gridcell" className={GROUP_BAR_CLASS}>
         <GroupHeaderContent {...props} />
       </div>

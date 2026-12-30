@@ -1,6 +1,6 @@
 "use client"
 
-import { useId, useMemo, useState, type ReactNode } from "react"
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react"
 import { CheckIcon } from "lucide-react"
 import type { Id } from "@/convex/_generated/dataModel"
 import { PRIORITY_LABELS, type TaskPriority } from "@/convex/tasks/model"
@@ -248,6 +248,15 @@ export function PropertyMenu({
       },
     }
   }, [request])
+
+  // The anchor is virtual, so the opener is told by hand: a control that only
+  // shows where you point has to stay in sight while its menu is open.
+  const opener = request?.anchor
+  useEffect(() => {
+    if (!opener?.matches("button")) return
+    opener.setAttribute("aria-expanded", "true")
+    return () => opener.removeAttribute("aria-expanded")
+  }, [opener])
 
   return (
     <Popover open={request !== null} onOpenChange={(open) => { if (!open) onClose() }}>

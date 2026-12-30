@@ -1,5 +1,6 @@
 "use client"
 
+import { TagIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Kbd } from "@/components/ui/kbd"
@@ -10,6 +11,7 @@ import {
   ArchiveNavIcon,
   CloseNavIcon,
   LabelNavIcon,
+  ProjectsNavIcon,
   TodayOnNavIcon,
   UserNavIcon,
 } from "@/components/icons/nav-icons"
@@ -21,7 +23,7 @@ export type ListSelectionState = "none" | "some" | "all"
 /**
  * Floating selection bar (U10), bottom centre while rows are selected:
  * select all / none of the visible rows, count, clear (Esc), Today (hands the tasks to a person, docs/prd-today.md),
- * Status / Priority / Assignee / Labels menus and Archive. On a phone it scrolls sideways.
+ * Status / Priority / Assignee / Labels menus, for admins also Project and Category, and Archive. On a phone it scrolls sideways.
  */
 export function SelectionBar({
   count,
@@ -30,6 +32,7 @@ export function SelectionBar({
   onClear,
   onOpenMenu,
   onArchive,
+  canMove,
 }: {
   count: number
   state: ListSelectionState
@@ -37,6 +40,8 @@ export function SelectionBar({
   onClear: () => void
   onOpenMenu: (kind: PropertyMenuKind, anchor: HTMLElement) => void
   onArchive: () => void
+  /** Admins: move the tasks to another project or category. */
+  canMove: boolean
 }) {
   if (count === 0) return null
 
@@ -80,6 +85,8 @@ export function SelectionBar({
       {menuButton("priority", <PriorityIcon priority={3} label={false} />, "Priority")}
       {menuButton("assignee", <UserNavIcon data-icon="inline-start" />, "Assignee")}
       {menuButton("labels", <LabelNavIcon data-icon="inline-start" />, "Labels")}
+      {canMove ? menuButton("project", <ProjectsNavIcon data-icon="inline-start" />, "Project") : null}
+      {canMove ? menuButton("category", <TagIcon data-icon="inline-start" />, "Category") : null}
       <Separator orientation="vertical" className="mx-1 data-vertical:h-5 data-vertical:self-auto" />
       <Button variant="ghost" size="sm" onClick={onArchive}>
         <ArchiveNavIcon data-icon="inline-start" />

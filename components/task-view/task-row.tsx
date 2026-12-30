@@ -8,35 +8,33 @@ import { StatusIcon } from "@/components/icons/status-icon"
 import { cn } from "@/lib/utils"
 import type { ParentRef } from "@/convex/tasks/read"
 import { CELL_RENDERERS, type CellContext, type ColumnKey, type RowNest } from "@/components/task-view/columns"
+import { PROPERTY_CELL, ROW_REVEAL } from "@/components/task-view/row-parts"
 import type { StatusRef, TaskRowModel } from "@/components/task-view/row-model"
 
-/** Shared by every row of a list so all tracks line up (U2). Inset like the group bars. */
+/** Shared by every row of a list so all tracks line up (U2). Inset like the group bars. A sub-task's row is lower. */
 export const ROW_GRID_CLASS =
   "mx-2 grid h-11 items-center gap-x-3 rounded-lg pr-2 pl-8 text-ui [grid-template-columns:var(--task-cols)]"
+export const SUBTASK_ROW_CLASS = "h-9"
+
+const ICON_COLUMNS: ReadonlySet<ColumnKey> = new Set(["today", "status", "priority"])
 
 /**
- * A property cell reaches 6px into the gap on both sides; its content (a
- * button or plain text) pads those 6px back. So the hover fill has room and
- * the text still starts exactly on the column's edge.
- */
-const PROPERTY_CELL_CLASS = "-mx-1.5 overflow-hidden"
-const ICON_COLUMNS: ReadonlySet<ColumnKey> = new Set(["priority", "statusIcon"])
-
-/**
- * The left gutter (32px inside the row): the drag grip at 2–14px, the
- * selection checkbox at 14–30px. With the row's own 8px inset the grip stays
+ * The left gutter (32px inside the row): the selection checkbox at 10–26px, or
+ * at 14–30px beside the drag grip at 2–14px. With the row's own 8px inset the grip stays
  * clear of the sidebar's rail, which overhangs the sheet's left edge by ~8px.
  */
 const ROW_GRIP_CLASS = "absolute inset-y-0 left-0.5 w-3"
-const ROW_CHECKBOX_CLASS = "absolute top-1/2 left-3.5 flex -translate-y-1/2"
+const ROW_CHECKBOX_CLASS = "absolute top-1/2 flex -translate-y-1/2"
 
 /** One state at a time: the strongest wins. The open row is a white card, like the panel it opened. */
 function rowStateClass({ isDragging, isSelected, isOpen, isFocused }: Record<"isDragging" | "isSelected" | "isOpen" | "isFocused", boolean>) {
   if (isDragging) return "z-1 surface-float shadow-md"
   if (isSelected) return "bg-primary/10 hover:bg-primary/15"
   if (isOpen) return "z-1 surface-float"
-  if (isFocused) return "bg-muted"
-  return "hover:bg-muted-subtle"
+  // The ring is the keyboard's: after a click the row is only the one you were on.
+  if (isFocused) return "bg-muted-hover key-input:inset-ring-[1.5px] key-input:inset-ring-ring/65"
+  // Also while one of its menus is open and the pointer is in there.
+  return "pointed:bg-muted-hover has-focus-visible:bg-muted-hover has-data-peeked:bg-muted-hover has-[[data-menu-anchor][aria-expanded=true]]:bg-muted-hover"
 }
 
 /**
@@ -44,8 +42,8 @@ function rowStateClass({ isDragging, isSelected, isOpen, isFocused }: Record<"is
  * one track per visible column from the registry. Clicking the row opens the
  * task; editable cells open their property menu instead. The selection
  * checkbox sits in the left gutter and shows on hover or while a selection
- * exists (prototype v4). In manual order the list drags the row (`task-blocks.tsx`)
- * and a quiet grip — always visible — sits at the gutter's edge.
+ * exists. In manual order the list drags the row (`task-blocks.tsx`)
+ * and a grip shows at the gutter's edge, also on hover.
  */
 export type TaskRowProps = {
   row: TaskRowModel
@@ -70,8 +68,9 @@ export type RowNesting = {
   parentRow?: TaskRowModel | null
   /** The tree line ends here. */
   isLast?: boolean
-  /** The row's own sub-tasks are listed under it. */
-  subtasks?: "expanded" | "collapsed"
+  /** The row's own sub-tasks can be listed under it. */
+  fold?: RowNest["fold"]
+  hasSubtaskNews?: boolean
   onToggleSubtasks?: (groupKey: string, parentId: Id<"tasks">) => void
   onAddSubtask?: (groupKey: string, parentId: Id<"tasks">) => void
 }
@@ -105,9 +104,11 @@ export function TreeLine({ isLast, className }: { isLast: boolean; className?: s
   return <span aria-hidden="true" className={cn("absolute top-0 w-px bg-border", isLast ? "bottom-4" : "bottom-0", className)} />
 }
 
-/** Where the line and a sub-task's title sit when the list has no status icon column. */
-export const TITLE_TREE_LINE_CLASS = "left-1.5"
-export const TITLE_INDENT_CLASS = "relative self-stretch pl-6"
+/** Where the last line stops in a sub-task's lower row. */
+export const SUBTASK_LINE_END = "bottom-3"
+/** Where the line and a sub-task's title sit when the list has no status column. */
+export const TITLE_TREE_LINE_CLASS = "left-3"
+export const TITLE_INDENT_CLASS = "relative self-stretch pl-7.5"
 
 function TaskRowView({
   row,
@@ -125,13 +126,14 @@ function TaskRowView({
   isDragging = false,
 }: TaskRowProps & DragProps) {
   const taskId = row.task._id
-  const hasIconColumn = columns.includes("statusIcon")
+  const hasIconColumn = columns.includes("status")
   const isNested = nesting?.parent !== undefined
   const nest: RowNest | undefined = nesting && {
     parent: nesting.parent,
     parentRow: nesting.parentRow,
     statusInTitle: hasIconColumn,
-    subtasks: nesting.subtasks,
+    fold: nesting.fold,
+    hasSubtaskNews: nesting.hasSubtaskNews,
     onToggleSubtasks: () => nesting.onToggleSubtasks?.(nesting.groupKey, taskId),
     onAddSubtask: nesting.onAddSubtask && (() => nesting.onAddSubtask?.(nesting.groupKey, taskId)),
   }
@@ -142,10 +144,13 @@ function TaskRowView({
       aria-selected={isSelected}
       data-task-id={taskId}
       data-focused={isFocused || undefined}
+      // A sub-task moves with its parent; `useGlide` only lets it drop in.
+      data-glide-in={isNested ? `${nesting.groupKey}:${taskId}` : undefined}
       className={cn(
         ROW_GRID_CLASS,
+        isNested && SUBTASK_ROW_CLASS,
         // The scroll margin keeps a row stepped to with J/K clear of the sticky group bar.
-        "group/row relative scroll-mt-12 scroll-mb-4 transition-colors",
+        "group/row relative scroll-mt-12 scroll-mb-4 light-up",
         rowStateClass({ isDragging, isSelected, isOpen, isFocused }),
       )}
       onClick={() => onOpen(taskId)}
@@ -157,6 +162,7 @@ function TaskRowView({
           aria-label={`Drag to reorder ${row.task.title}`}
           className={cn(
             ROW_GRIP_CLASS,
+            ROW_REVEAL,
             "flex cursor-grab items-center justify-center text-subtle-foreground outline-none hover:text-muted-foreground focus-visible:text-foreground active:cursor-grabbing",
           )}
           onClick={(e) => e.stopPropagation()}
@@ -167,8 +173,8 @@ function TaskRowView({
       {onToggleSelect ? <div
         className={cn(
           ROW_CHECKBOX_CLASS,
-          "transition-opacity",
-          hasSelection || isSelected ? "opacity-100" : "reveal group-hover/row:opacity-100",
+          setHandleElement ? "left-3.5" : "left-2.5",
+          !hasSelection && !isSelected && ROW_REVEAL,
         )}
       >
         <Checkbox
@@ -187,18 +193,19 @@ function TaskRowView({
           data-col={key}
           className={cn(
             "flex min-w-0 items-center gap-1.5",
-            key === "title" ? "@container/title overflow-hidden text-sm" : !ICON_COLUMNS.has(key) && PROPERTY_CELL_CLASS,
-            isNested && key === "statusIcon" && "relative self-stretch",
-            // Full height, so the timer button's larger hit area is not clipped.
-            key === "time" && "self-stretch",
-            isNested && key === "title" && !hasIconColumn && TITLE_INDENT_CLASS,
+            // The clipped cell reaches out for its first button's fill and focus ring.
+            key === "title" ? cn("@container/title -ml-1.5 self-stretch overflow-hidden pl-1.5 text-sm", !isNested && "gap-2") : !ICON_COLUMNS.has(key) && PROPERTY_CELL,
+            isNested && key === "status" && "relative self-stretch",
+            // Nothing here is clipped: not the timer button's larger hit area, not the time's focus ring. `InlineTimeCell` pads itself.
+            key === "time" && "-mx-1.5 self-stretch overflow-visible",
+            isNested && key === "title" && (hasIconColumn ? "pl-2" : TITLE_INDENT_CLASS),
           )}
         >
           {isNested && key === "title" && !hasIconColumn ? (
-            <TreeLine isLast={nesting.isLast ?? false} className={TITLE_TREE_LINE_CLASS} />
+            <TreeLine isLast={nesting.isLast ?? false} className={cn(TITLE_TREE_LINE_CLASS, nesting.isLast && SUBTASK_LINE_END)} />
           ) : null}
-          {isNested && key === "statusIcon" ? (
-            <TreeLine isLast={nesting.isLast ?? false} className="left-1/2" />
+          {isNested && key === "status" ? (
+            <TreeLine isLast={nesting.isLast ?? false} className={cn("left-1/2", nesting.isLast && SUBTASK_LINE_END)} />
           ) : (
             CELL_RENDERERS[key](row, ctx, nest)
           )}
@@ -227,18 +234,18 @@ export function ContextParentRow({
   onOpen: (parent: ParentRef) => void
   setRowElement?: DragProps["setRowElement"]
 }) {
-  const hasIconColumn = columns.includes("statusIcon")
+  const hasIconColumn = columns.includes("status")
   const icon = status ? <StatusIcon icon={status.icon} color={status.color} className="size-3.5 opacity-50" /> : null
   return (
     <div
       ref={setRowElement}
       role="row"
-      className={cn(ROW_GRID_CLASS, "text-muted-foreground", parent.canOpen && "transition-colors hover:bg-muted-subtle")}
+      className={cn(ROW_GRID_CLASS, "text-muted-foreground", parent.canOpen && "pointed:bg-muted-hover")}
       onClick={parent.canOpen ? () => onOpen(parent) : undefined}
     >
       {columns.map((key) => (
         <div key={key} role="gridcell" className={cn("flex min-w-0 items-center gap-1.5", key === "title" && "text-sm")}>
-          {key === "statusIcon" ? <span className="flex size-4.5 items-center justify-center">{icon}</span> : null}
+          {key === "status" ? <span className="flex size-5 items-center justify-center">{icon}</span> : null}
           {key === "title" ? (
             <>
               {hasIconColumn ? null : icon}

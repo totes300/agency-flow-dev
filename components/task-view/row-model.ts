@@ -74,6 +74,8 @@ export type TaskRowModel = {
   perUser: PerUserRowState
   /** Title of the parent when this row is a sub-task. */
   parentTitle: string | null
+  /** On its way out of the view: it shows its new status for a moment, still in its old place (`status-moves.ts`). */
+  isHeld?: true
 }
 
 export function buildRowModels(
@@ -340,6 +342,21 @@ export type NestedGroup = TaskGroup & {
   count: number
 }
 
+/** Listed here, or known to exist: finished ones may be outside the view. */
+const hasSubtasks = (block: Pick<TaskBlock, "row" | "subtasks">) =>
+  block.subtasks.length > 0 || (block.row !== null && block.row.task.subtaskCount > 0)
+
+/**
+ * Whether every row is in one group only. Then a sub-task that inherits the
+ * grouped value is always in its parent's, and folding belongs to the task,
+ * not to its place.
+ */
+export const isInOneGroup = (groupBy: TaskViewSpec["groupBy"]) => groupBy !== "assignee" && groupBy !== "label"
+
+/** The groupings in which every sub-task sits with its parent, so an unfolded parent can list them all. */
+const WITH_PARENT: ReadonlySet<TaskViewSpec["groupBy"]> = new Set(["none", "status", "project", "client"])
+export const keepsSubtasksTogether = (groupBy: TaskViewSpec["groupBy"]) => WITH_PARENT.has(groupBy)
+
 const byChecklist = (a: TaskRowModel, b: TaskRowModel) => bySortKey(a.task, b.task)
 
 /** The rows a list counts and a board shows: all but the sub-tasks whose parent is among them. */
@@ -398,7 +415,7 @@ export function nestRows(
     const list = [...blocks.values()].map((block) => ({
       ...block,
       subtasks: [...block.subtasks].sort(byChecklist),
-      collapsed: block.row !== null && block.subtasks.length > 0 && isCollapsed(group.key, block.id),
+      collapsed: block.row !== null && hasSubtasks(block) && isCollapsed(group.key, block.id),
     }))
     return {
       ...group,

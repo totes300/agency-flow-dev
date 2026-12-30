@@ -8,6 +8,7 @@ import { UserAvatar } from "@/components/user-avatar"
 import type { CellContext, ColumnKey } from "@/components/task-view/columns"
 import { listTemplate, type ListLayout } from "@/components/task-view/column-rules"
 import { GroupHeaderRow } from "@/components/task-view/group-header"
+import { TaskPeek } from "@/components/task-view/peek/task-peek"
 import type { MemberRef, TaskRowModel } from "@/components/task-view/row-model"
 import { TaskRow } from "@/components/task-view/task-row"
 import { TaskGrid } from "@/components/task-view/task-table"
@@ -45,32 +46,36 @@ export function TeamToday({
   onOpen: (taskId: Id<"tasks">) => void
 }) {
   return (
-    <TaskGrid columns={columns} template={listTemplate(columns, layout)}>
-      {people.map(({ userId, off, taskIds }) => {
-        const person = ctx.memberById.get(userId)
-        if (!person) return null
-        return (
-          <PersonToday
-            key={userId}
-            person={person}
-            off={off}
-            rows={taskIds.flatMap((id) => rowById.get(id) ?? [])}
-            columns={columns}
-            ctx={ctx}
-            me={me}
-            takeOff={takeOff}
-            focusedId={focusedId}
-            openId={openId}
-            onOpen={onOpen}
-          />
-        )
-      })}
-    </TaskGrid>
+    <TaskPeek rowOf={(id) => rowById.get(id)} ctx={ctx}>
+      <TaskGrid columns={columns} template={listTemplate(columns, layout)}>
+        {people.map(({ userId, off, taskIds }, i) => {
+          const person = ctx.memberById.get(userId)
+          if (!person) return null
+          return (
+            <PersonToday
+              key={userId}
+              person={person}
+              isFirst={i === 0}
+              off={off}
+              rows={taskIds.flatMap((id) => rowById.get(id) ?? [])}
+              columns={columns}
+              ctx={ctx}
+              me={me}
+              takeOff={takeOff}
+              focusedId={focusedId}
+              openId={openId}
+              onOpen={onOpen}
+            />
+          )
+        })}
+      </TaskGrid>
+    </TaskPeek>
   )
 }
 
 function PersonToday({
   person,
+  isFirst,
   off,
   rows,
   columns,
@@ -82,6 +87,7 @@ function PersonToday({
   onOpen,
 }: {
   person: MemberRef
+  isFirst: boolean
   off: boolean
   rows: readonly TaskRowModel[]
 } & Pick<Parameters<typeof TeamToday>[0], "columns" | "ctx" | "me" | "takeOff" | "focusedId" | "openId" | "onOpen">) {
@@ -98,6 +104,7 @@ function PersonToday({
   return (
     <div role="rowgroup" aria-label={person.name}>
       <GroupHeaderRow
+        isFirst={isFirst}
         label={person.name}
         count={rows.length > 0 ? rows.length : null}
         icon={<UserAvatar size="xs" name={person.name} imageUrl={person.imageUrl} />}

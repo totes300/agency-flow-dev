@@ -10,11 +10,13 @@ import { Tag } from "@/components/ui/tag"
 import { InlineTimeCell } from "@/components/tasks/inline-time-cell"
 import { InlineSubtaskRing } from "@/components/tasks/activity-indicators"
 import { PriorityIcon } from "@/components/icons/priority-icon"
+import { StatusIcon } from "@/components/icons/status-icon"
 import { CalendarNavIcon, CommentNavIcon } from "@/components/icons/nav-icons"
 import { useTimerActions } from "@/lib/hooks/use-timer"
 import { formatHoursShort } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import { AssigneeAvatars, CELL_RENDERERS, formatDue, type CellContext, type ColumnKey } from "@/components/task-view/columns"
+import { AssigneeAvatars, formatDue, type CellContext } from "@/components/task-view/columns"
+import type { ViewProperty } from "@/components/task-view/column-rules"
 import type { TaskRowModel } from "@/components/task-view/row-model"
 import { TodayMark } from "@/components/task-view/today-mark"
 import { useActiveRun } from "@/components/task-view/task-run-labels"
@@ -52,7 +54,7 @@ function Chip({ asChild, className, ...props }: React.ComponentProps<"span"> & {
  *
  * Only values that are set and visible render; never the column's own
  * property (U3 rules decide `keys`) and no task ID. The star stands right before
- * the photos, as in the list. Status shows as an icon before the title unless
+ * the photos. Status shows as an icon before the title unless
  * the columns are statuses.
  */
 export const BoardCard = memo(function BoardCard({
@@ -67,8 +69,8 @@ export const BoardCard = memo(function BoardCard({
 }: {
   row: TaskRowModel
   columnKey: string
-  /** Visible column keys for the board (already without the grouped property). */
-  keys: ReadonlySet<ColumnKey>
+  /** The properties the board shows (already without the grouped one). */
+  keys: ReadonlySet<ViewProperty>
   ctx: CellContext
   draggable: boolean
   isFocused: boolean
@@ -88,7 +90,7 @@ export const BoardCard = memo(function BoardCard({
   // A sub-task has a card only where its parent has none, so it says what it belongs to.
   const place = row.parentTitle ?? (keys.has("client") ? (row.client?.name ?? null) : null)
   const assignees = keys.has("assignee") ? row.assignees : []
-  const showStatus = (keys.has("status") || keys.has("statusIcon")) && row.status
+  const status = keys.has("status") ? row.status : null
   const overdue = !!task.dueDate && !row.isClosed && task.dueDate < ctx.today
   const unread = perUser.unreadComments
   const mark = ctx.marks ? <TodayMark row={row} marks={ctx.marks} /> : null
@@ -179,7 +181,23 @@ export const BoardCard = memo(function BoardCard({
       ) : null}
 
       <div className="flex min-w-0 items-start gap-2">
-        {showStatus ? <span className="flex h-5 shrink-0 items-center">{CELL_RENDERERS.statusIcon(row, ctx)}</span> : null}
+        {status ? (
+          <span className="flex h-5 shrink-0 items-center">
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className="size-4.5"
+              data-menu-anchor="status"
+              aria-label={`Status: ${status.name}`}
+              onClick={(e) => {
+                e.stopPropagation()
+                ctx.openMenu("status", taskId, e.currentTarget)
+              }}
+            >
+              <StatusIcon icon={status.icon} color={status.color} className="size-3.5" />
+            </Button>
+          </span>
+        ) : null}
         <span className="line-clamp-3 min-w-0 flex-1 text-sm leading-5 font-medium">
           {perUser.hasUnseenChanges ? (
             <Dot size="sm" tone="primary" className="mr-1.5 mb-px align-middle" aria-label="Updated since you last opened it" />

@@ -11,6 +11,7 @@ import { agentCheck, withPerson } from "@/components/tasks/assignees"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { TaskViewSpec, TaskViewSurface } from "@/convex/tasks/model"
 import type { ParentRef } from "@/convex/tasks/read"
+import { useGlide } from "@/lib/hooks/use-glide"
 import { useIsAdmin } from "@/lib/hooks/use-is-admin"
 import { useLastDefined } from "@/lib/hooks/use-last-defined"
 import { useOptionalQuery } from "@/lib/hooks/use-optional-query"
@@ -19,6 +20,7 @@ import { buildTaskUrl, parseTaskRef } from "@/lib/task-detail"
 import { cn } from "@/lib/utils"
 import { formatHoursShort } from "@/lib/format"
 import { useToday } from "@/lib/hooks/use-today"
+import { useLastInput } from "@/lib/motion"
 import { toastError } from "@/lib/toast-helpers"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/empty-state"
@@ -30,25 +32,28 @@ import { useTaskPanel } from "@/components/task-detail/use-task-panel"
 import { useToggleTaskTimer } from "@/components/task-view/use-toggle-task-timer"
 import { TaskFormModal, type TaskFormDefaults } from "@/components/tasks/task-form-modal"
 import { ComposeIcon, PanelNavIcon } from "@/components/icons/nav-icons"
-import { visibleColumnKeys, type CellContext } from "@/components/task-view/columns"
+import type { CellContext } from "@/components/task-view/columns"
 import {
-  PROJECT_CONTEXT_HIDDEN_COLUMNS,
+  PROJECT_CONTEXT_HIDDEN_PROPERTIES,
   PROJECT_CONTEXT_HIDDEN_GROUPS,
   fitCompactColumns,
   tableMinWidthFor,
-  type ColumnKey,
+  boardProperties,
+  listColumns as listColumnsFor,
+  visibleProperties,
   type ListLayout,
   type ViewContext,
 } from "@/components/task-view/column-rules"
 import { boardMoveFor, canDragOnBoard } from "@/components/task-view/board-model"
 import { createSubtasks } from "@/components/task-view/create-subtasks"
 import { DisplayMenu, boardGroupBy } from "@/components/task-view/display-menu"
-import { applyChips, applySearch, type FilterField } from "@/components/task-view/filter-model"
+import { applyChips, applySearch, chipFor, subjectOf, toggleClientFilter, withoutClientFilter, type FilterField } from "@/components/task-view/filter-model"
 import { FilterButton, FilterChips, type FacetContext } from "@/components/task-view/filter-menu"
 import { ProjectEmptyActive } from "@/components/task-view/project-empty-active"
 import { SearchBox, type SearchBoxHandle } from "@/components/task-view/search-box"
 import { TaskBoard } from "@/components/task-view/task-board"
 import { ViewDialog, type ViewDialogRequest } from "@/components/task-view/view-dialog"
+import { matchesFilters } from "@/convex/tasks/filters"
 import { SYSTEM_VIEWS, isClosedCategory } from "@/convex/tasks/model"
 import { BY_PAGE_VIEW_KEY, TODAY_VIEW_KEY, type ViewOption } from "@/components/task-view/view-state"
 import { PageTable, PageTableSkeleton } from "@/components/task-view/page-table"
@@ -60,6 +65,8 @@ import {
   buildRowModels,
   groupRows,
   indexRefs,
+  isInOneGroup,
+  keepsSubtasksTogether,
   nestRows,
   sortRows,
   visibleRows,
@@ -85,11 +92,22 @@ import {
   TaskTableSkeleton,
   ViewTabsSkeleton,
 } from "@/components/task-view/task-view-skeleton"
-import { useCollapsedParents } from "@/components/task-view/use-collapsed-parents"
+import { NO_MOVES, applyMoves } from "@/components/task-view/status-moves"
+import { PAGE_FOLDS, SEARCH_FOLDS, SUBTASK_FOLDS, useFolds } from "@/components/task-view/use-folds"
 import { undoLastStatusChange } from "@/components/task-view/use-set-status"
 import { useStatusAdvance } from "@/components/task-view/use-status-advance"
+import { useStatusMoves } from "@/components/task-view/use-status-moves"
+import { useUnfoldedSubtasks } from "@/components/task-view/use-unfolded-subtasks"
 import { useTaskActions } from "@/components/task-view/use-task-actions"
-import { TASK_LIST_SHORTCUTS, TODAY_SHORTCUTS, useTaskKeyboard, visibleFocus } from "@/components/task-view/use-task-keyboard"
+import {
+  LIST_POINTED_KEYS,
+  TASK_LIST_SHORTCUTS,
+  TODAY_POINTED_KEYS,
+  TODAY_SHORTCUTS,
+  usePointerClearsFocus,
+  useTaskKeyboard,
+  visibleFocus,
+} from "@/components/task-view/use-task-keyboard"
 import { useTaskOpener } from "@/components/task-view/use-task-opener"
 import { useViewActions, useViewState } from "@/components/task-view/use-view-state"
 import { ViewTabs, type ViewTabCount } from "@/components/task-view/view-tabs"
@@ -99,7 +117,7 @@ import { todayStateFor } from "@/components/task-view/today-state"
 import { useTodayActions } from "@/components/task-view/use-today-actions"
 import { TodayJournal, type TodayJournalHandle } from "@/components/my-tasks/today-journal"
 import { useTodayList } from "@/components/my-tasks/use-today-list"
-import { useWidthBesideNotes } from "@/components/task-view/use-width-beside-notes"
+import { useListWidth } from "@/components/task-view/use-list-width"
 import { TodayNotes } from "@/components/my-tasks/today-notes"
 import { TODAY_SCROLLER_CLASS, TodayPage } from "@/components/my-tasks/today-page"
 import { MobileFab } from "@/components/my-tasks/mobile-fab"
@@ -107,9 +125,6 @@ import { MobileFab } from "@/components/my-tasks/mobile-fab"
 /** Closed-row paging, mirroring `CLOSED_ROW_DEFAULT` / `CLOSED_ROW_MAX` in convex/tasks/read.ts (server clamps). */
 const CLOSED_ROW_DEFAULT = 200
 const CLOSED_ROW_MAX = 2000
-
-/** Columns a board card never shows: the ID (U3) and the long list-only cells. */
-const BOARD_HIDDEN_KEYS: ReadonlySet<ColumnKey> = new Set(["id", "created", "activity"])
 
 /** The selection bar's Today button: T opens its menu there. */
 const SELECTION_TODAY = "[role='toolbar'] [data-menu-anchor='today']"
@@ -260,13 +275,48 @@ export function TaskView({
   const index = useMemo(() => (refs ? indexRefs(refs) : null), [refs])
   const me = refs?.me ?? ""
   const todayList = useTodayList({ enabled: isToday, today, timezone, index })
+  const board = spec.layout === "board"
+
+  // Which parents are folded. A task that is in one group only keeps its fold wherever it moves.
+  const subtaskFolds = useFolds(SUBTASK_FOLDS)
+  const searchFolds = useFolds(SEARCH_FOLDS)
+  const pageFolds = useFolds(PAGE_FOLDS)
+  const { isFolded: isFoldedIn, toggle: toggleFold, unfold } = view.search === "" ? subtaskFolds : searchFolds
+  // A search's folds are its own: the next one may match what this one folded away.
+  const foldPlace = useCallback(
+    (groupKey: string) => `${view.search}${isInOneGroup(spec.groupBy) ? "" : groupKey}`,
+    [spec.groupBy, view.search],
+  )
+  const isFolded = useCallback((groupKey: string, id: Id<"tasks">) => isFoldedIn(foldPlace(groupKey), id), [foldPlace, isFoldedIn])
+  /** Unfolding shows every sub-task, unless something was asked for that not all of them answer to. */
+  const listsAllSubtasks =
+    !board && !isPlan && !workList && spec.showSubtasks && keepsSubtasksTogether(spec.groupBy) && view.search === "" &&
+    draft.chips.every((c) => c.property === "client" || c.property === "project")
+  const unfoldedIds = useMemo(
+    () =>
+      listsAllSubtasks && result
+        ? result.rows.filter((r) => !r.parentTaskId && r.subtaskCount > 0 && !isFolded("", r._id)).map((r) => r._id)
+        : [],
+    [isFolded, listsAllSubtasks, result],
+  )
+  const unfolded = useUnfoldedSubtasks(unfoldedIds, today)
+
+  /** Status changes the list shows before the server has them (`useStatusMoves`). */
+  const [moves, setMoves] = useState(NO_MOVES)
   const listRows = useMemo(() => {
     if (!result || !index) return []
     // The Work list's Time column is the time logged in the period.
     const worked = result.workedMinutes
     const rows = worked ? result.rows.map((r) => ({ ...r, trackedMinutes: worked[r._id] ?? 0 })) : result.rows
-    return sortRows(buildRowModels(rows, result.perUser, index, result.parents), spec.orderBy)
-  }, [result, index, spec.orderBy])
+    const loaded = new Set(rows.map((r) => r._id))
+    const models = buildRowModels(
+      [...rows, ...unfolded.rows.filter((r) => !loaded.has(r._id))],
+      { ...unfolded.perUser, ...result.perUser },
+      index,
+      result.parents,
+    )
+    return sortRows(applyMoves(models, moves), spec.orderBy)
+  }, [result, index, moves, spec.orderBy, unfolded])
   const teamRows = useMemo(
     () => (team && index ? buildRowModels(team.rows, team.perUser, index, team.parents) : []),
     [index, team],
@@ -279,6 +329,12 @@ export function TaskView({
   const allRows = isToday ? todayList.rows : isTeamToday ? teamRows : isByPage ? pageTaskRows : listRows
   const searched = useMemo(() => applySearch(allRows, view.search), [allRows, view.search])
   const rows = useMemo(() => applyChips(searched, draft.chips, me), [searched, draft.chips, me])
+  // The filter menu offers what the view itself holds: a filter folds away what only unfolding brought in.
+  const facetRows = useMemo(() => {
+    if (unfolded.rows.length === 0 || !result) return searched
+    const own = new Set(result.rows.map((r) => r._id))
+    return searched.filter((r) => own.has(r.task._id))
+  }, [result, searched, unfolded])
   const rowById = useMemo(() => new Map(allRows.map((r) => [r.task._id, r])), [allRows])
   // Before search and chips: a parent they hide still names its matching sub-tasks.
   const parentRefs = useMemo(
@@ -286,12 +342,10 @@ export function TaskView({
     [allRows, isByPage, isTeamToday, isToday, result, team, todayList.result],
   )
 
-  const board = spec.layout === "board"
   const boardGroup = boardGroupBy(spec.groupBy)
-  const collapsedParents = useCollapsedParents()
   const listGroups = useMemo(
-    () => (index && !board ? nestRows(rows, spec, index, parentRefs, collapsedParents.isCollapsed) : []),
-    [board, collapsedParents.isCollapsed, index, parentRefs, rows, spec],
+    () => (index && !board ? nestRows(rows, spec, index, parentRefs, isFolded) : []),
+    [board, index, isFolded, parentRefs, rows, spec],
   )
   const boardColumns = useMemo(() => {
     if (!index || !board) return []
@@ -303,14 +357,8 @@ export function TaskView({
       index,
     )
   }, [board, boardGroup, index, rows, spec])
-  const columns = useMemo(() => visibleColumnKeys(spec, viewContext), [spec, viewContext])
-  const boardKeys = useMemo(
-    () =>
-      visibleColumnKeys({ ...spec, groupBy: boardGroup }, viewContext).filter(
-        (k) => !BOARD_HIDDEN_KEYS.has(k) && !(boardGroup === "status" && k === "statusIcon"),
-      ),
-    [boardGroup, spec, viewContext],
-  )
+  const columns = useMemo(() => listColumnsFor(spec, viewContext), [spec, viewContext])
+  const boardKeys = useMemo(() => boardProperties({ ...spec, groupBy: boardGroup }, viewContext), [boardGroup, spec, viewContext])
   const grouped = board || spec.groupBy !== "none"
 
   const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set())
@@ -344,10 +392,10 @@ export function TaskView({
     () => [...new Set((team?.people ?? []).flatMap((p) => p.taskIds))].filter((id) => rowById.has(id)),
     [rowById, team],
   )
-  const { isCollapsed: isParentCollapsed, toggle: toggleParent } = collapsedParents
+  const { isFolded: isPageFolded, toggle: togglePage } = pageFolds
   const pageRows = useMemo(
-    () => pageLines(pageTable?.rows ?? [], (pageId) => isParentCollapsed(BY_PAGE_VIEW_KEY, pageId)),
-    [isParentCollapsed, pageTable],
+    () => pageLines(pageTable?.rows ?? [], (pageId) => isPageFolded(BY_PAGE_VIEW_KEY, pageId)),
+    [isPageFolded, pageTable],
   )
   const pageOrder = useMemo(() => pageTaskOrder(pageRows), [pageRows])
   const orderedIds = isToday ? todayList.orderedIds : isTeamToday ? teamOrder : isByPage ? pageOrder : listOrder
@@ -407,6 +455,31 @@ export function TaskView({
   }, [detailId, panelOpen])
 
   const actions = useTaskActions()
+  useLastInput()
+  const listRef = useRef<HTMLDivElement>(null)
+  const gridRef = useRef<HTMLDivElement>(null)
+  /** Call right before the list changes its order: then its rows glide. */
+  const armGlide = useGlide(gridRef, listRef)
+  /** A list of rows, with its focus, its glide and its keys; not a board, a day or the sitemap. */
+  const isTable = !board && !isPlan
+  const setStatusOnList = useStatusMoves({
+    enabled: isTable,
+    gridRef,
+    scrollerRef: listRef,
+    setMoves,
+    arm: armGlide,
+    save: actions.setStatus,
+    rowById,
+    statusById: index?.statusById,
+    orderedIds,
+    focusedId: panelOpen ? null : focusedId,
+    setFocusedId: setFocusState,
+    parentOf,
+    staysInView: (row, status) =>
+      (listsAllSubtasks && row.task.parentTaskId !== null && orderedIds.includes(row.task.parentTaskId)) ||
+      matchesFilters({ ...subjectOf(row), statusId: status._id, statusCategory: status.category }, spec.filters, me, row.perUser.unreadComments),
+    isGroupedByStatus: spec.groupBy === "status",
+  })
   const advance = useStatusAdvance({
     enabled: panelOpen,
     openRef: taskRef,
@@ -416,7 +489,7 @@ export function TaskView({
       const category = index?.statusById.get(statusId)?.category
       return category !== undefined && isClosedCategory(category)
     },
-    setStatus: actions.setStatus,
+    setStatus: setStatusOnList,
     // An undone task may have left the view, so it brings its own identifier.
     show: (task) => showInPanel(task._id, task.identifier ?? undefined),
   })
@@ -520,9 +593,8 @@ export function TaskView({
     ) : null
 
   // The full columns when they fit beside the panel or the notes, otherwise the compact ones.
-  const listRef = useRef<HTMLDivElement>(null)
-  const widthBesideNotes = useWidthBesideNotes(listRef, showNotes && !notesCovered)
-  const listWidth = notesCovered ? panel.listWidth : widthBesideNotes
+  const ownWidth = useListWidth(listRef, !workList && !notesCovered)
+  const listWidth = notesCovered ? panel.listWidth : ownWidth
   const compact = listWidth !== null && listWidth < tableMinWidthFor(columns)
   const fitted = useMemo(
     () => (compact ? fitCompactColumns(columns, listWidth) : { keys: columns, details: true }),
@@ -551,16 +623,36 @@ export function TaskView({
     if (row && marks && anchor) marks.press(row, marks.stateFor(row), anchor)
   }
 
+  // A press on a client's name shows only that client; a second one shows everybody again.
+  const { chips } = draft
+  const { setChips } = view
+  const clientChip = useMemo(() => chipFor(chips, "client"), [chips])
+  const clientFilter = useMemo(() => (clientChip ? new Set(clientChip.values) : null), [clientChip])
+  const filterClient = useCallback(
+    (clientId: string) => {
+      armGlide()
+      setChips(toggleClientFilter(chips, clientId))
+    },
+    [armGlide, chips, setChips],
+  )
+  const shown = useMemo(() => visibleProperties(spec, viewContext), [spec, viewContext])
+
   const cellContext: CellContext = useMemo(
     () => ({
       today,
+      me: myId ?? null,
       memberById,
+      statusById: index?.statusById ?? new Map(),
+      isStatusGrouped: isTable && spec.groupBy === "status",
+      place: { client: shown.has("client"), category: shown.has("category") },
+      onFilterClient: isTable && !projectScoped ? filterClient : undefined,
+      clientFilter,
       openMenu: (kind, taskId, anchor) => toggleMenu(kind, [taskId], anchor),
       canEditBilling: isAdmin,
       marks,
-      titleDetails: !fitted.details ? "none" : compact && columns.includes("client") ? "client" : undefined,
+      titleDetails: !fitted.details ? "none" : compact && shown.has("client") ? "client" : undefined,
     }),
-    [today, memberById, toggleMenu, isAdmin, marks, compact, columns, fitted.details],
+    [clientFilter, compact, filterClient, fitted.details, index, isAdmin, isTable, marks, memberById, myId, projectScoped, shown, spec.groupBy, today, toggleMenu],
   )
 
   const [createDefaults, setCreateDefaults] = useState<TaskFormDefaults | null>(null)
@@ -651,8 +743,12 @@ export function TaskView({
       parents: parentRefs,
       rowOf: (id) => rowById.get(id),
       statusById: index?.statusById ?? new Map(),
-      onToggle: collapsedParents.toggle,
-      onExpand: collapsedParents.expand,
+      onToggle: (groupKey, id) => {
+        armGlide()
+        toggleFold(foldPlace(groupKey), id)
+      },
+      onUnfold: (groupKey, id) => unfold(foldPlace(groupKey), id),
+      listsAll: listsAllSubtasks,
       onOpenParent: openParent,
       add: canAddSubtasks
         ? {
@@ -671,17 +767,20 @@ export function TaskView({
         : undefined,
     }),
     [
+      armGlide,
       canAddSubtasks,
-      collapsedParents.expand,
-      collapsedParents.toggle,
       createTask,
+      foldPlace,
       index,
+      listsAllSubtasks,
       openParent,
       parentRefs,
       refs,
       rowById,
       spec,
       subtaskStatusFor,
+      toggleFold,
+      unfold,
       view.search,
     ],
   )
@@ -727,7 +826,7 @@ export function TaskView({
     () =>
       index
         ? {
-            rows: searched,
+            rows: facetRows,
             chips: draft.chips,
             index,
             me,
@@ -735,13 +834,21 @@ export function TaskView({
             hiddenFields: projectScoped ? PROJECT_CONTEXT_HIDDEN_FIELDS : undefined,
           }
         : null,
-    [draft.chips, index, me, projectScoped, searched, view.setChips],
+    [draft.chips, facetRows, index, me, projectScoped, view.setChips],
   )
   const [filterOpen, setFilterOpen] = useState(false)
   const searchRef = useRef<SearchBoxHandle>(null)
 
   const toggleTimer = useToggleTaskTimer()
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
+
+  /** D: the task, or the selection it is in. */
+  const markDone = (id: Id<"tasks">) => {
+    const done = refs?.statuses.find((s) => s.category === "completed" && s.isDefault && !s.archived)
+    const ids = selection.isSelected(id) ? [...selection.selectedIds] : [id]
+    if (done) void setStatusAndAdvance(ids.flatMap((i) => rowById.get(i)?.task ?? []), done._id)
+  }
+  usePointerClearsFocus(isTable && focusState !== null && !panelOpen && menu === null, () => setFocusState(null))
 
   useTaskKeyboard({
     enabled: !!index && (!detailOpen || panelOpen) && menu === null,
@@ -772,9 +879,10 @@ export function TaskView({
       if (row) void toggleTimer(row.task._id, { isClosed: row.isClosed, hasProject: row.task.projectId !== null })
     },
     onToday: onTodayKey,
-    onDone: isToday ? (id) => journalRef.current?.checkOff(id) : undefined,
+    onDone: isToday ? (id) => journalRef.current?.checkOff(id) : isTable ? markDone : undefined,
     onMove: isToday ? (id, step) => journalRef.current?.move(id, step) : undefined,
-    timesPointedRow: isToday,
+    pointed: isToday ? TODAY_POINTED_KEYS : isTable ? LIST_POINTED_KEYS : undefined,
+    onEscape: isTable && clientFilter ? () => setChips(withoutClientFilter(chips)) : undefined,
     onNewTask: () => openCreate(),
     onShowShortcuts: () => setShortcutsOpen(true),
     onFilter: () => { if (!isPlan) setFilterOpen(true) },
@@ -808,7 +916,7 @@ export function TaskView({
   return (
     <ActiveRunsProvider>
       <div
-        className={workList ? "flex w-full flex-col" : embedded ? TASK_VIEW_EMBEDDED_PANEL_CLASS : TASK_VIEW_PANEL_CLASS}
+        className={cn("pointer-motion", workList ? "flex w-full flex-col" : embedded ? TASK_VIEW_EMBEDDED_PANEL_CLASS : TASK_VIEW_PANEL_CLASS)}
         data-full-bleed={embedded || workList ? undefined : true}
         data-fill={embedded || workList ? undefined : true}
       >
@@ -830,11 +938,12 @@ export function TaskView({
               onSaveAsNew={() => {}}
               onSetDefault={() => {}}
               hiddenGroupBy={PROJECT_CONTEXT_HIDDEN_GROUPS}
-              hiddenProperties={PROJECT_CONTEXT_HIDDEN_COLUMNS}
+              hiddenProperties={PROJECT_CONTEXT_HIDDEN_PROPERTIES}
             />
           </div>
         ) : (
-        <div className="flex h-12 shrink-0 items-center gap-2 px-3">
+        <div className="@container shrink-0">
+        <div className="flex h-12 items-center gap-2 px-3">
           {view.pending ? <ViewTabsSkeleton /> : <ViewTabs
             views={view.options}
             activeKey={viewKey}
@@ -867,6 +976,7 @@ export function TaskView({
               onResetDefault: (target) => void viewActions.resetDefaultForEveryone(target),
             }}
           />}
+          {facetCtx && !isPlan && !view.pending ? <FilterChips ctx={facetCtx} placement="toolbar" /> : null}
           <span className="flex-1" />
           {isByPage ? (
             <Button asChild variant="quiet" size="sm">
@@ -888,7 +998,7 @@ export function TaskView({
                 onSaveAsNew={() => setViewDialog({ mode: "create", filterCount: draft.chips.length })}
                 onSetDefault={() => void viewActions.setDefaultForEveryone()}
                 hiddenGroupBy={projectScoped ? PROJECT_CONTEXT_HIDDEN_GROUPS : undefined}
-                hiddenProperties={projectScoped ? PROJECT_CONTEXT_HIDDEN_COLUMNS : undefined}
+                hiddenProperties={projectScoped ? PROJECT_CONTEXT_HIDDEN_PROPERTIES : undefined}
               />
             </>
           )}
@@ -917,8 +1027,10 @@ export function TaskView({
             <ComposeIcon />
           </Button>
         </div>
+        {facetCtx && !isPlan && !view.pending ? <FilterChips ctx={facetCtx} placement="underToolbar" /> : null}
+        </div>
         )}
-        {facetCtx && !isPlan && !view.pending ? <FilterChips ctx={facetCtx} /> : null}
+        {workList && facetCtx ? <FilterChips ctx={facetCtx} /> : null}
 
         {(isTeamToday ? team : isPlan ? null : result)?.truncated ? (
           <p className="shrink-0 border-t border-border-subtle px-4 py-2 text-xs text-muted-foreground">
@@ -960,7 +1072,7 @@ export function TaskView({
                 focusedId={activeId}
                 openId={detailId}
                 onOpen={openTask}
-                onToggle={(pageId) => toggleParent(BY_PAGE_VIEW_KEY, pageId)}
+                onToggle={(pageId) => togglePage(BY_PAGE_VIEW_KEY, pageId)}
                 onCreate={isAdmin && !archivedProject ? onCreatePageTask : undefined}
               />
             ) : (
@@ -999,7 +1111,7 @@ export function TaskView({
                 title="No tasks match"
                 description="Nothing in this view matches the current filters or search."
                 action={
-                  <Button variant="outline" size="sm" onClick={() => { view.setChips([]); view.setSearch("") }}>
+                  <Button variant="outline" size="sm" onClick={view.clearFilters}>
                     Clear filters
                   </Button>
                 }
@@ -1048,6 +1160,7 @@ export function TaskView({
                 inlineAdd={inlineAdd}
                 groupTotal={workedIn ? groupTimeTotal : undefined}
                 nesting={tableNesting}
+                gridRef={gridRef}
               />
               {result?.hasMoreClosed && closedLimit < CLOSED_ROW_MAX ? (
                 <div className="flex justify-center py-4">
@@ -1089,6 +1202,7 @@ export function TaskView({
         onOpenMenu={(kind, anchor) =>
           kind === "today" ? handOutSelection(anchor) : toggleMenu(kind, [...selection.selectedIds], anchor)
         }
+        canMove={isAdmin}
         onArchive={() => {
           const ids = [...selection.selectedIds]
           selection.clear()

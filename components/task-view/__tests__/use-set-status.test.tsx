@@ -257,6 +257,26 @@ describe("useSetStatus", () => {
     expect(lastToast()[1].id).not.toBe(first)
   })
 
+  it("a list that shows the change needs no toast for a task in sight, and Z still takes it back", async () => {
+    await run([task("a")], "done")
+    const earlier = lastToast()[1].id
+    vi.mocked(toast).mockClear()
+    await run([task("b")], "doing", { isInSight: () => true })
+    expect(toast).not.toHaveBeenCalled()
+    // What the toast still up would undo is no longer the last change.
+    expect(toast.dismiss).toHaveBeenCalledWith(earlier)
+    undoLastStatusChange()
+    await vi.waitFor(() => expect(bulkCalls()).toEqual([["todo", ["b"]]]))
+  })
+
+  it("it does get one when the task went out of sight, or there is more to say", async () => {
+    await run([task("a")], "doing", { isInSight: () => false })
+    expect(lastToast()[0]).toBe("Moved to In progress")
+    update.mockResolvedValue({ openSubtasks: 2, activatedSubtasks: [] })
+    await run([task("p", "todo", { subtaskCount: 2 })], "done", { isInSight: () => true })
+    expect(lastToast()[0]).toBe("Moved to Done · 2 sub-tasks still open")
+  })
+
   it("reports a failed change and shows no toast for it", async () => {
     update.mockRejectedValue(new Error("Nope"))
     expect(await run([task("a")], "done")).toBe(false)

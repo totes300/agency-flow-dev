@@ -7,6 +7,7 @@ import { CollisionPriority, CollisionType } from "@dnd-kit/abstract"
 import { KeyboardSensor, PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom"
 import type { NestedGroup, TaskBlock } from "@/components/task-view/row-model"
 import type { DragProps } from "@/components/task-view/task-row"
+import { cn } from "@/lib/utils"
 
 /** Same setup as the board: pointer after 5px (a click still opens), keyboard on the focused grip. */
 export const LIST_DRAG_SENSORS = [
@@ -25,6 +26,18 @@ const firstLineUnderPointer: NonNullable<UseSortableInput["collisionDetector"]> 
   const y = dragOperation.position.current.y
   if (!line || y < line.top || y > line.bottom) return null
   return { id: droppable.id, value: 1, type: CollisionType.PointerIntersection, priority: CollisionPriority.High }
+}
+
+/**
+ * What a block's element carries: its name for `useGlide` (a task that is in
+ * several groups at once is a different part in each) and the line under it.
+ */
+function blockProps(group: NestedGroup, block: TaskBlock) {
+  const isInSeveral = group.header.kind === "assignee" || group.header.kind === "label"
+  return {
+    "data-glide": isInSeveral ? `${group.key}:${block.id}` : block.id,
+    className: cn("has-data-lit:z-1", block === group.blocks.at(-1) ? "relative" : "block-line"),
+  }
 }
 
 /** One block's content; `drag` goes on its first line. `dragged` = this block is being moved: only that line shows. */
@@ -49,7 +62,7 @@ export function TaskBlocks({
   const [draggedId, setDraggedId] = useState<string | null>(null)
   if (!onReorder) {
     return group.blocks.map((block) => (
-      <div key={block.id} role="rowgroup">
+      <div key={block.id} role="rowgroup" {...blockProps(group, block)}>
         {children(block, {}, false)}
       </div>
     ))
@@ -70,7 +83,7 @@ export function TaskBlocks({
       }}
     >
       {group.blocks.map((block, index) => (
-        <SortableBlock key={block.id} id={sortableId(block)} index={index} draggable={block.row !== null && !block.row.task.parentTaskId}>
+        <SortableBlock key={block.id} {...blockProps(group, block)} id={sortableId(block)} index={index} draggable={block.row !== null && !block.row.task.parentTaskId}>
           {(drag) => children(block, drag, draggedId === sortableId(block))}
         </SortableBlock>
       ))}
@@ -83,7 +96,8 @@ function SortableBlock({
   index,
   draggable,
   children,
-}: {
+  ...props
+}: ReturnType<typeof blockProps> & {
   id: string
   index: number
   draggable: boolean
@@ -96,7 +110,7 @@ function SortableBlock({
     sensors: draggable ? undefined : NOT_DRAGGABLE,
   })
   return (
-    <div ref={ref} role="rowgroup">
+    <div ref={ref} role="rowgroup" {...props}>
       {children({ setRowElement: targetRef, setHandleElement: draggable ? handleRef : undefined, isDragging })}
     </div>
   )

@@ -7,6 +7,45 @@
 @custom-variant dark (&:is(.dark *));
 /* The last thing pressed was a key (`useLastInput`): what opens then, opens at once. */
 @custom-variant key-input (:root[data-input="key"] &);
+/* Under the pointer, unless a key was pressed last: then the row that holds the keyboard is the bright one. */
+@custom-variant pointed {
+  @media (hover: hover) {
+    :root:not([data-input="key"]) &:hover {
+      @slot;
+    }
+  }
+}
+/* In a `group/row` that is pointed at, stepped to, holds the keyboard or has a hover card open (`data-peeked`): what a row keeps back at rest. Pair with `reveal`. */
+@custom-variant row-active {
+  .group\/row:is(:has(:focus-visible, [data-peeked]), [data-focused]) & {
+    @slot;
+  }
+  @media (hover: hover) {
+    :root:not([data-input="key"]) .group\/row:hover & {
+      @slot;
+    }
+  }
+}
+/* In a `Button` that is pointed at, holds the keyboard or has its menu open: what only shows then. */
+@custom-variant button-active {
+  .group\/button:is(:focus-visible, [aria-expanded="true"]) & {
+    @slot;
+  }
+  @media (hover: hover) {
+    :root:not([data-input="key"]) .group\/button:hover & {
+      @slot;
+    }
+  }
+}
+/* The other rows, while the pointer is a fine one: for a control that also gives up its room (`row-rest:sr-only`). */
+@custom-variant row-rest {
+  @media (pointer: fine) {
+    .group\/row:not(:hover, :has(:focus-visible, [data-peeked]), [data-focused]) &,
+    :root[data-input="key"] .group\/row:not(:has(:focus-visible, [data-peeked]), [data-focused]) & {
+      @slot;
+    }
+  }
+}
 
 @theme inline {
   --color-background: var(--background);
@@ -34,6 +73,8 @@
   /* The one quieter step of a line and of a fill. Never write `border-border/40` or `bg-muted/60`. */
   --color-border-subtle: color-mix(in oklab, var(--border) 60%, transparent);
   --color-muted-subtle: color-mix(in oklab, var(--muted) 50%, transparent);
+  /* A task row under the pointer: lighter than the group bar above it, so the two don't look alike. */
+  --color-muted-hover: color-mix(in oklab, var(--muted) 70%, transparent);
   --color-connector: var(--connector);
   --color-stage: var(--stage);
   --color-accent-foreground: var(--accent-foreground);
@@ -51,6 +92,9 @@
   --color-card: var(--card);
   /* Type scale below Tailwind's: xs is 12, sm is 14. `ui` is the app's default
      control and row size. Registered for tailwind-merge in lib/utils.ts. */
+  /* Only for the initials in the smallest avatar (16px). */
+  --text-4xs: 0.4375rem;
+  --text-4xs--line-height: 1;
   --text-3xs: 0.625rem;
   --text-3xs--line-height: 0.875rem;
   --text-2xs: 0.6875rem;
@@ -106,7 +150,7 @@
   --warning: oklch(0.555 0.13 62);
   --info: oklch(0.565 0.161 252.33);
   /* The star: a task on somebody's Today. */
-  --today: oklch(0.828 0.189 84.429);
+  --today: oklch(0.825 0.169 90);
   /* The scrim under dialogs and sheets. */
   --overlay: oklch(0 0 0 / 50%);
   /* Behind a full-screen photo. */
@@ -164,7 +208,7 @@
   --success: oklch(0.648 0.2 142.495);
   --warning: oklch(0.75 0.183 75.834);
   --info: oklch(0.707 0.143 254.6);
-  --today: oklch(0.828 0.189 84.429);
+  --today: oklch(0.825 0.169 90);
   --border: oklch(1 0 0 / 10%);
   --connector: oklch(1 0 0 / 25%);
   --input: oklch(1 0 0 / 15%);
@@ -181,6 +225,11 @@
 
 @keyframes breathe {
   50% { opacity: 0.35; }
+}
+
+@keyframes light-up {
+  35% { opacity: 1; }
+  to { opacity: 0; }
 }
 
 /* A soft fill with readable text of the same hue, both derived from --tint.
@@ -238,6 +287,50 @@
   }
 }
 
+/* The thin line under a block of the task list, from the title's icon to the row's
+   end. It steps aside for the block that is pointed at or stepped to, on both sides. */
+@utility block-line {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    inset-inline: 74px 16px;
+    bottom: 0;
+    height: 1px;
+    background: var(--color-border-subtle);
+    transition: opacity 120ms;
+    pointer-events: none;
+  }
+  &:has([data-focused])::after,
+  &:has(+ * [data-focused])::after {
+    opacity: 0;
+  }
+  @media (hover: hover) {
+    :root:not([data-input="key"]) &:hover::after,
+    :root:not([data-input="key"]) &:has(+ :hover)::after {
+      opacity: 0;
+    }
+  }
+}
+
+/* A row that has just come to its place: a veil that fades (`data-lit`, set by `useStatusMoves`). */
+@utility light-up {
+  &[data-lit]::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 1px;
+    border-radius: inherit;
+    background: color-mix(in oklab, var(--primary) 12%, transparent);
+    animation: light-up 1.1s ease-out forwards;
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &[data-lit]::before {
+      display: none;
+    }
+  }
+}
+
 /* Motion answers the pointer: in this element nothing glides or fades while the
    last input was a key, and with reduced motion only fades and colours are left.
    `useLastInput` (lib/motion.ts) keeps `data-input` on the root. */
@@ -267,6 +360,17 @@
   box-shadow:
     0 0 0 1px var(--border),
     0 1px 3px oklch(0 0 0 / 4%);
+}
+
+/* The card that says more about what is pointed at (`PeekCard`): the softest thing that floats. */
+@utility surface-peek {
+  --background: var(--popover);
+  background-color: var(--popover);
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 1px oklch(0 0 0 / 6%),
+    0 1px 2px oklch(0 0 0 / 4%),
+    0 8px 20px -6px oklch(0 0 0 / 10%);
 }
 
 /* The dotted ground of a canvas; the dots move with what lies on it. */

@@ -13,7 +13,8 @@ import {
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { Tag } from "@/components/ui/tag"
 import { ContactFormModal } from "./contact-form-modal"
-import { MoreHorizontalIcon, PlusIcon, StarIcon, PencilIcon, Trash2Icon } from "lucide-react"
+import { MoreHorizontalIcon, PlusIcon, PencilIcon, Trash2Icon } from "lucide-react"
+import { StarNavIcon } from "@/components/icons/nav-icons"
 import { toast } from "sonner"
 import { toastError } from "@/lib/toast-helpers"
 import type { Id, Doc } from "@/convex/_generated/dataModel"
@@ -89,7 +90,7 @@ export function ContactList({ clientId, contacts }: ContactListProps) {
                         }
                       }}
                     >
-                      <StarIcon />
+                      <StarNavIcon />
                       Set as Primary
                     </DropdownMenuItem>
                   )}

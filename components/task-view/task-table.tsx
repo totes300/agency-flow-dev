@@ -1,6 +1,6 @@
 "use client"
 
-import { Fragment, useCallback, useState, type CSSProperties, type ReactNode } from "react"
+import { Fragment, useCallback, useState, type CSSProperties, type ReactNode, type Ref } from "react"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { ParentRef } from "@/convex/tasks/read"
 import {
@@ -13,6 +13,7 @@ import {
 import { listTemplate, type ListLayout } from "@/components/task-view/column-rules"
 import { GroupHeader } from "@/components/task-view/group-header"
 import { InlineAddInputRow, InlineSubtaskRow } from "@/components/task-view/inline-add-row"
+import { TaskPeek } from "@/components/task-view/peek/task-peek"
 import { TaskBlocks } from "@/components/task-view/task-blocks"
 import { ContextParentRow, TaskRow, type RowNesting } from "@/components/task-view/task-row"
 import type { NestedGroup, ParentRefs, StatusRef, TaskBlock, TaskRowModel } from "@/components/task-view/row-model"
@@ -26,7 +27,9 @@ export type TableNesting = {
   rowOf: (taskId: Id<"tasks">) => TaskRowModel | undefined
   statusById: ReadonlyMap<Id<"statuses">, StatusRef>
   onToggle: (groupKey: string, parentId: Id<"tasks">) => void
-  onExpand: (groupKey: string, parentId: Id<"tasks">) => void
+  onUnfold: (groupKey: string, parentId: Id<"tasks">) => void
+  /** Unfolding lists every sub-task, also those the view leaves out (finished ones). */
+  listsAll: boolean
   onOpenParent: (parent: ParentRef) => void
   /** Adding from a row's "+"; absent where the list never offers it. */
   add?: {
@@ -70,6 +73,7 @@ export function TaskTable({
   groupTotal,
   layout,
   nesting,
+  gridRef,
 }: {
   columns: readonly ColumnKey[]
   groups: readonly NestedGroup[]
@@ -94,19 +98,21 @@ export function TaskTable({
   /** Compact beside the task panel, fluid with group totals. */
   layout?: ListLayout
   nesting: TableNesting
+  /** The element the glide measures in. */
+  gridRef?: Ref<HTMLDivElement>
 }) {
   const titleColumn = columns.indexOf("title") + 1
   /** The group whose title field is open. */
   const [addingTo, setAddingTo] = useState<string | null>(null)
   /** The parent whose sub-task field is open, in the group it was opened in. */
   const [addingUnder, setAddingUnder] = useState<{ groupKey: string; parentId: Id<"tasks"> } | null>(null)
-  const { parents, rowOf, statusById, onToggle, onExpand, onOpenParent, add } = nesting
+  const { parents, rowOf, statusById, onToggle, onUnfold, listsAll, onOpenParent, add } = nesting
   const openSubtaskField = useCallback(
     (groupKey: string, parentId: Id<"tasks">) => {
-      onExpand(groupKey, parentId)
+      onUnfold(groupKey, parentId)
       setAddingUnder({ groupKey, parentId })
     },
-    [onExpand],
+    [onUnfold],
   )
 
   const renderRow = (row: TaskRowModel, rowNesting: RowNesting, drag = {}) => (
@@ -154,80 +160,94 @@ export function TaskTable({
   }
 
   return (
-    <TaskGrid columns={columns} template={listTemplate(columns, layout)}>
-      {groups.map((group) => {
-        const collapsed = grouped && isCollapsed(group.key)
-        const quickAdd = inlineAdd(group)
-        const openQuickAdd = () => {
-          if (collapsed) onToggleGroup(group.key)
-          setAddingTo(group.key)
-        }
-        return (
-          <Fragment key={group.key}>
-            {grouped ? (
-              <GroupHeader
-                group={group}
-                collapsed={collapsed}
-                onToggle={() => onToggleGroup(group.key)}
-                onCreate={quickAdd ? openQuickAdd : onCreateInGroup(group)}
-                total={groupTotal?.(group)}
-              />
-            ) : null}
-            {quickAdd && !collapsed && addingTo === group.key ? (
-              <InlineAddInputRow
-                titleColumn={titleColumn}
-                groupLabel={group.label}
-                onCreate={quickAdd}
-                onClose={() => setAddingTo(null)}
-              />
-            ) : null}
-            {collapsed ? null : (
-              <TaskBlocks group={group} onReorder={onReorder}>
-                {(block, drag, dragged) => (
-                  <>
-                    {block.row
-                      ? renderRow(
-                          block.row,
-                          {
-                            groupKey: group.key,
-                            subtasks: block.subtasks.length === 0 ? undefined : block.collapsed ? "collapsed" : "expanded",
-                            onToggleSubtasks: onToggle,
-                            onAddSubtask: add && !block.row.task.parentTaskId && add.offeredFor(block.row) ? openSubtaskField : undefined,
-                          },
-                          drag,
-                        )
-                      : block.context
-                        ? (
-                            <ContextParentRow
-                              parent={block.context}
-                              status={block.context.statusId ? (statusById.get(block.context.statusId) ?? null) : null}
-                              columns={columns}
-                              onOpen={onOpenParent}
-                              setRowElement={drag.setRowElement}
-                            />
+    <TaskPeek rowOf={rowOf} ctx={ctx}>
+      <TaskGrid ref={gridRef} columns={columns} template={listTemplate(columns, layout)}>
+        {groups.map((group, i) => {
+          const collapsed = grouped && isCollapsed(group.key)
+          const quickAdd = inlineAdd(group)
+          const openQuickAdd = () => {
+            if (collapsed) onToggleGroup(group.key)
+            setAddingTo(group.key)
+          }
+          return (
+            <Fragment key={group.key}>
+              {grouped ? (
+                <GroupHeader
+                  group={group}
+                  isFirst={i === 0}
+                  collapsed={collapsed}
+                  onToggle={() => onToggleGroup(group.key)}
+                  onCreate={quickAdd ? openQuickAdd : onCreateInGroup(group)}
+                  total={groupTotal?.(group)}
+                />
+              ) : null}
+              {quickAdd && !collapsed && addingTo === group.key ? (
+                <InlineAddInputRow
+                  titleColumn={titleColumn}
+                  groupLabel={group.label}
+                  onCreate={quickAdd}
+                  onClose={() => setAddingTo(null)}
+                />
+              ) : null}
+              {collapsed ? null : (
+                <TaskBlocks group={group} onReorder={onReorder}>
+                  {(block, drag, dragged) => (
+                    <>
+                      {block.row
+                        ? renderRow(
+                            block.row,
+                            {
+                              groupKey: group.key,
+                              fold: foldOf(block, listsAll),
+                              hasSubtaskNews: block.collapsed && block.subtasks.some(hasNews),
+                              onToggleSubtasks: onToggle,
+                              onAddSubtask: add && !block.row.task.parentTaskId && add.offeredFor(block.row) ? openSubtaskField : undefined,
+                            },
+                            drag,
                           )
-                        : null}
-                    {dragged ? null : renderSubtasks(group.key, block)}
-                  </>
-                )}
-              </TaskBlocks>
-            )}
-          </Fragment>
-        )
-      })}
-    </TaskGrid>
+                        : block.context
+                          ? (
+                              <ContextParentRow
+                                parent={block.context}
+                                status={block.context.statusId ? (statusById.get(block.context.statusId) ?? null) : null}
+                                columns={columns}
+                                onOpen={onOpenParent}
+                                setRowElement={drag.setRowElement}
+                              />
+                            )
+                          : null}
+                      {dragged ? null : renderSubtasks(group.key, block)}
+                    </>
+                  )}
+                </TaskBlocks>
+              )}
+            </Fragment>
+          )
+        })}
+      </TaskGrid>
+    </TaskPeek>
   )
 }
+
+/** Whether a block has something to unfold, and how it stands. */
+function foldOf(block: TaskBlock, listsAll: boolean): RowNesting["fold"] {
+  const canUnfold = block.subtasks.length > 0 || (listsAll && block.row !== null && block.row.task.subtaskCount > 0)
+  return canUnfold ? (block.collapsed ? "folded" : "open") : undefined
+}
+
+const hasNews = ({ perUser }: TaskRowModel) => perUser.hasUnseenChanges || perUser.unreadComments > 0
 
 /** The grid container: one column template (from the registry) for every row, and the columns' names for screen readers. */
 export function TaskGrid({
   columns,
   template,
+  ref,
   children,
 }: {
   columns: readonly ColumnKey[]
   /** Explicit track template (compact lists such as the detail's sub-tasks); no minimum width. */
   template?: string
+  ref?: Ref<HTMLDivElement>
   children: ReactNode
 }) {
   const style = {
@@ -235,7 +255,7 @@ export function TaskGrid({
     minWidth: template ? undefined : tableMinWidthFor(columns),
   } as CSSProperties
   return (
-    <div role="grid" aria-label="Tasks" style={style}>
+    <div ref={ref} role="grid" aria-label="Tasks" className="@container relative" style={style}>
       <div role="row" className="sr-only">
         {columns.map((key) => (
           <span key={key} role="columnheader">

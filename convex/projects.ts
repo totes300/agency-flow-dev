@@ -11,8 +11,10 @@ import {
 import { visibleProject } from "./lib/moneyVisibility";
 import { billingTypeValidator, retainerStatusValidator } from "./lib/validators";
 import { generateNextProjectCode, ensureUniqueProjectCode, normalizeProjectCode } from "./lib/helpers";
+import { filterReadableTasks } from "./tasks/access";
+import { OPEN_ROW_CAP, loadOwnEdges, loadProjectTasks, topLevelOf } from "./tasks/read";
 import { rewriteProjectIdentifiers } from "./tasks/write";
-import { validateAssignees } from "./lib/task_helpers";
+import { onlyOrgMembers, validateAssignees } from "./lib/task_helpers";
 import { getDateInTimezone, ORG_TIMEZONE_FALLBACK } from "./lib/timer";
 import { getOrgSettings, getProjectCurrency } from "./lib/orgHelpers";
 import { fixedBilledMinor } from "./lib/billing/invoiceLifecycle";
@@ -28,6 +30,7 @@ import {
   type PeriodGridProject,
 } from "./lib/billing/periods";
 import { monthBalances, type MonthBalance } from "./lib/billing/periodView";
+import { projectHours, type ProjectHours } from "./lib/billing/projectHours";
 import { loadReportMonths } from "./lib/billing/reportMonths";
 import { autoSaveTimersForTasks } from "./lib/timerEntry";
 import type {
@@ -134,6 +137,52 @@ export const get = query({
     // D-BILLINGTYPE: the type is editable until billing starts (`update` is
     // the source of truth; this only tells the form whether to offer it).
     return { ...project, canChangeBillingType: !(await projectHasBillingHistory(ctx, auth.orgId, project._id)) };
+  },
+});
+
+/** The project's team in the hover card, by name. */
+export const HOVER_TEAM_CAP = 2;
+
+type ProjectHoverCard = {
+  billingType: Doc<"projects">["billingType"];
+  /** `names`: the first `HOVER_TEAM_CAP`, in the team's order; `more`: how many others. */
+  team: { names: string[]; more: number };
+  /** The rows of the project's Active tab, for this caller. */
+  activeTasks: number;
+  /** Admins only: not even the key is there for a member. */
+  hours?: ProjectHours | null;
+};
+
+/** What the project's hover card adds to `workspaceRefs`. Null for a project outside the caller's org. */
+export const hoverCard = query({
+  args: { projectId: v.id("projects") },
+  handler: async (ctx, { projectId }): Promise<ProjectHoverCard | null> => {
+    const auth = await getAuthContext(ctx);
+    const project = await ctx.db.get(projectId);
+    if (!project || project.orgId !== auth.orgId) return null;
+
+    // They were org members when they were added, so the list is small. Whoever left the org is on no team.
+    const memberIds = await onlyOrgMembers(ctx, auth.orgId, project.teamMembers ?? []);
+    const people = await Promise.all(memberIds.map((id) => ctx.db.get(id)));
+    const team = people.flatMap((user) => (user && !user.deletedAt ? [user.name] : []));
+
+    const { tasks } = await loadProjectTasks(ctx, auth.orgId, projectId, ["unstarted", "started"], OPEN_ROW_CAP);
+    const readable = await filterReadableTasks(
+      ctx,
+      auth,
+      tasks.filter((task) => !task.archivedAt),
+      auth.isAdmin ? undefined : await loadOwnEdges(ctx, auth),
+    );
+
+    const card: ProjectHoverCard = {
+      billingType: project.billingType,
+      team: { names: team.slice(0, HOVER_TEAM_CAP), more: Math.max(0, team.length - HOVER_TEAM_CAP) },
+      activeTasks: topLevelOf(readable).length,
+    };
+    if (!auth.isAdmin) return card;
+    const settings = await getOrgSettings(ctx, auth.orgId);
+    const today = getDateInTimezone(Date.now(), settings?.timezone ?? ORG_TIMEZONE_FALLBACK);
+    return { ...card, hours: await projectHours(ctx, project, today) };
   },
 });
 

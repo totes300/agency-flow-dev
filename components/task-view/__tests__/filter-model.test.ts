@@ -7,7 +7,9 @@ import {
   facetOptions,
   removeChip,
   toggleChipValue,
+  toggleClientFilter,
   valueLabel,
+  withoutClientFilter,
 } from "@/components/task-view/filter-model"
 import { boardMoveFor, canDragOnBoard } from "@/components/task-view/board-model"
 import { buildRowModels, indexRefs, type TaskRowDTO, type WorkspaceRefs } from "@/components/task-view/row-model"
@@ -103,6 +105,25 @@ describe("chips", () => {
     expect(toggleChipValue([{ property: "assignee", operator: "is", values: ["me"] }], "assignee", "u1", "u1")).toEqual([])
     const a: ListFilter = { property: "priority", operator: "is", values: ["1"] }
     expect(removeChip([a], a)).toEqual([])
+  })
+})
+
+describe("a press on a client's name", () => {
+  const status: ListFilter = { property: "status", operator: "is", values: ["sNext"] }
+  const not: ListFilter = { property: "client", operator: "isNot", values: ["c9"] }
+  const is = (...values: string[]): ListFilter => ({ property: "client", operator: "is", values })
+
+  it("shows only that client, and everybody again the second time", () => {
+    expect(toggleClientFilter([status], "c1")).toEqual([status, is("c1")])
+    expect(toggleClientFilter([status, is("c1")], "c1")).toEqual([status])
+    expect(toggleClientFilter([is("c1", "c2")], "c2")).toEqual([])
+    expect(toggleClientFilter([is("c1")], "c2")).toEqual([is("c2")])
+  })
+
+  it("leaves a client that is filtered out alone", () => {
+    expect(toggleClientFilter([not], "c1")).toEqual([not, is("c1")])
+    expect(toggleClientFilter([not, is("c1")], "c1")).toEqual([not])
+    expect(withoutClientFilter([not, is("c1"), status])).toEqual([not, status])
   })
 })
 

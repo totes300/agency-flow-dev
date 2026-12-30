@@ -47,9 +47,9 @@ The app splits a bigger selection into calls of 50 and shows one message with on
 
 ## Where it shows
 
-- **The star** (`TodayNavIcon`, `TodayOnNavIcon`: Lucide's star, amber when on, the owner's pick over
-  the star in the mockup) has a fixed place left of the avatars in lists and on
-  cards. It is blank at rest, an outline on hover and filled when the task is on a Today.
+- **The star** (`TodayNavIcon`, `TodayOnNavIcon`: the app's one star, `StarNavIcon`, drawn like
+  Linear's, yellow when on, the owner's pick over Lucide's) is the first thing of a list
+  row and stands left of the avatars on cards. It is blank at rest, an outline on hover and filled when the task is on a Today.
 - **A press.** With exactly one assignee it changes that person's Today. With none or several it
   opens "Put on Today for…". For members it is always their own Today.
 - **The menu** lists everybody, the task's people first, with how much is on each Today. The search

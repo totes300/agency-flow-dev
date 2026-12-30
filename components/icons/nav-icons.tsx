@@ -1,5 +1,4 @@
 import * as React from "react"
-import { StarIcon } from "lucide-react"
 
 /**
  * The in-house Linear-style nav/toolbar icon set (docs/prd-tasks-refactor.md
@@ -114,14 +113,15 @@ export const MoreNavIcon = createNavIcon("MoreNavIcon", <>
 
 export const CloseNavIcon = createNavIcon("CloseNavIcon", <path d="m4.25 4.25 7.5 7.5M11.75 4.25l-7.5 7.5" />)
 
-/** The mark of Today, off (docs/prd-today.md): Lucide's star with a thin line, the one icon here not drawn in-house. */
-export function TodayNavIcon({ size = 16, strokeWidth = 1.5, ...rest }: NavIconProps) {
-  return <StarIcon size={size} strokeWidth={strokeWidth} aria-hidden="true" {...rest} />
-}
+/** The one star of the app: straight edges, softly rounded points. */
+export const StarNavIcon = createNavIcon("StarNavIcon", <path d="M6.12 5.82L7.16 2.52A.88 .88 0 0 1 8.84 2.52L9.88 5.82L13.26 5.82A.88 .88 0 0 1 13.78 7.46L11.04 9.51L12.09 12.82A.88 .88 0 0 1 10.73 13.84L8 11.79L5.27 13.84A.88 .88 0 0 1 3.91 12.82L4.96 9.51L2.22 7.46A.88 .88 0 0 1 2.74 5.82Z" />)
+
+/** The mark of Today, off (docs/prd-today.md). */
+export const TodayNavIcon = StarNavIcon
 
 /** The mark of Today, on: the same star, filled. */
 export function TodayOnNavIcon(props: NavIconProps) {
-  return <TodayNavIcon fill="currentColor" {...props} />
+  return <StarNavIcon fill="currentColor" stroke="none" {...props} />
 }
 
 export const ListLayoutIcon = createNavIcon("ListLayoutIcon", <path d="M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01" />)
@@ -129,8 +129,6 @@ export const ListLayoutIcon = createNavIcon("ListLayoutIcon", <path d="M5.5 4h8M
 export const BoardLayoutIcon = createNavIcon("BoardLayoutIcon", <>
   <rect x="2" y="2.5" width="5" height="11" rx="1.25" /><rect x="9" y="2.5" width="5" height="7" rx="1.25" />
 </>)
-
-export const StarNavIcon = createNavIcon("StarNavIcon", <path d="m8 2 1.8 3.7 4 .6-2.9 2.8.7 4L8 11.2l-3.6 1.9.7-4-2.9-2.8 4-.6z" />)
 
 export const LabelNavIcon = createNavIcon("LabelNavIcon", <>
   <path d="M8.4 2.2H3.2a1 1 0 0 0-1 1v5.2l5.6 5.6a1.2 1.2 0 0 0 1.7 0l4.1-4.1a1.2 1.2 0 0 0 0-1.7z" />

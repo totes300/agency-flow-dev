@@ -132,8 +132,20 @@ export function FilterButton({
   return <FilterMenuButton fields={useTaskMenuFields(ctx)} shortcut="F" open={open} onOpenChange={onOpenChange} />
 }
 
-/** The chip row under the toolbar, shown while filters are active. */
-export function FilterChips({ ctx }: { ctx: FacetContext }) {
+/** How wide the toolbar (`@container`) has to be for so many chips to fit between the tabs and the search. */
+const FITS_INLINE: Record<number, { toolbar: string; row: string }> = {
+  1: { toolbar: "hidden @2xl:flex", row: "@2xl:hidden" },
+  2: { toolbar: "hidden @4xl:flex", row: "@4xl:hidden" },
+}
+
+/**
+ * The chips of the active filters. One or two stand in the toolbar, so that a
+ * press on a client's name doesn't push the list down from under the pointer;
+ * more of them, or a narrow toolbar, get a row of their own under it. A list
+ * without that toolbar always has the row (`placement` left out).
+ */
+export function FilterChips({ ctx, placement }: { ctx: FacetContext; placement?: "toolbar" | "underToolbar" }) {
+  const inline = FITS_INLINE[ctx.chips.length]
   const fields = useTaskMenuFields(ctx)
   const filters = ctx.chips.map((chip, i): ActiveFilter => {
     // Only a plain "is" chip maps onto the menu; the rest can only be removed.
@@ -146,5 +158,8 @@ export function FilterChips({ ctx }: { ctx: FacetContext }) {
       field: editable ? fields.find((f) => f.key === chip.property) : undefined,
     }
   })
-  return <FilterChipRow filters={filters} fields={fields} onClear={() => ctx.onChange([])} />
+  if (placement === "toolbar") {
+    return inline ? <FilterChipRow inline filters={filters} fields={fields} className={inline.toolbar} /> : null
+  }
+  return <FilterChipRow filters={filters} fields={fields} onClear={() => ctx.onChange([])} className={placement === "underToolbar" ? inline?.row : undefined} />
 }

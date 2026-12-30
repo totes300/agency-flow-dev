@@ -11,8 +11,9 @@ import { Dot } from "@/components/ui/dot"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { PlayIcon, SquareIcon } from "lucide-react"
 import type { Id } from "@/convex/_generated/dataModel"
+import { ROW_REVEAL } from "@/components/task-view/row-parts"
 
-type Variant = "inline" | "list"
+type Variant = "inline" | "list" | "row"
 
 /** A larger target than the 18px glyph in a row whose every other pixel opens the task. */
 const LIST_HIT_AREA = "relative after:absolute after:-inset-y-2 after:-left-2 after:right-0"
@@ -20,16 +21,22 @@ const LIST_HIT_AREA = "relative after:absolute after:-inset-y-2 after:-left-2 af
 const TIME_CLASS: Record<Variant, string> = {
   inline: "text-xs font-medium",
   list: "text-ui",
+  row: "text-ui",
 }
+
+/** In a row the time is as tall as its neighbours' values; its padding reaches out, so the numbers stay on the column's edge. */
+const ROW_TIME_CLASS = "-mx-1.5 flex h-7 items-center rounded-md px-1.5 data-peeked:bg-accent data-peeked:text-foreground"
 
 /**
  * A task's timer button and its total time, which opens the log form. While
  * the timer runs the button is a breathing dot (stop, once pointed at) and the
  * total grows by the minute; the seconds are the header timer's alone.
  *
- * `variant="list"` is the task table's cell (and the board card's): a bare
- * glyph. A task without time shows its 00:00 only on row hover, so the column
- * reads as real numbers. The head of an open task has `TimeToggle` instead.
+ * `variant="list"` is a bare glyph (board cards, an open task's sub-tasks): a
+ * task without time shows its 00:00 only on row hover. `variant="row"` is the
+ * task table's cell: play waits for the row's hover too, so the column reads
+ * as real numbers, and pointing at the time shows what it is made of
+ * (`TaskPeek`). The head of an open task has `TimeToggle` instead.
  *
  * `taskTitle` puts the task's name in the buttons' labels, for places where a
  * screen reader has no row or heading to go by.
@@ -59,23 +66,30 @@ export function InlineTimeCell({
   const { toggleRef, onToggle } = useToggleFocus(running)
   const layout = cn(
     "flex items-center gap-1.5",
-    variant === "list" && align === "end" && "w-full px-1.5",
+    variant !== "inline" && align === "end" && "w-full px-1.5",
     align === "end" && "justify-end",
   )
+
+  const isRow = variant === "row"
+  const hasTime = running || totalMinutes > 0
+  const peek = isRow && hasTime ? "time" : undefined
 
   // Closing a task does not stop its timer, so the way to stop it has to stay.
   if (isDone && !running) {
     return (
       <div className={layout}>
         {totalMinutes > 0 ? (
-          <span className={cn("text-muted-foreground tabular-nums", TIME_CLASS[variant])}>{formatMinutes(totalMinutes)}</span>
+          <span data-peek={peek} className={cn("text-muted-foreground tabular-nums", TIME_CLASS[variant], isRow && ROW_TIME_CLASS)}>
+            {formatMinutes(totalMinutes)}
+          </span>
         ) : null}
       </div>
     )
   }
 
   const time = running ? <RunningTotal totalMinutes={totalMinutes} /> : formatMinutes(totalMinutes)
-  const hasTime = running || totalMinutes > 0
+  const tracked = totalMinutes > 0 ? `${formatHoursShort(totalMinutes)} tracked` : "none tracked"
+  const said = running ? `${tracked}, timer running` : tracked
   return (
     <div className={layout}>
       <TimerToggle
@@ -90,7 +104,9 @@ export function InlineTimeCell({
         onToggle={onToggle}
       />
       {isDone ? (
-        <span className={cn("tabular-nums", TIME_CLASS[variant])}>{time}</span>
+        <span data-peek={peek} className={cn("tabular-nums", TIME_CLASS[variant], isRow && ROW_TIME_CLASS)}>
+          {time}
+        </span>
       ) : (
         <TimeLogPopover
           taskId={taskId}
@@ -98,24 +114,24 @@ export function InlineTimeCell({
           align="end"
           tooltipLabel="Log time"
           tooltipSide="top"
+          hasTooltip={!peek}
         >
           <button
             type="button"
-            aria-label={
-              taskTitle
-                ? `Log time on ${taskTitle}, ${totalMinutes > 0 ? `${formatHoursShort(totalMinutes)} tracked` : "none tracked"}`
-                : undefined
-            }
+            data-peek={peek}
+            aria-label={taskTitle ? `Log time on ${taskTitle}, ${said}` : isRow ? `Log time, ${said}` : undefined}
             onClick={(e) => e.stopPropagation()}
             className={cn(
-              "cursor-pointer rounded-xs tabular-nums transition-colors duration-150 focus-ring",
+              "cursor-pointer tabular-nums transition-colors duration-150 focus-ring",
               TIME_CLASS[variant],
+              isRow ? ROW_TIME_CLASS : "rounded-xs",
               running
                 ? "text-foreground"
                 : hasTime
                   ? "text-muted-foreground hover:text-foreground"
                   : "text-subtle-foreground hover:text-muted-foreground group-hover/row:text-muted-foreground",
               !hasTime && variant === "list" && "reveal group-hover/row:opacity-100",
+              !hasTime && isRow && cn(ROW_REVEAL, "transition"),
             )}
           >
             {time}
@@ -208,9 +224,11 @@ function TimerToggle({
           aria-label={label}
           className={cn(
             "group/toggle flex size-4.5 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors duration-150 hover:text-foreground focus-ring",
-            variant === "list"
-              ? cn(LIST_HIT_AREA, "hover:bg-accent", running ? "text-foreground" : "text-subtle-foreground")
-              : "bg-accent text-muted-foreground",
+            variant === "inline"
+              ? "bg-accent text-muted-foreground"
+              : cn(LIST_HIT_AREA, "hover:bg-accent", running ? "text-foreground" : "text-subtle-foreground"),
+            variant === "row" && "size-5.5 active:scale-90",
+            variant === "row" && !running && cn(ROW_REVEAL, "transition"),
           )}
         >
           {glyph}

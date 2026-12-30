@@ -216,6 +216,20 @@ export function removeChip(chips: readonly ListFilter[], chip: ListFilter): List
   return chips.filter((c) => c !== chip)
 }
 
+/**
+ * A press on a client's name: only that client, or everybody again when the
+ * list is filtered to it. A client that is left out ("is not") stays out.
+ */
+export function toggleClientFilter(chips: readonly ListFilter[], clientId: string): ListFilter[] {
+  const others = withoutClientFilter(chips)
+  if (chipFor(chips, "client")?.values.includes(clientId)) return others
+  return [...others, { property: "client", operator: "is", values: [clientId] }]
+}
+
+export function withoutClientFilter(chips: readonly ListFilter[]): ListFilter[] {
+  return chips.filter((c) => c !== chipFor(chips, "client"))
+}
+
 /** Display name of one filter value, for a chip. */
 export function valueLabel(field: ListFilter["property"], value: string, index: RefIndex, me: string): string {
   if (!isFilterField(field)) return value

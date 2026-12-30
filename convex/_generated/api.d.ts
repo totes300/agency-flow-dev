@@ -82,6 +82,7 @@ import type * as lib_billing_periodState from "../lib/billing/periodState.js";
 import type * as lib_billing_periodView from "../lib/billing/periodView.js";
 import type * as lib_billing_periods from "../lib/billing/periods.js";
 import type * as lib_billing_pricing from "../lib/billing/pricing.js";
+import type * as lib_billing_projectHours from "../lib/billing/projectHours.js";
 import type * as lib_billing_projectPeriods from "../lib/billing/projectPeriods.js";
 import type * as lib_billing_reconcile from "../lib/billing/reconcile.js";
 import type * as lib_billing_reportGroups from "../lib/billing/reportGroups.js";
@@ -329,6 +330,7 @@ declare const fullApi: ApiFromModules<{
   "lib/billing/periodView": typeof lib_billing_periodView;
   "lib/billing/periods": typeof lib_billing_periods;
   "lib/billing/pricing": typeof lib_billing_pricing;
+  "lib/billing/projectHours": typeof lib_billing_projectHours;
   "lib/billing/projectPeriods": typeof lib_billing_projectPeriods;
   "lib/billing/reconcile": typeof lib_billing_reconcile;
   "lib/billing/reportGroups": typeof lib_billing_reportGroups;

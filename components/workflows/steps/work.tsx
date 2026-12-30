@@ -1,6 +1,7 @@
 "use client"
 
-import { PencilIcon, SquareCheckIcon, StarIcon } from "lucide-react"
+import { PencilIcon, SquareCheckIcon } from "lucide-react"
+import { StarNavIcon } from "@/components/icons/nav-icons"
 import { useEditorContext } from "@/components/workflows/editor-context"
 import { ChangeField } from "@/components/workflows/fields/change-field"
 import { NumberField } from "@/components/workflows/fields/number-field"
@@ -70,7 +71,7 @@ export const today: StepKind<"today"> = {
   label: "Put it on Today",
   hint: "The task shows on somebody’s My Tasks today",
   group: "Work",
-  icon: StarIcon,
+  icon: StarNavIcon,
   tone: "neutral",
   start: () => ({ type: "today", to: { kind: "assignees" } }),
   summary: ({ to }, names) => `For ${to ? recipientWords(to, names) : "…"}`,

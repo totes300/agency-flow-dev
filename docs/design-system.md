@@ -20,13 +20,15 @@ Areas are separated by one step of grey, not by divider lines.
 | `bg-background` | The page sheet |
 | `bg-card` | White: cards, fields, menus |
 | `bg-muted` | A fill on a surface: group bars, hover |
+| `bg-muted-hover` | A task row under the pointer: lighter than the group bar above it |
 | `bg-muted-subtle` | The quieter fill: footers, read-only blocks |
 | `bg-accent` | Selected or pressed, and hover on something already `bg-muted` |
 
 - `surface-float`: a white panel floating on the sheet (docked task panel, daily notes, hover toolbars, the open row).
+- `surface-peek`: the white card of `PeekCard`, softer than a menu.
 - `surface-raised` + `bg-background`: a white area whose children paint with `bg-background` (sticky bars, avatar rings).
 - `ruled-page` (`tiptap-editor.css`): ruled paper around a document editor, every word on a line. Only for daily notes.
-- Lines: `border` (default colour), `border-border-subtle` inside a surface.
+- Lines: `border` (default colour), `border-border-subtle` inside a surface. No lines between rows; the task list is the exception (`block-line`, see Lists).
 
 ## Colour
 
@@ -62,6 +64,7 @@ Areas are separated by one step of grey, not by divider lines.
 | `text-xs` | 12 | Meta, table heads, field help |
 | `text-2xs` | 11 | Timestamps, dense meta |
 | `text-3xs` | 10 | Counts inside a badge or avatar |
+| `text-4xs` | 7 | Only the initials in the smallest avatar |
 
 Numbers, times and amounts: `tabular-nums`. `font-mono` is for codes, keys and
 URLs. Sentence case everywhere ("New client",
@@ -77,6 +80,8 @@ URLs. Sentence case everywhere ("New client",
 - **Spacing:** `gap-*` on the parent, never `space-*`.
 - **Focus:** Button, Input and co. have it. On your own control: `focus-ring`.
 - **Row actions on hover:** `reveal group-hover/row:opacity-100`. Keyboard focus, an open menu and touch screens show them too.
+  In a row that is also stepped to with keys (the task list) use `ROW_REVEAL`, built on `row-active:`; `row-rest:sr-only` when it must give up its room too.
+  `pointed:` is a hover that rests while the keyboard is in use, so there is never one bright row for each.
 - **Toggles:** set `aria-pressed`; `outline` and `quiet` Buttons fill themselves.
 - **Motion:** name the property (`transition-colors`), up to 200 ms. No motion on keyboard actions.
 
@@ -88,7 +93,8 @@ Motion answers a press or shows where something went. Only `transform` and
 | Need | Use |
 |---|---|
 | A curve | `ease-snap` answers a press, `ease-glide` takes something to its new place |
-| A list whose rows change places | `useGlide` (`lib/hooks/use-glide.ts`): mark the rows with `data-glide`, call the returned `arm` right before the change. A row travels for 280 ms, the one thing above 200 |
+| A list whose rows change places | `useGlide` (`lib/hooks/use-glide.ts`): mark the rows with `data-glide`, call the returned `arm` right before the change. A row travels for 280 ms, the one thing above 200. Give it the scroller too and a row never flies in from out of sight. `data-glide-in` for a part inside a glided one |
+| A row that arrived somewhere else | `light-up` with `data-lit`: a veil that fades in 1.1 s. It is a mark, not a movement, so it also follows a key |
 | A motion started from code | `play` (`lib/motion.ts`), never `element.animate` |
 | A number that changes in place | `RollingDigits`: only the digits that changed roll |
 | A line through a finished title | `strike` on inline text, drawn while `data-struck` is set; runs through every line |
@@ -98,13 +104,13 @@ A page with such motion calls `useLastInput` and puts `pointer-motion` on its
 root: transitions inside then stop while the last input was a key, and with
 reduced motion only fades and colours are left. `play` and `useGlide` follow the
 same rule. A shared overlay that must open at once from a key takes `key-input:`
-(`HoverCard` does).
+(`HoverCard` and `PeekCard` do).
 
 ## Which component
 
 | Need | Use |
 |---|---|
-| Action | `Button`: one `default` per area, then `outline`, `ghost`, `quiet` (muted icon), `dashed` (optional value not set yet), `link`; `shape="pill"` for the round toolbar buttons |
+| Action | `Button`: one `default` per area, then `outline`, `ghost`, `quiet` (muted icon), `dashed` (optional value not set yet), `row` (a value in a list row that can be changed), `link`; `shape="pill"` for the round toolbar buttons |
 | A picker that looks like a field | `Button variant="field" size="lg"` |
 | Text field | `Input` / `Textarea`; `inputSize="sm"` in toolbars; `variant="cell"` for an editable value in a row or table, `variant="ghost"` for a title or note typed straight onto the page |
 | Form row | `Field` + `FieldLabel` + `FieldDescription` / `FieldError` |
@@ -117,11 +123,12 @@ same rule. A shared overlay that must open at once from a key takes `key-input:`
 | Coloured dot | `Dot`; `breathing` while something runs |
 | Tick to select or agree | `Checkbox` |
 | Tick to finish a line of a list | `Checkbox variant="done"`: green, the tick is drawn |
-| A closer look at a line of text | `HoverCard`; the same must be reachable by a click |
-| Time on a task | `TimeToggle` in a journal line, on hover (`size="row"`) and an open task's head (`"header"`): the time is the button. `InlineTimeCell` in other lists: a timer button, and the total logs by hand. `HeaderTimer` is the running timer itself and the only place that shows seconds |
+| A closer look at one thing | `HoverCard`; the same must be reachable by a click |
+| A closer look at the values of a list's rows | `usePeek` and one `PeekCard` for the whole list: a cell only marks its trigger with `data-peek`, so rows keep no state and never render for it. `TaskPeek` is the task list's |
+| Time on a task | `TimeToggle` in a journal line, on hover (`size="row"`) and an open task's head (`"header"`): the time is the button. `InlineTimeCell` in other lists: a timer button, and the total logs by hand (`variant="row"` in the task list: nothing at rest until there is time on it). `HeaderTimer` is the running timer itself and the only place that shows seconds |
 | Log time | `TimeLogForm`: one line, the time first, then the note |
 | Number on a nav item or tab | `CountBadge` |
-| Person | `UserAvatar` (`xs` 20, `sm` 24, default 32), `AvatarGroup` |
+| Person | `UserAvatar` (`2xs` 16 in a hover card, `xs` 20, `sm` 24, default 32), `AvatarGroup`. Without an uploaded picture: white initials on one neutral grey for everybody, never a colour and never an empty silhouette |
 | Callout | `Alert` |
 | Nothing here | `EmptyState`: with an icon for a whole screen or panel, without one (`min-h-64`) in a list |
 | Loading | `Skeleton` for layout, `Spinner` for an action |
@@ -134,6 +141,37 @@ left (`Tabs` pill), then `SearchBox`, filter, display and create on the right.
 Every list filters with `components/filters/filter-menu.tsx`: one quiet button,
 only active filters show as chips, values carry counts. A new list describes its
 properties for `FacetFilterButton` / `FacetFilterChips` (`lib/facet-filter.ts`).
+
+**The task list.** At rest a row shows only what differs from its neighbours;
+the rest comes when the row is pointed at or stepped to, and is always there on
+a touch screen.
+
+- Always: the title, other people's avatars, a dashed ring for nobody, unread
+  comments, time on it, a running timer, a star that is on.
+- When pointed at: your own avatar, the play button and `00:00`, comments
+  already read, the empty star, the checkbox, what an empty cell offers.
+- A pointed row is `bg-muted-hover`. The value under the pointer turns to ink on
+  `bg-accent`: `Button variant="row"`, as wide as the value and never as the
+  cell. No frame, no raised chip, no extra icon. An empty cell is one icon
+  (`EmptyValue`); beside people a small plus appears instead of a fill.
+- Grouped by status the ring is grey, since the bar names the status. In any
+  other grouping, and on a sub-task that stands elsewhere than its parent, the
+  icon keeps its colour. A press on it always opens the menu, never ticks.
+- News is blue and has no pill: a dot after the title, and the count of unread
+  comments. Red is for an overdue date's icon.
+- Sub-tasks are folded behind their count (`0/8`), which carries their news.
+- Four values have a hover card (`components/task-view/peek/`): the count of
+  folded sub-tasks, the comments, the time and the client, which shows its
+  project. A card only shows: no buttons, nothing is changed in it. What it says
+  is a press away too: the count unfolds, a row opens its comments and project,
+  the time opens the log with its entries. It opens only with content in it,
+  never as a spinner. The time card never says who logged what, and members get
+  their own time and no project hours. A trigger with a card has no tooltip.
+- A press on a client filters to it. Project and category are changed in the
+  task panel and the selection bar.
+- A thin line (`block-line`) separates tasks, not a task from its sub-tasks.
+- Columns have a maximum and stay on the left, so a row is short on any screen.
+- A change you can see needs no toast: `Z` takes it back all the same.
 
 **Icons.** `components/icons/nav-icons` for navigation and toolbars, lucide
 elsewhere. Components size their icons, so don't add `size-*` inside a `Button`,

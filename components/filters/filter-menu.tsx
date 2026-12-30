@@ -212,6 +212,7 @@ export function FilterChipRow({
   fields,
   onClear,
   persistent = false,
+  inline = false,
   className,
 }: {
   filters: readonly ActiveFilter[]
@@ -220,17 +221,21 @@ export function FilterChipRow({
   onClear?: () => void
   /** Keep "+ Filter" visible without filters, where no toolbar button opens the menu. */
   persistent?: boolean
+  /** Only the chips, for a place inside the toolbar, which has the Filter button. */
+  inline?: boolean
   className?: string
 }) {
   const [adding, setAdding] = useState(false)
   if (filters.length === 0 && !persistent) return null
+  const chips = filters.map(({ key, label, value, onRemove, field }) => (
+    <FilterChip key={key} label={label} value={value} onRemove={onRemove}>
+      {field ? (close) => <ValueList field={field} onDone={close} /> : undefined}
+    </FilterChip>
+  ))
+  if (inline) return <div className={cn("flex min-w-0 items-center gap-1.5", className)}>{chips}</div>
   return (
     <div className={cn("flex shrink-0 flex-wrap items-center gap-1.5 px-3 pb-2.5", className)}>
-      {filters.map(({ key, label, value, onRemove, field }) => (
-        <FilterChip key={key} label={label} value={value} onRemove={onRemove}>
-          {field ? (close) => <ValueList field={field} onDone={close} /> : undefined}
-        </FilterChip>
-      ))}
+      {chips}
       <Popover open={adding} onOpenChange={setAdding}>
         <PopoverTrigger asChild>
           <Button variant="quiet" size="sm">

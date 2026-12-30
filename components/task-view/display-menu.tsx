@@ -20,7 +20,7 @@ import {
   ListLayoutIcon,
 } from "@/components/icons/nav-icons"
 import { cn } from "@/lib/utils"
-import { COLUMNS } from "@/components/task-view/column-rules"
+import { DISPLAY_PROPERTIES } from "@/components/task-view/column-rules"
 import { Segmented, SegmentedItem } from "@/components/ui/segmented"
 import type { DisplaySpec, GroupBy, OrderBy, ViewOption, ViewProperty } from "@/components/task-view/view-state"
 import { Dot } from "@/components/ui/dot"
@@ -50,13 +50,6 @@ export const ORDER_BY_LABELS: Record<OrderBy, string> = {
 }
 
 const ORDER_BY_ORDER: OrderBy[] = ["priority", "manual", "dueDate", "startDate", "title", "lastActivityAt", "updatedAt", "createdAt"]
-
-const PROPERTY_LABELS: Partial<Record<ViewProperty, string>> = { priority: "Priority" }
-
-/** Toggleable display properties (title is always shown; the status icon is derived). */
-const DISPLAY_PROPERTIES = COLUMNS.flatMap(({ key, header }) =>
-  key === "title" || key === "statusIcon" || key === "today" ? [] : [{ key, label: PROPERTY_LABELS[key] ?? header }],
-)
 
 /** The board needs a grouping; "No grouping" shows status columns. */
 export function boardGroupBy(groupBy: GroupBy): Exclude<GroupBy, "none"> {

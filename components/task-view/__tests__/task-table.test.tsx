@@ -13,7 +13,10 @@ import {
 } from "@/components/task-view/row-model"
 import { TaskTable } from "@/components/task-view/task-table"
 import { useInlineAdd } from "@/lib/hooks/use-inline-add"
-import { useCollapsedParents } from "@/components/task-view/use-collapsed-parents"
+import { SUBTASK_FOLDS, useFolds } from "@/components/task-view/use-folds"
+
+// The card of a folded parent asks for its sub-tasks once it is pointed at.
+vi.mock("convex/react", () => ({ useQuery: () => undefined }))
 
 // jsdom has none, and dnd-kit asks for it while loading.
 vi.hoisted(() => {
@@ -77,8 +80,9 @@ const rows = buildRowModels(
 const other = { _id: "x", identifier: "X", title: "Elsewhere", canOpen: true, statusId: null, projectId: "proj" } as unknown as ParentRef
 const parents = buildParentRefs(rows, [other])
 
-const COLUMNS: ColumnKey[] = ["statusIcon", "title", "client"]
-const ctx = { today: "2026-10-21", memberById: new Map(), openMenu: vi.fn(), canEditBilling: true } as unknown as CellContext
+const COLUMNS: ColumnKey[] = ["status", "title", "place"]
+const openMenu = vi.fn()
+const ctx = { today: "2026-10-21", me: "u1", memberById: new Map(), statusById: index.statusById, openMenu, canEditBilling: true } as unknown as CellContext
 const spec: Parameters<typeof nestRows>[1] = { groupBy: "none", showEmptyGroups: false, filters: [] }
 
 const onCreate = vi.fn()
@@ -87,11 +91,11 @@ const onOpen = vi.fn()
 const onOpenParent = vi.fn()
 
 function List({ reorder = false }: { reorder?: boolean }) {
-  const folded = useCollapsedParents()
+  const folds = useFolds(SUBTASK_FOLDS)
   return (
     <TaskTable
       columns={COLUMNS}
-      groups={nestRows(rows, spec, index, parents, folded.isCollapsed)}
+      groups={nestRows(rows, spec, index, parents, folds.isFolded)}
       grouped={false}
       isCollapsed={() => false}
       onToggleGroup={() => {}}
@@ -109,8 +113,9 @@ function List({ reorder = false }: { reorder?: boolean }) {
         parents,
         rowOf: (taskId) => rows.find((r) => r.task._id === taskId),
         statusById: index.statusById,
-        onToggle: folded.toggle,
-        onExpand: folded.expand,
+        onToggle: folds.toggle,
+        onUnfold: folds.unfold,
+        listsAll: false,
         onOpenParent,
         add: { offeredFor, statusFor: () => null, onCreate },
       }}
@@ -118,6 +123,7 @@ function List({ reorder = false }: { reorder?: boolean }) {
   )
 }
 
+const progress = () => screen.getByRole("button", { name: "1 of 2 sub-tasks done" })
 const taskIds = () => [...document.querySelectorAll("[data-task-id]")].map((el) => el.getAttribute("data-task-id"))
 const rowOf = (taskId: string) => document.querySelector<HTMLElement>(`[data-task-id="${taskId}"]`)!
 
@@ -136,37 +142,43 @@ describe("nested task table", () => {
 
   afterEach(cleanup)
 
-  it("lists sub-tasks under their parent and names a parent that is elsewhere, without making it a row", () => {
+  it("sub-tasks are folded; one whose parent is elsewhere shows under its name, which is no row", () => {
     render(<List />)
-    expect(taskIds()).toEqual(["p", "p1", "p2", "x1"])
+    expect(taskIds()).toEqual(["p", "x1"])
     fireEvent.click(screen.getByText("Elsewhere"))
     expect(onOpenParent).toHaveBeenCalledWith(other)
     expect(onOpen).not.toHaveBeenCalled()
   })
 
+  it("the count unfolds them in place, and the browser remembers it", () => {
+    const { unmount } = render(<List />)
+    expect(progress().getAttribute("aria-expanded")).toBe("false")
+    fireEvent.click(progress())
+    expect(taskIds()).toEqual(["p", "p1", "p2", "x1"])
+    expect(onOpen).not.toHaveBeenCalled()
+    unmount()
+    render(<List />)
+    expect(taskIds()).toEqual(["p", "p1", "p2", "x1"])
+    expect(progress().getAttribute("aria-expanded")).toBe("true")
+  })
+
   it("a sub-task doesn't repeat its parent's client", () => {
     render(<List />)
+    fireEvent.click(progress())
     expect(within(rowOf("p")).getByText("Arlo")).toBeTruthy()
     expect(within(rowOf("p1")).queryByText("Arlo")).toBeNull()
     expect(within(rowOf("x1")).queryByText("Arlo")).toBeNull()
   })
 
-  it("the ring folds the sub-tasks, and the browser remembers it", () => {
-    const { unmount } = render(<List />)
-    const toggle = screen.getByRole("button", { name: "1 of 2 sub-tasks done" })
-    expect(toggle.getAttribute("aria-expanded")).toBe("true")
-    fireEvent.click(toggle)
-    expect(taskIds()).toEqual(["p", "x1"])
-    expect(onOpen).not.toHaveBeenCalled()
-    unmount()
+  it("a press on the ring opens the status menu and nothing else", () => {
     render(<List />)
-    expect(taskIds()).toEqual(["p", "x1"])
-    expect(screen.getByRole("button", { name: "1 of 2 sub-tasks done" }).getAttribute("aria-expanded")).toBe("false")
+    fireEvent.click(within(rowOf("p")).getByRole("button", { name: "Status: To do" }))
+    expect(openMenu).toHaveBeenCalledExactlyOnceWith("status", "p", expect.anything())
+    expect(onOpen).not.toHaveBeenCalled()
   })
 
   it("adding opens the parent; Enter keeps the field, a pasted list creates several", () => {
     render(<List />)
-    fireEvent.click(screen.getByRole("button", { name: "1 of 2 sub-tasks done" }))
     fireEvent.click(screen.getByRole("button", { name: "Add sub-task to Task p" }))
     expect(taskIds()).toEqual(["p", "p1", "p2", "x1"])
     // Sub-tasks have no sub-tasks.
@@ -199,6 +211,7 @@ describe("nested task table", () => {
 
   it("in manual order only a parent has a drag handle", () => {
     render(<List reorder />)
+    fireEvent.click(progress())
     expect(taskIds()).toEqual(["p", "p1", "p2", "x1"])
     const grips = [...document.querySelectorAll('[aria-label*="eorder"], [aria-label*="rag"]')]
     expect(grips.map((g) => g.closest("[data-task-id]")?.getAttribute("data-task-id"))).toEqual(["p"])

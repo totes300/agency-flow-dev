@@ -179,6 +179,8 @@ function TaskRowView({
       >
         <Checkbox
           checked={isSelected}
+          // Its press area is wider than the box, and would cover the drag handle.
+          className={setHandleElement && "after:left-0"}
           aria-label={`Select ${row.task.title}`}
           onClick={(e) => {
             e.stopPropagation()

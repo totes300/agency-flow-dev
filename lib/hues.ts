@@ -42,6 +42,18 @@ export function tintStyle(name: string | null | undefined): CSSProperties {
   return { "--tint": hueColor(name) } as CSSProperties
 }
 
+const NAME_HUES = ["blue", "purple", "green", "indigo", "pink", "red", "amber", "gray"] as const satisfies readonly HueName[]
+
+/** The colour of somebody or something nobody picked one for: the same name always gets the same. */
+export function hueOfName(name: string): HueName {
+  let hash = 0
+  for (let i = 0; i < name.length; i++) {
+    hash = (hash << 5) - hash + name.charCodeAt(i)
+    hash |= 0
+  }
+  return NAME_HUES[Math.abs(hash) % NAME_HUES.length]
+}
+
 /** Narrows a stored colour string to the status palette; unknown values are gray. */
 export function toStatusColor(color: string): StatusColorName {
   return (STATUS_COLOR_NAMES as readonly string[]).includes(color) ? (color as StatusColorName) : "gray"

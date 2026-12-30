@@ -128,8 +128,8 @@ export function useOnboarding({ organization, person, onHold }: OnboardingProps)
     try {
       const result =
         phase === "skipped"
-          ? { created: true, ...(await addFirstProject({ currency: form.currency, project: projectArgs(form) })) }
-          : await finish({ ...workspaceArgs(form), ...(withProject ? { project: projectArgs(form) } : {}) })
+          ? { created: true, ...(await addFirstProject({ forOrgId: organization.id, currency: form.currency, project: projectArgs(form) })) }
+          : await finish({ forOrgId: organization.id, ...workspaceArgs(form), ...(withProject ? { project: projectArgs(form) } : {}) })
       clearDraft(key)
       if (!result.created) return onHold(false)
       setSaved({ projectId: result.projectId })

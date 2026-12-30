@@ -1,3 +1,4 @@
+import { isTimezone } from "@/convex/lib/timer"
 import { fold } from "@/lib/fold"
 
 /** Offered before anything is searched. Cities only: the list shows a zone by its city. */
@@ -8,7 +9,11 @@ const COMMON = [
 ]
 const MAX_FOUND = 40
 
-export const browserTimezone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Vienna"
+/** Where the browser says it is. Without a known system timezone it can say "Etc/Unknown", which no date function takes. */
+export function browserTimezone(): string {
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  return timezone && isTimezone(timezone) ? timezone : "Europe/Vienna"
+}
 
 /** "America/New_York" is "New York". */
 export const timezoneCity = (timezone: string): string => (timezone.split("/").pop() ?? timezone).replaceAll("_", " ")

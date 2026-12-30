@@ -58,6 +58,7 @@ export function Onboarding(props: OnboardingProps) {
   return (
     <OnboardingFrame
       step={screen === "ready" ? undefined : screen}
+      isSaving={setup.saving !== null}
       personName={props.person.name}
       preview={<OnboardingPreview {...previewProps} />}
       invoice={<OnboardingInvoice {...previewProps} />}

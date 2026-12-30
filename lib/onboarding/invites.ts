@@ -1,5 +1,6 @@
 import { isEmailAddress } from "@/convex/lib/emails"
 import type { InviteOutcome } from "@/lib/invitations"
+import { MCP_BATCH_MAX } from "@/lib/mcp/limits"
 
 /** The texts and the counting of "Invite your team". `room` is null where the workspace has no limit. */
 
@@ -34,6 +35,13 @@ export function addAddresses(
         ? `A workspace holds ${limit.max} people for now, so ${limit.room} ${people(limit.room)}.`
         : null,
   }
+}
+
+/** As many addresses as one call to the server takes. */
+export function inviteGroups(addresses: string[]): string[][] {
+  const groups: string[][] = []
+  for (let at = 0; at < addresses.length; at += MCP_BATCH_MAX) groups.push(addresses.slice(at, at + MCP_BATCH_MAX))
+  return groups
 }
 
 export const hasAddressBreak = (text: string) => /[\s,;]/.test(text)

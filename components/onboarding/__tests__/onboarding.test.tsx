@@ -267,6 +267,7 @@ describe("saving", () => {
     expect(backend.finish).toHaveBeenCalledTimes(1)
     expect(onHold).toHaveBeenLastCalledWith(true)
     expect(backend.finish.mock.calls[0][0]).toMatchObject({
+      forOrgId: "org_1",
       companyName: "Acme Studio",
       billRate: 80,
       costRate: 45,
@@ -404,7 +405,7 @@ describe("without a project", () => {
     press("Create project")
     await settle()
     expect(backend.finish).toHaveBeenCalledTimes(1)
-    expect(backend.addFirstProject.mock.calls[0][0]).toMatchObject({ currency: "EUR", project: { clientName: "Northwind", name: "Website" } })
+    expect(backend.addFirstProject.mock.calls[0][0]).toMatchObject({ forOrgId: "org_1", currency: "EUR", project: { clientName: "Northwind", name: "Website" } })
     expect(heading()).toBe("Website is ready")
     press("Open the project")
     await settle()
@@ -522,6 +523,27 @@ describe("ready", () => {
     expect(screen.getByRole("button", { name: "Remove a@x.com" })).toBeTruthy()
   })
 
+  it("sends a long list in groups, and keeps the rest when one of them fails", async () => {
+    organization.maxAllowedMemberships = 0
+    await toReady()
+    press(/Invite your team/)
+    const addresses = Array.from({ length: 60 }, (_, index) => `p${index}@x.com`)
+    fireEvent.change(field("E-mail addresses"), { target: { value: `${addresses.join(" ")} ` } })
+    const invitesAll = async (emails: string[]) => ({ ok: true, results: emails.map((email) => ({ email, outcome: "invited" })) })
+    inviteTeam.mockImplementationOnce(invitesAll).mockRejectedValueOnce(new Error("offline"))
+    press("Send 60 invites")
+    await settle()
+    expect(inviteTeam.mock.calls.map(([emails]) => emails)).toEqual([addresses.slice(0, 25), addresses.slice(25, 50)])
+    expect(screen.getByText(/could not be sent/)).toBeTruthy()
+    expect(screen.getByText(/^25 invited/)).toBeTruthy()
+
+    inviteTeam.mockImplementation(invitesAll)
+    press("Send 35 invites")
+    await settle()
+    expect(inviteTeam.mock.calls.slice(2).map(([emails]) => emails)).toEqual([addresses.slice(25, 50), addresses.slice(50)])
+    expect(screen.getByText(/^60 invited/)).toBeTruthy()
+  })
+
   it("does not count people where there is no limit, nor offer Claude without an address", async () => {
     organization.maxAllowedMemberships = 0
     backend.address = null
@@ -539,6 +561,23 @@ describe("other workspaces", () => {
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Second Studio"])
     fireEvent.click(screen.getByRole("menuitem"))
     expect(setActive).toHaveBeenCalledWith({ organization: "org_2" })
+  })
+
+  it("cannot be opened while this one is being saved, also while that waits for the connection", async () => {
+    clerk.memberships.push({ organization: { id: "org_2", name: "Second Studio" } })
+    connection.isWebSocketConnected = false
+    toBilling()
+    let refuse: (error: unknown) => void = () => {}
+    backend.finish.mockReturnValue(new Promise((_, reject) => (refuse = reject)))
+    const others = () => screen.getByRole<HTMLButtonElement>("button", { name: "Switch workspace" })
+    expect(others().disabled).toBe(false)
+    press("Create project")
+    expect(others().disabled).toBe(true)
+    fireEvent.keyDown(others(), { key: "Enter" })
+    expect(screen.queryByRole("menuitem")).toBeNull()
+    await act(async () => refuse(new ConvexError("You switched to another workspace, so nothing was saved. Try again.")))
+    expect(screen.getByText(/You switched to another workspace/)).toBeTruthy()
+    expect(others().disabled).toBe(false)
   })
 
   it("are not offered to somebody who has none", () => {

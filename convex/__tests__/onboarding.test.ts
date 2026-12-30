@@ -48,7 +48,7 @@ async function setup() {
   return { t, users };
 }
 
-const WORKSPACE = { companyName: "  Konver Studio ", currency: "USD" as const, timezone: "Europe/Budapest", billRate: 90, costRate: 40 };
+const WORKSPACE = { forOrgId: ORG, companyName: "  Konver Studio ", currency: "USD" as const, timezone: "Europe/Budapest", billRate: 90, costRate: 40 };
 const PROJECT = {
   clientName: "Northwind",
   contact: { name: "Nora", email: " Nora@Northwind.test " },
@@ -158,7 +158,7 @@ describe("finish", () => {
   it("two organizations are set up side by side, with the same client and code", async () => {
     const { t } = await setup();
     await as(t, "ada").mutation(api.onboarding.finish, { ...WORKSPACE, project: PROJECT });
-    const second = await as(t, "other").mutation(api.onboarding.finish, { ...WORKSPACE, currency: "HUF", project: { ...PROJECT, billing: FIXED } });
+    const second = await as(t, "other").mutation(api.onboarding.finish, { ...WORKSPACE, forOrgId: OTHER, currency: "HUF", project: { ...PROJECT, billing: FIXED } });
     expect(second.created).toBe(true);
     const rows = await everything(t);
     // The estimates are on the second organization's own categories.
@@ -168,6 +168,37 @@ describe("finish", () => {
       expect(estimate.orgId).toBe(OTHER);
       expect(own).toContain(estimate.workCategoryId);
     }
+  });
+});
+
+describe("a save that arrives after a switch to another workspace", () => {
+  // Convex sends a waiting save with the session of the moment: `other` stands for that session.
+  const SWITCHED = "You switched to another workspace";
+
+  it("does not set up the workspace somebody switched to, with or without a project", async () => {
+    const { t } = await setup();
+    const before = await everything(t);
+    for (const late of [WORKSPACE, { ...WORKSPACE, project: PROJECT }]) {
+      await expect(as(t, "other").mutation(api.onboarding.finish, late)).rejects.toThrow(SWITCHED);
+    }
+    expect(await everything(t)).toEqual(before);
+  });
+
+  it("does not add the first project to a finished one", async () => {
+    const { t } = await setup();
+    await as(t, "ada").mutation(api.onboarding.finish, WORKSPACE);
+    await as(t, "other").mutation(api.onboarding.finish, { ...WORKSPACE, forOrgId: OTHER });
+    const before = await everything(t);
+    const late = as(t, "other").mutation(api.onboarding.addFirstProject, { forOrgId: ORG, currency: "USD", project: PROJECT });
+    await expect(late).rejects.toThrow(SWITCHED);
+    expect(await everything(t)).toEqual(before);
+  });
+
+  it("naming a workspace gives no way into it", async () => {
+    const { t } = await setup();
+    await expect(as(t, "max").mutation(api.onboarding.finish, WORKSPACE)).rejects.toThrow("Admin access required");
+    await as(t, "other").mutation(api.onboarding.finish, { ...WORKSPACE, forOrgId: OTHER });
+    expect(await as(t, "ada").query(api.onboarding.status, {})).toEqual({ orgId: ORG, finished: false });
   });
 });
 
@@ -263,7 +294,7 @@ describe("addFirstProject", () => {
   it("adds the project a setup skipped", async () => {
     const { t } = await setup();
     await as(t, "ada").mutation(api.onboarding.finish, WORKSPACE);
-    const { projectId } = await as(t, "bo").mutation(api.onboarding.addFirstProject, { currency: "USD", project: { ...PROJECT, billing: FIXED } });
+    const { projectId } = await as(t, "bo").mutation(api.onboarding.addFirstProject, { forOrgId: ORG, currency: "USD", project: { ...PROJECT, billing: FIXED } });
     expect(await t.run((ctx) => ctx.db.get(projectId))).toMatchObject({ orgId: ORG, code: "NORTH", fixedPrice: 8000 });
   });
 
@@ -274,18 +305,18 @@ describe("addFirstProject", () => {
       const settings = (await ctx.db.query("orgSettings").collect()).find((row) => row.orgId === ORG)!;
       await ctx.db.patch(settings._id, { defaultCurrency: "HUF" });
     });
-    const { projectId } = await as(t, "ada").mutation(api.onboarding.addFirstProject, { currency: "USD", project: { ...PROJECT, billing: FIXED } });
+    const { projectId } = await as(t, "ada").mutation(api.onboarding.addFirstProject, { forOrgId: ORG, currency: "USD", project: { ...PROJECT, billing: FIXED } });
     const client = await t.run(async (ctx) => ctx.db.get((await ctx.db.get(projectId))!.clientId!));
     expect(client).toMatchObject({ currency: "USD" });
   });
 
   it("needs a finished workspace and an admin of it", async () => {
     const { t } = await setup();
-    await expect(as(t, "ada").mutation(api.onboarding.addFirstProject, { currency: "USD", project: PROJECT })).rejects.toThrow("Finish setting up the workspace first");
+    await expect(as(t, "ada").mutation(api.onboarding.addFirstProject, { forOrgId: ORG, currency: "USD", project: PROJECT })).rejects.toThrow("Finish setting up the workspace first");
     await as(t, "ada").mutation(api.onboarding.finish, WORKSPACE);
     const before = await everything(t);
-    await expect(as(t, "max").mutation(api.onboarding.addFirstProject, { currency: "USD", project: PROJECT })).rejects.toThrow();
-    await expect(as(t, "other").mutation(api.onboarding.addFirstProject, { currency: "USD", project: PROJECT })).rejects.toThrow("Finish setting up the workspace first");
+    await expect(as(t, "max").mutation(api.onboarding.addFirstProject, { forOrgId: ORG, currency: "USD", project: PROJECT })).rejects.toThrow();
+    await expect(as(t, "other").mutation(api.onboarding.addFirstProject, { forOrgId: OTHER, currency: "USD", project: PROJECT })).rejects.toThrow("Finish setting up the workspace first");
     expect(await everything(t)).toEqual(before);
   });
 
@@ -298,7 +329,7 @@ describe("addFirstProject", () => {
     });
     const before = await everything(t);
     const second = { ...PROJECT, clientName: "Southwind", contact: undefined };
-    const add = (project: object) => refusalOf(as(t, "ada").mutation(api.onboarding.addFirstProject, { currency: "USD", project: project as never }));
+    const add = (project: object) => refusalOf(as(t, "ada").mutation(api.onboarding.addFirstProject, { forOrgId: ORG, currency: "USD", project: project as never }));
     expect(await add(second)).toMatchObject({ field: "projectCode" });
     expect(await add({ ...second, code: "SOUTH", contact: PROJECT.contact })).toMatchObject({ field: "contactEmail" });
     expect(await add({ ...second, code: "SOUTH", billing: { ...FIXED, estimates: [{ category: "PM", minutes: 60 }] } })).toMatchObject({

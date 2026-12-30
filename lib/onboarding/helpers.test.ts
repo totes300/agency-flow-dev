@@ -1,7 +1,7 @@
 // The small rules around the setup: where a move lands, the amounts in the
 // fields, the texts that follow them, the pickers and the invitations.
 
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { editingAmount, readAmount, restingAmount, stepAmount } from "@/lib/amount-input"
 import { round2 } from "@/lib/format"
 import { currencySign, hourlyStep, searchCurrencies } from "@/lib/onboarding/currencies"
@@ -9,7 +9,7 @@ import { emptyForm, type OnboardingForm } from "@/lib/onboarding/form"
 import { addAddresses, inviteHelp, inviteSummary, memberLimit, outcomeText, wrongAddress } from "@/lib/onboarding/invites"
 import { estimateSummary, hourSplit } from "@/lib/onboarding/step-text"
 import { reachableScreen, stepsToSave } from "@/lib/onboarding/steps"
-import { searchTimezones, timeIn, timezoneCity } from "@/lib/onboarding/timezones"
+import { browserTimezone, searchTimezones, timeIn, timezoneCity } from "@/lib/onboarding/timezones"
 
 const start = emptyForm({ companyName: "Acme", timezone: "Europe/Vienna", startDate: "2026-12-01" })
 const form = (values: Partial<OnboardingForm>): OnboardingForm => ({ ...start, currency: "EUR", ...values })
@@ -108,6 +108,23 @@ describe("the pickers", () => {
     expect(searchTimezones("new york", "Europe/Vienna")).toEqual(["America/New_York"])
     expect(timezoneCity("America/New_York")).toBe("New York")
     expect(timeIn("America/New_York", Date.UTC(2026, 11, 29, 21, 5))).toBe("4:05 pm")
+  })
+})
+
+describe("the timezone of the browser", () => {
+  const browserSays = (timeZone: string | undefined) => {
+    const real = Intl.DateTimeFormat.prototype.resolvedOptions
+    const spy = vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockImplementation(function (this: Intl.DateTimeFormat) {
+      return { ...real.call(this), timeZone: timeZone as string }
+    })
+    const answer = browserTimezone()
+    spy.mockRestore()
+    return answer
+  }
+
+  it("is taken when it is known, and is Vienna when it is not", () => {
+    expect(browserSays("Asia/Kathmandu")).toBe("Asia/Kathmandu")
+    for (const unknown of ["Etc/Unknown", "", undefined]) expect(browserSays(unknown)).toBe("Europe/Vienna")
   })
 })
 

@@ -122,16 +122,19 @@ they can start a timer on. Today's three-step modal (currency, statuses, categor
 - `convex/onboarding.ts`
   - `status` (query): `null` until the caller is known, else `{ orgId, finished }`. The org id lets the
     page refuse an answer that still belongs to the organization somebody just switched away from.
-  - `finish` (admin mutation): `{ companyName, currency, timezone, billRate, costRate, project? }`.
+  - `finish` (admin mutation): `{ forOrgId, companyName, currency, timezone, billRate, costRate, project? }`.
     `project` is `{ clientName, contact?: { name, email }, name, code?, billing }`, and `billing` is a
     union by type: `t_and_m`; `fixed { price, estimates: [{ category, minutes }] }` with the names of
     the seeded categories; `retainer { minutesPerMonth, monthlyFee, overageRate, startDate,
     cycleLength, rollover }`; `non_billable`. Returns `{ created, projectId | null }`. A finished
     workspace returns `created: false` and writes nothing.
-  - `addFirstProject` (admin mutation): `{ currency, project }`, the same `project` object, for
+  - `addFirstProject` (admin mutation): `{ forOrgId, currency, project }`, the same `project` object, for
     somebody who skipped it and then chose "Add a project" on Ready. `currency` is the one its
     amounts were typed in, so a change in Settings meanwhile cannot turn 80 EUR into 80 HUF. One
     transaction, the same helper as `finish`.
+  - `forOrgId` is the organization the page was filled in for. The session alone decides which one is
+    written to; a different `forOrgId` only refuses the save. Convex keeps a save while there is no
+    connection, and somebody can have switched to another workspace by the time it is sent.
   - A refused value is `ConvexError({ code: "ONBOARDING_FIELD", field, message })`; `field` is the
     form's own field name, `message` is the text of the shared create function.
 - `orgSettings.create` and its arguments go away with the modal. `orgSettings.update` takes
@@ -151,7 +154,7 @@ they can start a timer on. Today's three-step modal (currency, statuses, categor
   is unchanged: in the invoice dialogs and the inline fields "1.250" still means 1.25.
 - The page is held on Ready in memory only. A reload after saving opens the app.
 - While it saves, nothing can be changed and the browser's Back stays on the step: what is on screen
-  is what is being saved. Without a connection Convex keeps the save and sends it later, so the page
+  is what is being saved, and "Switch workspace" is off. Without a connection Convex keeps the save and sends it later, so the page
   says that it waits instead of saying that it failed.
 - "Switch workspace" stands beside "Sign out" for somebody who has another workspace. The mockup does
   not have it. Without the sidebar there is no other way out of a workspace whose admin has not
@@ -172,6 +175,7 @@ they can start a timer on. Today's three-step modal (currency, statuses, categor
   organization (0 means no limit; members and pending invitations both count), then the existing
   runner once per address. Each address answers `invited`, `already_invited`, `already_member`,
   `invalid`, `full` or `failed`.
+- More addresses than one call takes (`MCP_BATCH_MAX`) go out in groups, one after the other.
 - The Connect Claude address comes from the deployment's `MCP_RESOURCE_URL`, as on Connected apps.
   Without it the row is not shown.
 

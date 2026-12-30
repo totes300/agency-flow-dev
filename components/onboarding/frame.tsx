@@ -9,6 +9,7 @@ import { STEP_COUNT } from "@/lib/onboarding/steps"
 /** One sheet: the questions on the left, the app itself on the right. */
 export function OnboardingFrame({
   step,
+  isSaving = false,
   personName,
   preview,
   invoice,
@@ -16,6 +17,8 @@ export function OnboardingFrame({
 }: {
   /** Without it there is no progress to show. */
   step?: number
+  /** What is being saved belongs to this workspace, so there is no way to another one meanwhile. */
+  isSaving?: boolean
   personName: string
   preview: ReactNode
   invoice?: ReactNode
@@ -35,7 +38,7 @@ export function OnboardingFrame({
           {invoice}
           <footer className="mt-auto flex items-baseline gap-3 text-ui text-muted-foreground">
             <span className="min-w-0 truncate">{personName}</span>
-            <SwitchWorkspace />
+            <SwitchWorkspace disabled={isSaving} />
             <TextButton className="text-ui leading-5 pointer-coarse:-my-3 pointer-coarse:py-3" onClick={() => void signOut({ redirectUrl: "/" })}>
               Sign out
             </TextButton>

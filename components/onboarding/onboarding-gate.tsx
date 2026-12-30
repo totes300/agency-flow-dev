@@ -82,7 +82,8 @@ export function OnboardingGate({ children }: { children: ReactNode }) {
         <Onboarding
           key={organization.id}
           {...who}
-          onHold={(held) => setHeldFor(held ? organization.id : null)}
+          // A late answer about a workspace somebody left must not let go of the one they are in.
+          onHold={(held) => setHeldFor((current) => (held ? organization.id : current === organization.id ? null : current))}
           onLeave={(path) =>
             // One transition: the page they came in on never shows on the way.
             startTransition(() => {

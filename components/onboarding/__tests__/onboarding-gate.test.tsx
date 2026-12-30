@@ -19,6 +19,8 @@ const state = vi.hoisted(() => ({
 const push = vi.hoisted(() => vi.fn())
 const mounted = vi.hoisted(() => vi.fn())
 const asked = vi.hoisted(() => vi.fn())
+/** The `onHold` each setup was given, by workspace: a save can answer after somebody left. */
+const holds = vi.hoisted(() => new Map<string, (held: boolean) => void>())
 
 vi.mock("@clerk/nextjs", () => ({
   useOrganization: () => ({
@@ -46,8 +48,9 @@ vi.mock("@/components/onboarding/onboarding", async () => {
       onHold: (held: boolean) => void
       onLeave: (path: string) => void
     }) => {
-      const id = props.organization.id
+      const { organization: { id }, onHold } = props
       useEffect(() => mounted(id), [id])
+      useEffect(() => void holds.set(id, onHold), [id, onHold])
       return (
         <div>
           <p>Setup of {props.organization.name} by {props.person.name}</p>
@@ -255,6 +258,21 @@ describe("the last screen of the setup", () => {
     expect(setup()).toBeInTheDocument()
     expect(shell()).toBeNull()
     expect(mounted).toHaveBeenCalledOnce()
+  })
+
+  it("stays when a save of the workspace somebody left before is refused late", async () => {
+    state.answer = { orgId: other.id, finished: false }
+    state.organization = other
+    const { update } = await show()
+    await screen.findByText(/^Setup of Other/)
+    const lateAnswer = holds.get(other.id)!
+    update({ organization: studio, answer: { orgId: studio.id, finished: false } })
+    await screen.findByText(/^Setup of Studio/)
+    fireEvent.click(screen.getByText("Save"))
+    update({ answer: { orgId: studio.id, finished: true } })
+    act(() => lateAnswer(false))
+    expect(setup()).toBeInTheDocument()
+    expect(shell()).toBeNull()
   })
 
   it("goes to the page it names when it is left", async () => {

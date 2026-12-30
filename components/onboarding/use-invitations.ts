@@ -5,12 +5,14 @@ import { useOrganization } from "@clerk/nextjs"
 import { inviteTeam } from "@/app/(dashboard)/invite-team"
 import {
   addAddresses,
+  inviteGroups,
   isSettled,
   memberLimit,
   outcomeText,
   wrongAddress,
   type MemberLimit,
 } from "@/lib/onboarding/invites"
+import type { InviteOutcome } from "@/lib/invitations"
 
 const NOT_SENT = "The invitations could not be sent. Check your connection and try again."
 
@@ -46,6 +48,18 @@ export function useInvitations() {
     setError(wrongAddress(rest))
   }
 
+  /** Puts down what became of some addresses. True when each of them got an invitation. */
+  function record(results: { email: string; outcome: InviteOutcome }[]) {
+    const sent = results.filter(({ outcome }) => outcome === "invited").map(({ email }) => email)
+    const settled = new Set(results.filter(({ outcome }) => isSettled(outcome)).map(({ email }) => email))
+    const said = results.map(({ email, outcome }) => outcomeText(email, outcome)).filter((text) => text !== null)
+    setInvited((current) => [...current, ...sent])
+    // What was added or taken out meanwhile stays that way.
+    setChips((current) => current.filter((address) => !settled.has(address)))
+    setNotes((current) => [...current, ...said])
+    return said.length === 0
+  }
+
   /** Sends to everybody in the field. The answer says what the page should do next. */
   async function send(): Promise<"done" | "refused" | "left"> {
     if (isSending.current) return "left"
@@ -65,27 +79,24 @@ export function useInvitations() {
     setError(null)
     setNotes([])
     try {
-      const answer = await inviteTeam(addresses)
-      if (!answer.ok) {
-        setError(answer.message)
-        return "left"
+      let everybody = true
+      // One group after the other: when one fails, those before it are sent and the rest stay in the field.
+      for (const group of inviteGroups(addresses)) {
+        const answer = await inviteTeam(group)
+        if (!answer.ok) {
+          setError(answer.message)
+          return "left"
+        }
+        if (!record(answer.results)) everybody = false
       }
-      const { results } = answer
-      const sent = results.filter(({ outcome }) => outcome === "invited").map(({ email }) => email)
-      const settled = new Set(results.filter(({ outcome }) => isSettled(outcome)).map(({ email }) => email))
-      const said = results.map(({ email, outcome }) => outcomeText(email, outcome)).filter((text) => text !== null)
-      setInvited((current) => [...current, ...sent])
-      // What was added or taken out meanwhile stays that way.
-      setChips((current) => current.filter((address) => !settled.has(address)))
-      setNotes(said)
-      void organization?.reload().catch(() => {})
-      return said.length === 0 ? "done" : "left"
+      return everybody ? "done" : "left"
     } catch {
       setError(NOT_SENT)
       return "left"
     } finally {
       isSending.current = false
       setSending(false)
+      void organization?.reload().catch(() => {})
     }
   }
 

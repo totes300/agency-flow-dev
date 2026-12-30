@@ -54,12 +54,6 @@ function extractPreviewText(content: unknown, maxLen = 60): string {
   return full.slice(0, cut > 0 ? cut : maxLen) + "..."
 }
 
-/** Clerk default avatars contain "default" in the URL — show monogram instead */
-function isDefaultAvatar(url?: string | null): boolean {
-  if (!url) return true
-  return url.includes("/eyJ0eXBlIjoiZGVmYXVsdCI")
-}
-
 // ─── TipTap JSON renderer ────────────────────────────────────────────────────────
 
 type TiptapNode = {
@@ -358,7 +352,7 @@ export const ChatMessage = memo(function ChatMessage({
           <UserAvatar
             size="sm"
             name={item.userName ?? "?"}
-            imageUrl={isDefaultAvatar(item.userImageUrl) ? null : item.userImageUrl}
+            imageUrl={item.userImageUrl}
             isAgent={item.isAgent}
             className="opacity-50"
           />
@@ -500,7 +494,7 @@ export const ChatMessage = memo(function ChatMessage({
             <UserAvatar
               size="sm"
               name={item.userName ?? "?"}
-              imageUrl={isDefaultAvatar(item.userImageUrl) ? null : item.userImageUrl}
+              imageUrl={item.userImageUrl}
               isAgent={item.isAgent}
             />
             <span className="text-ui font-semibold text-foreground">

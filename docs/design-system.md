@@ -125,7 +125,7 @@ same rule. A shared overlay that must open at once from a key takes `key-input:`
 | Time on a task | `TimeToggle` in a journal line, on hover (`size="row"`) and an open task's head (`"header"`): the time is the button. `InlineTimeCell` in other lists: a timer button, and the total logs by hand (`variant="row"` in the task list: nothing at rest until there is time on it). `HeaderTimer` is the running timer itself and the only place that shows seconds |
 | Log time | `TimeLogForm`: one line, the time first, then the note |
 | Number on a nav item or tab | `CountBadge` |
-| Person | `UserAvatar` (`xs` 20, `sm` 24, default 32), `AvatarGroup`. Without an uploaded picture: white initials on a colour that follows from the name, never an empty silhouette |
+| Person | `UserAvatar` (`xs` 20, `sm` 24, default 32), `AvatarGroup`. Without an uploaded picture: white initials on one neutral grey for everybody, never a colour and never an empty silhouette |
 | Callout | `Alert` |
 | Nothing here | `EmptyState`: with an icon for a whole screen or panel, without one (`min-h-64`) in a list |
 | Loading | `Skeleton` for layout, `Spinner` for an action |

@@ -237,12 +237,6 @@
   color: color-mix(in oklab, var(--tint) 55%, var(--foreground));
 }
 
-/* Initials in place of a picture: a full fill of --tint, deep enough for white letters. */
-@utility monogram {
-  background-color: color-mix(in oklab, var(--tint, var(--hue-gray)) 67%, var(--foreground));
-  color: var(--primary-foreground);
-}
-
 @utility tint-* {
   --tint: --value(--color-*);
 }

@@ -34,7 +34,7 @@ function rowStateClass({ isDragging, isSelected, isOpen, isFocused }: Record<"is
   // The ring is the keyboard's: after a click the row is only the one you were on.
   if (isFocused) return "bg-muted-hover key-input:inset-ring-[1.5px] key-input:inset-ring-ring/65"
   // Also while one of its menus is open and the pointer is in there.
-  return "pointed:bg-muted-hover has-focus-visible:bg-muted-hover has-[[data-menu-anchor][aria-expanded=true]]:bg-muted-hover"
+  return "pointed:bg-muted-hover has-focus-visible:bg-muted-hover has-data-peeked:bg-muted-hover has-[[data-menu-anchor][aria-expanded=true]]:bg-muted-hover"
 }
 
 /**
@@ -143,15 +143,14 @@ function TaskRowView({
       role="row"
       aria-selected={isSelected}
       data-task-id={taskId}
-      data-client={row.client?._id}
       data-focused={isFocused || undefined}
       // A sub-task moves with its parent; `useGlide` only lets it drop in.
       data-glide-in={isNested ? `${nesting.groupKey}:${taskId}` : undefined}
       className={cn(
         ROW_GRID_CLASS,
         isNested && SUBTASK_ROW_CLASS,
-        // `data-dimmed`: another client is pointed at (`ClientSpotlight`). The scroll margin keeps a row stepped to with J/K clear of the sticky group bar.
-        "group/row relative scroll-mt-12 scroll-mb-4 light-up transition-opacity duration-150 data-dimmed:opacity-40",
+        // The scroll margin keeps a row stepped to with J/K clear of the sticky group bar.
+        "group/row relative scroll-mt-12 scroll-mb-4 light-up",
         rowStateClass({ isDragging, isSelected, isOpen, isFocused }),
       )}
       onClick={() => onOpen(taskId)}

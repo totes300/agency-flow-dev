@@ -11,7 +11,7 @@ function Avatar({
   shape = "round",
   ...props
 }: React.ComponentProps<typeof AvatarPrimitive.Root> & {
-  size?: "default" | "xs" | "sm" | "lg"
+  size?: "default" | "2xs" | "xs" | "sm" | "lg"
   /** `square` is an agent: a filled tile, so it never reads as a person. */
   shape?: "round" | "square"
 }) {
@@ -21,7 +21,7 @@ function Avatar({
       data-size={size}
       data-shape={shape}
       className={cn(
-        "group/avatar relative flex size-8 shrink-0 rounded-full select-none after:absolute after:inset-0 after:rounded-full after:border after:border-border after:mix-blend-darken data-[size=lg]:size-10 data-[size=sm]:size-6 data-[size=xs]:size-5 dark:after:mix-blend-lighten data-[shape=square]:rounded-md data-[shape=square]:after:rounded-[inherit] data-[shape=square]:data-[size=xs]:rounded-sm data-[shape=square]:data-[size=sm]:rounded-sm data-[shape=square]:data-[size=lg]:rounded-lg",
+        "group/avatar relative flex size-8 shrink-0 rounded-full select-none after:absolute after:inset-0 after:rounded-full after:border after:border-border after:mix-blend-darken data-[size=lg]:size-10 data-[size=sm]:size-6 data-[size=xs]:size-5 data-[size=2xs]:size-4 dark:after:mix-blend-lighten data-[shape=square]:rounded-md data-[shape=square]:after:rounded-[inherit] data-[shape=square]:data-[size=2xs]:rounded-xs data-[shape=square]:data-[size=xs]:rounded-sm data-[shape=square]:data-[size=sm]:rounded-sm data-[shape=square]:data-[size=lg]:rounded-lg",
         className
       )}
       {...props}
@@ -53,7 +53,7 @@ function AvatarFallback({
     <AvatarPrimitive.Fallback
       data-slot="avatar-fallback"
       className={cn(
-        "flex size-full items-center justify-center rounded-full bg-muted-foreground text-xs font-medium text-primary-foreground group-data-[size=lg]/avatar:text-sm group-data-[size=sm]/avatar:text-2xs group-data-[size=xs]/avatar:text-3xs group-data-[shape=square]/avatar:rounded-[inherit] group-data-[shape=square]/avatar:bg-foreground group-data-[shape=square]/avatar:text-background",
+        "flex size-full items-center justify-center rounded-full bg-muted-foreground text-xs font-medium text-primary-foreground group-data-[size=lg]/avatar:text-sm group-data-[size=sm]/avatar:text-2xs group-data-[size=xs]/avatar:text-3xs group-data-[size=2xs]/avatar:text-4xs group-data-[shape=square]/avatar:rounded-[inherit] group-data-[shape=square]/avatar:bg-foreground group-data-[shape=square]/avatar:text-background",
         className
       )}
       {...props}

@@ -1,54 +1,30 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
-import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import type { Id } from "@/convex/_generated/dataModel"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { afterEach, expect, it, vi } from "vitest"
 import { SubtaskProgress } from "@/components/task-view/subtask-progress"
 
-const asked = vi.hoisted(() => vi.fn())
-vi.mock("convex/react", () => ({
-  useQuery: (_ref: unknown, args: unknown) => {
-    if (args === "skip") return undefined
-    asked(args)
-    return { rows: [{ _id: "s1", title: "First step", statusId: "x" }] }
-  },
-}))
+afterEach(cleanup)
 
 const onToggle = vi.fn()
-const count = (fold: "folded" | "open" | undefined) => (
-  <SubtaskProgress taskId={"p" as Id<"tasks">} done={0} total={1} fold={fold} onToggle={onToggle} today="2026-12-30" statusById={new Map()} />
-)
-const point = () => {
-  fireEvent.pointerEnter(screen.getByRole("button"))
-  act(() => void vi.advanceTimersByTime(400))
-}
+const count = (fold: "folded" | "open" | undefined) => <SubtaskProgress done={0} total={1} fold={fold} onToggle={onToggle} />
 
-beforeEach(() => {
-  vi.useFakeTimers()
-  vi.clearAllMocks()
-})
-afterEach(() => {
-  cleanup()
-  vi.useRealTimers()
-})
-
-it("asks for nothing until it is pointed at, then shows the sub-tasks", () => {
-  render(count("folded"))
-  expect(asked).not.toHaveBeenCalled()
-  point()
-  expect(screen.getByText("First step")).toBeTruthy()
-})
-
-it("a press unfolds and closes the card until the pointer has left", () => {
-  const { rerender } = render(count("folded"))
-  point()
-  fireEvent.click(screen.getByRole("button"))
+it("unfolds with a press, which is not a press on the row", () => {
+  const onRow = vi.fn()
+  render(<div onClick={onRow}>{count("folded")}</div>)
+  fireEvent.click(screen.getByRole("button", { name: "0 of 1 sub-tasks done", expanded: false }))
   expect(onToggle).toHaveBeenCalledOnce()
-  expect(screen.queryByText("First step")).toBeNull()
+  expect(onRow).not.toHaveBeenCalled()
+})
+
+it("has a card only while the sub-tasks are out of sight", () => {
+  const { rerender } = render(count("folded"))
+  expect(screen.getByRole("button").dataset.peek).toBe("subtasks")
   rerender(count("open"))
-  expect(screen.getByRole("button").getAttribute("aria-expanded")).toBe("true")
+  expect(screen.getByRole("button", { expanded: true }).dataset.peek).toBeUndefined()
 })
 
 it("is only a number where there is nothing to unfold", () => {
-  render(count(undefined))
+  const { container } = render(count(undefined))
   expect(screen.queryByRole("button")).toBeNull()
+  expect(container.querySelector("[data-peek]")).toBeNull()
   expect(screen.getByText("0/1")).toBeTruthy()
 })

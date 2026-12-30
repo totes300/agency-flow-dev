@@ -24,6 +24,9 @@ const TIME_CLASS: Record<Variant, string> = {
   row: "text-ui",
 }
 
+/** In a row the time is as tall as its neighbours' values; its padding reaches out, so the numbers stay on the column's edge. */
+const ROW_TIME_CLASS = "-mx-1.5 flex h-7 items-center rounded-md px-1.5 data-peeked:bg-accent data-peeked:text-foreground"
+
 /**
  * A task's timer button and its total time, which opens the log form. While
  * the timer runs the button is a breathing dot (stop, once pointed at) and the
@@ -32,7 +35,8 @@ const TIME_CLASS: Record<Variant, string> = {
  * `variant="list"` is a bare glyph (board cards, an open task's sub-tasks): a
  * task without time shows its 00:00 only on row hover. `variant="row"` is the
  * task table's cell: play waits for the row's hover too, so the column reads
- * as real numbers. The head of an open task has `TimeToggle` instead.
+ * as real numbers, and pointing at the time shows what it is made of
+ * (`TaskPeek`). The head of an open task has `TimeToggle` instead.
  *
  * `taskTitle` puts the task's name in the buttons' labels, for places where a
  * screen reader has no row or heading to go by.
@@ -66,19 +70,25 @@ export function InlineTimeCell({
     align === "end" && "justify-end",
   )
 
+  const isRow = variant === "row"
+  const hasTime = running || totalMinutes > 0
+  const peek = isRow && hasTime ? "time" : undefined
+
   // Closing a task does not stop its timer, so the way to stop it has to stay.
   if (isDone && !running) {
     return (
       <div className={layout}>
         {totalMinutes > 0 ? (
-          <span className={cn("text-muted-foreground tabular-nums", TIME_CLASS[variant])}>{formatMinutes(totalMinutes)}</span>
+          <span data-peek={peek} className={cn("text-muted-foreground tabular-nums", TIME_CLASS[variant], isRow && ROW_TIME_CLASS)}>
+            {formatMinutes(totalMinutes)}
+          </span>
         ) : null}
       </div>
     )
   }
 
   const time = running ? <RunningTotal totalMinutes={totalMinutes} /> : formatMinutes(totalMinutes)
-  const hasTime = running || totalMinutes > 0
+  const tracked = totalMinutes > 0 ? `${formatHoursShort(totalMinutes)} tracked` : "none tracked"
   return (
     <div className={layout}>
       <TimerToggle
@@ -93,7 +103,9 @@ export function InlineTimeCell({
         onToggle={onToggle}
       />
       {isDone ? (
-        <span className={cn("tabular-nums", TIME_CLASS[variant])}>{time}</span>
+        <span data-peek={peek} className={cn("tabular-nums", TIME_CLASS[variant], isRow && ROW_TIME_CLASS)}>
+          {time}
+        </span>
       ) : (
         <TimeLogPopover
           taskId={taskId}
@@ -101,25 +113,24 @@ export function InlineTimeCell({
           align="end"
           tooltipLabel="Log time"
           tooltipSide="top"
+          hasTooltip={!peek}
         >
           <button
             type="button"
-            aria-label={
-              taskTitle
-                ? `Log time on ${taskTitle}, ${totalMinutes > 0 ? `${formatHoursShort(totalMinutes)} tracked` : "none tracked"}`
-                : undefined
-            }
+            data-peek={peek}
+            aria-label={taskTitle ? `Log time on ${taskTitle}, ${tracked}` : isRow ? `Log time, ${tracked}` : undefined}
             onClick={(e) => e.stopPropagation()}
             className={cn(
-              "cursor-pointer rounded-xs tabular-nums transition-colors duration-150 focus-ring",
+              "cursor-pointer tabular-nums transition-colors duration-150 focus-ring",
               TIME_CLASS[variant],
+              isRow ? ROW_TIME_CLASS : "rounded-xs",
               running
                 ? "text-foreground"
                 : hasTime
                   ? "text-muted-foreground hover:text-foreground"
                   : "text-subtle-foreground hover:text-muted-foreground group-hover/row:text-muted-foreground",
               !hasTime && variant === "list" && "reveal group-hover/row:opacity-100",
-              !hasTime && variant === "row" && cn(ROW_REVEAL, "transition"),
+              !hasTime && isRow && cn(ROW_REVEAL, "transition"),
             )}
           >
             {time}

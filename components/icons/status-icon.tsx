@@ -14,17 +14,20 @@ export function StatusIcon({
   icon,
   color,
   size = 14,
+  quiet = false,
   label,
   className,
 }: {
   icon: StatusIconShape
   color: string
   size?: number
+  /** Pale grey whatever its colour: where only some statuses should stand out. */
+  quiet?: boolean
   /** Accessible name (the status name). Omit when the name is shown next to it. */
   label?: string
   className?: string
 }) {
-  const c = hueColor(color)
+  const c = quiet ? "var(--connector)" : hueColor(color)
   const a11y = label ? { role: "img", "aria-label": label } : { "aria-hidden": true }
 
   return (

@@ -11,9 +11,9 @@ import {
   type ColumnKey,
 } from "@/components/task-view/columns"
 import { listTemplate, type ListLayout } from "@/components/task-view/column-rules"
-import { ClientSpotlight } from "@/components/task-view/client-spotlight"
 import { GroupHeader } from "@/components/task-view/group-header"
 import { InlineAddInputRow, InlineSubtaskRow } from "@/components/task-view/inline-add-row"
+import { TaskPeek } from "@/components/task-view/peek/task-peek"
 import { TaskBlocks } from "@/components/task-view/task-blocks"
 import { ContextParentRow, TaskRow, type RowNesting } from "@/components/task-view/task-row"
 import type { NestedGroup, ParentRefs, StatusRef, TaskBlock, TaskRowModel } from "@/components/task-view/row-model"
@@ -73,7 +73,6 @@ export function TaskTable({
   groupTotal,
   layout,
   nesting,
-  spotlight,
   gridRef,
 }: {
   columns: readonly ColumnKey[]
@@ -99,8 +98,6 @@ export function TaskTable({
   /** Compact beside the task panel, fluid with group totals. */
   layout?: ListLayout
   nesting: TableNesting
-  /** Pointing at a client's name may dim the other clients' rows. */
-  spotlight: boolean
   /** The element the glide measures in. */
   gridRef?: Ref<HTMLDivElement>
 }) {
@@ -163,7 +160,7 @@ export function TaskTable({
   }
 
   return (
-    <ClientSpotlight enabled={spotlight}>
+    <TaskPeek rowOf={rowOf} ctx={ctx}>
       <TaskGrid ref={gridRef} columns={columns} template={listTemplate(columns, layout)}>
         {groups.map((group, i) => {
           const collapsed = grouped && isCollapsed(group.key)
@@ -228,7 +225,7 @@ export function TaskTable({
           )
         })}
       </TaskGrid>
-    </ClientSpotlight>
+    </TaskPeek>
   )
 }
 

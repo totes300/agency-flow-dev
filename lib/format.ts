@@ -312,6 +312,12 @@ export function formatShortDate(dateStr: string, locale = "en-US"): string {
   return date.toLocaleDateString(locale, { month: "short", day: "numeric" })
 }
 
+/** A recent YYYY-MM-DD date the way people say it: "Today", "Yesterday" or "Mar 20". */
+export function formatRecentDate(date: string, today: string): string {
+  const days = daysBetweenYMD(date, today)
+  return days === 0 ? "Today" : days === 1 ? "Yesterday" : formatShortDate(date)
+}
+
 /** A YYYY-MM-DD date as a heading: "Saturday, October 18", or with its year. */
 export function formatLongDate(dateStr: string, { year = false }: { year?: boolean } = {}): string {
   return new Date(dateStr + "T00:00:00").toLocaleDateString("en-US", {

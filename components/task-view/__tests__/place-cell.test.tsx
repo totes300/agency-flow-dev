@@ -1,8 +1,7 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { NestedGroup, TaskRowModel } from "@/components/task-view/row-model"
+import type { TaskRowModel } from "@/components/task-view/row-model"
 import type { CellContext, RowNest } from "@/components/task-view/row-parts"
-import { ClientSpotlight, GroupCount } from "@/components/task-view/client-spotlight"
 import { PlaceCell } from "@/components/task-view/place-cell"
 
 const row = (_id: string, client: string | null, category: string | null = null, more: object = {}) =>
@@ -46,6 +45,16 @@ describe("PlaceCell", () => {
     expect(container.textContent).toBe("ARLO · Design")
   })
 
+  it("a client with a project has the project's card, which leaves no room for a tooltip", () => {
+    cell(row("a", "arlo", "Design"))
+    const button = screen.getByRole("button", { name: "ARLO · Design: show only this client" })
+    expect(button.dataset.peek).toBe("project")
+    expect(button.title).toBe("")
+    cleanup()
+    const { container } = cell(row("a", "arlo"), ctx({ onFilterClient: undefined }))
+    expect(container.querySelector("[data-peek='project']")).toBeTruthy()
+  })
+
   it("without a project it offers to set one, to admins only", () => {
     const { unmount } = cell(row("a", null))
     const button = screen.getByRole("button", { name: "Set project" })
@@ -77,77 +86,5 @@ describe("PlaceCell", () => {
     expect(cell(child("Copy"), ctx(), nest).container.textContent).toBe("Copy")
     cleanup()
     expect(cell(child(null), ctx(), nest).container.textContent).toBe("")
-  })
-})
-
-describe("ClientSpotlight", () => {
-  const rows = [row("a", "arlo"), row("b", "kairos"), row("c", "arlo"), row("d", null)]
-  const group = { count: 4, blocks: rows.map((r) => ({ row: r, subtasks: [] })) } as unknown as NestedGroup
-  const rendered = vi.fn()
-  const Row = ({ of }: { of: TaskRowModel }) => {
-    rendered()
-    return (
-      <div data-task-id={of.task._id} data-client={of.client?._id}>
-        {of.client ? <button type="button" data-client-name={of.client.name}>{of.task._id}</button> : null}
-      </div>
-    )
-  }
-  const list = rows.map((r) => <Row key={r.task._id} of={r} />)
-  const Page = ({ enabled = true }: { enabled?: boolean }) => (
-    <ClientSpotlight enabled={enabled}>
-      <p data-testid="count"><GroupCount group={group} /></p>
-      {list}
-    </ClientSpotlight>
-  )
-  const dimmed = () => [...document.querySelectorAll("[data-dimmed]")].map((el) => el.getAttribute("data-task-id"))
-  const count = () => screen.getByTestId("count").textContent
-  const rest = (ms: number) => act(() => void vi.advanceTimersByTime(ms))
-
-  beforeEach(() => {
-    vi.useFakeTimers()
-  })
-  afterEach(() => vi.useRealTimers())
-
-  it("after a moment dims the other clients and counts this one, without rendering a row", () => {
-    render(<Page />)
-    fireEvent.pointerOver(screen.getByText("a"))
-    rest(300)
-    expect(dimmed()).toEqual([])
-    rest(200)
-    expect(dimmed()).toEqual(["b", "d"])
-    expect(count()).toBe("2 of 4 · ARLO")
-    fireEvent.pointerOut(screen.getByText("a"))
-    expect(dimmed()).toEqual([])
-    expect(count()).toBe("4")
-    expect(rendered).toHaveBeenCalledTimes(rows.length)
-  })
-
-  it("ends with a key, also while it is still waiting", () => {
-    render(<Page />)
-    fireEvent.pointerOver(screen.getByText("a"))
-    rest(500)
-    fireEvent.keyDown(document.body, { key: "j" })
-    expect(dimmed()).toEqual([])
-    fireEvent.pointerOut(screen.getByText("a"))
-    fireEvent.pointerOver(screen.getByText("a"))
-    fireEvent.keyDown(document.body, { key: "j" })
-    rest(1000)
-    expect(dimmed()).toEqual([])
-  })
-
-  it("not for a pointer passing by, a press, a finger, or while it is off", () => {
-    const { rerender } = render(<Page />)
-    fireEvent.pointerOver(screen.getByText("a"))
-    fireEvent.pointerOut(screen.getByText("a"))
-    rest(1000)
-    expect(dimmed()).toEqual([])
-    fireEvent.pointerOver(screen.getByText("a"))
-    fireEvent.click(screen.getByText("a"))
-    rest(1000)
-    expect(dimmed()).toEqual([])
-    rerender(<Page enabled={false} />)
-    fireEvent.pointerOver(screen.getByText("a"))
-    rest(1000)
-    expect(dimmed()).toEqual([])
   })
 })

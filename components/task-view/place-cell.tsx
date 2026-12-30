@@ -11,8 +11,9 @@ import type { TaskRowModel } from "@/components/task-view/row-model"
  * Client · Category: two properties that say where a task belongs, in one cell.
  *
  * - With a client, a press filters the list to it, and a second one clears
- *   that. A task's client hardly ever changes; the task panel and the
- *   selection bar move it to another project.
+ *   that; pointing at it shows the project (`TaskPeek`). A task's client hardly
+ *   ever changes; the task panel and the selection bar move it to another
+ *   project.
  * - Without a project the cell offers to set one.
  * - In a list that says the client elsewhere (a project's own tab, grouped by
  *   client) the category is left, and is edited here.
@@ -32,15 +33,17 @@ export function PlaceCell({ row, ctx, nest }: { row: TaskRowModel; ctx: CellCont
       </Truncated>
     )
     const { onFilterClient, clientFilter } = ctx
-    if (!onFilterClient) return <span className={cn("flex min-w-0", PROPERTY_PAD)} title={label}>{text}</span>
+    // Without a project there is no card, so a cut name has its tooltip.
+    const says = row.project ? { "data-peek": "project" } : { title: label }
+    if (!onFilterClient) return <span className={cn("flex h-7 min-w-0 items-center rounded-md data-peeked:bg-accent data-peeked:text-foreground", PROPERTY_PAD)} {...says}>{text}</span>
     return (
       <Button
         variant="row"
         size="sm"
         className={PROPERTY_BUTTON}
-        title={`${label}: click to show ${clientFilter ? "all clients" : "only this client"}`}
+        aria-label={`${label}: show ${clientFilter ? "all clients" : "only this client"}`}
         aria-pressed={clientFilter?.has(client._id) ?? false}
-        data-client-name={client.name}
+        {...says}
         onClick={(e) => {
           e.stopPropagation()
           onFilterClient(client._id)

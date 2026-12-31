@@ -51,7 +51,9 @@ event "needs_you":
      save_docs {"items": [{"title": "<subject>", "project": "<code>",
      "externalRefs": ["gmail:<threadId>"], "emails": [{"id": "<message id>", "from": "<name
      and address>", "to": "<to and cc>", "at": "<ISO time>", "text": "<the email>"}]}]}.
-     One entry per email of the thread, ours too. No project yet: give the client instead.
+     threadId and message id are the mailbox's own ids, never a number you make up: by them
+     the same email is found again. One entry per email of the thread, ours too. No project
+     yet: give the client instead.
      text: the exact words in their language. Leave out only the earlier emails quoted under
      it; keep answers written between quoted lines, with the line they answer. Leave out
      emails that only we saw, such as a forward inside the team.

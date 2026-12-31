@@ -1119,7 +1119,7 @@ const docItem = z.object({
     .min(1)
     .max(50)
     .optional()
-    .describe("Of one thread, with its externalRef; later only new ones. text: exact words, no quoted email."),
+    .describe("A thread with its externalRef; later only new. id: the mailbox's. text: exact, no quoted email."),
   summary: z.string().optional().describe("Of the call. Playbook: when to use it."),
   transcript: z.string().optional().describe("One line per turn. [^12] in the summary cites line 12."),
 });

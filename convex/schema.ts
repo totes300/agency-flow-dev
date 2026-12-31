@@ -435,7 +435,7 @@ export default defineSchema({
   docMessages: defineTable({
     orgId: v.string(),
     docId: v.id("docs"),
-    externalId: v.string(), // the message's id where it came from
+    externalId: v.string(), // the message's own id in its mailbox: by it a mailbox connected later finds the row again
     from: v.string(), // "Nora Field <nora@…>"
     to: v.optional(v.string()),
     at: v.number(),

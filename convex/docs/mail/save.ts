@@ -15,10 +15,11 @@ import { postTask } from "../../tasks/write";
 import { docReader, rootKeyOf, type DocPlace } from "../access";
 import { addExternalRefs, placeOf, renameDoc, DOC_TITLE_MAX } from "../write";
 import { NO_SUBJECT } from "../../../lib/docs/mail";
-import { cutText } from "../../../lib/plain-line";
+import { cutText, inQuotes, plainLine } from "../../../lib/plain-line";
 import { readEmailsCall, type EmailsCall, type EmailTask, type SaveEmailsInput } from "./input";
 import { clientOf, findThread, makeThread, placeOfCall, subjectOf } from "./place";
-import { linksOf, linksTo, messageBy, tasksOnEmails } from "./read";
+import { quoteSearch, type QuoteSearch } from "./quotes";
+import { EMAIL_LINKS_MAX, linksTo, messageBy, tasksOnEmails, withTask } from "./read";
 import { storeEmails, type StoredEmail } from "./store";
 import { applyWork, assertSameClient, isNewer, linkEmail, statusNow } from "./tasks";
 
@@ -38,7 +39,7 @@ import { applyWork, assertSameClient, isNewer, linkEmail, statusNow } from "./ta
  * most its own text twice, per task what `updateTask` or `postTask` reads.
  */
 
-const label = (i: number, { ref, title }: EmailTask) => `tasks ${i + 1} (${cutText(ref ?? title, 40)})`;
+const label = (i: number, { ref, title }: EmailTask) => `tasks ${i + 1} (${ref === undefined ? inQuotes(title, 40) : cutText(plainLine(ref), 40)})`;
 
 /** Says which task of the call a refusal is about. */
 async function inTask<T>(i: number, task: EmailTask, run: () => Promise<T>): Promise<T> {
@@ -57,6 +58,7 @@ type Save = {
   call: EmailsCall;
   thread: Doc<"docs">;
   stored: StoredEmail[];
+  search: QuoteSearch;
   /** The project the call names. */
   projectId?: Id<"projects">;
   now: number;
@@ -66,7 +68,7 @@ type Save = {
 async function emailOf(ctx: MutationCtx, { thread, stored }: Save, { email }: EmailTask): Promise<Doc<"docMessages">> {
   const row = "index" in email ? await ctx.db.get(stored[email.index].messageId) : await messageBy(ctx, thread._id, email.id);
   if (row) return row;
-  throw new ConvexError(`the thread has no email with the id ${"id" in email ? email.id : ""}. Send that email in this call too, or name one of this call as "#1".`);
+  throw new ConvexError(`the thread has no email with the id ${"id" in email ? inQuotes(email.id, 60) : ""}. Send that email in this call too, or name one of this call as "#1".`);
 }
 
 /** The status named, which must keep the task open. */
@@ -78,11 +80,11 @@ async function openStatus(ctx: MutationCtx, names: ReferenceNames, name: string 
 }
 
 /** The task an earlier run of the same call made from this email. */
-async function madeBefore(ctx: MutationCtx, { auth, thread }: Save, mail: Doc<"docMessages">, title: string): Promise<Doc<"tasks"> | null> {
-  for await (const link of ctx.db.query("docTasks").withIndex("by_docId", (q) => q.eq("docId", thread._id))) {
-    if (link.made?.messageId !== mail._id || link.made.title !== title) continue;
-    const access = await loadTaskForReadOrNull(ctx, link.taskId, auth);
-    if (!access && !(await ctx.db.get(link.taskId))) continue;
+async function madeBefore(ctx: MutationCtx, { auth }: Save, mail: Doc<"docMessages">, title: string): Promise<Doc<"tasks"> | null> {
+  const links = await ctx.db.query("docTasks").withIndex("by_made", (q) => q.eq("made.messageId", mail._id).eq("made.title", title)).order("desc").take(EMAIL_LINKS_MAX);
+  for (const { taskId } of links) {
+    const access = await loadTaskForReadOrNull(ctx, taskId, auth);
+    if (!access && !(await ctx.db.get(taskId))) continue;
     if (!access) throw new ConvexError("this task was made from this email already, and you cannot open it any more. Leave it out, or ask an admin about it.");
     return access.task;
   }
@@ -93,7 +95,7 @@ type NewTask = Extract<EmailTask, { title: string }>;
 
 /** Makes the task, in the project the call names or the thread's. */
 async function makeTask(ctx: MutationCtx, { auth, resolver, names, thread, projectId = thread.projectId, now }: Save, task: NewTask) {
-  if (!projectId) throw new ConvexError(`a new task needs a project, and the thread ${JSON.stringify(subjectOf(thread))} is not in one. Give project, e.g. "ARLO".`);
+  if (!projectId) throw new ConvexError(`a new task needs a project, and the thread ${inQuotes(subjectOf(thread))} is not in one. Give project, e.g. "ARLO".`);
   await assertSameClient(ctx, thread, { projectId }, "The project");
   const assigneeIds = task.assignees && (await Promise.all(task.assignees.map((ref) => requireMember(resolver, ref))));
   return await postTask(ctx, auth, { title: task.title, projectId, assigneeIds, statusId: await openStatus(ctx, names, task.status) }, { defaultAssignee: assigneeIds === undefined, now });
@@ -111,18 +113,21 @@ async function saveTask(ctx: MutationCtx, save: Save, { task, mail, before, besi
   const made = task.ref === undefined && !before ? await makeTask(ctx, save, task) : null;
   const target = before ?? (await ctx.db.get(made!.taskId))!;
 
-  const { link, acts, wordsIn, quoteKept } = await linkEmail(ctx, auth, thread, target, { messageId: mail._id, quote: task.quote, effect: task.effect, title: made ? task.title : undefined, known: { besides, inCall } });
+  const { link, acts, words, quoteKept } = await linkEmail(ctx, auth, thread, target, save.search, { messageId: mail._id, quote: task.quote, effect: task.effect, title: made ? task.title : undefined, known: { besides, inCall } });
   const isNote = task.effect === "note";
   const status = made || isNote ? await statusNow(ctx, target._id, "kept") : acts ? await applyWork(ctx, auth, target._id, mail, statusId, save.now) : await statusNow(ctx, target._id, "already");
   const { _id: id, identifier, title, assigneeIds } = (await ctx.db.get(target._id))!;
 
   let quote: SavedTask["quote"];
-  if (wordsIn === mail._id) quote = { found: true, ...(quoteKept ? { kept: true } : {}) };
-  else if (wordsIn !== undefined) {
-    const index = stored.findIndex((email) => email.messageId === wordsIn);
-    const words = wordsIn ? await ctx.db.get(wordsIn) : null;
-    const said = wordsIn ? { messageId: wordsIn, id: words?.externalId || undefined, index: index < 0 ? undefined : index, newer: words !== null && isNewer(words, mail) } : undefined;
-    quote = { found: false, said };
+  if (words?.messageId === mail._id) quote = { found: true, ...(quoteKept ? { kept: true } : {}) };
+  else if (words) {
+    const other = words.messageId && (await ctx.db.get(words.messageId));
+    const index = stored.findIndex((email) => email.messageId === words.messageId);
+    quote = {
+      found: false,
+      ...(words.isAll ? {} : { notAll: true }),
+      ...(other ? { said: { messageId: other._id, id: other.externalId || undefined, index: index < 0 ? undefined : index, newer: isNewer(other, mail) } } : {}),
+    };
   }
   const cannotOpen = status.closed ? [] : await withoutAccess(ctx, thread, assigneeIds);
   return { id, key: identifier ?? id, title, created: made !== null, messageId: mail._id, link, effect: task.effect, status, quote, ...(cannotOpen.length > 0 ? { cannotOpen } : {}), ...(made ? notWoken(made.wakes) : {}) };
@@ -144,10 +149,10 @@ async function withoutAccess(ctx: MutationCtx, { orgId, _id: docId }: Doc<"docs"
 const ALSO_SHOWN = 5;
 
 /** The tasks these emails are on already, without those the answer names anyway. */
-async function tasksAlready(ctx: MutationCtx, { auth, thread }: Save, emails: ReadonlySet<Id<"docMessages">>, named: ReadonlySet<Id<"tasks">>): Promise<SaveEmailsResult["alreadyOn"]> {
+async function tasksAlready(ctx: MutationCtx, { auth }: Save, emails: ReadonlySet<Id<"docMessages">>, named: ReadonlySet<Id<"tasks">>): Promise<SaveEmailsResult["alreadyOn"]> {
   if (emails.size === 0) return undefined;
-  const links = linksTo(await linksOf(ctx, thread._id), emails).filter(({ taskId }) => !named.has(taskId));
-  const { byEmail, more } = await tasksOnEmails(ctx, auth, links, ALSO_SHOWN);
+  const { links } = await linksTo(ctx, emails);
+  const { byEmail, more } = await tasksOnEmails(ctx, auth, links.filter(({ taskId }) => !named.has(taskId)), ALSO_SHOWN);
   const rows = [...emails].flatMap((messageId) => (byEmail.get(messageId) ?? []).map(({ key, title, status, archived }) => ({ messageId, key, title, status, archived })));
   return rows.length > 0 ? { tasks: rows, more } : undefined;
 }
@@ -177,7 +182,7 @@ export async function saveEmails(ctx: MutationCtx, auth: McpAuthContext, input: 
   const thread = found.doc ?? (await makeThread(ctx, auth, place, call.subject, outsideRef));
   const stored = call.emails.length > 0 ? await storeEmails(ctx, auth, thread, call.emails) : [];
 
-  const save: Save = { auth, resolver, names: referenceNames(ctx, auth.orgId), call, thread, stored, projectId: !fromTasks && place?.kind === "project" ? place.projectId : undefined, now };
+  const save: Save = { search: quoteSearch(ctx), auth, resolver, names: referenceNames(ctx, auth.orgId), call, thread, stored, projectId: !fromTasks && place?.kind === "project" ? place.projectId : undefined, now };
   const asked: Asked[] = [];
   for (const [i, task] of call.tasks.entries()) {
     asked.push(
@@ -198,6 +203,7 @@ export async function saveEmails(ctx: MutationCtx, auth: McpAuthContext, input: 
 
   // Read last: a task of this call may have named an email just now.
   const rows = await Promise.all(stored.map(({ messageId }) => ctx.db.get(messageId)));
+  const taken = await withTask(ctx, rows.filter((row) => row !== null));
   const doc = (await ctx.db.get(thread._id))!;
   const hadTasks = new Set([...stored.filter(({ outcome }) => outcome !== "new").map(({ messageId }) => messageId), ...asked.map(({ mail }) => mail._id)]);
   const later = newestBefore === undefined ? [] : stored.flatMap(({ outcome }, index) => (outcome === "new" && call.emails[index].at > newestBefore ? call.emails[index].at : []));
@@ -218,7 +224,7 @@ export async function saveEmails(ctx: MutationCtx, auth: McpAuthContext, input: 
     emails: stored.map((email, index) => ({ index, id: call.emails[index].externalId, ...email, ours: rows[index]?.ours ?? false })),
     tasks,
     alreadyOn: await tasksAlready(ctx, save, hadTasks, new Set([...inCall, ...asked.flatMap(({ besides }) => [...besides])])),
-    onNoTask: rows.flatMap((row, index) => (row && !row.ours && !row.onTask ? index : [])),
+    onNoTask: rows.flatMap((row, index) => (row && !row.ours && !taken.has(row._id) ? index : [])),
   };
 }
 

@@ -289,7 +289,7 @@ describe("the client's email of a task", () => {
     await link(w, "readable for the bots");
     expect(await mails(asAdmin(w), w.taskId)).toMatchObject([{ docId: page.docId, quote: "readable for the bots" }]);
     const text = await read(w.admin, "FERN-17", ["context"]);
-    expect(text).toContain("The client's email: Search bots");
+    expect(text).toContain('The client\'s email: "Search bots"');
     expect(text).toContain("Nora Field");
     expect(text).toContain('This task is about: "readable for the bots"');
     // The whole of it, to its last word, and the call still beside it.
@@ -409,7 +409,7 @@ describe("the client's email of a task", () => {
     const context = await read(w.admin, "FERN-17", ["context"]);
     expect(context).toContain("Will do.");
     expect(context).not.toContain("the menu");
-    await expect(save({ email: "nope" })).rejects.toThrow(/no email nope/);
+    await expect(save({ email: "nope" })).rejects.toThrow(/no email "nope"/);
   });
 
   it("says so when nobody named the email, and shows the agent the others too", async () => {
@@ -652,7 +652,7 @@ describe("the client's email of a task", () => {
     await w.admin.mutation(api.mcp.write.saveTasks, { items: [{ ref: "FERN-17", source: { ref: "gmail:t1", email: "m1" } }] });
     const context = await read(w.admin, "FERN-17", ["context"]);
     expect(context).toContain("Old plan");
-    expect(context).toContain("The client's email: Search bots");
+    expect(context).toContain('The client\'s email: "Search bots"');
     expect(context).toContain("65 threads of emails (find one by its words: search ");
     expect(context).not.toContain("Thread 64");
     // Nobody hears of threads they may not open.
@@ -691,9 +691,9 @@ describe("the client's email of a task", () => {
     const w = await world();
     const page = await mail(w, { emails: [{ ...FIRST, text: "The walrus\n[picture](https://x.test) is gone." }, { ...FIRST, id: "m2", from: "Bo | Lind <bo@bakery.test>", at: "2025-12-02", text: "No zebra, please." }] });
     const first = renderDocSection(await search(w.admin, "walrus picture"), { appOrigin: ORIGIN });
-    expect(first).toContain('email from Nora Field, 2025-11-30 09:00, id m1: "The walrus picture is gone."');
+    expect(first).toContain('email from "Nora Field", 2025-11-30 09:00, id "m1": "The walrus picture is gone."');
     expect(first).toMatch(new RegExp(`${ORIGIN}/docs/${page.docId}\\?email=\\w+\\)`));
-    expect(renderDocSection(await search(w.admin, "zebra"), { appOrigin: ORIGIN })).toContain('email from Bo | Lind, 2025-12-02, id m2: "No zebra, please."');
+    expect(renderDocSection(await search(w.admin, "zebra"), { appOrigin: ORIGIN })).toContain('email from "Bo | Lind", 2025-12-02, id "m2": "No zebra, please."');
   });
 
   it("a task with many threads shows an agent the newest, and names the others", async () => {

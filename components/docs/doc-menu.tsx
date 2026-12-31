@@ -42,7 +42,7 @@ export function DocMenu({
             Move to…
           </DropdownMenuItem>
         )}
-        {isMail(doc.callSource) ? null : (
+        {isMail(doc.callSource) || doc.isCalls ? null : (
           <DropdownMenuItem onSelect={() => void library.duplicate(doc)}>
             <CopyNavIcon />
             Duplicate

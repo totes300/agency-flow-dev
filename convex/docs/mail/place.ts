@@ -8,7 +8,7 @@ import { docReader, loadDocOrNull, rootKeyOf, type DocPlace, type DocReader } fr
 import { addExternalRefs, createDoc, ensureCallsPage, DOC_TITLE_MAX } from "../write";
 import { isMail, isSameReceivers, isSameSender, mailSubject, NO_SUBJECT } from "../../../lib/docs/mail";
 import { parseRef } from "../../../lib/mcp/refs";
-import { cutText, plainLine } from "../../../lib/plain-line";
+import { cutText, inQuotes, plainLine } from "../../../lib/plain-line";
 import { mailsOfTask } from "./read";
 import { isSameWords, MINUTE_MS, type MailInput } from "./store";
 
@@ -31,7 +31,7 @@ export async function clientOf(ctx: QueryCtx, { projectId, clientId }: Pick<Doc<
 export const subjectOf = (doc: Doc<"docs">): string => cutText(plainLine(mailSubject(doc.title)), DOC_TITLE_MAX);
 
 /** How a refusal names a thread. Its subject is written outside: between quotes it cannot close. */
-export const named = (doc: Doc<"docs">) => `${JSON.stringify(subjectOf(doc))} (thread ${doc._id})`;
+export const named = (doc: Doc<"docs">) => `${inQuotes(subjectOf(doc))} (thread ${doc._id})`;
 
 async function clientNamed(resolver: RefResolver, ref: string): Promise<Doc<"clients">> {
   const resolved = await resolver.require(ref, "client");
@@ -55,7 +55,7 @@ export async function placeOfCall(ctx: QueryCtx, resolver: RefResolver, call: { 
     if (resolved.type !== "project") throw new Error(`Expected a project, resolved a ${resolved.type}`);
     const { _id: projectId, clientId, code, name } = resolved.project;
     if (client && client._id !== clientId) {
-      throw new ConvexError(`The project ${code} ${JSON.stringify(plainLine(name))} is not one of the client ${JSON.stringify(plainLine(client.name))}. Give the project these emails are about, and leave client out.`);
+      throw new ConvexError(`The project ${code} ${inQuotes(name)} is not one of the client ${inQuotes(client.name)}. Give the project these emails are about, and leave client out.`);
     }
     return { place: { kind: "project", projectId }, clientId, fromTasks: false };
   }
@@ -111,7 +111,7 @@ const HOW_TO_NAME = 'As thread give the thread\'s id in the mailbox, e.g. "gmail
 /** `outsideRef`: the mailbox's id that led here. */
 function assertTakesEmails(doc: Doc<"docs">, outsideRef?: string): void {
   if (!isMail(doc.call?.source)) {
-    const page = `the page ${JSON.stringify(cutText(plainLine(doc.title), DOC_TITLE_MAX))}, which is not a thread of emails`;
+    const page = `the page ${inQuotes(doc.title)}, which is not a thread of emails`;
     throw new ConvexError(outsideRef ? `${outsideRef} is on ${page}. Use thread "new": the emails get a page of their own, and the ref in the answer finds it again.` : `thread names ${page}. ${HOW_TO_NAME}`);
   }
   if (doc.archivedAt !== undefined) throw new ConvexError(`${named(doc)} is archived. Leave these emails out, or ask a person to restore it.`);
@@ -146,7 +146,7 @@ export async function findThread(
     const ref = parsed.ok ? parsed.ref : null;
     // "gmail:18c2#3" is one item of the thread gmail:18c2 (mail/read.ts).
     if (ref?.kind === "external") outsideRef = ref.ref.split("#", 1)[0];
-    else if (ref?.kind !== "id" || (ref.table ?? "docs") !== "docs") throw new ConvexError(`"${cutText(plainLine(thread), 60)}" is not a thread. ${HOW_TO_NAME}`);
+    else if (ref?.kind !== "id" || (ref.table ?? "docs") !== "docs") throw new ConvexError(`${inQuotes(thread, 60)} is not a thread. ${HOW_TO_NAME}`);
     if (outsideRef?.endsWith(":")) throw new ConvexError(HOW_TO_NAME);
     const docId = outsideRef ? await externalRefDoc(ctx, auth.orgId, outsideRef) : ctx.db.normalizeId("docs", ref.kind === "id" ? ref.id : "");
     const doc = docId && (await loadDocOrNull(ctx, auth, docId, reader));

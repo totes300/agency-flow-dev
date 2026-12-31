@@ -259,7 +259,7 @@ export function TaskDetailDrawer({
                     controller={controller}
                     isAdmin={isAdmin}
                     variant="drawer"
-                    onOpenTask={(id) => route.navigateTo(id)}
+                    onOpenTask={route.navigateTo}
                     ref={bodyRef}
                     properties={
                       inlineProperties ? (

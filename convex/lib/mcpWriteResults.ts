@@ -237,6 +237,8 @@ export const saveEmailsResultValidator = v.object({
           found: v.boolean(),
           /** The task had other words of this email, which stay. */
           kept: v.optional(v.boolean()),
+          /** Not all emails of the thread were looked into. */
+          notAll: v.optional(v.boolean()),
           said: v.optional(v.object({ messageId: v.id("docMessages"), id: v.optional(v.string()), index: v.optional(v.number()), newer: v.boolean() })),
         }),
       ),

@@ -7,6 +7,7 @@ import { loadTaskForReadOrNull } from "../../tasks/access";
 import { loadDocOrNull } from "../access";
 import { isMail } from "../../../lib/docs/mail";
 import { parseRef } from "../../../lib/mcp/refs";
+import { linkOf } from "../write";
 import { linksOf, messageBy } from "./read";
 import { nameTask, SAME_REQUEST } from "./tasks";
 
@@ -54,7 +55,7 @@ async function namedBySource(ctx: MutationCtx, auth: AuthContext, source: string
 
 /** Whether the parent is about this thread, by its link or an outside ref. */
 async function isAbout(ctx: MutationCtx, auth: AuthContext, parent: Doc<"tasks">, { ref, doc }: Named): Promise<boolean> {
-  if (doc && (await linksOf(ctx, doc._id)).some(({ taskId }) => taskId === parent._id)) return true;
+  if (doc && (await linkOf(ctx, doc._id, parent._id))) return true;
   return (await listTaskExternalRefs(ctx, auth.orgId, parent._id)).refs.some((own) => threadRef(own) === ref);
 }
 

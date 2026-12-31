@@ -39,10 +39,10 @@ describe("who and when", () => {
   it("says the time only on a day with more than one email, and never of a date alone", () => {
     const at = (day: number, hour: number, minute = 0) => new Date(2026, 8, day, hour, minute).getTime()
     const dates = emailDates(
-      [{ id: "a", at: at(2, 8, 12) }, { id: "b", at: at(2, 11, 40) }, { id: "c", at: at(4, 9) }],
+      [{ id: "a", at: at(2, 8, 12) }, { id: "b", at: at(2, 16, 40) }, { id: "c", at: at(4, 9) }],
       new Date(2026, 11, 31),
     )
-    expect([...dates.values()]).toEqual(["Sep 2, 8:12", "Sep 2, 11:40", "Sep 4"])
+    expect([...dates.values()]).toEqual(["Sep 2, 8:12 am", "Sep 2, 4:40 pm", "Sep 4"])
   })
 })
 

@@ -1,7 +1,8 @@
 "use client"
 
-import type { FoundThread, MailHit, PickedHit } from "@/components/mails/use-mail-finder"
+import type { MailFinder, MailHit } from "@/components/mails/use-mail-finder"
 import { EmptyState } from "@/components/empty-state"
+import { Skeleton } from "@/components/ui/skeleton"
 import { shortDate } from "@/lib/docs/dates"
 import { mailSubject } from "@/lib/docs/mail"
 import type { FoundLine } from "@/lib/docs/phrase"
@@ -33,14 +34,28 @@ export function FoundWords({ found: { line, start, end } }: { found: FoundLine }
   )
 }
 
+/** In place of hits that are on their way. */
+export function HitsSkeleton() {
+  return (
+    <div role="status" aria-label="Searching">
+      {Array.from({ length: 3 }, (_, i) => (
+        <div key={i} className="flex h-15 items-center px-3 @lg:h-9">
+          <Skeleton className="h-4 flex-1" />
+        </div>
+      ))}
+    </div>
+  )
+}
+
 /** The emails that say it, each with the line it stands in; under their subject when they are of more than one thread. */
-export function MailHits({ threads, onPick }: { threads: readonly FoundThread[]; onPick: (hit: PickedHit) => void }) {
+export function MailHits({ finder: { threads, isRenewing, pick } }: { finder: MailFinder }) {
+  if (isRenewing) return <HitsSkeleton />
   if (threads.length === 0) return <EmptyState className="min-h-64" title="No email says that." />
   return threads.map(({ docId, subject, hits }) => (
     <section key={docId} aria-label={mailSubject(subject)} className="text-ui">
       {threads.length > 1 ? <h3 dir="auto" className="truncate px-3 pt-3.5 pb-1.25 text-xs text-muted-foreground">{mailSubject(subject)}</h3> : null}
       {hits.map((hit) => (
-        <button key={hit.messageId} type="button" className={HIT_ROW} onClick={() => onPick({ docId, messageId: hit.messageId })}>
+        <button key={hit.messageId} type="button" className={HIT_ROW} onClick={() => pick({ docId, messageId: hit.messageId })}>
           <HitLine hit={hit} />
         </button>
       ))}

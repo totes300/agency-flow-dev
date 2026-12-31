@@ -920,6 +920,7 @@ export async function duplicateDoc(ctx: MutationCtx, auth: AuthContext, docId: I
   const doc = await loadDocForWrite(ctx, auth, docId);
   // One thread, one page: the next email would go to only one of them.
   if (isMail(doc.call?.source)) throw new ConvexError("A page of emails cannot be copied.");
+  if (doc.systemKey === "calls") throw new ConvexError("The page with the calls and emails cannot be copied: a project or client has one.");
   const copyOf = async (part: DocPart) => {
     const body = await bodyOf(ctx, docId, part);
     return body ? withoutLinks(parseContent(body.content), titles) : undefined;

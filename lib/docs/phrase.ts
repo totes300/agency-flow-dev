@@ -1,5 +1,5 @@
 import { wholeSigns } from "../plain-line"
-import { flatten, SAME, shownText } from "./mail"
+import { flatText, SAME, shownText } from "./mail"
 
 /**
  * Finding words in emails: the whole phrase as it was typed, from the start of
@@ -35,7 +35,7 @@ function patternOf(sign: string): string {
 
 /** What was typed as a phrase to look for; null when it is too short to be one. */
 export function phraseOf(typed: string): Phrase | null {
-  const words = flatten(typed.normalize("NFC").trim().slice(0, PHRASE_MAX)).flat.trim()
+  const words = flatText(typed.normalize("NFC").trim().slice(0, PHRASE_MAX)).trim()
   if (words.length < PHRASE_MIN) return null
   const terms = words.match(new RegExp(`${WORD_SIGN}+`, "gu")) ?? []
   const known = terms.filter((term) => new TextEncoder().encode(term).length < TERM_BYTES)

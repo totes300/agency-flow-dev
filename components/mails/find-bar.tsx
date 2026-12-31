@@ -7,11 +7,11 @@ import type { MailFinder } from "@/components/mails/use-mail-finder"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
-function saidOf({ total, isAtLeast, isListing, index, hasFailed }: MailFinder): string {
+function saidOf({ total, isAtLeast, isListing, isRenewing, index, hasFailed }: MailFinder): string {
   if (hasFailed) return "Could not search"
   const all = `${total}${isAtLeast ? "+" : ""}`
   if (index >= 0) return `${index + 1} of ${all}`
-  if (!isListing) return ""
+  if (!isListing || isRenewing) return ""
   return total === 0 ? "Not found" : `${all} ${total === 1 && !isAtLeast ? "email" : "emails"}`
 }
 
@@ -24,11 +24,11 @@ export function FindBar({ finder, children }: { finder: MailFinder; children?: R
       <FindField label="Find in these emails" value={finder.typed} onType={finder.type} onClear={finder.clear} onEnter={(isBack) => finder.step(isBack ? -1 : 1)} said={saidOf(finder)} />
       {isStepping ? (
         <div className="flex gap-0.5">
-          <Button variant="quiet" size="icon-lg" className="@lg:size-6.5 @lg:rounded-md" aria-label="Previous email" onClick={() => finder.step(-1)}>
-            <ChevronUpIcon className="size-3.5" />
+          <Button variant="quiet" size="icon-sm" className="@max-lg:size-10" aria-label="Previous email" onClick={() => finder.step(-1)}>
+            <ChevronUpIcon />
           </Button>
-          <Button variant="quiet" size="icon-lg" className="@lg:size-6.5 @lg:rounded-md" aria-label="Next email" onClick={() => finder.step(1)}>
-            <ChevronDownIcon className="size-3.5" />
+          <Button variant="quiet" size="icon-sm" className="@max-lg:size-10" aria-label="Next email" onClick={() => finder.step(1)}>
+            <ChevronDownIcon />
           </Button>
         </div>
       ) : null}

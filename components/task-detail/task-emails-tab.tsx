@@ -85,7 +85,7 @@ function Emails({ taskId, projectId, threads: found, linked, onOpenTask }: Omit<
         />
       </FindBar>
       <MailsProvider value={mails}>
-        {isListing ? <MailHits threads={finder.threads} onPick={finder.pick} /> : null}
+        {isListing ? <MailHits finder={finder} /> : null}
         {/* Kept while the hits are shown, so whoever clears the field is where they were. */}
         <div hidden={isListing}>
           <TaskFromWords projectId={projectId}>

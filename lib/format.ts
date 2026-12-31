@@ -328,6 +328,11 @@ export function formatLongDate(dateStr: string, { year = false }: { year?: boole
   })
 }
 
+/** A date in a sentence: "September 2", or with its year. */
+export function formatMonthDay(date: Date, { year = false }: { year?: boolean } = {}): string {
+  return date.toLocaleDateString("en-US", { month: "long", day: "numeric", year: year ? "numeric" : undefined })
+}
+
 /** The weekday of a YYYY-MM-DD date: "Thursday" or "Thu". */
 export function formatWeekday(dateStr: string, style: "long" | "short" = "long"): string {
   return new Date(dateStr + "T00:00:00").toLocaleDateString("en-US", { weekday: style })

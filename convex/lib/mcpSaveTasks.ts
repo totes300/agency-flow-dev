@@ -29,11 +29,13 @@ import {
 import { REF_CAP } from "../workspaceRefs";
 import { messageBy } from "../docs/mail/read";
 import { assertNotFromEmail } from "../docs/mail/newTask";
+import { quoteSearch, type QuoteSearch } from "../docs/mail/quotes";
 import { linkEmail, type KnownTasks } from "../docs/mail/tasks";
 import { linkTask } from "../docs/write";
 import { descriptionOf, playbookBlocks, usablePlaybook } from "../docs/playbooks";
 import { lineBecomesTask } from "../docs/taskLines";
 import type { PriorityName } from "../../lib/mcp/limits";
+import { inQuotes } from "../../lib/plain-line";
 import { unrepresentableFormatting } from "../../lib/mcp/tiptap-markdown";
 import { safeParseDoc as descriptionDoc } from "./notificationEvents";
 
@@ -213,13 +215,13 @@ async function requirePlaybook(ctx: MutationCtx, auth: McpAuthContext, resolver:
 }
 
 /** The task names its page or the email of a thread, and the checkbox of a page it was made from becomes the task. False when it named that already. `known`: the task was just made. */
-async function linkSource(ctx: MutationCtx, auth: McpAuthContext, doc: Doc<"docs">, taskId: Id<"tasks">, item: SaveTaskItem, known?: KnownTasks): Promise<boolean> {
+async function linkSource(ctx: MutationCtx, auth: McpAuthContext, { search }: SaveCall, doc: Doc<"docs">, taskId: Id<"tasks">, item: SaveTaskItem, known?: KnownTasks): Promise<boolean> {
   const { email, quote } = item.source ?? {};
   if (email !== undefined || doc.call?.emails) {
     const named = email === undefined ? null : await messageBy(ctx, doc._id, email.trim());
-    if (email !== undefined && !named) throw new ConvexError(`source: the page has no email ${email.trim()}. Save it with save_emails first`);
+    if (email !== undefined && !named) throw new ConvexError(`source: the page has no email ${inQuotes(email, 60)}. Save it with save_emails first`);
     const task = (await ctx.db.get(taskId))!;
-    return (await linkEmail(ctx, auth, doc, task, { messageId: named?._id, quote, ...(known ? { title: task.title, known } : {}) })).changed;
+    return (await linkEmail(ctx, auth, doc, task, search, { messageId: named?._id, quote, ...(known ? { title: task.title, known } : {}) })).changed;
   }
   if (!(await linkTask(ctx, auth, doc._id, taskId, quote))) return false;
   await lineBecomesTask(ctx, auth, doc._id, taskId, quote ?? item.title ?? "");
@@ -304,6 +306,7 @@ type SaveCall = {
   parents: Set<Id<"tasks">>;
   /** Whose days change when a task with bars is archived or restored. */
   hours: PlanHoursAfter;
+  search: QuoteSearch;
 };
 
 /** `#n`: item n of the same call, valid in `parent` only. */
@@ -487,7 +490,7 @@ async function saveItem(
     if (restored && move) await restoreTask(ctx, await loadTaskForWrite(ctx, targetId, auth));
     let updated = (await ctx.db.get(targetId))!;
     const added = await addExternalRefs(ctx, auth, updated, externalRefs, now);
-    const linked = sourceDoc !== null && (await linkSource(ctx, auth, sourceDoc, targetId, item));
+    const linked = sourceDoc !== null && (await linkSource(ctx, auth, call, sourceDoc, targetId, item));
     const order = matchedRef !== undefined ? "same" : await position(ctx, auth, resolver, updated, item, false);
     const orderKept = matchedRef !== undefined && !parentKept && (item.after ?? item.before) !== undefined;
     if (restored) await call.hours.task(updated);
@@ -577,7 +580,7 @@ async function saveItem(
   if (sourceDoc) {
     const besides = await Promise.all((item.besides ?? []).map((ref) => requireTask(resolver, ref)));
     const inCall = new Set([...call.saved, ...(parent ? [parent._id] : [])]);
-    await linkSource(ctx, auth, sourceDoc, taskId, item, { besides: new Set(besides.map(({ _id }) => _id)), inCall });
+    await linkSource(ctx, auth, call, sourceDoc, taskId, item, { besides: new Set(besides.map(({ _id }) => _id)), inCall });
   }
   if (playbook) await linkTask(ctx, auth, playbook._id, taskId);
   const order = await position(ctx, auth, resolver, created, item, true);
@@ -660,6 +663,7 @@ export async function saveTasks(
     saved: [],
     parents: new Set(),
     hours: planHoursAfter(ctx, auth.orgId),
+    search: quoteSearch(ctx),
   };
   const results: SavedItem[] = [];
   for (const [index, item] of items.entries()) {

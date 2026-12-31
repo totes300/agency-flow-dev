@@ -19,7 +19,7 @@ export type MailFinder = ReturnType<typeof useMailFinder>
  * the hit somebody comes for.
  */
 export function useMailFinder(where: FunctionArgs<typeof api.docs.mail.queries.find>["where"], order: readonly Id<"docs">[], start?: { text: string; hit: PickedHit | null }) {
-  const { typed, type, askNow, clear, answer, isLooking, hasFailed } = useAnswer(api.docs.mail.queries.find, (text) => ({ where, text }), start)
+  const { typed, type, askNow, clear, answer, isLooking, isRenewing, hasFailed } = useAnswer(api.docs.mail.queries.find, (text) => ({ where, text }), start)
   // "first": the first hit, as soon as there is one. A new object is a new step, also to the same email.
   const [pick, setPick] = useState<PickedHit | "first" | null>(start?.hit ?? null)
 
@@ -29,8 +29,7 @@ export function useMailFinder(where: FunctionArgs<typeof api.docs.mail.queries.f
     return [...(found?.threads ?? [])].sort((a, b) => place(a.docId) - place(b.docId))
   }, [found, order])
   const hits = useMemo(() => threads.flatMap(({ docId, hits }) => hits.map(({ messageId }): PickedHit => ({ docId, messageId }))), [threads])
-  const isCurrent = answer !== null && answer.text === typed
-  if (pick === "first" && isCurrent) setPick(hits[0] ? { ...hits[0] } : null)
+  if (pick === "first" && answer) setPick(hits[0] ? { ...hits[0] } : null)
 
   const picked = pick === "first" ? null : pick
   const index = picked ? hits.findIndex(({ messageId }) => messageId === picked.messageId) : -1
@@ -43,7 +42,9 @@ export function useMailFinder(where: FunctionArgs<typeof api.docs.mail.queries.f
     /** The hit somebody stands at; the list of hits is shown while there is none. */
     picked: index < 0 ? null : picked,
     index,
-    isListing: answer !== null && index < 0,
+    isListing: (answer !== null || isRenewing) && index < 0,
+    /** The hits of these words are not here yet, and those of the last ones are gone. */
+    isRenewing,
     /** Also while a hit somebody came for is still being looked up. */
     isStepping: picked !== null && (index >= 0 || (answer === null && !hasFailed)),
     hasFailed,
@@ -56,7 +57,7 @@ export function useMailFinder(where: FunctionArgs<typeof api.docs.mail.queries.f
     pick: setPick as (hit: PickedHit | "first") => void,
     step: (by: 1 | -1) => {
       if (!isLooking) return
-      if (index >= 0 && isCurrent) return setPick({ ...hits[(index + by + hits.length) % hits.length] })
+      if (index >= 0) return setPick({ ...hits[(index + by + hits.length) % hits.length] })
       askNow()
       setPick("first")
     },

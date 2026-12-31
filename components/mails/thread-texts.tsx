@@ -55,7 +55,7 @@ const Article = memo(function Article({ text, tasks = NO_TASKS, date, quoted }: 
   // A page kept as one text knows its people only as somebody wrote them down.
   const people = text.id || !text.to ? null : name ? `To ${receiverNames(text.to)}` : text.to
   return (
-    <article data-mail={text.id ?? undefined}>
+    <article data-mail={text.id ?? undefined} tabIndex={-1} className="focus-ring -m-1.5 rounded-lg p-1.5">
       <header className="mb-1 flex items-center gap-2.25">
         {name ? <UserAvatar name={name} size="xs" /> : null}
         {name ? <span dir="auto" className="min-w-0 truncate font-medium">{name}</span> : null}

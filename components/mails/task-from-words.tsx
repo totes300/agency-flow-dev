@@ -38,7 +38,7 @@ export function TaskFromWords({ projectId, createFrom, children }: { projectId: 
       {selected ? (
         <div className="pointer-events-none absolute inset-x-0 flex items-start justify-end pr-4" style={selected.place}>
           {/* Under the find field, which is sticky too. Pressing it must not take the selection away first. */}
-          <Button variant="outline" size="sm" className="pointer-events-auto sticky top-14 -mt-8 shadow-xs" onMouseDown={(e) => e.preventDefault()} onClick={create}>
+          <Button variant="outline" size="sm" className="pointer-events-auto sticky top-14 -mt-8 shadow-xs @max-lg:-mt-11 @max-lg:h-10" onMouseDown={(e) => e.preventDefault()} onClick={create}>
             Create task
           </Button>
         </div>

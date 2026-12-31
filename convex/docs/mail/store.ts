@@ -9,7 +9,7 @@ import { isDateOnly, isLongerCopy, isMail, isSameSender, mailAddress, mailName, 
 import { ownWords } from "../../../lib/docs/quoted";
 import { MAIL_TEXT_MAX, MAILS_CHARS_MAX, MAILS_PER_CALL, THREAD_MAILS_MAX } from "../../../lib/mcp/limits";
 import { tiptapToMarkdown } from "../../../lib/mcp/tiptap-markdown";
-import { cutText, plainLine } from "../../../lib/plain-line";
+import { cutText, inQuotes, plainLine } from "../../../lib/plain-line";
 import { headsOf, messageBy, textOf } from "./read";
 import { threadCall } from "./thread";
 
@@ -46,11 +46,15 @@ export type StoredEmail = {
 
 const FROM_MAX = 200;
 const TO_MAX = 1000;
+/** Of an id, how much a refusal repeats. */
+const ID_SHOWN = 60;
 export const MINUTE_MS = 60_000;
 /** From noon UTC to any moment of that day, wherever it was written. */
 const DAY_MS = 26 * 3_600_000;
-/** Emails near in time one is compared with. */
+/** Emails of the same sender in the same minute that one is compared with. */
 const NEAR_MAX = 50;
+/** Emails with the same words within a day that are looked at. */
+const SAME_WORDS_MAX = 100;
 /** Letters that tell which email it is. */
 const TELLING_CHARS = 20;
 /** Bytes a mutation keeps free to read, of the 16 MiB Convex gives it: two of the longest emails and the light rows. */
@@ -58,6 +62,8 @@ const READ_RESERVE = 3_000_000;
 /** Letters of words one run of `followPlace` writes: at most three bytes each, twice. */
 const FOLLOW_CHARS = 2_000_000;
 const MEMBERS_MAX = 1000;
+/** Tasks an email remembers after they went on to a newer one; the latest stay. */
+const PAST_TASKS_MAX = 20;
 
 const TOO_MUCH = "Send the emails in parts.";
 
@@ -65,7 +71,7 @@ const TOO_MUCH = "Send the emails in parts.";
 export function checkMailSizes(emails: readonly Pick<MailInput, "externalId" | "text">[]): void {
   if (emails.length > MAILS_PER_CALL) throw new ConvexError(`${emails.length} emails are too many for one call (at most ${MAILS_PER_CALL}). ${TOO_MUCH}`);
   emails.forEach(({ externalId, text }, i) => {
-    if (text.length > MAIL_TEXT_MAX) throw new ConvexError(`The email ${externalId || `#${i + 1}`} is ${text.length} characters; at most ${MAIL_TEXT_MAX} are accepted.`);
+    if (text.length > MAIL_TEXT_MAX) throw new ConvexError(`The email ${externalId ? inQuotes(externalId, ID_SHOWN) : `#${i + 1}`} is ${text.length} characters; at most ${MAIL_TEXT_MAX} are accepted.`);
   });
   const chars = emails.reduce((sum, { text }) => sum + text.length, 0);
   if (chars > MAILS_CHARS_MAX) throw new ConvexError(`These emails are ${chars} characters together; one call takes at most ${MAILS_CHARS_MAX}. ${TOO_MUCH}`);
@@ -121,7 +127,7 @@ async function knownById(ctx: MutationCtx, row: Doc<"docMessages">, sent: MailIn
   const fits = (sameSender && (sameOwn || isSameTime(row.at, sent.at))) || (outcome !== "kept" && isTelling(row, sent));
   if (!fits) {
     throw new ConvexError(
-      `The id ${sent.externalId} is already on another email of this thread, from ${mailName(row.from)} at ${new Date(row.at).toISOString()}. Give each email the id it has in the mailbox, or leave the id out.`,
+      `The id ${inQuotes(sent.externalId!, ID_SHOWN)} is already on another email of this thread, from ${inQuotes(mailName(row.from))} at ${new Date(row.at).toISOString()}. Give each email the id it has in the mailbox, or leave the id out.`,
     );
   }
   return { row, outcome, matchedBy: "id" };
@@ -138,16 +144,12 @@ const isVague = (row: Doc<"docMessages">, sent: MailInput) => sent.dateOnly === 
  * of the two has only a day, all the words must be the same.
  */
 async function knownByMinute(ctx: MutationCtx, docId: Id<"docs">, sent: MailInput, named: ReadonlySet<Id<"docMessages">>): Promise<Known | null> {
-  const near = async (within: number) => {
-    const rows = await ctx.db
-      .query("docMessages")
-      .withIndex("by_docId_at", (q) => q.eq("docId", docId).gte("at", sent.at - within).lte("at", sent.at + within))
-      .take(NEAR_MAX);
-    return rows.filter((row) => isSameSender(row.from, sent.from));
-  };
   let other: Doc<"docMessages"> | null = null;
-  for (const row of await near(MINUTE_MS)) {
-    if (isVague(row, sent)) continue;
+  let compared = 0;
+  for await (const row of ctx.db.query("docMessages").withIndex("by_docId_at", (q) => q.eq("docId", docId).gte("at", sent.at - MINUTE_MS).lte("at", sent.at + MINUTE_MS))) {
+    if (isVague(row, sent) || !isSameSender(row.from, sent.from)) continue;
+    if (compared === NEAR_MAX) break;
+    compared += 1;
     const { outcome, sameOwn } = await compare(ctx, row, sent.text);
     if (sent.externalId && row.externalId) {
       if (sameOwn) return { row, outcome, matchedBy: "minute" };
@@ -156,8 +158,11 @@ async function knownByMinute(ctx: MutationCtx, docId: Id<"docs">, sent: MailInpu
   }
   if (other) return { row: other, outcome: "kept", matchedBy: "minute" };
   if (sent.text.length < TELLING_CHARS) return null;
-  const hash = wordsHash(sent.text);
-  const row = (await near(DAY_MS)).find((r) => isVague(r, sent) && !(sent.externalId && r.externalId) && r.hash === hash);
+  const sameWords = await ctx.db
+    .query("docMessages")
+    .withIndex("by_docId_hash_at", (q) => q.eq("docId", docId).eq("hash", wordsHash(sent.text)).gte("at", sent.at - DAY_MS).lte("at", sent.at + DAY_MS))
+    .take(SAME_WORDS_MAX);
+  const row = sameWords.find((r) => isVague(r, sent) && !(sent.externalId && r.externalId) && isSameSender(r.from, sent.from));
   return row ? { row, outcome: "same", matchedBy: "minute" } : null;
 }
 
@@ -219,9 +224,9 @@ export async function settleThread(ctx: MutationCtx, docId: Id<"docs">, by?: Aut
 // ─── Saving ──────────────────────────────────────────────────────────────────
 
 async function assertThread(ctx: MutationCtx, doc: Doc<"docs">): Promise<void> {
-  if (doc.call && !isMail(doc.call.source)) throw new ConvexError(`"${doc.title}" is the page of a call: save the emails as a page of their own.`);
+  if (doc.call && !isMail(doc.call.source)) throw new ConvexError(`${inQuotes(doc.title)} is the page of a call: save the emails as a page of their own.`);
   if (doc.kind !== "page" || doc.systemKey !== undefined || (!doc.call && (await bodyOf(ctx, doc._id, "synced")))) {
-    throw new ConvexError(`"${doc.title}" is not a page of emails: save them as a page of their own.`);
+    throw new ConvexError(`${inQuotes(doc.title)} is not a page of emails: save them as a page of their own.`);
   }
 }
 
@@ -245,7 +250,7 @@ export async function storeEmails(ctx: MutationCtx, auth: AuthContext, thread: D
   const fresh = new Map<Id<"docMessages">, string>();
   for (const [i, input] of emails.entries()) {
     const sent = { ...input, externalId: input.externalId?.trim() || undefined, from: cutText(plainLine(input.from), FROM_MAX), to: cutText(plainLine(input.to ?? ""), TO_MAX) || undefined };
-    const label = sent.externalId ?? `#${i + 1}`;
+    const label = sent.externalId ? inQuotes(sent.externalId, ID_SHOWN) : `#${i + 1}`;
     if (!sent.from) throw new ConvexError(`The email ${label} needs its from.`);
     if (sent.dateOnly && !sent.externalId) throw new ConvexError(`The email ${label} has a date without a time and no id, so it could not be told from others of that day. Give its time, or its id in the mailbox.`);
 
@@ -272,7 +277,7 @@ export async function storeEmails(ctx: MutationCtx, auth: AuthContext, thread: D
       }
       stored.push({ messageId, outcome, matchedBy: known.matchedBy });
     } else {
-      if (total >= THREAD_MAILS_MAX) throw new ConvexError(`"${doc.title}" has ${THREAD_MAILS_MAX} emails, the most one page keeps. Save the newer ones as a page of their own.`);
+      if (total >= THREAD_MAILS_MAX) throw new ConvexError(`${inQuotes(doc.title)} has ${THREAD_MAILS_MAX} emails, the most one page keeps. Save the newer ones as a page of their own.`);
       total += 1;
       const { externalId = "", from, to, at, text } = sent;
       messageId = await ctx.db.insert("docMessages", { orgId: doc.orgId, docId: doc._id, externalId, from, to, at, ours: await isMember(from), ...lightFields(text) });
@@ -293,10 +298,9 @@ export async function storeEmails(ctx: MutationCtx, auth: AuthContext, thread: D
   return stored;
 }
 
-/** A task named this email. */
-export async function markOnTask(ctx: MutationCtx, messageId: Id<"docMessages">): Promise<void> {
-  const row = await ctx.db.get(messageId);
-  if (row && !row.onTask) await ctx.db.patch(messageId, { onTask: true });
+/** A task named this email and is about a newer one: the email stays one that somebody took care of. */
+export async function passOver(ctx: MutationCtx, { _id, pastTasks = [] }: Doc<"docMessages">, taskId: Id<"tasks">): Promise<void> {
+  if (!pastTasks.includes(taskId)) await ctx.db.patch(_id, { pastTasks: [...pastTasks, taskId].slice(-PAST_TASKS_MAX) });
 }
 
 /**

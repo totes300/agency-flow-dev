@@ -4,7 +4,7 @@ import type { Id } from "../../_generated/dataModel";
 import { internalAction, internalMutation, internalQuery } from "../../_generated/server";
 import { isMail } from "../../../lib/docs/mail";
 import { bodyOf, setThread } from "../write";
-import { convertEmail, markOnTask, memberTest, settleThread, takeOldText } from "./store";
+import { convertEmail, memberTest, settleThread, takeOldText } from "./store";
 
 /**
  * One-off for the emails saved before 2027 (docs/plan-client-emails-build.md
@@ -23,7 +23,6 @@ import { convertEmail, markOnTask, memberTest, settleThread, takeOldText } from 
 const PAGES = 200;
 /** Old emails hold at most 50,000 characters, and each is written twice: this many fit one mutation. */
 const EMAILS = 15;
-const LINKS_MAX = 1000;
 
 const totals = {
   /** Pages of emails looked at. */
@@ -69,7 +68,7 @@ export const threads = internalQuery({
   },
 });
 
-/** The next emails of one thread; with the last ones its row and its marks. `changed`: an earlier step converted something. */
+/** The next emails of one thread; with the last ones its row. `changed`: an earlier step converted something. */
 export const convert = internalMutation({
   args: { docId: v.id("docs"), cursor: v.union(v.string(), v.null()), changed: v.boolean(), dryRun: v.boolean() },
   handler: async (ctx, { docId, cursor, changed, dryRun }) => {
@@ -95,9 +94,6 @@ export const convert = internalMutation({
     if (!rows.isDone) return { ...done, cursor: rows.continueCursor };
     if (dryRun) return done;
 
-    for (const { messageId } of await ctx.db.query("docTasks").withIndex("by_docId", (q) => q.eq("docId", docId)).take(LINKS_MAX)) {
-      if (messageId) await markOnTask(ctx, messageId);
-    }
     if (changed || done.emails + done.oneText + done.views > 0) await settleThread(ctx, docId);
     // A page that says who wrote but keeps no text at all.
     const { call } = (await ctx.db.get(docId))!;

@@ -29,11 +29,13 @@ type ThreadProps = {
 }
 
 /** The emails of a thread, under its row. Read only while they are on the screen. */
-export function ThreadEmails({ docId, count, aim, quoted, isFlat = false }: ThreadProps) {
+export function ThreadEmails({ docId, count, aim, quoted: { messageId, quote }, isFlat = false }: ThreadProps) {
   const { data: thread, error } = useOptionalQuery(api.docs.mail.queries.thread, { docId })
   // Asked for together with the rows, so the open email does not come a step after them.
   useOptionalQuery(api.docs.mail.queries.text, aim && !isFlat && thread === undefined ? { messageId: aim.messageId } : "skip")
   const dates = useMemo(() => emailDates(thread?.emails ?? []), [thread])
+  // One object for the same words, or every text would be drawn again with each letter typed in the find field.
+  const quoted = useMemo((): Quoted => ({ messageId, quote }), [messageId, quote])
   if (error) return <p className="px-2 py-1.5 text-muted-foreground">These emails could not be loaded.</p>
   if (thread === undefined) {
     return (

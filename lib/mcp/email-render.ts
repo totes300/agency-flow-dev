@@ -1,7 +1,8 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "@/convex/_generated/api";
 import { isDateOnly } from "@/lib/docs/mail";
-import { plainLine } from "@/lib/plain-line";
+import { inQuotes } from "@/lib/plain-line";
+import { MAIL_ID_MAX } from "./limits";
 import { docLink, emailLink, taskLink } from "./links";
 import { oneLine } from "./markdown-text";
 import { fields, notWokenNote, writeHeader, type RenderContext } from "./render";
@@ -17,11 +18,9 @@ export type SaveEmailsData = FunctionReturnType<typeof api.mcp.write.saveEmails>
 type SavedEmail = SaveEmailsData["emails"][number];
 type SavedTask = SaveEmailsData["tasks"][number];
 
-/** Subjects, titles and ids are written outside: data, between quotes they cannot close. */
-const quoted = (text: string): string => JSON.stringify(plainLine(text));
 const counted = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
 const nth = (index: number): string => `#${index + 1}`;
-const withId = ({ index, id }: SavedEmail): string => (id ? `${nth(index)} (id ${quoted(id)})` : nth(index));
+const withId = ({ index, id }: SavedEmail): string => (id ? `${nth(index)} (id ${inQuotes(id, MAIL_ID_MAX)})` : nth(index));
 
 const asksNow = ({ created, effect, status }: SavedTask): boolean => !created && effect === "work" && status.outcome !== "already";
 const showsNow = (task: SavedTask): boolean => !task.created && !asksNow(task) && (task.link === "new" || task.link === "moved");
@@ -48,7 +47,7 @@ const sentOn = (at: number): string => (isDateOnly(at) ? dayOf.format(at) : `${m
 function threadLines({ thread }: SaveEmailsData, ctx: RenderContext): string[] {
   const { docId } = thread;
   return [
-    `- Thread ${fields(quoted(thread.subject), thread.created ? "new" : "was here", counted(thread.total, "email"), `in ${thread.place.map(oneLine).join(" › ")}`, `ref ${docId}`, docLink(ctx.appOrigin, docId))}`,
+    `- Thread ${fields(inQuotes(thread.subject), thread.created ? "new" : "was here", counted(thread.total, "email"), `in ${thread.place.map(oneLine).join(" › ")}`, `ref ${docId}`, docLink(ctx.appOrigin, docId))}`,
     ...(thread.foundBy ? ["- The thread was found by one of its emails, not by a thread id: the conversation is here already, so it was not started again."] : []),
     ...(thread.elsewhere ? ["- The thread is not where you asked: it was here before, in the place above, and stays there. If that is wrong, tell a person."] : []),
     ...(thread.placeFromTasks ? ["- You gave no project, so the thread went to the project of its tasks."] : []),
@@ -106,10 +105,14 @@ function quoteText({ thread, emails }: SaveEmailsData, { link, quote }: SavedTas
   if (quote?.kept) return "it keeps the words of that email it had before";
   if (!quote || quote.found || link === "older") return null;
   const { said } = quote;
-  if (!said) return "the quote is in no email of the thread, so it was left out: send this task again with the client's exact words";
+  if (!said) {
+    return quote.notAll
+      ? `the quote is not in ${email}, and not all emails of this long thread were looked into, so it was left out: find its email with search, and send this task again with that email's id`
+      : "the quote is in no email of the thread, so it was left out: send this task again with the client's exact words";
+  }
   const index = said.index ?? emails.find(({ messageId }) => messageId === said.messageId)?.index;
   const where = index !== undefined ? nth(index) : said.id ? "another email" : `another email, ${emailLink(ctx.appOrigin, thread.docId, said.messageId)}`;
-  const again = said.id ? quoted(said.id) : index !== undefined ? `"${nth(index)}"` : null;
+  const again = said.id ? inQuotes(said.id, MAIL_ID_MAX) : index !== undefined ? `"${nth(index)}"` : null;
   // A task never goes back to an older email: sending it again would do nothing.
   const next = !said.newer ? `: the task stays with ${email}, the newer one` : again ? `: if the task is about that one, send this task again with "email": ${again}` : "";
   return `the quote is not in ${email} but in ${where}, so it was left out${next}`;
@@ -118,7 +121,7 @@ function quoteText({ thread, emails }: SaveEmailsData, { link, quote }: SavedTas
 function taskLine(data: SaveEmailsData, task: SavedTask, ctx: RenderContext): string {
   const index = data.emails.find(({ messageId }) => messageId === task.messageId)?.index;
   const email = index === undefined ? "the email you named" : nth(index);
-  return `- Task ${fields(`[${task.key}](${taskLink(ctx.appOrigin, task.key)})`, quoted(task.title), aboutText(task, email), statusText(task), quoteText(data, task, email, ctx), accessText(task), notWokenNote(task.notWoken))}`;
+  return `- Task ${fields(`[${task.key}](${taskLink(ctx.appOrigin, task.key)})`, inQuotes(task.title), aboutText(task, email), statusText(task), quoteText(data, task, email, ctx), accessText(task), notWokenNote(task.notWoken))}`;
 }
 
 /** Tasks the call does not name, so that nobody makes them again. */
@@ -126,7 +129,7 @@ function alreadyLines({ thread, emails, alreadyOn }: SaveEmailsData): string[] {
   if (!alreadyOn) return [];
   const tasks = alreadyOn.tasks.map(({ messageId, key, title, status, archived }) => {
     const index = emails.find((email) => email.messageId === messageId)?.index;
-    return `${index === undefined ? "the email you named" : nth(index)} is on ${key} ${quoted(title)} (${archived ? "archived" : oneLine(status)})`;
+    return `${index === undefined ? "the email you named" : nth(index)} is on ${key} ${inQuotes(title)} (${archived ? "archived" : oneLine(status)})`;
   });
   return [`- Tasks from before: ${tasks.join("; ")}${alreadyOn.more ? `; more: fetch ${thread.docId}` : ""}`];
 }
@@ -137,7 +140,7 @@ function noTaskLines({ thread, emails, onNoTask }: SaveEmailsData): string[] {
   if (open.length === 0) return [];
   // Without its id an email can only be named by its place in a call that sends it.
   const byId = open.every(({ id }) => id);
-  const task = `"tasks": [{"ref": "<task>", "email": ${byId ? quoted(open[0].id!) : `"${nth(open[0].index)}"`}, "effect": "work"}]`;
+  const task = `"tasks": [{"ref": "<task>", "email": ${byId ? inQuotes(open[0].id!, MAIL_ID_MAX) : `"${nth(open[0].index)}"`}, "effect": "work"}]`;
   const how = byId ? `save_emails {"thread": "${thread.docId}", ${task}}` : `send the same call again with ${task}`;
   return [`- From the client and on no task: ${open.map(withId).join(", ")}. Fine for a thank you. If one asks for something: ${how}; "title" instead of "ref" makes a new task.`];
 }
@@ -158,9 +161,9 @@ export type ClientPeopleData = FunctionReturnType<typeof api.mcp.search.people>;
 export function renderClientPeople(people: ClientPeopleData): string {
   return people
     .map(({ name, client, tasks }) => {
-      const named = tasks.map(({ key, title, status, archived }) => `${key} ${quoted(title)} (${archived ? "archived" : oneLine(status)})`);
+      const named = tasks.map(({ key, title, status, archived }) => `${key} ${inQuotes(title)} (${archived ? "archived" : oneLine(status)})`);
       const all = `search ${JSON.stringify({ client: client.ref, types: ["task", "doc"], status: "any" })}`;
-      return `${quoted(name)} writes for ${quoted(client.name)} (${client.ref}). ${named.length > 0 ? `Tasks from these emails: ${named.join(", ")}. ` : ""}All of this client, finished too: ${all}`;
+      return `${inQuotes(name)} writes for ${inQuotes(client.name)} (${client.ref}). ${named.length > 0 ? `Tasks from these emails: ${named.join(", ")}. ` : ""}All of this client, finished too: ${all}`;
     })
     .join("\n");
 }

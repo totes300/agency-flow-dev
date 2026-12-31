@@ -7,7 +7,7 @@ import type { TaskThread } from "@/components/task-detail/use-task-threads"
 
 /** The answers of the backend by function name; undefined is still loading. */
 const { backend } = vi.hoisted(() => ({
-  backend: { thread: {} as Record<string, unknown>, text: {} as Record<string, unknown>, texts: {} as Record<string, unknown[]>, find: {} as Record<string, unknown>, asked: [] as string[], dialog: vi.fn() },
+  backend: { thread: {} as Record<string, unknown>, text: {} as Record<string, unknown>, texts: {} as Record<string, unknown[]>, find: {} as Record<string, unknown>, asked: [] as string[], dialog: vi.fn(), drawn: 0 },
 }))
 
 vi.mock("convex/react", async (original) => {
@@ -38,6 +38,8 @@ vi.mock("next/dynamic", async () => {
   const { TaskFormModal } = await import("@/components/tasks/task-form-modal")
   return { default: () => TaskFormModal }
 })
+
+vi.mock("@/components/user-avatar", () => ({ UserAvatar: () => (backend.drawn++, null) }))
 
 class NoObserver {
   observe() {}
@@ -248,6 +250,30 @@ describe("finding in the emails", () => {
     document.removeEventListener("keydown", closePanel)
   })
 
+  it("puts the focus on the email of the picked hit, and leaves it in the field for whoever steps from there", () => {
+    two()
+    type("brown")
+    fireEvent.click(screen.getAllByRole("button", { name: /The brown boxes/ })[0])
+    expect(document.activeElement).toBe(row("a2"))
+    field().focus()
+    fireEvent.keyDown(field(), { key: "Enter" })
+    expect(shown()).toContain("a30*")
+    expect(document.activeElement).toBe(field())
+  })
+
+  it("never shows what other words found, nor how many", () => {
+    two()
+    type("brown")
+    fireEvent.change(field(), { target: { value: "browni" } })
+    expect(said()).toBe("")
+    expect(screen.queryByRole("button", { name: /The brown boxes/ })).toBeNull()
+    expect(screen.getByRole("status", { name: "Searching" })).toBeTruthy()
+    expect(shown()).toEqual([])
+    // Enter waits for the hits of these words.
+    fireEvent.keyDown(field(), { key: "Enter" })
+    expect([said(), shown()]).toEqual(["", []])
+  })
+
   it("Enter right after typing goes to the first hit as soon as it is known", () => {
     const threads = [thread("a", 5, 5)]
     const { rerender } = render(tab(threads))
@@ -296,6 +322,14 @@ describe("reading all", () => {
     expect(shown()).toEqual(["a1", "+46", "a48", "a49", "a50*"])
   })
 
+  it("draws no email again while somebody types", () => {
+    render(tab([thread("a", 9, 9)]))
+    fireEvent.click(screen.getByRole("button", { name: "Read all" }))
+    const { drawn } = backend
+    fireEvent.change(field(), { target: { value: "b" } })
+    expect(backend.drawn).toBe(drawn)
+  })
+
   it("reads on to a hit further down", () => {
     render(tab([thread("a", 50, 50)]))
     fireEvent.click(screen.getByRole("button", { name: "Read all" }))
@@ -303,6 +337,15 @@ describe("reading all", () => {
     type("brown")
     fireEvent.keyDown(field(), { key: "Enter" })
     expect(screen.getAllByRole("article")).toHaveLength(50)
+  })
+
+  it("puts the focus on the email of the picked hit", () => {
+    render(tab([thread("a", 9, 9)]))
+    fireEvent.click(screen.getByRole("button", { name: "Read all" }))
+    backend.find.brown = { total: 1, incomplete: false, threads: [{ docId: "a", subject: "", hits: [hit("a4")] }] }
+    type("brown")
+    fireEvent.click(screen.getByRole("button", { name: /The brown boxes/ }))
+    expect(document.activeElement).toBe(document.querySelector('[data-mail="a4"]'))
   })
 })
 

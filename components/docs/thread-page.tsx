@@ -115,7 +115,7 @@ function Emails({ doc, thread }: { doc: OpenDoc; thread: Thread | undefined }) {
         />
       </FindBar>
       <MailsProvider value={mails}>
-        {isListing ? <MailHits threads={finder.threads} onPick={finder.pick} /> : null}
+        {isListing ? <MailHits finder={finder} /> : null}
         {/* Kept while the hits are shown, so whoever clears the field is where they were. */}
         <div hidden={isListing}>
           {doc.archived ? emails : <TaskFromWords projectId={doc.place.kind === "project" ? doc.place.projectId : null}>{emails}</TaskFromWords>}

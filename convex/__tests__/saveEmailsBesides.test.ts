@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
-import { asAdmin } from "./helpers/billingWorld";
+import { ORG_ID, asAdmin } from "./helpers/billingWorld";
 import { email, everything, first, mailWorld, refused, reply, rows, saveEmails, twice, work, type Call, type MailWorld } from "./helpers/mailWorld";
 
 const modules = import.meta.glob("../**/*.*s");
@@ -23,7 +23,7 @@ describe("a new task from an email that has one", () => {
     const status = (await saveEmails(w.admin, first({ tasks: [asks("Change the menu")] }))).tasks[0].status.to;
     const again: Call = first({ emails: [email(), reply()], tasks: [asks("A new menu for the start page", { quote: "change the menu" })] });
     expect(await refused(w, w.admin, again)).toBe(
-      `tasks 1 (A new menu for the start page): This email has a task already: ${key} "Change the menu" (${status}). The same request, in other words or finished: make no task. Tell the person which task it is and its status; only they say whether a finished one opens again. The email should be on it: send the whole call again, its emails too, with that task's key as "ref" instead of title. Another request, which that task is not: the whole call again with "besides": ["${key}"] on this task. Nothing was saved.`,
+      `tasks 1 ("A new menu for the start page"): This email has a task already: ${key} "Change the menu" (${status}). The same request, in other words or finished: make no task. Tell the person which task it is and its status; only they say whether a finished one opens again. The email should be on it: send the whole call again, its emails too, with that task's key as "ref" instead of title. Another request, which that task is not: the whole call again with "besides": ["${key}"] on this task. Nothing was saved.`,
     );
     // The key stands nowhere as the ref to send: which task is right is the agent's to say.
     expect(await refused(w, w.admin, again)).not.toContain(`"ref": "${key}"`);
@@ -88,6 +88,24 @@ describe("a new task from an email that has one", () => {
     const logo = (await made(w)).find(({ title }) => title === "Logo")!;
     await asAdmin(w).mutation(api.tasks.remove, { id: logo._id });
     expect((await saveEmails(w.admin, { thread: "gmail:t3", tasks: [asks("Sharper logo", { email: "x1" })] })).tasks[0].created).toBe(true);
+  });
+
+  it("knows its task in a thread with any number of others, and refuses when one email has too many to look at", async () => {
+    const w = await world();
+    const others = (messageId: Id<"docMessages">, docId: Id<"docs">, count: number) =>
+      w.t.run(async (ctx) => {
+        for (let i = 0; i < count; i += 1) await ctx.db.insert("docTasks", { orgId: ORG_ID, docId, taskId: w.menu, messageId, createdBy: w.userId, createdAt: i });
+      });
+    const { thread, emails } = await saveEmails(w.admin, first({ emails: [email(), reply()] }));
+    await others(emails[1].messageId, thread.docId, 600);
+    const call = first({ tasks: [asks("Change the menu")] });
+    const { key } = (await saveEmails(w.admin, call)).tasks[0];
+    await others(emails[1].messageId, thread.docId, 600);
+    // The same call finds its task, another one hears of it, and so does one that names no task.
+    expect((await twice(w, w.admin, call))[0].tasks[0]).toMatchObject({ key, created: false });
+    expect(await refused(w, w.admin, first({ tasks: [asks("Menu")] }))).toContain(`${key} "Change the menu"`);
+    expect((await saveEmails(w.admin, first())).alreadyOn?.tasks).toMatchObject([{ key }]);
+    expect(await refused(w, w.admin, { thread: "gmail:t1", tasks: [asks("Footer", { email: "m2", besides: ["SHOP-1"] })] })).toMatch(/This email has more than 100 tasks/);
   });
 
   it("with a task the caller cannot open is refused without its key or title, and there is a way on", async () => {

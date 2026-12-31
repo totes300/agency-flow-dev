@@ -453,13 +453,15 @@ export default defineSchema({
     chars: v.optional(v.number()),
     // Of its words without spacing and quote marks: two copies of one email have the same.
     hash: v.optional(v.string()),
-    // A task named this email at some time.
-    onTask: v.optional(v.boolean()),
+    // Tasks that named this email and are about a newer one of the thread. Those
+    // that are about it now, or were made from it, are in docTasks.
+    pastTasks: v.optional(v.array(v.id("tasks"))),
     /** @deprecated docMessageTexts. Only on rows the backfill has not reached. */
     text: v.optional(v.string()),
   })
     .index("by_docId_at", ["docId", "at"])
     .index("by_docId_externalId", ["docId", "externalId"])
+    .index("by_docId_hash_at", ["docId", "hash", "at"])
     .index("by_orgId_externalId", ["orgId", "externalId"])
     .index("by_orgId_at", ["orgId", "at"]),
 
@@ -511,7 +513,9 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_docId", ["docId"])
-    .index("by_taskId", ["taskId"]),
+    .index("by_taskId", ["taskId"])
+    .index("by_messageId", ["messageId"])
+    .index("by_made", ["made.messageId", "made.title"]),
 
   // Page mentions, for "Linked from".
   docLinks: defineTable({

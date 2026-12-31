@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import type { Id } from "@/convex/_generated/dataModel"
 import { MailsProvider, type Mails } from "@/components/mails/mails-context"
 import { TaskFromWords } from "@/components/mails/task-from-words"
@@ -30,11 +30,12 @@ type TaskEmailRowsProps = {
 
 /** The client's emails on the Overview: background to the task, so each thread is one quiet row that opens in place. */
 export function TaskEmailRows({ taskId, projectId, threads, count, onOpenTask }: TaskEmailRowsProps) {
+  const mails = useMemo((): Mails => ({ taskId, onOpenTask, found: null }), [taskId, onOpenTask])
   if (count === 0 || threads?.length === 0) return null
   return (
     <section aria-label="Emails from the client" className="@container mb-4.5">
       {threads ? (
-        <MailsProvider value={{ taskId, onOpenTask, found: null }}>
+        <MailsProvider value={mails}>
           <TaskFromWords projectId={projectId}>
             <Rows threads={threads} />
           </TaskFromWords>

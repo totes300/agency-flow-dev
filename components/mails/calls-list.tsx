@@ -12,6 +12,7 @@ import { FindField } from "@/components/mails/find-field"
 import { FoundCalls } from "@/components/mails/found-calls"
 import { useListMemory, type CallRow, type LeftList } from "@/components/mails/list-memory"
 import { LoadMore } from "@/components/mails/load-more"
+import { HitsSkeleton } from "@/components/mails/mail-hits"
 import { steadyRows } from "@/components/mails/steady-rows"
 import { useAnswer } from "@/components/mails/use-answer"
 import { Button } from "@/components/ui/button"
@@ -32,7 +33,7 @@ export function CallsList({ docId, about }: { docId: Id<"docs">; about: "project
   const [left] = useState(() => memory?.leftAt(docId) ?? null)
   const ref = useRef<HTMLDivElement>(null)
   const fieldRef = useRef<HTMLInputElement>(null)
-  const { typed, type, clear, answer, hasFailed } = useAnswer(api.docs.mail.queries.searchCalls, (text) => ({ docId, text }), { text: left?.typed ?? "", answer: left?.answer })
+  const { typed, type, clear, answer, isRenewing, hasFailed } = useAnswer(api.docs.mail.queries.searchCalls, (text) => ({ docId, text }), { text: left?.typed ?? "", answer: left?.answer })
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(left?.expanded ?? new Set())
   const phrase = useMemo(() => (answer ? phraseOf(answer.text) : null), [answer])
   const isAtTop = useIsAtTop(ref, left)
@@ -68,9 +69,11 @@ export function CallsList({ docId, about }: { docId: Id<"docs">; about: "project
           onExpand={(id) => setExpanded(new Set([...expanded, id]))}
           onOpen={(hit) => memory?.hand(hit ? { from: docId, text: answer.text, ...hit } : null)}
         />
+      ) : isRenewing ? (
+        <HitsSkeleton />
       ) : null}
       {/* Kept while the hits are shown, so whoever clears the field is where they were. */}
-      <div hidden={!!found}>
+      <div hidden={!!found || isRenewing}>
         {!rows ? (
           <CallsSkeleton count={ROWS_AT_FIRST} />
         ) : rows.length === 0 && status === "Exhausted" ? (

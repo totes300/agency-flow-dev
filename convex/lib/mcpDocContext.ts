@@ -16,7 +16,7 @@ import { isMail, mailName, mailSubject } from "../../lib/docs/mail";
 import { CONTEXT_MAX_CHARS } from "../../lib/mcp/limits";
 import { oneLine } from "../../lib/mcp/markdown-text";
 import { capText } from "../../lib/mcp/tiptap-markdown";
-import { cutText } from "../../lib/plain-line";
+import { cutText, inQuotes } from "../../lib/plain-line";
 
 /**
  * `fetch` with include "context" (docs/prd-docs.md §8): what an agent should
@@ -186,7 +186,7 @@ async function addMail(ctx: QueryCtx, auth: AuthContext, out: Budget, found: Tas
     [from && `From: ${oneLine(from)}`, to && `To: ${oneLine(to)}`, at !== undefined && `Date: ${out.day(at)}`].filter(Boolean).join("\n");
   if (!mail) {
     const { text, summary } = await docMarkdown(ctx, auth, doc._id);
-    out.add(`The client's email: ${subject}`, [head(threadRow(doc).writers[0]?.name, doc.call?.people, doc.call?.at), about, summary || text].filter(Boolean).join("\n\n"), MAIL_MAX, doc._id);
+    out.add(`The client's email: ${inQuotes(subject, 120)}`, [head(threadRow(doc).writers[0]?.name, doc.call?.people, doc.call?.at), about, summary || text].filter(Boolean).join("\n\n"), MAIL_MAX, doc._id);
     return;
   }
   const count = doc.call?.emails ?? 1;
@@ -202,7 +202,7 @@ async function addMail(ctx: QueryCtx, auth: AuthContext, out: Budget, found: Tas
     const offset = (await placeInThread(ctx, doc, mail._id)) + shown.text.length;
     out.leftOut.push(`the rest of the client's email (read it before work: fetch {"refs": ["${doc._id}"], "file": {"offset": ${offset}}})`);
   }
-  out.add(`The client's email: ${subject}`, [head(mail.from, mail.to, mail.at), about, `${shown.text}${shown.truncated ? "\n(cut)" : ""}`].filter(Boolean).join("\n\n"), MAIL_MAX, doc._id, note.filter(Boolean).join(" "));
+  out.add(`The client's email: ${inQuotes(subject, 120)}`, [head(mail.from, mail.to, mail.at), about, `${shown.text}${shown.truncated ? "\n(cut)" : ""}`].filter(Boolean).join("\n\n"), MAIL_MAX, doc._id, note.filter(Boolean).join(" "));
   const rest: string[] = [];
   let left = REST_MAILS_MAX;
   for (const [i, next] of (await laterEmails(ctx, found, REST_MAILS_READ)).entries()) {
@@ -223,7 +223,7 @@ export async function taskContext(ctx: QueryCtx, auth: AuthContext, task: Doc<"t
   // The client's own words come first, and whole: who answers them must not need the mailbox.
   const mails = await mailsOfTask(ctx, auth, task, reader);
   for (const mail of mails.slice(-MAILS_SHOWN)) await addMail(ctx, auth, out, mail);
-  for (const { doc } of mails.slice(0, -MAILS_SHOWN)) out.leftOut.push(`the emails "${cutText(oneLine(docTitle(doc)), 150)}" (fetch ${doc._id})`);
+  for (const { doc } of mails.slice(0, -MAILS_SHOWN)) out.leftOut.push(`the emails ${inQuotes(docTitle(doc), 150)} (fetch ${doc._id})`);
   const mailIds = new Set(mails.map(({ doc }) => doc._id));
   const source = await sourceOfTask(ctx, auth, reader, task._id, mailIds);
   // A page with nothing to quote from it is still named, with the other pages below.

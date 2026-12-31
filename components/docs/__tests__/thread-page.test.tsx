@@ -105,6 +105,7 @@ describe("the page of a thread", () => {
     expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Find in these emails" }).value).toBe("brown")
     expect(screen.getByText("2 of 2")).toBeTruthy()
     expect(shown()).toContain("m5*")
+    expect(document.activeElement).toBe(document.querySelector('[data-mail="m5"] button'))
     fireEvent.click(screen.getByRole("button", { name: "Next email" }))
     expect(screen.getByText("1 of 2")).toBeTruthy()
     expect(shown()).toContain("m2*")

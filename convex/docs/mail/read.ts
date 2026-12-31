@@ -8,7 +8,7 @@ import { ORG_TIMEZONE_FALLBACK } from "../../lib/timer";
 import { EXTERNAL_REFS_PER_TASK_MAX } from "../../tasks/model";
 import { docReader, loadDocOrNull, sourceQuote, type DocReader } from "../access";
 import { pageStoredText } from "../../../lib/attachments/contents";
-import { isDateOnly, isMail, mailName, passagesIn, quoteLines } from "../../../lib/docs/mail";
+import { isDateOnly, isMail, mailName } from "../../../lib/docs/mail";
 import { THREAD_MAILS_MAX } from "../../../lib/mcp/limits";
 import { oneLine } from "../../../lib/mcp/markdown-text";
 import { headOf, type Head } from "./thread";
@@ -32,17 +32,15 @@ import { headOf, type Head } from "./thread";
 
 /** Threads shown on one task. */
 const THREADS_MAX = 20;
-/** Task links of a thread looked through, and tasks shown on its emails. */
+/** Links of a thread to tasks that a list shows. */
 const LINKS_MAX = 500;
-const TASKS_MAX = 200;
-/** Emails looked through for a quote when a task does not name its email, and the letters read for it. */
-const QUOTE_SEARCH_MAX = 100;
-const QUOTE_SEARCH_CHARS = 3_000_000;
+/** Links about one email, and links of tasks made from it. */
+export const EMAIL_LINKS_MAX = 100;
 
 /** `mail`: null on a page that keeps one text. `named`: the task says it is this one. `made`: the task was made from this one. `note`: it asks for nothing. */
 export type TaskMail = { doc: Doc<"docs">; quote: string | null; mail: Head | null; named: boolean; made?: boolean; note?: boolean };
 
-const oldestFirst = (ctx: QueryCtx, docId: Id<"docs">) => ctx.db.query("docMessages").withIndex("by_docId_at", (q) => q.eq("docId", docId));
+export const oldestFirst = (ctx: QueryCtx, docId: Id<"docs">) => ctx.db.query("docMessages").withIndex("by_docId_at", (q) => q.eq("docId", docId));
 
 /** The emails of a thread without their texts, oldest first. */
 export async function headsOf(ctx: QueryCtx, docId: Id<"docs">): Promise<Head[]> {
@@ -81,7 +79,7 @@ export type TasksOnEmails = {
 };
 
 /** The tasks these links put on each email: those about it, and those made from it. */
-export async function tasksOnEmails(ctx: QueryCtx, auth: AuthContext, links: readonly Doc<"docTasks">[], max = TASKS_MAX): Promise<TasksOnEmails> {
+export async function tasksOnEmails(ctx: QueryCtx, auth: AuthContext, links: readonly Doc<"docTasks">[], max = Infinity): Promise<TasksOnEmails> {
   const found: TasksOnEmails = { byEmail: new Map(), hidden: new Set(), more: false };
   const statuses = new Map<Id<"statuses">, string>();
   let count = 0;
@@ -90,7 +88,7 @@ export async function tasksOnEmails(ctx: QueryCtx, auth: AuthContext, links: rea
     if (emails.size === 0) continue;
     const access = await loadTaskForReadOrNull(ctx, taskId, auth);
     if (!access) {
-      // The links of a deleted task go a moment after it.
+      // The link of a deleted task stays.
       if (await ctx.db.get(taskId)) for (const id of emails) found.hidden.add(id);
       continue;
     }
@@ -106,12 +104,43 @@ export async function tasksOnEmails(ctx: QueryCtx, auth: AuthContext, links: rea
   return found;
 }
 
-/** The first links of a thread to tasks. */
-export const linksOf = (ctx: QueryCtx, docId: Id<"docs">) => ctx.db.query("docTasks").withIndex("by_docId", (q) => q.eq("docId", docId)).take(LINKS_MAX);
+/** The newest links of a thread to tasks, oldest first: for lists. Whether an email has a task is asked with `linksTo`. */
+export const linksOf = async (ctx: QueryCtx, docId: Id<"docs">): Promise<Doc<"docTasks">[]> =>
+  (await ctx.db.query("docTasks").withIndex("by_docId", (q) => q.eq("docId", docId)).order("desc").take(LINKS_MAX)).reverse();
 
-/** Those of the links that are about one of these emails, or whose task was made from it. */
-export const linksTo = (links: readonly Doc<"docTasks">[], emails: ReadonlySet<Id<"docMessages">>) =>
-  links.filter(({ messageId, made }) => (messageId && emails.has(messageId)) || (made && emails.has(made.messageId)));
+/**
+ * The links about these emails, and those of tasks made from them, oldest
+ * first: looked up for each email, so nothing is missed however many tasks the
+ * thread has. `isAll` is false when one email alone has more than
+ * EMAIL_LINKS_MAX.
+ */
+export async function linksTo(ctx: QueryCtx, emails: ReadonlySet<Id<"docMessages">>): Promise<{ links: Doc<"docTasks">[]; isAll: boolean }> {
+  const found = await Promise.all(
+    [...emails].flatMap((messageId) => [
+      ctx.db.query("docTasks").withIndex("by_messageId", (q) => q.eq("messageId", messageId)).take(EMAIL_LINKS_MAX + 1),
+      ctx.db.query("docTasks").withIndex("by_made", (q) => q.eq("made.messageId", messageId)).take(EMAIL_LINKS_MAX + 1),
+    ]),
+  );
+  const links = new Map(found.flat().map((link) => [link._id, link]));
+  return { links: [...links.values()].sort((a, b) => a._creationTime - b._creationTime), isAll: found.every((rows) => rows.length <= EMAIL_LINKS_MAX) };
+}
+
+/** Those of the emails that a task which still exists is about, was made from, or was about before a newer one. Archived and finished tasks count. */
+export async function withTask(ctx: QueryCtx, emails: readonly Doc<"docMessages">[]): Promise<Set<Id<"docMessages">>> {
+  const { links } = await linksTo(ctx, new Set(emails.map(({ _id }) => _id)));
+  const known = new Map<Id<"tasks">, Promise<boolean>>();
+  const exists = (taskId: Id<"tasks">) => {
+    const answer = known.get(taskId) ?? ctx.db.get(taskId).then((task) => task !== null);
+    known.set(taskId, answer);
+    return answer;
+  };
+  const found = new Set<Id<"docMessages">>();
+  for (const { _id, pastTasks = [] } of emails) {
+    const tasks = [...links.filter(({ messageId, made }) => messageId === _id || made?.messageId === _id).map(({ taskId }) => taskId), ...pastTasks];
+    if ((await Promise.all(tasks.map(exists))).includes(true)) found.add(_id);
+  }
+  return found;
+}
 
 const TITLE_END = "**\n\n";
 const PIECE_END = "\n\n---\n\n";
@@ -141,7 +170,7 @@ export async function threadPart(ctx: QueryCtx, doc: Doc<"docs">, offset: number
   const part = pageStoredText(text, offset - skipped, max);
   const shown = titleEnds.map(({ messageId, at }) => ({ messageId, at: at - part.offset })).filter(({ at }) => at >= 0 && at < part.text.length);
   return {
-    text: tasksFor && shown.length > 0 ? await withTasks(ctx, tasksFor, doc._id, part.text, shown) : part.text,
+    text: tasksFor && shown.length > 0 ? await withTasks(ctx, tasksFor, part.text, shown) : part.text,
     offset: skipped + part.offset,
     nextOffset: part.nextOffset === null ? null : skipped + part.nextOffset,
   };
@@ -151,8 +180,8 @@ export async function threadPart(ctx: QueryCtx, doc: Doc<"docs">, offset: number
 type TitleEnd = { messageId: Id<"docMessages">; at: number };
 
 /** The text with "on ZZ-1 (Done), ZZ-2 (archived)" at the end of the titles. */
-async function withTasks(ctx: QueryCtx, auth: AuthContext, docId: Id<"docs">, text: string, titleEnds: readonly TitleEnd[]): Promise<string> {
-  const links = linksTo(await linksOf(ctx, docId), new Set(titleEnds.map(({ messageId }) => messageId)));
+async function withTasks(ctx: QueryCtx, auth: AuthContext, text: string, titleEnds: readonly TitleEnd[]): Promise<string> {
+  const { links } = await linksTo(ctx, new Set(titleEnds.map(({ messageId }) => messageId)));
   const { byEmail } = await tasksOnEmails(ctx, auth, links);
   let [out, from] = ["", 0];
   for (const { messageId, at } of titleEnds) {
@@ -173,31 +202,6 @@ export async function placeInThread(ctx: QueryCtx, doc: Doc<"docs">, messageId: 
     before += head.length + mail.chars + PIECE_END.length;
   }
   return 0;
-}
-
-/**
- * The email of a thread that says most of the quoted words itself; what it only
- * repeats is not searched. `first` wins when no other says more, else the
- * oldest does.
- */
-export async function emailWithWords(ctx: QueryCtx, docId: Id<"docs">, quote: string, first?: Id<"docMessages">): Promise<Id<"docMessages"> | null> {
-  const lines = quoteLines(quote.normalize("NFC"));
-  if (lines.length === 0) return null;
-  let found: Id<"docMessages"> | null = null;
-  let [most, read] = [0, 0];
-  const isWhole = async ({ _id, text }: Doc<"docMessages">) => {
-    const words = text ?? (await ctx.db.query("docMessageWords").withIndex("by_messageId", (q) => q.eq("messageId", _id)).unique())?.text ?? "";
-    const held = passagesIn(words, lines);
-    if (held > most) [found, most] = [_id, held];
-    read += words.length;
-    return most === lines.length;
-  };
-  const named = first && (await ctx.db.get(first));
-  if (named && (await isWhole(named))) return found;
-  for (const row of await oldestFirst(ctx, docId).take(QUOTE_SEARCH_MAX)) {
-    if (row._id !== first && ((await isWhole(row)) || read > QUOTE_SEARCH_CHARS)) break;
-  }
-  return found;
 }
 
 async function taskMail(ctx: QueryCtx, task: Doc<"tasks">, doc: Doc<"docs">, quote: string | null, link: Pick<Doc<"docTasks">, "messageId" | "made" | "effect"> = {}): Promise<TaskMail> {

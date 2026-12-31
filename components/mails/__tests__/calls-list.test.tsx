@@ -120,9 +120,29 @@ describe("a search in it", () => {
     expect(group.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/docs/t1?email=m1", "/docs/t1?email=m2", "/docs/t1?email=m3"])
     fireEvent.click(group.getByRole("button", { name: "2 more" }))
     expect(group.getAllByRole("link")).toHaveLength(5)
+    // The button is gone; the keys go on from the first hit that came.
+    expect(document.activeElement).toBe(group.getAllByRole("link")[3])
     expect(group.queryByRole("button")).toBeNull()
     type("")
     expect(titles()).toEqual(["/docs/t1", "/docs/t2"])
+  })
+
+  it("never shows what other words found, nor how many", () => {
+    backend.found.brown = inThread(5)
+    render(<Docs />)
+    type("brown")
+    expect(screen.getByText("5 found")).toBeTruthy()
+    fireEvent.change(field(), { target: { value: "browni" } })
+    expect(screen.queryByRole("region")).toBeNull()
+    expect(screen.queryByText(/found$/)).toBeNull()
+    expect(screen.getByRole("status", { name: "Searching" })).toBeTruthy()
+    // The list does not come back in between.
+    expect(titles()).toEqual([])
+    act(() => void vi.advanceTimersByTime(300))
+    expect(screen.queryByRole("region")).toBeNull()
+    // Back to words that were answered.
+    type("brown")
+    expect(screen.getByRole("region", { name: "Homepage redesign" })).toBeTruthy()
   })
 
   it("leads to the thread for more hits than came along", () => {

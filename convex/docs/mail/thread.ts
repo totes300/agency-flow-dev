@@ -2,7 +2,7 @@ import type { Doc } from "../../_generated/dataModel";
 import { MAIL_SOURCE, mailAddress, mailName, snippetOf } from "../../../lib/docs/mail";
 
 /** What is known of an email without its text. */
-export type Head = Pick<Doc<"docMessages">, "_id" | "_creationTime" | "docId" | "externalId" | "from" | "to" | "at" | "onTask"> & {
+export type Head = Pick<Doc<"docMessages">, "_id" | "_creationTime" | "docId" | "externalId" | "from" | "to" | "at"> & {
   ours: boolean;
   snippet: string;
   chars: number;

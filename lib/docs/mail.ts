@@ -116,37 +116,47 @@ const LINE_MIN = 4
 /** Signs that mail programs write in more than one way, and the plain one. */
 export const SAME: Record<string, string> = { "‘": "'", "’": "'", "“": '"', "”": '"', "„": '"', "–": "-", "—": "-" }
 
-/** The text in small letters with single spaces, and where each of its letters stood. */
+/** The text in small letters and plain signs, one for each, so every letter keeps its place. */
+const plainSigns = (text: string): string =>
+  text
+    .replace(/[‘’“”„–—]/g, (sign) => SAME[sign])
+    .replace(/[A-Z]+/g, (letters) => letters.toLowerCase())
+    .replace(/[^\P{Lu}A-Z]/gu, (letter) => {
+      const small = letter.toLowerCase()
+      return small.length === letter.length ? small : letter
+    })
+
+/** The text in small letters with single spaces: how a quote and an email are compared. */
+export const flatText = (text: string): string => plainSigns(text).replace(/\s+/g, " ").trimStart()
+
+/** The same, and where each of its letters stood. */
 export function flatten(text: string): { flat: string; at: number[] } {
-  let flat = ""
   const at: number[] = []
+  let afterSpace = true
   for (let i = 0; i < text.length; i++) {
-    const small = (SAME[text[i]] ?? text[i]).toLowerCase()
-    const letter = /\s/.test(text[i]) ? " " : small.length === 1 ? small : text[i]
-    if (letter === " " && (flat === "" || flat.endsWith(" "))) continue
-    flat += letter
-    at.push(i)
+    const isSpace = /\s/.test(text[i])
+    if (!isSpace || !afterSpace) at.push(i)
+    afterSpace = isSpace
   }
-  return { flat, at }
+  return { flat: flatText(text), at }
 }
 
 /** The passages of a quote, one per line, as `flatten` writes them. */
 export function quoteLines(quote: string | null): string[] {
   return (quote ?? "")
     .split(/\n+|…|\.{3}/)
-    .map((line) => flatten(line.trim().replace(/^(?:["“„]|[-*•]\s)+|["”]$/g, "")).flat.trim())
+    .map((line) => flatText(line.trim().replace(/^(?:["“„]|[-*•]\s)+|["”]$/g, "")).trim())
     .filter((line) => line.length >= LINE_MIN)
 }
 
 /** The words of an email as they are read, without the addresses behind links and the marks of bold text. */
-export const shownText = (text: string): string => withLinks(text).replace(/\[([^[\]]*)\]\([^)\s]{0,2000}\)/g, "$1").replace(/\*+/g, "")
+export const shownText = (text: string): string => withLinks(text).replace(/\[([^[\]]*)\]\((?:[^)\s\]]|\](?!\()){0,2000}\)/g, "$1").replace(/\*+/g, "")
 
-/** How many passages of the quote stand in an email. */
-export function passagesIn(text: string, lines: readonly string[]): number {
-  const shown = flatten(shownText(text)).flat
-  const sent = flatten(text).flat
-  return lines.filter((line) => shown.includes(line) || sent.includes(line)).length
-}
+/** An email in the two forms a quote may have copied: as it is read, and as it was sent. */
+export const quotable = (text: string): readonly string[] => [flatText(shownText(text)), flatText(text)]
+
+/** How many passages of a quote stand in an email. `forms`: of `quotable`. */
+export const passagesIn = (forms: readonly string[], lines: readonly string[]): number => lines.filter((line) => forms.some((form) => form.includes(line))).length
 
 /**
  * For showing only: "bakery.test<http://bakery.test/>", as mail programs write a link in plain text, as a link; an address twice as one.

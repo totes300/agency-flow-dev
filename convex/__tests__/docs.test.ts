@@ -771,13 +771,14 @@ describe("locks, private pages and history", () => {
     expect((await asAdmin(w).query(api.docs.pages.title, { docId: secret }))?.title).toBe("Layoffs in May");
   });
 
-  it("the calls page of a moved folder is an ordinary page in the new project", async () => {
+  it("a project has one calls page, and that of a moved folder is an ordinary page in the new project", async () => {
     const w = await world();
     const admin = asAdmin(w);
     const from = { kind: "project", projectId: w.team } as const;
     const to = { kind: "project", projectId: w.foreign } as const;
     const folder = await make(w, from, "folder");
     const calls = await w.t.run((ctx) => ensureCallsPage(ctx, auth(w), from));
+    await expect(admin.mutation(api.docs.pages.duplicate, { docId: calls })).rejects.toThrow("cannot be copied");
     await admin.mutation(api.docs.pages.move, { docId: calls, place: from, parentDocId: folder });
     await admin.mutation(api.docs.pages.move, { docId: folder, place: to, confirmWider: true });
     expect((await admin.query(api.docs.pages.get, { docId: calls }))?.isCalls).toBe(false);

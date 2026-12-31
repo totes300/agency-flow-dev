@@ -22,15 +22,16 @@ Whoever continues needs only this file and the PRD.
 A thread stays a page (`docs`): place, access, archiving, comments, outside ids and task links already work on it.
 Its emails live only in three tables. There is no generated page text for a thread any more.
 
-- **`docMessages`: one light row per email.** `orgId, docId, externalId` ("" = no id known, never looked up)`, from, to?, at, ours, snippet, chars, hash, onTask?`.
+- **`docMessages`: one light row per email.** `orgId, docId, externalId` ("" = no id known, never looked up)`, from, to?, at, ours, snippet, chars, hash, pastTasks?`.
   `ours`: the sender was a member when it was saved; a label only, a From line can be forged. `hash`: of the words without spacing and quote style, so "the same" is decided without reading texts.
-  `onTask`: a task named this email at some time. Indexes: `by_docId_at`, `by_docId_externalId`, new `by_orgId_externalId`, `by_orgId_at`.
+  `pastTasks`: tasks that named this email and are about a newer one now (the latest 20). Whether an email has a task is read from the links of tasks that exist, never kept as a flag: a deleted task or a link taken off counts no more, a finished, archived or moved one does.
+  Indexes: `by_docId_at`, `by_docId_externalId`, new `by_orgId_externalId`, `by_orgId_at`, `by_docId_hash_at` (the same words within a day).
 - **`docMessageTexts`: its text as sent in.** `orgId, docId, messageId, text`; index `by_messageId`. Never touched again, except by a longer copy.
 - **`docMessageWords`: what search reads.** `orgId, docId, messageId, audience?, scope?, text`: the email's own words, without the quoted history (the oldest email of a thread keeps its history: nothing else has it).
   Indexes `by_messageId`, `by_docId`; search index on `text` with filters `orgId, docId, audience, scope`. Archived thread: no audience and scope, so search passes over it.
 - **`docs.call` on a thread** also keeps what a list row shows: `emails` (count), `firstAt`, `at` (newest), `writers` [{name, ours}] (clients first, at most 12), `snippet` (newest email).
 - **`docTexts` part "people"**: subject and writers of a thread, so search finds it by a name.
-- **`docTasks.effect?`**: "work" or "note" of the email the link is on. Missing = work (old links came with the task).
+- **`docTasks.effect?`**: "work" or "note" of the email the link is on. Missing = work (old links came with the task). Indexes `by_messageId` and `by_made`: every decision about an email looks its links up exactly. `linksOf` (the newest 500 of a thread) is for lists only.
 
 Why three: quoted history is never cut from the text. In a thread of 50 such an email is about 75 KB. A list that reads texts would read megabytes; a search that reads them would
 return the same sentence 25 times; and a move or lock that rewrites them would pass Convex's 16 MiB per transaction. Light rows are about 0.4 KB, own words 1-3 KB: a whole thread's
@@ -46,7 +47,7 @@ links and comments written twice); *raising the 400,000-byte page* (same cut lat
 A save writes only its own emails and the thread's row. `runMutationOperation` (lib/mcp/registry.ts) sends a mutation again, at most 4 times
 with a growing random wait, only for `OptimisticConcurrencyControlFailure` (nothing was saved). If all fail, the answer says so in words.
 
-**Limits.** One email 200,000 characters (today 50,000, which refuses late replies with their history); one call 50 emails and 2,000,000 characters; beyond that: refused with "send in parts". Reads inside the save are bounded: same or not by `hash`, texts only for the longer-copy check, words of at most 100 emails when looking for a quote.
+**Limits.** One email 200,000 characters (today 50,000, which refuses late replies with their history); one call 50 emails and 2,000,000 characters; beyond that: refused with "send in parts". Reads inside the save are bounded: same or not by `hash`, texts only for the longer-copy check, and one measure of work for all quotes of a call (`quotes.ts`: letters times lines, 20 million, at most 500 emails; one second is all a mutation has). The email a task names is always looked into, or the call is refused ("Send fewer tasks in one call, or shorter quotes"). The others are looked into with up to half of what is left; when that ends the answer says that not all emails were looked into. More than 100 tasks on one email: a second task from it is refused with words.
 
 **Existing rows.** `convex/docs/mail/backfill.ts`, internal: walks the pages in batches; per thread, in batches by bytes: moves texts to the new tables, fills the new fields, turns a page
 with a generated or single old text (a synced body on a page with an email source) into rows and removes that text. It has no signed-in user, so it converts without looking up people. `dryRun` (the default) only counts. Safe to run again and beside new saves.
@@ -58,8 +59,9 @@ All new fields, and `docMessages.text`, are optional in the schema. Between the 
 lib/docs/mail.ts        + mailAddress(from), snippetOf(text), wordsHash(text), isLongerCopy(stored, sent)
 lib/docs/quoted.ts      splitQuoted(text): { quoted: boolean; text: string }[]
 convex/docs/mail/
-  store.ts    the only writer of the three tables: storeEmails, markOnTask, followPlace (scheduled)
-  read.ts     headsOf, textOf, threadPart, placeInThread, mailsOfTask, laterEmails, emailWithWords
+  store.ts    the only writer of the three tables: storeEmails, passOver, followPlace (scheduled)
+  read.ts     headsOf, textOf, threadPart, placeInThread, mailsOfTask, laterEmails, linksTo, withTask
+  quotes.ts   quoteSearch: which email says the words, one measure of work for a call
   find.ts     findInThreads, search hits for searchPages
   input.ts    readEmailsCall: the call checked before the database is asked; readTime
   place.ts    placeOfCall, findThread, makeThread
@@ -109,7 +111,7 @@ Order in the one mutation: resolve the named tasks → find or make the thread �
 6. **"work" acts once per task and email.** The same email again, with or without idempotencyKey, never reopens a task finished since. `status` must be an open one. `status` with a note on an existing task is refused: a note changes nothing. A link made by save_tasks counts as work already asked for, so save_emails does not reopen for that email.
    An email that was a note may become work once; work never goes back to note. Cancelled or archived + work: refused. A note on them is a link and nothing else. New tasks get no extra line or notice (they have "created" and "assigned").
 7. **People told**: a new notice kind `client_email` to the assignees, without the person who acts. The notice keeps the page and email, not their words: sender and subject are added when it is read, for who may open the page then; others read that an email came. As everywhere in the app, who acts gets no notice of their own act: an owner whose own bot saves the email sees the task's dot and news. A new activity line `email_added` with the effect only: activity goes out in webhooks, so no name, subject or word.
-8. **Emails on no task**: client emails of this call with `onTask` unset.
+8. **Emails on no task**: client emails of this call that no existing task is about, was made from, or was about before a newer one.
 9. **Closed since.** The same email for a task that was closed after it: nothing done, and the answer says to leave it so.
 10. **Answer**: thread ref, subject and place; counts; client emails; every email or task where something other than asked happened; the tasks the emails had already (at most five); assignees who cannot open the thread; last, if the call brought a later email, the two days between which one may be missing and the call to send; never a body. Names and subjects are printed as quoted data.
 
@@ -122,7 +124,7 @@ A call saved with an email's source (`call.source: "Gmail"`) is refused and poin
 - Writers: clients first, then ours, by first appearance. Snippet on a task: the quoted words, else the start of the email.
 - A hit's line is cut around the word, so the mark is always visible.
 - "Calls and emails" lists calls too, as rows with icon, title and date; the field says "Search calls and emails".
-- The page's own notes, comments and tasks stay under the thread. A thread cannot be duplicated (one thread, one page); the menu item goes.
+- The page's own notes, comments and tasks stay under the thread. A thread cannot be duplicated (one thread, one page); the menu item goes. The same for the page "Calls and emails" itself: a project or client has one.
 - Agents: a task's context no longer lists other threads; one line says how to search them. A fetched thread shows each email's id, time and ours/client.
 
 ## 6. Phases
@@ -233,3 +235,13 @@ two ids for one email, bounded reads, old text readable before the backfill, not
 - Every search with words first names the clients' people with that name, their client and the tasks of their three latest threads, whatever types were asked for (`people.ts`). Whole words of the name only. The index does not fold accents: "Lucia" does not find "Lucía".
 - A search with words names up to five finished tasks it left out, instead of only counting them. The status line of a finished task says what to do when it is asked for again. `fetch("workspace")` says how to find who is not a member, and no longer opens with the key for tasks without a project.
 - What the server cannot prevent: an agent that makes a task without looking and without naming an email, and one that has read all of this and still makes one. It knows of neither that an email is behind it, and nothing is guessed from words.
+
+**Review fixes, done.** 5,114 tests pass, 28 more than before; 30 things broken once, each was caught. What two independent reviews found, and what changed against the sections above:
+- *Long emails.* Comparing a quote with an email was quadratic: 200,000 characters took 0.4 to 2 s, now 2 to 20 ms with a quote of 22 lines, whatever the text is made of. All quotes of a call share one measure of work (section 2, Limits). On the real backend: an email of 199,000 characters with its quote at the end in 0.12 to 0.27 s; ten such emails with 25 tasks are refused after 0.6 s with what to do.
+- *Links.* Read by exact lookup for each email (section 2). `docMessages.onTask` is gone. A backend that has rows from before this change (test data only, it was never deployed) must empty that field before the push.
+- *Words of others in our own sentences* go through `inQuotes` (`lib/plain-line.ts`), everywhere.
+- *A date without a time* is compared with all emails of that day that say the same, not with the first 50.
+- *Marks* run over paragraphs, list items and from an email's own words into its history: what is found is marked, and folded history opens for it.
+- *Find fields.* Hits and their number belong to the words that stand in the field; until those are here three grey lines stand in their place. The email of a picked hit has the focus, and so has the first hit after "N more". Whoever steps with Enter or the arrows stays there.
+- *Times* are "8:12 am", as everywhere outside the Workday grid.
+- Left as it is: Tiptap's warning about two `link` and `underline` extensions comes from the comment and description editors, which this branch does not touch.

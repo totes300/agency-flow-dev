@@ -9,10 +9,11 @@ import { formatDuration } from "@/lib/duration";
 import { formatCurrencyPrecise } from "@/lib/format";
 import { MAIL_SOURCE, isDateOnly, isMail } from "@/lib/docs/mail";
 import { clientLink, dailyNoteLink, docLink, emailLink, invoiceLink, memberLink, plannerLink, projectLink, taskLink } from "./links";
-import { DOC_SUMMARY_SHOWN, NEXT_STEP_SHOWN_CAP } from "./limits";
+import { DOC_SUMMARY_SHOWN, MAIL_ID_MAX, NEXT_STEP_SHOWN_CAP } from "./limits";
 import { oneLine } from "./markdown-text";
 import { barAmount, dateSpan, hoursAfter, planChangeText, statedKind, timeOffKind } from "./plan-render";
 import { hueLabel } from "@/lib/hues";
+import { inQuotes } from "@/lib/plain-line";
 
 /**
  * Compact markdown renderers for MCP tool results (docs/prd-mcp.md §7, D10).
@@ -1645,7 +1646,7 @@ export function renderSaveDocs(data: SaveDocsData, ctx: RenderContext): string {
         `ref ${i.docId}`,
         i.matchedRef && `found by ${i.matchedRef}`,
         i.emails && `${i.emails.saved} new or changed of ${i.emails.total} emails`,
-        i.emails?.kept && `stored before with other words, which stay: ${i.emails.kept.map((id) => JSON.stringify(oneLine(id))).join(", ")} (fetch the page and compare; if one is another email, send it with its own id and time)`,
+        i.emails?.kept && `stored before with other words, which stay: ${i.emails.kept.map((id) => inQuotes(id, MAIL_ID_MAX)).join(", ")} (fetch the page and compare; if one is another email, send it with its own id and time)`,
         i.kept && `kept its ${i.kept.join(" and ")} (pass ref to change it)`,
       )}`,
   );
@@ -2052,8 +2053,8 @@ export function renderAttachFile(data: AttachFileData, ctx: RenderContext): stri
 
 export function renderDocSection(page: DocPage, ctx: RenderContext): string {
   const rows = page.rows.map((r) => {
-    const by = r.email && ` from ${oneLine(r.email.from)}, ${isDateOnly(r.email.at) ? new Date(r.email.at).toISOString().slice(0, 10) : formatTimestamp(r.email.at, ctx.timezone)}${r.email.id && `, id ${oneLine(r.email.id)}`}`;
-    const passage = r.passage ? `${r.passageIn ? `${r.passageIn}${by ?? ""}: ` : ""}"${oneLine(r.passage)}"` : null;
+    const by = r.email && ` from ${inQuotes(r.email.from)}, ${isDateOnly(r.email.at) ? new Date(r.email.at).toISOString().slice(0, 10) : formatTimestamp(r.email.at, ctx.timezone)}${r.email.id && `, id ${inQuotes(r.email.id, MAIL_ID_MAX)}`}`;
+    const passage = r.passage ? `${r.passageIn ? `${r.passageIn}${by ?? ""}: ` : ""}${inQuotes(r.passage, 2_000)}` : null;
     return `- ${fields(
       `[${linkText(r.title)}](${r.email ? emailLink(ctx.appOrigin, r.id, r.email.messageId) : docLink(ctx.appOrigin, r.id)})`,
       r.path.map(oneLine).join(" › "),

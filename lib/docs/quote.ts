@@ -1,4 +1,4 @@
-import { flatten, quoteLines } from "./mail"
+import { flatten, flatText, quoteLines } from "./mail"
 import type { Phrase } from "./phrase"
 import { docSchema } from "./schema"
 
@@ -11,21 +11,14 @@ import { docSchema } from "./schema"
 
 type Json = { type: string; text?: string; marks?: { type: string; attrs?: Record<string, unknown> }[]; content?: Json[]; attrs?: Record<string, unknown> }
 type Range = [from: number, to: number]
+/** A paragraph, and where it stands in the whole text. */
+type Block = { text: string; from: number }
 
 /** A paragraph this long that stands whole inside the quote is part of it. */
 const PARAGRAPH_MIN = 12
 
-const wordsOf = (node: Json): string => node.text ?? " "
-
-function rangesIn(text: string, lines: readonly string[], whole: string): Range[] {
-  const { flat, at } = flatten(text)
-  const paragraph = flat.trimEnd()
-  if (paragraph.length >= PARAGRAPH_MIN && whole.includes(paragraph)) return [[at[0], at[paragraph.length - 1] + 1]]
-  return lines.flatMap((line): Range[] => {
-    const start = flat.indexOf(line)
-    return start < 0 ? [] : [[at[start], at[start + line.length - 1] + 1]]
-  })
-}
+const lettersOf = (node: Json): string => node.text ?? " "
+const isBlock = (node: Json): boolean => node.content?.some(({ type }) => type === "text") ?? false
 
 /** A piece of text cut where the marked words start and end. */
 function cut(node: Json, offset: number, ranges: readonly Range[]): Json[] {
@@ -41,46 +34,104 @@ function cut(node: Json, offset: number, ranges: readonly Range[]): Json[] {
   })
 }
 
-/** The stored text with those words of each paragraph highlighted; the same text when there are none. */
-function markWords(content: string, wordsIn: (text: string) => Range[]): string {
-  let found = false
-  const walk = (node: Json): Json => {
-    if (!node.content) return node
-    if (!node.content.some((n) => n.type === "text")) return { ...node, content: node.content.map(walk) }
-    const ranges = wordsIn(node.content.map(wordsOf).join(""))
-    if (ranges.length === 0) return node
-    found = true
-    let offset = 0
-    return {
-      ...node,
-      content: node.content.flatMap((n) => {
-        const from = offset
-        offset += wordsOf(n).length
-        return n.type === "text" ? cut(n, from, ranges) : [n]
-      }),
-    }
+function markBlock(node: Json, { from, text }: Block, ranges: readonly Range[]): Json {
+  const own = ranges.filter(([start, end]) => start < from + text.length && end > from)
+  if (own.length === 0) return node
+  let offset = from
+  return {
+    ...node,
+    content: node.content!.flatMap((piece) => {
+      const at = offset
+      offset += lettersOf(piece).length
+      return piece.type === "text" ? cut(piece, at, own) : [piece]
+    }),
   }
+}
+
+function parse(content: string): Json | null {
   try {
-    const marked = walk(JSON.parse(content) as Json)
-    if (!found) return content
-    // An email must open whatever the marking did to it.
-    docSchema().nodeFromJSON(marked).check()
-    return JSON.stringify(marked)
+    return JSON.parse(content) as Json
   } catch {
-    return content
+    return null
   }
 }
 
-/** The stored text with the quote highlighted. */
-export function markQuote(content: string, quote: string | null): string {
-  const lines = quoteLines(quote)
-  if (lines.length === 0) return content
-  const whole = flatten(quote!).flat
-  return markWords(content, (text) => rangesIn(text, lines, whole))
+/** An email must open whatever the marking did to it. */
+function isWhole(doc: Json): boolean {
+  try {
+    docSchema().nodeFromJSON(doc).check()
+    return true
+  } catch {
+    return false
+  }
 }
 
-/** The stored text with every place of the phrase highlighted. */
-export function markPhrase(content: string, { pattern }: Phrase): string {
+/**
+ * The stored parts of one text with some of its words highlighted; a part
+ * without any stays the same string. `rangesIn` gets the paragraphs of all
+ * parts, one under the other, because words may run from one to the next.
+ */
+function markWords(parts: readonly string[], rangesIn: (text: string, blocks: readonly Block[]) => Range[]): string[] {
+  const docs = parts.map(parse)
+  const blocks: Block[] = []
+  let length = 0
+  const collect = (node: Json): void => {
+    if (!isBlock(node)) return node.content?.forEach(collect)
+    const text = node.content!.map(lettersOf).join("")
+    blocks.push({ text, from: length })
+    length += text.length + 1
+  }
+  for (const doc of docs) if (doc) collect(doc)
+
+  const ranges = rangesIn(blocks.map(({ text }) => text).join("\n"), blocks)
+  let [next, changed] = [0, false]
+  const mark = (node: Json): Json => {
+    if (!isBlock(node)) return node.content ? { ...node, content: node.content.map(mark) } : node
+    const block = markBlock(node, blocks[next], ranges)
+    next += 1
+    changed ||= block !== node
+    return block
+  }
+  return parts.map((part, i) => {
+    const doc = docs[i]
+    if (!doc) return part
+    changed = false
+    const marked = mark(doc)
+    return changed && isWhole(marked) ? JSON.stringify(marked) : part
+  })
+}
+
+/** Where the quote stands: each line of it in every paragraph that has it, one that is in none across several, and the paragraphs that are whole in it. */
+function quoteRanges(text: string, blocks: readonly Block[], lines: readonly string[], whole: string): Range[] {
+  const missing = new Set(lines)
+  const ranges = blocks.flatMap(({ text, from }): Range[] => {
+    const { flat, at } = flatten(text)
+    const rangeAt = (start: number, length: number): Range => [from + at[start], from + at[start + length - 1] + 1]
+    const found = lines.filter((line) => flat.includes(line))
+    for (const line of found) missing.delete(line)
+    const paragraph = flat.trimEnd()
+    if (paragraph.length >= PARAGRAPH_MIN && whole.includes(paragraph)) return [rangeAt(0, paragraph.length)]
+    return found.map((line) => rangeAt(flat.indexOf(line), line.length))
+  })
+  if (missing.size === 0) return ranges
+  const { flat, at } = flatten(text)
+  for (const line of missing) {
+    const start = flat.indexOf(line)
+    if (start >= 0) ranges.push([at[start], at[start + line.length - 1] + 1])
+  }
+  return ranges
+}
+
+/** The stored parts of an email with the quote highlighted. */
+export function markQuote(parts: readonly string[], quote: string | null): string[] {
+  const lines = quoteLines(quote)
+  if (lines.length === 0) return [...parts]
+  const whole = flatText(quote!)
+  return markWords(parts, (text, blocks) => quoteRanges(text, blocks, lines, whole))
+}
+
+/** The stored parts of an email with every place of the phrase highlighted. */
+export function markPhrase(parts: readonly string[], { pattern }: Phrase): string[] {
   const all = new RegExp(pattern.source, `${pattern.flags}g`)
-  return markWords(content, (text) => [...text.matchAll(all)].map(({ index, 0: words }) => [index, index + words.length]))
+  return markWords(parts, (text) => [...text.matchAll(all)].map(({ index, 0: words }) => [index, index + words.length]))
 }

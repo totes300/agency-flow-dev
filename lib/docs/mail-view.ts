@@ -1,3 +1,4 @@
+import { formatClockTime, formatMonthDay, isSameDay } from "../format"
 import { shortDate } from "./dates"
 import { isDateOnly, mailName } from "./mail"
 
@@ -55,8 +56,7 @@ export function emailDates(emails: readonly Dated[], now = new Date()): Map<stri
   const day = (at: number) => new Date(at).toDateString()
   const perDay = new Map<string, number>()
   for (const { at } of emails) perDay.set(day(at), (perDay.get(day(at)) ?? 0) + 1)
-  const time = (at: number) => `${new Date(at).getHours()}:${String(new Date(at).getMinutes()).padStart(2, "0")}`
-  return new Map(emails.map(({ id, at }) => [id, perDay.get(day(at))! > 1 && !isDateOnly(at) ? `${shortDate(at, now)}, ${time(at)}` : shortDate(at, now)]))
+  return new Map(emails.map(({ id, at }) => [id, perDay.get(day(at))! > 1 && !isDateOnly(at) ? `${shortDate(at, now)}, ${formatClockTime(at)}` : shortDate(at, now)]))
 }
 
 /** Names in the line over a thread; the others are a number. */
@@ -73,8 +73,7 @@ export function threadLine({ count, writers, firstAt, lastAt }: { count: number;
 }
 
 function daysOf(first: Date, last: Date, now: Date): string {
-  const day = (date: Date, withYear: boolean) => date.toLocaleDateString("en-US", { month: "long", day: "numeric", ...(withYear ? { year: "numeric" } : {}) })
   const isOtherYear = first.getFullYear() !== last.getFullYear()
-  const end = day(last, isOtherYear || last.getFullYear() !== now.getFullYear())
-  return first.toDateString() === last.toDateString() ? end : `${day(first, isOtherYear)} to ${end}`
+  const end = formatMonthDay(last, { year: isOtherYear || last.getFullYear() !== now.getFullYear() })
+  return isSameDay(first, last) ? end : `${formatMonthDay(first, { year: isOtherYear })} to ${end}`
 }

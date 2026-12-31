@@ -7,7 +7,6 @@ import { loadTaskForReadOrNull } from "../tasks/access";
 import { findTaskDocsForAuth } from "../tasks/lookup";
 import { docReader, loadDoc, loadDocOrNull, memberScopes, rootKeyOf, type DocPlace, type DocReader } from "./access";
 import { threadPart } from "./mail/read";
-import { threadRow } from "./mail/thread";
 import { parseContent } from "./text";
 import {
   ancestorsOf,
@@ -237,8 +236,6 @@ export const get = query({
       ...(await whereOf(ctx, doc, reader)),
       adminsOnly: doc.adminsOnly === true,
       callPeople: doc.call?.people ?? null,
-      /** Who wrote the emails of a thread. */
-      writers: isMail(doc.call?.source) ? threadRow(doc).writers.map((writer) => writer.name) : [],
       favorite: favorite !== null,
       archived: doc.archivedAt !== undefined,
       isAuthor: doc.authorId === auth.userId,

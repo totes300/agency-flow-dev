@@ -60,6 +60,7 @@ import type * as docs_mail_newTask from "../docs/mail/newTask.js";
 import type * as docs_mail_people from "../docs/mail/people.js";
 import type * as docs_mail_place from "../docs/mail/place.js";
 import type * as docs_mail_queries from "../docs/mail/queries.js";
+import type * as docs_mail_quotes from "../docs/mail/quotes.js";
 import type * as docs_mail_read from "../docs/mail/read.js";
 import type * as docs_mail_save from "../docs/mail/save.js";
 import type * as docs_mail_store from "../docs/mail/store.js";
@@ -322,6 +323,7 @@ declare const fullApi: ApiFromModules<{
   "docs/mail/people": typeof docs_mail_people;
   "docs/mail/place": typeof docs_mail_place;
   "docs/mail/queries": typeof docs_mail_queries;
+  "docs/mail/quotes": typeof docs_mail_quotes;
   "docs/mail/read": typeof docs_mail_read;
   "docs/mail/save": typeof docs_mail_save;
   "docs/mail/store": typeof docs_mail_store;

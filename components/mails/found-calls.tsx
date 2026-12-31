@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react"
 import Link from "next/link"
+import { flushSync } from "react-dom"
 import type { Id } from "@/convex/_generated/dataModel"
 import { EmptyState } from "@/components/empty-state"
 import { CallRowLink } from "@/components/mails/call-row"
@@ -29,6 +30,11 @@ type FoundCallsProps = {
 export function FoundCalls({ found, phrase, expanded, onExpand, onOpen }: FoundCallsProps) {
   const { threads, others, threadCount, otherCount, incomplete } = found
   if (threads.length + others.length === 0) return <EmptyState className="min-h-64" title="No email or call says that." description="Try another word or a name." />
+  const expand = (docId: string, group: Element | null) => {
+    flushSync(() => onExpand(docId))
+    // The pressed button is gone: the focus goes to the first hit that came.
+    group?.querySelectorAll("a")[HITS_AT_FIRST]?.focus({ preventScroll: true })
+  }
   const hasCalls = others.some(({ kind }) => kind === "call")
   return (
     <div>
@@ -43,7 +49,7 @@ export function FoundCalls({ found, phrase, expanded, onExpand, onOpen }: FoundC
               </Link>
             ))}
             {more === 0 ? null : shown.length < hits.length ? (
-              <button type="button" className={MORE} onClick={() => onExpand(docId)}>{more} more</button>
+              <button type="button" className={MORE} onClick={(e) => expand(docId, e.currentTarget.closest("section"))}>{more} more</button>
             ) : (
               // More than one answer brings: the thread itself has them all.
               <Link href={docHref(docId)} className={MORE} onClick={() => onOpen({ docId, messageId: null })}>{more} more in the thread</Link>

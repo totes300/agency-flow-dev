@@ -1,7 +1,7 @@
 import { ConvexError } from "convex/values";
 import { checkMailSizes, type MailInput } from "./store";
 import { MAIL_ID_MAX, MCP_BATCH_MAX } from "../../../lib/mcp/limits";
-import { cutText, plainLine } from "../../../lib/plain-line";
+import { inQuotes, plainLine } from "../../../lib/plain-line";
 
 /**
  * What agents send to save emails, read and checked without the database
@@ -42,15 +42,15 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** What `Date.parse` may be asked: it also reads "email 1" as a day in 2001. ISO, or the Date line of an email. */
 const DATE_TIME = /^(?:\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}|(?:[A-Za-z]{3}, )?\d{1,2} [A-Za-z]{3} \d{4} \d{2}:\d{2})/;
 
-/** What was sent, short enough to repeat in a refusal. */
-const shown = (raw: string) => `"${cutText(plainLine(raw), 60)}"`;
+/** Of what was sent, how much a refusal repeats. */
+const SHOWN = 60;
 
 /** `field`: what the refusal calls it. A bare date is that day at noon, so it stays the same day in most time zones. */
 export function readTime(raw: string, field: string): { at: number; dateOnly: boolean } {
   const value = raw.trim();
   const dateOnly = DATE.test(value);
   const at = dateOnly ? Date.parse(`${value}T12:00:00Z`) : DATE_TIME.test(value) ? Date.parse(value) : NaN;
-  if (Number.isNaN(at)) throw new ConvexError(`${field}: ${shown(raw)} is not a date and time. Write it like ${AT_EXAMPLE}.`);
+  if (Number.isNaN(at)) throw new ConvexError(`${field}: ${inQuotes(raw, SHOWN)} is not a date and time. Write it like ${AT_EXAMPLE}.`);
   return { at, dateOnly };
 }
 
@@ -85,7 +85,7 @@ function readTask(input: EmailTaskInput, i: number, emails: readonly MailInput[]
   const [key, words] = [ref?.trim(), title?.trim()];
   if (Boolean(key) === Boolean(words)) throw new ConvexError(`${label} needs either ref (a task that exists, e.g. "ARLO-21") or title (a new task)${key ? ", not both" : ""}.`);
   if (!key) return { ...named, title: words! };
-  if (rest.assignees) throw new ConvexError(`${label}: assignees are for a new task. Leave them out here and change the people of ${shown(key)} with save_tasks.`);
+  if (rest.assignees) throw new ConvexError(`${label}: assignees are for a new task. Leave them out here and change the people of ${inQuotes(key, SHOWN)} with save_tasks.`);
   if (rest.besides) throw new ConvexError(`${label}: besides is for a new task. Leave it out here.`);
   if (rest.status !== undefined && rest.effect === "note") {
     throw new ConvexError(`${label}: a "note" leaves the task as it is. Leave status out, or use effect "work" if the email asks for work.`);

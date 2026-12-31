@@ -5,6 +5,13 @@ import type { PickedHit } from "@/components/mails/use-mail-finder"
 /** From the top of the panel to a picked email: the find field, and a little of the email before it. */
 const ABOVE_PX = 110
 
+/** Whoever pressed a hit pressed something that is gone: the keys go on from its email. Who steps with the field or its buttons stays there. */
+function focusMail(mail: HTMLElement) {
+  if (document.activeElement && document.activeElement !== document.body) return
+  const target = mail.hasAttribute("tabindex") ? mail : mail.querySelector("button")
+  target?.focus({ preventScroll: true })
+}
+
 /** Scrolls to the email a hit or link leads to, once its words are on the screen. Answers with what to call when they are. */
 export function useScrollToMail(ref: RefObject<HTMLElement | null>, picked: PickedHit | null, linked: PickedHit | null) {
   const wanted = useRef<{ hit: PickedHit; isHit: boolean } | null>(null)
@@ -15,6 +22,7 @@ export function useScrollToMail(ref: RefObject<HTMLElement | null>, picked: Pick
     if (!mail?.querySelector("[data-mail-words]")) return
     const { isHit } = wanted.current
     wanted.current = null
+    if (isHit) focusMail(mail)
     const scroller = scrollerOf(mail)
     const [view, box] = [scroller.getBoundingClientRect(), mail.getBoundingClientRect()]
     if (!isHit && box.top >= view.top && box.bottom <= view.bottom) return

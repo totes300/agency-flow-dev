@@ -16,10 +16,11 @@ export type MailPart = { quoted: boolean; content: string }
  * is looked for is not the one that said it.
  */
 export function MailParts({ parts, quote = null, phrase = null, isPassing = false, className = "doc-text" }: { parts: readonly MailPart[]; quote?: string | null; phrase?: Phrase | null; isPassing?: boolean; className?: string }) {
-  const marked = useMemo(
-    () => parts.map((part) => ({ ...part, marked: phrase ? markPhrase(part.content, phrase) : markQuote(part.content, quote) })),
-    [parts, phrase, quote],
-  )
+  const marked = useMemo(() => {
+    const contents = parts.map(({ content }) => content)
+    const all = phrase ? markPhrase(contents, phrase) : markQuote(contents, quote)
+    return parts.map((part, i) => ({ ...part, marked: all[i] }))
+  }, [parts, phrase, quote])
   const found = (part: (typeof marked)[number]) => part.marked !== part.content
   const isOwnWord = marked.some((part) => !part.quoted && found(part))
   // An email that is all history, as somebody forwards one, has nothing else to show.

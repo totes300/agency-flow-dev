@@ -15,6 +15,9 @@ export function cutText(text: string, max: number): string {
   return text.slice(0, /[\ud800-\udbff]/.test(text[max - 1] ?? "") ? max - 1 : max);
 }
 
+/** Words from outside (a subject, a title, a name, an id) inside a sentence of ours: one line, between quotes they cannot close. */
+export const inQuotes = (text: string, max = 200): string => JSON.stringify(cutText(plainLine(text), max));
+
 /** A piece cut out of a text, without the half of an emoji at its ends: Convex refuses to send one. */
 export const wholeSigns = (piece: string): string => piece.replace(/^[\udc00-\udfff]|[\ud800-\udbff]$/g, "");
 

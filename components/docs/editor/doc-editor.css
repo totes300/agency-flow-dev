@@ -24,7 +24,7 @@
 }
 
 /* An empty line is a line here, not half of one. */
-.tiptap-content.doc-text p:has(> br:only-child) {
+.tiptap-content.doc-text p:has(> br.ProseMirror-trailingBreak:only-child) {
   margin: 0 0 1rem;
   line-height: inherit;
 }
@@ -76,7 +76,7 @@
 }
 
 .tiptap-content.doc-text li p,
-.tiptap-content.doc-text li p:has(> br:only-child) {
+.tiptap-content.doc-text li p:has(> br.ProseMirror-trailingBreak:only-child) {
   margin: 0;
 }
 

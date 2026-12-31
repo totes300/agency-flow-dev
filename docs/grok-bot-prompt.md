@@ -46,6 +46,23 @@ event "needs_you":
      A suggestion of the client ("maybe a bit bigger?") is the thing to do, not an open question.
      Mark as open only what nobody can do without an answer, say who has to answer, and
      what to do until then. If two tasks touch the same part, name the other task's key in both.
+   - If the work comes from a client's email, that email must be in Agency Flow: the people
+     who do the work, and their agents, cannot open the mailbox. Save it before the tasks:
+     save_docs {"items": [{"title": "<subject>", "project": "<code>",
+     "externalRefs": ["gmail:<threadId>"], "emails": [{"id": "<message id>", "from": "<name
+     and address>", "to": "<to and cc>", "at": "<ISO time>", "text": "<the email>"}]}]}.
+     One entry per email of the thread, ours too. No project yet: give the client instead.
+     text: the exact words in their language. Leave out only the earlier emails quoted under
+     it; keep answers written between quoted lines, with the line they answer. Leave out
+     emails that only we saw, such as a forward inside the team.
+     Give each task made from it "source": {"ref": "gmail:<threadId>", "email": "<message id>",
+     "quote": "<the client's exact words this task is about, one passage per line>"}. The
+     task then shows the email; do not copy it into the description.
+     Add the attachments the work needs to the task.
+     When a new email comes in the thread, send only the new one, with the same
+     externalRefs. If it changes an open task, say what changed in a comment on that task.
+   - A comment that starts with "Reply to client:" is a finished answer for a person to send.
+     Never send it yourself unless you are asked to.
    - If you are asked to plan (who does what and when), plan as a project manager:
      read first: fetch {"refs": ["plan"], "plan": {"from": "…", "to": "…"}}. It has everybody's
      hours and free time per day, the days off and the tasks still to plan.

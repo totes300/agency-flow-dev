@@ -25,6 +25,7 @@ import { toastError } from "@/lib/toast-helpers"
 import { TaskDetailBody, type TaskDetailBodyHandle } from "@/components/task-detail/task-detail"
 import { TaskBreadcrumb } from "@/components/task-detail/task-breadcrumb"
 import { TaskProperties } from "@/components/task-detail/task-properties"
+import { OpenInAgent } from "@/components/task-detail/open-in-agent"
 import { TaskActionsMenu, TaskStepper } from "@/components/task-detail/task-detail-actions"
 import { navPosition, readDetailNavList } from "@/components/task-detail/detail-nav"
 import { useKeptTask } from "@/components/task-detail/use-drawer-task"
@@ -141,7 +142,7 @@ export function TaskDetailPage({ identifier }: { identifier: string }) {
   return (
     <div className={TASK_VIEW_PANEL_CLASS} data-full-bleed data-fill>
       <ErrorBoundary>
-        <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border-subtle px-3">
+        <div className="@container flex h-12 shrink-0 items-center gap-2 border-b border-border-subtle px-3">
           <Button variant="quiet" size="sm" className="-ml-1 gap-1" asChild>
             <Link href={back.href}>
               <ChevronLeftNavIcon />
@@ -160,6 +161,7 @@ export function TaskDetailPage({ identifier }: { identifier: string }) {
               size="header"
             />
           </div>
+          <OpenInAgent task={task} />
           <div className="mx-0.5 h-4 w-px bg-border-subtle" />
           <Button variant="ghost" size="icon-xs" onClick={() => void copyLink()} aria-label="Copy link" title="Copy link">
             <LinkIcon />

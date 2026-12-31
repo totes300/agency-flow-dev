@@ -32,7 +32,7 @@ import { mentionedDocs, parseContent, plainText, searchBody } from "./text";
 /**
  * THE write path of pages (docs/prd-docs.md §10): the only code that inserts,
  * patches or deletes rows of the `doc*` tables (tasksWriteBoundary.test.ts),
- * comments apart (comments.ts).
+ * comments (comments.ts) and the emails of a thread (mail.ts) apart.
  *
  * Kept true here:
  * - A page and its parent share one root; a move rewrites the root and `scope`
@@ -197,6 +197,16 @@ function nesting(node: PMNode): number {
   let deepest = 0;
   node.forEach((child) => (deepest = Math.max(deepest, nesting(child))));
   return deepest + 1;
+}
+
+/** Whether the content keeps the rules of a page and its limits, for text nobody can be asked to correct. */
+export function fitsPage(doc: PMNode): boolean {
+  try {
+    checkedContent(doc);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function checkedContent(doc: PMNode): string {
@@ -910,7 +920,8 @@ export async function duplicateDoc(ctx: MutationCtx, auth: AuthContext, docId: I
     afterId: doc.kind === "brief" ? undefined : docId,
     title: cutText(`${doc.title || "Untitled"} copy`, DOC_TITLE_MAX),
     content: await copyOf("page"),
-    call: doc.call,
+    // The emails stay with the page they were saved on; the copy has their text only.
+    call: doc.call && { ...doc.call, emails: undefined },
     summary: doc.summary,
     adminsOnly: doc.adminsOnly,
   });
@@ -953,8 +964,15 @@ export async function saveOutside(ctx: MutationCtx, auth: AuthContext, docId: Id
   }
   let changed = false;
   if (input.call) {
-    const call = { source: input.call.source, at: input.call.at, people: input.call.people ?? doc.call?.people };
-    if (call.source !== doc.call?.source || call.at !== doc.call.at || call.people !== doc.call.people) {
+    const call = {
+      source: input.call.source,
+      at: input.call.at,
+      from: input.call.from ?? doc.call?.from,
+      people: input.call.people ?? doc.call?.people,
+      emails: input.call.emails ?? doc.call?.emails,
+    };
+    const before = doc.call;
+    if (!before || (Object.keys(call) as (keyof typeof call)[]).some((field) => call[field] !== before[field])) {
       await ctx.db.patch(docId, { call, happenedAt: call.at });
       changed = true;
     }
@@ -1013,19 +1031,34 @@ export function withoutLinks(doc: PMNode, titles: ReadonlyMap<string, string>): 
   return doc.type.schema.nodeFromJSON(walk(doc.toJSON() as Json));
 }
 
-/** Remembers which page a task was made from, and the words. False when it was known. */
-export async function linkTask(ctx: MutationCtx, auth: AuthContext, docId: Id<"docs">, taskId: Id<"tasks">, quote?: string): Promise<boolean> {
+/** Remembers which page a task was made from, the words, and the email of it. "known" when it was; a link may still get another email, but only a `named` one replaces the one it has. */
+export async function linkTask(
+  ctx: MutationCtx,
+  auth: AuthContext,
+  docId: Id<"docs">,
+  taskId: Id<"tasks">,
+  quote?: string,
+  messageId?: Id<"docMessages">,
+  named = false,
+): Promise<"new" | "changed" | "known"> {
+  const words = cutEnd(quote?.trim().slice(0, QUOTE_MAX) ?? "") || undefined;
   const rows = await ctx.db.query("docTasks").withIndex("by_taskId", (q) => q.eq("taskId", taskId)).take(50);
-  if (rows.some((row) => row.docId === docId)) return false;
+  const link = rows.find((row) => row.docId === docId);
+  if (link) {
+    if (!messageId || link.messageId === messageId || (link.messageId && !named)) return "known";
+    await ctx.db.patch(link._id, { messageId, quote: words ?? link.quote });
+    return "changed";
+  }
   await ctx.db.insert("docTasks", {
     orgId: auth.orgId,
     docId,
     taskId,
-    quote: cutEnd(quote?.trim().slice(0, QUOTE_MAX) ?? "") || undefined,
+    quote: words,
+    messageId,
     createdBy: auth.userId,
     createdAt: Date.now(),
   });
-  return true;
+  return "new";
 }
 
 export async function unlinkTasks(ctx: MutationCtx, taskIds: readonly Id<"tasks">[]): Promise<void> {

@@ -990,7 +990,7 @@ const taskItem = z.object({
     .max(20)
     .optional()
     .describe("Source refs to add (gmail:<threadId>, granola:<noteId>); add-only, one task each."),
-  source: z.object({ ref, quote: z.string().max(1000).optional() }).optional().describe("Page it came from and the words."),
+  source: z.object({ ref, email: z.string().max(200).optional(), quote: z.string().max(1000).optional() }).optional().describe("Page it came from; email: its id there."),
   playbook: ref.optional().describe("Create: this playbook's text becomes the description; title defaults to its."),
   archived: z.boolean().optional().describe("Archive (true, with sub-tasks) or restore."),
 });
@@ -1110,8 +1110,16 @@ const docItem = z.object({
     .describe("oldText: exact, once in the page. source: a page ref or words."),
   expectedVersion: z.number().optional().describe("From fetch; for any text change."),
   externalRefs: z.array(z.string()).optional().describe("granola:<id>, gmail:<threadId>."),
-  call: z.object({ source: z.string(), at: z.string().describe("ISO"), people: z.string().optional() }).optional(),
-  summary: z.string().optional().describe("Of the call or email; kept apart from the text. Playbook: when to use it."),
+  call: z
+    .object({ source: z.string(), at: z.string().describe("ISO"), people: z.string().optional() })
+    .optional(),
+  emails: z
+    .array(z.object({ id: z.string(), from: z.string(), to: z.string().optional(), at: z.string(), text: z.string() }))
+    .min(1)
+    .max(50)
+    .optional()
+    .describe("Of one thread, with its externalRef; later only new ones. text: exact words, no quoted email."),
+  summary: z.string().optional().describe("Of the call. Playbook: when to use it."),
   transcript: z.string().optional().describe("One line per turn. [^12] in the summary cites line 12."),
 });
 
@@ -1127,7 +1135,7 @@ const saveDocsTool: McpTool = {
   title: "Write Agency Flow pages",
   description: [
     "Create or change pages: notes, calls, briefs. An externalRef already on a page updates its summary, call and transcript;",
-    "the text people wrote stays, so re-runs never duplicate. A call goes under the project's Calls and emails. Change a brief",
+    "the text people wrote stays, so re-runs never duplicate. They go under Calls and emails; a task shows its email. Change a brief",
     `only for a decision, by edits with reason and source. ${WRITE_TAIL} ${DATA_TAIL}`,
     'Example: {"items": [{"title": "Kickoff", "project": "ARLO", "externalRefs": ["granola:a1"], "call": {"source": "Granola", "at": "2026-10-24T08:00:00Z"}, "summary": "- Launch in May"}]}',
   ].join(" "),

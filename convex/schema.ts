@@ -325,7 +325,11 @@ export default defineSchema({
     call: v.optional(v.object({
       source: v.string(),
       at: v.number(),
+      // Who wrote the email.
+      from: v.optional(v.string()),
       people: v.optional(v.string()),
+      // How many emails the page keeps (docMessages); none on a page with one text.
+      emails: v.optional(v.number()),
     })),
     updatedBy: v.id("users"),
     via: v.optional(activityViaValidator),
@@ -425,6 +429,21 @@ export default defineSchema({
     text: v.string(), // one line per sentence: "[00:12] Name: words"
   }).index("by_docId", ["docId"]),
 
+  // The emails of a thread kept as a page, one row each, exactly as they were
+  // sent in. The rows are the truth: the page's "synced" text is only a view of
+  // them that docs/mail.ts writes again after each save.
+  docMessages: defineTable({
+    orgId: v.string(),
+    docId: v.id("docs"),
+    externalId: v.string(), // the message's id where it came from
+    from: v.string(), // "Nora Field <nora@…>"
+    to: v.optional(v.string()),
+    at: v.number(),
+    text: v.string(),
+  })
+    .index("by_docId_at", ["docId", "at"])
+    .index("by_docId_externalId", ["docId", "externalId"]),
+
   // An outside id (granola:<id>, gmail:<threadId>) names at most one page.
   docExternalRefs: defineTable({
     orgId: v.string(),
@@ -440,6 +459,8 @@ export default defineSchema({
     docId: v.id("docs"),
     taskId: v.id("tasks"),
     quote: v.optional(v.string()),
+    // On a page that keeps emails: the one the task was made from.
+    messageId: v.optional(v.id("docMessages")),
     createdBy: v.id("users"),
     createdAt: v.number(),
   })

@@ -7,6 +7,7 @@ import { INVOICE_STATUS_COPY } from "@/convex/lib/billing/periodState";
 import { formatFileSize } from "@/lib/attachment";
 import { formatDuration } from "@/lib/duration";
 import { formatCurrencyPrecise } from "@/lib/format";
+import { MAIL_SOURCE, isMail } from "@/lib/docs/mail";
 import { clientLink, dailyNoteLink, docLink, invoiceLink, memberLink, plannerLink, projectLink, taskLink } from "./links";
 import { DOC_SUMMARY_SHOWN, NEXT_STEP_SHOWN_CAP } from "./limits";
 import { oneLine } from "./markdown-text";
@@ -843,7 +844,7 @@ function renderDocRecord(record: DocRecord, ctx: RenderContext): string {
     `- Ref: ${record.id}`,
     `- Version: ${record.version} (expectedVersion for an edit)`,
     `- Readers: ${record.readers}`,
-    call && `- Call: ${fields(oneLine(call.source), formatTimestamp(call.at, ctx.timezone), call.people && oneLine(call.people), !transcript && 'include "transcript" for the words')}`,
+    call && `- ${isMail(call.source) ? "Email" : "Call"}: ${fields(call.source !== MAIL_SOURCE && oneLine(call.source), formatTimestamp(call.at, ctx.timezone), call.from && `from ${oneLine(call.from)}`, call.people && oneLine(call.people), !isMail(call.source) && !transcript && 'include "transcript" for the words')}`,
     record.externalRefs.length > 0 && `- External refs: ${record.externalRefs.join(", ")}`,
     record.archived && "- Archived: yes",
     `- Updated: ${formatTimestamp(record.updatedAt, ctx.timezone)} by ${oneLine(record.updatedBy)}`,
@@ -851,8 +852,8 @@ function renderDocRecord(record: DocRecord, ctx: RenderContext): string {
   const parts = [head.join("\n")];
   if (text) parts.push(`### Text\n${text.text ? userContent(text.text) : "(empty)"}${nextPart(text, false)}`);
   if (summary) {
-    const cut = summary.nextOffset === null ? "" : `\n(The first ${DOC_SUMMARY_SHOWN} of ${summary.total} characters. Open the link for the rest.)`;
-    parts.push(`### ${call ? "Summary" : "From outside"} (not part of the text; save_docs summary replaces it)\n${userContent(summary.text)}${cut}`);
+    const cut = summary.nextOffset === null ? "" : isMail(call?.source) ? nextPart(summary, false) : `\n(The first ${DOC_SUMMARY_SHOWN} of ${summary.total} characters. Open the link for the rest.)`;
+    parts.push(`### ${isMail(call?.source) ? "The emails, oldest first" : call ? "Summary (not part of the text; save_docs summary replaces it)" : "From outside"}\n${userContent(summary.text)}${cut}`);
   }
   if (transcript) {
     parts.push(transcript === "none" ? "### Transcript\nnone" : `### Transcript (line numbers added)\n${userContent(numbered(transcript.text, transcript.line))}${nextPart(transcript, true)}`);
@@ -1633,6 +1634,7 @@ export function renderSaveDocs(data: SaveDocsData, ctx: RenderContext): string {
         `version ${i.version}`,
         `ref ${i.docId}`,
         i.matchedRef && `found by ${i.matchedRef}`,
+        i.emails && `${i.emails.saved} new or changed of ${i.emails.total} emails`,
         i.kept && `kept its ${i.kept.join(" and ")} (pass ref to change it)`,
       )}`,
   );

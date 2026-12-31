@@ -31,7 +31,7 @@ Any connected app can be either. Nothing is specific to one vendor.
 7. **Assigned work comes back for a look.** The task moves to In progress when the agent really starts, not when it is assigned, and only from Backlog or Next up. It goes to Admin review at the end. As manager it can still close any task, as today.
 8. **No endless spinner.** No sign of life within 2 minutes of waking: "did not respond, we could not confirm whether the work started". The app must not claim that nothing was done. The task list shows it too. No update for 15 minutes while working: "stopped responding". Both are server timers, separate from webhook delivery, because an accepted webhook does not prove that the agent started. Both offer "Try again" and go to the Inbox. The same timers cover people's own agents.
 9. **Find its work.** Agents are in the existing assignee filter of the task lists, under people. No new field or menu.
-10. **Own agents** use the same steps, comments and links. "Copy for your own agent" in the task menu copies a short instruction to paste into Claude or ChatGPT.
+10. **Own agents** use the same steps, comments and links. "Open in Claude" on an open task starts a chat there (or in Claude Code or Codex) with the prompt filled in, and its menu copies the prompt (`components/task-detail/agent-prompt.ts`).
 
 ## 4. What it may see and do
 

@@ -1148,7 +1148,7 @@ const docItem = z.object({
     .min(1)
     .max(MAILS_PER_CALL)
     .optional()
-    .describe("A thread with its externalRef; later only new. id: the mailbox's, or \"\". text: exact."),
+    .describe("One thread; later only new ones. id: the mailbox's, or \"\". text: exact."),
   summary: z.string().optional().describe("Of the call. Playbook: when to use it."),
   transcript: z.string().optional().describe("One line per turn. [^12] in the summary cites line 12."),
 });

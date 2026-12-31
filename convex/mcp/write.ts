@@ -1,10 +1,11 @@
 import { v } from "convex/values";
 import { mutation } from "../_generated/server";
 import { getMcpAuthContext } from "../lib/mcpAuth";
-import { assertBatch, mcpActor, recordWrite, replayIdempotent, requestFingerprint } from "../lib/mcpWrites";
+import { assertBatch, mcpActor, recordWrite, replayIdempotent, requestFingerprint, runCall } from "../lib/mcpWrites";
 import { saveTasks as saveTaskItems } from "../lib/mcpSaveTasks";
 import { saveComments as saveCommentItems } from "../lib/mcpSaveComments";
 import { saveDocs as saveDocItems } from "../lib/mcpSaveDocs";
+import { saveEmails as saveClientEmails } from "../docs/mail/save";
 import { saveSitemap as saveSitemapChanges } from "../lib/mcpSitemap";
 import { deleteRecords } from "../lib/mcpDelete";
 import { saveTimeEntries as saveTimeEntryItems } from "../lib/mcpSaveTimeEntries";
@@ -146,8 +147,46 @@ export const saveDocs = mutation({
     const replay = await replayIdempotent(ctx, auth, "save_docs", args.idempotencyKey, fingerprint, now);
     if (replay) return { ...replay, replayed: true };
     assertBatch(args.items.length, "item");
-    const result = await saveDocItems(ctx, auth, args.items);
+    const result = await saveDocItems(ctx, auth, args.items, now);
     await recordWrite(ctx, auth, "save_docs", args.idempotencyKey, fingerprint, result, now);
+    return { ...result, replayed: false };
+  },
+});
+
+/** A client's emails, and what they mean for tasks: convex/docs/mail/save.ts. */
+export const saveEmails = mutation({
+  args: {
+    thread: v.optional(v.string()),
+    subject: v.optional(v.string()),
+    project: v.optional(v.string()),
+    client: v.optional(v.string()),
+    emails: v.optional(v.array(v.object({ id: v.optional(v.string()), from: v.string(), to: v.optional(v.string()), at: v.string(), text: v.string() }))),
+    tasks: v.optional(
+      v.array(
+        v.object({
+          ref: v.optional(v.string()),
+          title: v.optional(v.string()),
+          assignees: v.optional(v.array(v.string())),
+          email: v.string(),
+          quote: v.optional(v.string()),
+          effect: v.union(v.literal("work"), v.literal("note")),
+          status: v.optional(v.string()),
+        }),
+      ),
+    ),
+    idempotencyKey: v.optional(v.string()),
+    clientName: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const auth = mcpActor(await getMcpAuthContext(ctx), args.clientName);
+    const now = Date.now();
+    const { thread, subject, project, client, emails, tasks } = args;
+    const request = { thread, subject, project, client, emails, tasks };
+    const fingerprint = requestFingerprint("save_emails", request);
+    const replay = await replayIdempotent(ctx, auth, "save_emails", args.idempotencyKey, fingerprint, now);
+    if (replay) return { ...replay, replayed: true };
+    const result = await runCall(() => saveClientEmails(ctx, auth, request, now));
+    await recordWrite(ctx, auth, "save_emails", args.idempotencyKey, fingerprint, result, now);
     return { ...result, replayed: false };
   },
 });

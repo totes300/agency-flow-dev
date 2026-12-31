@@ -27,8 +27,8 @@ import {
   type TaskPatch,
 } from "../tasks/write";
 import { REF_CAP } from "../workspaceRefs";
-import { messageOfSource } from "../docs/mail/read";
-import { markOnTask } from "../docs/mail/store";
+import { messageBy } from "../docs/mail/read";
+import { linkEmail } from "../docs/mail/tasks";
 import { linkTask } from "../docs/write";
 import { descriptionOf, playbookBlocks, usablePlaybook } from "../docs/playbooks";
 import { lineBecomesTask } from "../docs/taskLines";
@@ -66,7 +66,9 @@ import { safeParseDoc as descriptionDoc } from "./notificationEvents";
  *   task an earlier item of the same call created. A ref that finds an
  *   archived task is refused unless the item restores it.
  * - `source` names the page the task came from (docs/write.ts `linkTask`),
- *   which the caller must be able to read; it is only added.
+ *   which the caller must be able to read; it is only added. On a thread of
+ *   emails it says which email the task is about (docs/mail/tasks.ts
+ *   `linkEmail`); the task's status is this call's own.
  * - `playbook` (new tasks only) copies that playbook's text into the
  *   description, boxes open, and names it as a page the task came from. The
  *   title defaults to the playbook's.
@@ -106,7 +108,7 @@ export type SaveTaskItem = {
   estimateMinutes?: number | null;
   category?: string | null;
   externalRefs?: string[];
-  /** The page the task was made from, and the words. */
+  /** The page the task was made from, and the words; with `email`, the one of that thread. */
   source?: { ref: string; email?: string; quote?: string };
   /** The playbook a new task gets its description from. */
   playbook?: string;
@@ -190,11 +192,11 @@ export async function requireMember(resolver: RefResolver, ref: string): Promise
 }
 
 /** A page to point a task at: readable and not archived. */
-async function requireLiveDoc(resolver: RefResolver, ref: string): Promise<Id<"docs">> {
+async function requireLiveDoc(resolver: RefResolver, ref: string): Promise<Doc<"docs">> {
   const resolved = await resolver.require(ref, "doc");
   if (resolved.type !== "doc") throw new Error(`Expected a page, resolved a ${resolved.type}`);
   if (resolved.doc.archivedAt !== undefined) throw new ConvexError(`source: the page ${ref} is archived.`);
-  return resolved.doc._id;
+  return resolved.doc;
 }
 
 /** The playbook a new task is made from. */
@@ -205,13 +207,17 @@ async function requirePlaybook(ctx: MutationCtx, auth: McpAuthContext, resolver:
   return playbook;
 }
 
-/** The task names its page, and the checkbox it was made from becomes the task. False when it named the page already. */
-async function linkSource(ctx: MutationCtx, auth: McpAuthContext, docId: Id<"docs">, taskId: Id<"tasks">, item: SaveTaskItem): Promise<boolean> {
-  const messageId = await messageOfSource(ctx, docId, item.source ?? {});
-  const linked = await linkTask(ctx, auth, docId, taskId, item.source?.quote, messageId, item.source?.email !== undefined);
-  if (messageId && linked !== "known") await markOnTask(ctx, messageId);
-  if (linked === "new") await lineBecomesTask(ctx, auth, docId, taskId, item.source?.quote ?? item.title ?? "");
-  return linked !== "known";
+/** The task names its page or the email of a thread, and the checkbox of a page it was made from becomes the task. False when it named that already. */
+async function linkSource(ctx: MutationCtx, auth: McpAuthContext, doc: Doc<"docs">, taskId: Id<"tasks">, item: SaveTaskItem): Promise<boolean> {
+  const { email, quote } = item.source ?? {};
+  if (email !== undefined || doc.call?.emails) {
+    const named = email === undefined ? null : await messageBy(ctx, doc._id, email.trim());
+    if (email !== undefined && !named) throw new ConvexError(`source: the page has no email ${email.trim()}. Save it with save_emails first`);
+    return (await linkEmail(ctx, auth, doc, (await ctx.db.get(taskId))!, { messageId: named?._id, quote })).changed;
+  }
+  if (!(await linkTask(ctx, auth, doc._id, taskId, quote))) return false;
+  await lineBecomesTask(ctx, auth, doc._id, taskId, quote ?? item.title ?? "");
+  return true;
 }
 
 /** The item's property values resolved to ids (`undefined` = not given, `null` = clear). `stored`: the description it replaces. */
@@ -394,7 +400,7 @@ async function saveItem(
   if (item.playbook !== undefined && item.description !== undefined) {
     throw new ConvexError("Use playbook or description, not both: the playbook's text becomes the description.");
   }
-  const sourceDocId = item.source ? await requireLiveDoc(resolver, item.source.ref) : null;
+  const sourceDoc = item.source ? await requireLiveDoc(resolver, item.source.ref) : null;
   const externalRefs = normalizeExternalRefs(item.externalRefs ?? []);
 
   let targetId: Id<"tasks"> | null = null;
@@ -474,7 +480,7 @@ async function saveItem(
     if (restored && move) await restoreTask(ctx, await loadTaskForWrite(ctx, targetId, auth));
     let updated = (await ctx.db.get(targetId))!;
     const added = await addExternalRefs(ctx, auth, updated, externalRefs, now);
-    const linked = sourceDocId !== null && (await linkSource(ctx, auth, sourceDocId, targetId, item));
+    const linked = sourceDoc !== null && (await linkSource(ctx, auth, sourceDoc, targetId, item));
     const order = matchedRef !== undefined ? "same" : await position(ctx, auth, resolver, updated, item, false);
     const orderKept = matchedRef !== undefined && !parentKept && (item.after ?? item.before) !== undefined;
     if (restored) await call.hours.task(updated);
@@ -561,7 +567,7 @@ async function saveItem(
   const { taskId, wakes } = await postTask(ctx, auth, input, { defaultAssignee: item.assignees === undefined });
   const created = (await ctx.db.get(taskId))!;
   await addExternalRefs(ctx, auth, created, externalRefs, now);
-  if (sourceDocId) await linkSource(ctx, auth, sourceDocId, taskId, item);
+  if (sourceDoc) await linkSource(ctx, auth, sourceDoc, taskId, item);
   if (playbook) await linkTask(ctx, auth, playbook._id, taskId);
   const order = await position(ctx, auth, resolver, created, item, true);
   if (parent) call.parents.add(parent._id);

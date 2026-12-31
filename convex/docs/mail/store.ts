@@ -46,7 +46,7 @@ export type StoredEmail = {
 
 const FROM_MAX = 200;
 const TO_MAX = 1000;
-const MINUTE_MS = 60_000;
+export const MINUTE_MS = 60_000;
 /** From noon UTC to any moment of that day, wherever it was written. */
 const DAY_MS = 26 * 3_600_000;
 /** Emails near in time one is compared with. */
@@ -107,6 +107,12 @@ const isSameTime = (a: number, b: number) => isSameMinute(a, b) || ((isDateOnly(
 
 /** Whether both say enough to be known by it: "Yes" stands in many emails. */
 const isTelling = (row: Doc<"docMessages">, sent: MailInput) => Math.min(row.chars ?? row.text?.length ?? 0, sent.text.length) >= TELLING_CHARS;
+
+/** Whether a stored email from the same sender in the same minute is the one sent in: it says the same itself, or enough of it. */
+export async function isSameWords(ctx: MutationCtx, row: Doc<"docMessages">, sent: MailInput): Promise<boolean> {
+  const { outcome, sameOwn } = await compare(ctx, row, sent.text);
+  return sameOwn || (outcome !== "kept" && isTelling(row, sent));
+}
 
 /** The email of this id. An id that agents make up ("1", "2") can come back on another email: then nothing else of it fits, and it is refused. */
 async function knownById(ctx: MutationCtx, row: Doc<"docMessages">, sent: MailInput): Promise<Known> {

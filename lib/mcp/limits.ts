@@ -53,6 +53,7 @@ export const CHANGE_TYPES = [
   "comment_added",
   "comment_resolved",
   "comment_reopened",
+  "email_added",
   "time_entry_logged",
   "time_entry_edited",
   "time_entry_deleted",

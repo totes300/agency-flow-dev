@@ -47,6 +47,7 @@ describe("typeClass", () => {
       ["mention_comment", "comment"],
       ["assigned", "assigned"],
       ["mention_description", "mention_description"],
+      ["client_email", "email"],
     ]
     for (const [input, expected] of cases) {
       expect(typeClass(input)).toBe(expected)

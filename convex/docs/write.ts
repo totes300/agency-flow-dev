@@ -989,8 +989,8 @@ export async function saveOutside(ctx: MutationCtx, auth: AuthContext, docId: Id
   if (doc.kind === "brief" && (input.call || input.synced || input.transcript !== undefined)) {
     throw new ConvexError("A brief holds no call. Save the call as a page of its own.");
   }
-  if (doc.call?.emails && (input.call || input.synced)) {
-    throw new ConvexError("This page keeps the emails of a thread: send emails, not call and summary.");
+  if (isMail(doc.call?.source) && (input.call || input.synced)) {
+    throw new ConvexError("This page keeps the emails of a thread: send them with save_emails, not as call and summary.");
   }
   let changed = false;
   if (input.call) {
@@ -1018,7 +1018,7 @@ export async function saveOutside(ctx: MutationCtx, auth: AuthContext, docId: Id
 }
 
 /** One outside id names one page: taking it from another page is refused. */
-async function addExternalRefs(ctx: MutationCtx, auth: AuthContext, docId: Id<"docs">, refs: readonly string[]): Promise<boolean> {
+export async function addExternalRefs(ctx: MutationCtx, auth: AuthContext, docId: Id<"docs">, refs: readonly string[]): Promise<boolean> {
   let added = false;
   for (const ref of refs) {
     const row = await ctx.db.query("docExternalRefs").withIndex("by_orgId_ref", (q) => q.eq("orgId", auth.orgId).eq("ref", ref)).first();
@@ -1055,38 +1055,30 @@ export function withoutLinks(doc: PMNode, titles: ReadonlyMap<string, string>): 
   return doc.type.schema.nodeFromJSON(walk(doc.toJSON() as Json));
 }
 
-/** Remembers which page a task was made from, the words, and the email of it. "known" when it was; a link may still get another email, but only a `named` one replaces the one it has. */
-export async function linkTask(
-  ctx: MutationCtx,
-  auth: AuthContext,
-  docId: Id<"docs">,
-  taskId: Id<"tasks">,
-  quote?: string,
-  messageId?: Id<"docMessages">,
-  named = false,
-): Promise<"new" | "changed" | "known"> {
-  const words = cutEnd(quote?.trim().slice(0, QUOTE_MAX) ?? "") || undefined;
+/** What a link says of the email a task is about. Only mail/tasks.ts decides it. */
+export type MailLink = Pick<Doc<"docTasks">, "messageId" | "effect" | "made">;
+
+const quoted = (quote: string | undefined) => cutEnd(quote?.trim().slice(0, QUOTE_MAX) ?? "") || undefined;
+
+/** The link of a task and a page: one per pair. */
+export async function linkOf(ctx: QueryCtx, docId: Id<"docs">, taskId: Id<"tasks">): Promise<Doc<"docTasks"> | null> {
   const rows = await ctx.db.query("docTasks").withIndex("by_taskId", (q) => q.eq("taskId", taskId)).take(50);
-  const link = rows.find((row) => row.docId === docId);
-  if (link) {
-    if (!messageId || (link.messageId && !named)) return "known";
-    const moved = link.messageId !== messageId;
-    // The words are of the email the task had: they do not go with it to another one.
-    const next = words ?? (moved && link.messageId ? undefined : link.quote);
-    if (!moved && next === link.quote) return "known";
-    await ctx.db.patch(link._id, { messageId, quote: next });
-    return "changed";
-  }
-  await ctx.db.insert("docTasks", {
-    orgId: auth.orgId,
-    docId,
-    taskId,
-    quote: words,
-    messageId,
-    createdBy: auth.userId,
-    createdAt: Date.now(),
-  });
-  return "new";
+  return rows.find((row) => row.docId === docId) ?? null;
+}
+
+/** Remembers which page a task was made from, and the words. False when it was known. */
+export async function linkTask(ctx: MutationCtx, auth: AuthContext, docId: Id<"docs">, taskId: Id<"tasks">, quote?: string, mail: MailLink = {}): Promise<boolean> {
+  if (await linkOf(ctx, docId, taskId)) return false;
+  await ctx.db.insert("docTasks", { orgId: auth.orgId, docId, taskId, quote: quoted(quote), ...mail, createdBy: auth.userId, createdAt: Date.now() });
+  return true;
+}
+
+/** Points a link at another email, or at other words of the one it has. False when it says so already. */
+export async function changeMailLink(ctx: MutationCtx, link: Doc<"docTasks">, next: { quote?: string } & Pick<MailLink, "messageId" | "effect">): Promise<boolean> {
+  const quote = quoted(next.quote);
+  if (link.messageId === next.messageId && link.quote === quote && link.effect === next.effect) return false;
+  await ctx.db.patch(link._id, { ...next, quote });
+  return true;
 }
 
 export async function unlinkTasks(ctx: MutationCtx, taskIds: readonly Id<"tasks">[]): Promise<void> {

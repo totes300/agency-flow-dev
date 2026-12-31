@@ -39,6 +39,7 @@ export const WEBHOOK_EVENT_LABELS: Record<ActivityType, string> = {
   comment_added: "Comment added",
   comment_resolved: "Comment resolved",
   comment_reopened: "Comment reopened",
+  email_added: "Client email added",
   time_entry_logged: "Time logged",
   time_entry_edited: "Time edited",
   time_entry_deleted: "Time deleted",
@@ -49,6 +50,7 @@ export const WEBHOOK_EVENT_LABELS: Record<ActivityType, string> = {
 export const WEBHOOK_EVENT_FAMILIES: readonly WebhookEventFamily[] = [
   { key: "status", label: "Status", types: ["status_changed"] },
   { key: "comments", label: "Comments", types: ["comment_added", "comment_resolved", "comment_reopened"] },
+  { key: "emails", label: "Client emails", types: ["email_added"] },
   { key: "assignees", label: "Assignees", types: ["assignee_added", "assignee_removed"] },
   {
     key: "task",

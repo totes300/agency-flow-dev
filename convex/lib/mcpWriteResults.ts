@@ -12,6 +12,7 @@ export const MCP_WRITE_TOOLS = [
   "save_tasks",
   "save_comments",
   "save_docs",
+  "save_emails",
   "save_sitemap",
   "save_workflow",
   "control_workflow",
@@ -177,6 +178,66 @@ export const saveDocsResultValidator = v.object({
       emails: v.optional(v.object({ saved: v.number(), total: v.number(), kept: v.optional(v.array(v.string())) })),
     }),
   ),
+});
+
+/** docs/plan-client-emails-build.md §4, rule 9: everything that happened, and no email's words. `index`: the place in the call, from 0. */
+export const saveEmailsResultValidator = v.object({
+  tool: v.literal("save_emails"),
+  thread: v.object({
+    docId: v.id("docs"),
+    subject: v.string(),
+    /** Nobody gave it yet. */
+    subjectMissing: v.boolean(),
+    place: v.array(v.string()),
+    created: v.boolean(),
+    /** The emails it has now. */
+    total: v.number(),
+    /** Not found by the id the call gave: an email of it was here already. */
+    foundBy: v.optional(v.literal("email")),
+    /** A new thread whose project nobody named: the one its tasks are in. */
+    placeFromTasks: v.optional(v.boolean()),
+    /** It is not where the call says, and stays where it is. */
+    elsewhere: v.optional(v.boolean()),
+  }),
+  emails: v.array(
+    v.object({
+      index: v.number(),
+      id: v.optional(v.string()),
+      messageId: v.id("docMessages"),
+      /** "kept": it is here with other words, which stay. */
+      outcome: v.union(v.literal("new"), v.literal("same"), v.literal("longer"), v.literal("kept")),
+      matchedBy: v.optional(v.union(v.literal("id"), v.literal("minute"))),
+      ours: v.boolean(),
+    }),
+  ),
+  tasks: v.array(
+    v.object({
+      id: v.id("tasks"),
+      key: v.string(),
+      title: v.string(),
+      created: v.boolean(),
+      messageId: v.id("docMessages"),
+      /** "older": the task is about a newer email of the thread, and stays so. */
+      link: v.union(v.literal("new"), v.literal("moved"), v.literal("known"), v.literal("older")),
+      effect: v.union(v.literal("work"), v.literal("note")),
+      /** "already": this email or a newer one asked before, so nothing was done now. `to`: its status now. */
+      status: v.object({
+        outcome: v.union(v.literal("reopened"), v.literal("set"), v.literal("kept"), v.literal("already")),
+        from: v.optional(v.string()),
+        to: v.string(),
+      }),
+      /** Whether the quoted words are in that email, else the email of the thread that says them. */
+      quote: v.optional(
+        v.object({
+          found: v.boolean(),
+          said: v.optional(v.object({ messageId: v.id("docMessages"), id: v.optional(v.string()), index: v.optional(v.number()) })),
+        }),
+      ),
+      notWoken,
+    }),
+  ),
+  /** The client's emails of this call that no task names. */
+  onNoTask: v.array(v.number()),
 });
 
 export const saveSitemapResultValidator = v.object({
@@ -519,6 +580,7 @@ export const mcpWriteResultValidator = v.union(
   saveTasksResultValidator,
   saveCommentsResultValidator,
   saveDocsResultValidator,
+  saveEmailsResultValidator,
   saveSitemapResultValidator,
   saveWorkflowResultValidator,
   controlWorkflowResultValidator,
@@ -541,6 +603,7 @@ export const mcpWriteResultValidator = v.union(
 export type SaveTasksResult = Infer<typeof saveTasksResultValidator>;
 export type SaveCommentsResult = Infer<typeof saveCommentsResultValidator>;
 export type SaveDocsResult = Infer<typeof saveDocsResultValidator>;
+export type SaveEmailsResult = Infer<typeof saveEmailsResultValidator>;
 export type SaveSitemapResult = Infer<typeof saveSitemapResultValidator>;
 export type SaveWorkflowResult = Infer<typeof saveWorkflowResultValidator>;
 export type DeleteResult = Infer<typeof deleteResultValidator>;

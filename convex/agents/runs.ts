@@ -367,6 +367,8 @@ function touchedBy(result: McpWriteResult): { tasks: string[]; docs: Id<"docs">[
       return { ...none, tasks: [result.target.task] };
     case "save_docs":
       return { ...none, docs: result.items.map((item) => item.docId) };
+    case "save_emails":
+      return { ...none, tasks: result.tasks.map((task) => task.key), docs: [result.thread.docId] };
     case "save_sitemap":
       return { ...none, tasks: (result.tasks?.created ?? []).map((task) => task.identifier) };
     case "save_comments": {

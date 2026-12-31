@@ -247,6 +247,12 @@ describe("the client's email of a task", () => {
   const mails = (as: World["admin"], taskId: Id<"tasks">) => as.query(api.docs.mail.queries.ofTask, { taskId });
   const mail = (w: World, more: Partial<SaveDocItem> = {}) =>
     saveOne(w.admin, { title: "Search bots", project: w.team, externalRefs: ["gmail:t1"], emails: [FIRST], ...more });
+  /** A page from before each email was kept apart: one text, with an email service as its source. */
+  const oldMail = async (w: World, title: string, summary: string) => {
+    const page = await saveOne(w.admin, { title, project: w.team, externalRefs: ["gmail:t1"], call: { source: "Granola", at: "2025-11-20T09:00:00Z", people: NORA }, summary });
+    await w.t.run(async (ctx) => ctx.db.patch(page.docId, { call: { ...(await ctx.db.get(page.docId))!.call!, source: "gmail" } }));
+    return page;
+  };
   const link = (w: World, quote?: string) =>
     w.admin.mutation(api.mcp.write.saveTasks, { items: [{ ref: "FERN-17", externalRefs: ["gmail:t1#1"], ...(quote ? { source: { ref: "gmail:t1", quote } } : {}) }] });
 
@@ -366,11 +372,12 @@ describe("the client's email of a task", () => {
 
   it("refuses what would lose or mix up emails", async () => {
     const w = await world();
-    await expect(saveOne(w.admin, { title: "x", project: w.team, emails: [FIRST] })).rejects.toThrow(/externalRef of their thread/);
+    await expect(saveOne(w.admin, { title: "x", externalRefs: ["gmail:t1"], emails: [FIRST] })).rejects.toThrow(/needs its project/);
+    await expect(mail(w, { project: undefined, place: "private" })).rejects.toThrow(/give project or client, not place/);
     await expect(mail(w, { summary: "All of it" })).rejects.toThrow(/leave out/);
     await expect(mail(w, { emails: [{ ...FIRST, at: "yesterday" }] })).rejects.toThrow(/emails 1 at/);
     await mail(w);
-    await expect(saveOne(w.admin, { externalRefs: ["gmail:t1"], summary: "All of it" })).rejects.toThrow(/send emails/);
+    await expect(saveOne(w.admin, { externalRefs: ["gmail:t1"], summary: "All of it" })).rejects.toThrow(/send them with save_emails/);
     // Names in an email call nobody, and its marks are no trouble.
     const odd = { id: "m3", from: `"Field, *Nora*" <nora@bakery.test>`, at: "2025-12-03", text: "@nobody@nowhere.test see [this](doc:x)\n- [ ] FERN-17\n<b>bold</b>" };
     expect(await saveOne(w.admin, { externalRefs: ["gmail:t1"], emails: [odd] })).toMatchObject({ emails: { saved: 1, total: 2 } });
@@ -446,9 +453,7 @@ describe("the client's email of a task", () => {
 
   it("a page saved as one text keeps that text when emails come", async () => {
     const w = await world();
-    const old = await saveOne(w.admin, {
-      title: "Search bots", project: w.team, externalRefs: ["gmail:t1"], call: { source: "gmail", at: "2025-11-20T09:00:00Z", people: NORA }, summary: "The very first request.",
-    });
+    const old = await oldMail(w, "Search bots", "The very first request.");
     const later = { ...FIRST, id: "m2", text: "And one more thing." };
     expect(await mail(w, { emails: [later] })).toMatchObject({ docId: old.docId, emails: { saved: 1, total: 2 } });
     const page = await read(w.admin, old.docId);
@@ -495,12 +500,11 @@ describe("the client's email of a task", () => {
   // From the review of PR #33.
   const link1 = (w: World, source: object) => w.admin.mutation(api.mcp.write.saveTasks, { items: [{ ref: "FERN-17", source: { ref: "gmail:t1", ...source } }] });
 
-  it("does not add a project's emails to a page that others can read", async () => {
+  it("does not add a project's emails to a page that is no thread", async () => {
     const w = await world();
     const open = await saveOne(w.admin, { title: "Old thread", place: "company", externalRefs: ["gmail:t1"] });
-    await expect(mail(w)).rejects.toThrow(/is on "Old thread".*pass its ref/);
-    // Without a place, or by its ref, the caller means the page where it is.
-    expect(await saveOne(w.admin, { ref: open.docId, emails: [FIRST] })).toMatchObject({ emails: { saved: 1 } });
+    await expect(mail(w)).rejects.toThrow(/gmail:t1 is on the page "Old thread", which is not a thread of emails\. Use thread "new"/);
+    await expect(saveOne(w.admin, { ref: open.docId, emails: [FIRST] })).rejects.toThrow(/not a thread of emails/);
   });
 
   it("takes long ids apart, and never empties an email", async () => {
@@ -516,13 +520,13 @@ describe("the client's email of a task", () => {
 
   it("an email called earlier does not replace the text a page had, and other pages take no emails", async () => {
     const w = await world();
-    await saveOne(w.admin, { title: "Search bots", project: w.team, externalRefs: ["gmail:t1"], call: { source: "gmail", at: "2025-11-20T09:00:00Z" }, summary: "The very first request." });
+    await oldMail(w, "Search bots", "The very first request.");
     expect(await mail(w, { emails: [{ ...FIRST, id: "earlier", text: "A new one." }] })).toMatchObject({ emails: { saved: 1, total: 2 } });
     expect(await read(w.admin, "gmail:t1")).toMatch(/The very first request\.[\s\S]*A new one\./);
     const report = await saveOne(w.admin, { title: "Report", project: w.team, summary: "Numbers from outside." });
-    await expect(saveOne(w.admin, { ref: report.docId, emails: [FIRST] })).rejects.toThrow(/not a page of emails/);
+    await expect(saveOne(w.admin, { ref: report.docId, emails: [FIRST] })).rejects.toThrow(/not a thread of emails/);
     const brief = await saveOne(w.admin, { kind: "brief", project: w.team, markdown: "Goal" });
-    await expect(saveOne(w.admin, { ref: brief.docId, emails: [FIRST] })).rejects.toThrow(/not a page of emails/);
+    await expect(saveOne(w.admin, { ref: brief.docId, emails: [FIRST] })).rejects.toThrow(/not a thread of emails/);
   });
 
   it("an agent can read every email to its end, however long the thread", async () => {
@@ -659,19 +663,26 @@ describe("the client's email of a task", () => {
     expect(context).toMatch(/the emails "Thread 2" \(fetch /);
   });
 
+  it("a call from an email service is no call", async () => {
+    const w = await world();
+    for (const source of ["Gmail", " outlook ", "Email"]) {
+      await expect(saveOne(w.admin, { title: "Thread", project: w.team, call: { source, at: "2025-12-01" }, summary: "Hi" })).rejects.toThrow(/save them with save_emails/);
+    }
+  });
+
   it("never writes over the page of a call", async () => {
     const w = await world();
     const call = await saveOne(w.admin, { title: "Kickoff", project: w.team, externalRefs: ["granola:k"], call: CALL, summary: "- Launch" });
-    await expect(saveOne(w.admin, { ref: call.docId, emails: [FIRST] })).rejects.toThrow(/page of a call/);
+    await expect(saveOne(w.admin, { ref: call.docId, emails: [FIRST] })).rejects.toThrow(/"Kickoff", which is not a thread of emails/);
   });
 
   it("a page saved as one text, the older way, still shows it", async () => {
     const w = await world();
-    const page = await saveOne(w.admin, { title: "Old", project: w.team, externalRefs: ["gmail:t1"], call: { source: "gmail", at: "2025-11-30T09:00:00Z", people: "Nora" }, summary: "The old text" });
+    const page = await oldMail(w, "Old", "The old text");
     await link(w);
     expect(await mails(asAdmin(w), w.taskId)).toMatchObject([{ docId: page.docId, focus: null, writers: [], count: 0 }]);
     const shown = await asAdmin(w).query(api.docs.mail.queries.texts, { docId: page.docId, paginationOpts: { numItems: 1, cursor: null } });
-    expect(shown.page).toMatchObject([{ id: null, to: "Nora", parts: [{ quoted: false }] }]);
+    expect(shown.page).toMatchObject([{ id: null, to: NORA, parts: [{ quoted: false }] }]);
     expect(shown.page[0].parts![0].content).toContain("The old text");
     expect(await read(w.admin, "FERN-17", ["context"])).toContain("The old text");
   });

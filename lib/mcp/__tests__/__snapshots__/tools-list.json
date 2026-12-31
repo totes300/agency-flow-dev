@@ -261,6 +261,7 @@
                   "comment_added",
                   "comment_resolved",
                   "comment_reopened",
+                  "email_added",
                   "time_entry_logged",
                   "time_entry_edited",
                   "time_entry_deleted",
@@ -714,7 +715,7 @@
                 ]
               },
               "emails": {
-                "description": "A thread with its externalRef; later only new. id: the mailbox's, or \"\". text: exact.",
+                "description": "One thread; later only new ones. id: the mailbox's, or \"\". text: exact.",
                 "type": "array",
                 "items": {
                   "type": "object",

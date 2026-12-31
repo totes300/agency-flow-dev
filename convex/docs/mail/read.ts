@@ -1,4 +1,3 @@
-import { ConvexError } from "convex/values";
 import type { QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { AuthContext } from "../../lib/auth";
@@ -99,29 +98,29 @@ export async function placeInThread(ctx: QueryCtx, doc: Doc<"docs">, messageId: 
   return 0;
 }
 
-/** The first email of a thread that says most of the quoted words itself; what it only repeats is not searched. */
-export async function emailWithWords(ctx: QueryCtx, docId: Id<"docs">, quote: string): Promise<Id<"docMessages"> | null> {
+/**
+ * The email of a thread that says most of the quoted words itself; what it only
+ * repeats is not searched. `first` wins when no other says more, else the
+ * oldest does.
+ */
+export async function emailWithWords(ctx: QueryCtx, docId: Id<"docs">, quote: string, first?: Id<"docMessages">): Promise<Id<"docMessages"> | null> {
   const lines = quoteLines(quote.normalize("NFC"));
   if (lines.length === 0) return null;
   let found: Id<"docMessages"> | null = null;
   let [most, read] = [0, 0];
-  for (const { _id, text } of await oldestFirst(ctx, docId).take(QUOTE_SEARCH_MAX)) {
+  const isWhole = async ({ _id, text }: Doc<"docMessages">) => {
     const words = text ?? (await ctx.db.query("docMessageWords").withIndex("by_messageId", (q) => q.eq("messageId", _id)).unique())?.text ?? "";
     const held = passagesIn(words, lines);
     if (held > most) [found, most] = [_id, held];
     read += words.length;
-    if (most === lines.length || read > QUOTE_SEARCH_CHARS) break;
+    return most === lines.length;
+  };
+  const named = first && (await ctx.db.get(first));
+  if (named && (await isWhole(named))) return found;
+  for (const row of await oldestFirst(ctx, docId).take(QUOTE_SEARCH_MAX)) {
+    if (row._id !== first && ((await isWhole(row)) || read > QUOTE_SEARCH_CHARS)) break;
   }
   return found;
-}
-
-/** The email of a page a new link is about: the one it names, else the one with the quoted words. */
-export async function messageOfSource(ctx: QueryCtx, docId: Id<"docs">, source: { email?: string; quote?: string }): Promise<Id<"docMessages"> | undefined> {
-  const id = source.email?.trim();
-  if (id === undefined) return (source.quote && (await emailWithWords(ctx, docId, source.quote))) || undefined;
-  const named = id === "" ? null : await messageBy(ctx, docId, id);
-  if (!named) throw new ConvexError(`The page has no email ${id}: save it with save_docs first.`);
-  return named._id;
 }
 
 async function taskMail(ctx: QueryCtx, task: Doc<"tasks">, doc: Doc<"docs">, quote: string | null, messageId?: Id<"docMessages">): Promise<TaskMail> {

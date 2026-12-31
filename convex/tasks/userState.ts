@@ -62,6 +62,7 @@ export const UNSEEN_CHANGE_TYPES: ReadonlySet<ActivityType> = new Set<ActivityTy
   "label_removed",
   "category_changed",
   "project_changed",
+  "email_added",
 ]);
 
 /** Whether an activity event lights the dot; a task an agent created is news even to its creator. */

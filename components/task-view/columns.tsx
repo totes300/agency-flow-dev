@@ -94,6 +94,7 @@ const ACTIVITY_VERBS: Record<string, string> = {
   comment_added: "commented",
   comment_resolved: "resolved a comment",
   comment_reopened: "reopened a comment",
+  email_added: "added a client email",
   subtask_created: "added a sub-task",
   subtask_completed: "completed a sub-task",
   subtask_deleted: "deleted a sub-task",

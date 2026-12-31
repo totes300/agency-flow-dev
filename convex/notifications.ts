@@ -3,11 +3,13 @@ import { query, mutation, internalMutation, MutationCtx, QueryCtx } from "./_gen
 import { internal } from "./_generated/api";
 import { Doc, Id } from "./_generated/dataModel";
 import { getAuthContext, type AuthContext } from "./lib/auth";
-import { docReader, type DocSubject } from "./docs/access";
+import { docReader, loadDocOrNull, type DocSubject } from "./docs/access";
 import { threadRule } from "./docs/threads";
 import { filterReadableTasks, loadTaskForRead, userCanReadTask } from "./tasks/access";
 import type { ActivityVia } from "./tasks/model";
 import { getUserState, setTaskMuted } from "./tasks/userState";
+import { mailName, mailSubject } from "../lib/docs/mail";
+import { plainLine } from "../lib/plain-line";
 
 export type NotificationType =
   | "mention_comment"
@@ -20,7 +22,8 @@ export type NotificationType =
   | "agent_failed"
   | "workflow"
   | "workflow_failed"
-  | "workflow_ask";
+  | "workflow_ask"
+  | "client_email";
 
 // Hot queries read bounded slices of the recipient's index; the badge shows
 // "99+" when the unread slice is capped.
@@ -57,13 +60,14 @@ export async function createNotifications(
       previewText: string;
     }>;
   } & (
-    | { task: Doc<"tasks">; page?: undefined; about?: undefined }
+    /** `mail`: the client's email that came for the task. */
+    | { task: Doc<"tasks">; mail?: Doc<"docMessages">; page?: undefined; about?: undefined }
     /** A workflow for something else: `path` is its page in the app, for whoever may open it. */
-    | { task?: undefined; page?: undefined; about: (recipient: { userId: Id<"users">; isAdmin: boolean }) => { title: string; path: string | null } }
-    | { task?: undefined; about?: undefined; page: { doc: Doc<"docs">; threadId: Id<"docThreads">; commentId: Id<"docComments"> } }
+    | { task?: undefined; mail?: undefined; page?: undefined; about: (recipient: { userId: Id<"users">; isAdmin: boolean }) => { title: string; path: string | null } }
+    | { task?: undefined; mail?: undefined; about?: undefined; page: { doc: Doc<"docs">; threadId: Id<"docThreads">; commentId: Id<"docComments"> } }
   )
 ): Promise<Id<"users">[]> {
-  const { orgId, actorId, task, page, about, via } = args;
+  const { orgId, actorId, task, mail, page, about, via } = args;
   const run = via?.kind === "workflow" ? await ctx.db.get(via.runId) : null;
   const workflow = args.workflow ?? (run && (await ctx.db.get(run.workflowId)));
   const notified: Id<"users">[] = [];
@@ -135,7 +139,7 @@ export async function createNotifications(
         type: event.type,
         ...(workflow ? { workflowId: workflow._id, workflowName: workflow.name } : {}),
         ...(task
-          ? { taskId: task._id, commentId: event.commentId }
+          ? { taskId: task._id, commentId: event.commentId, ...(mail ? { docId: mail.docId, docMessageId: mail._id } : {}) }
           : about ? { about: about(subject) } : { docId: page.doc._id, docThreadId: page.threadId, docCommentId: page.commentId }),
         previewText: event.previewText,
         inboxState: "unread",
@@ -175,6 +179,17 @@ export function notifiedPages(ctx: QueryCtx | MutationCtx, auth: DocSubject) {
     if (!threadId) return { doc: page.doc, comment };
     const thread = await ctx.db.get(threadId);
     return thread && (await page.sees(auth, thread)) ? { doc: page.doc, comment } : null;
+  };
+}
+
+/** "Nora Field: Search bots" for a row about a client's email, for a reader who may open its thread now. Others read only that one came. */
+export function notifiedEmails(ctx: QueryCtx, auth: DocSubject) {
+  const reader = docReader(ctx, auth);
+  return async ({ docId, docMessageId }: Doc<"notifications">): Promise<string | null> => {
+    if (!docId || !docMessageId) return null;
+    const thread = await loadDocOrNull(ctx, auth, docId, reader);
+    const mail = thread && (await ctx.db.get(docMessageId));
+    return mail ? `${mailName(mail.from)}: ${plainLine(mailSubject(thread.title))}` : null;
   };
 }
 
@@ -274,6 +289,7 @@ async function enrichRows(ctx: QueryCtx, auth: AuthContext, rows: Doc<"notificat
   const readable = new Set((await filterReadableTasks(ctx, auth, [...subtasks.values()])).map((t) => t._id));
 
   const pageOf = notifiedPages(ctx, auth);
+  const emailOf = notifiedEmails(ctx, auth);
   const enriched = [];
   for (const row of rows) {
     const task = row.taskId ? await loadTask(row.taskId) : null;
@@ -292,7 +308,7 @@ async function enrichRows(ctx: QueryCtx, auth: AuthContext, rows: Doc<"notificat
       type: row.type,
       inboxState: row.inboxState,
       createdAt: row.createdAt,
-      previewText: row.previewText,
+      previewText: (await emailOf(row)) ?? row.previewText,
       taskId: task?._id ?? null,
       commentId: row.commentId,
       taskTitle: task?.title ?? "",

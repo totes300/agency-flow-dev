@@ -482,6 +482,8 @@ export const activityLogValidator = v.union(
   activity("comment_added", commentRef),
   activity("comment_resolved", commentRef),
   activity("comment_reopened", commentRef),
+  // A client's email asked for work on the task. Never whose or about what: activity goes out in webhooks, and to people who cannot open the thread.
+  activity("email_added", v.object({ effect: v.literal("work") })),
   activity(
     "time_entry_logged",
     v.object({ entryId: v.id("timeEntries"), duration: v.string(), note: nullableString }),

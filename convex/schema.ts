@@ -505,6 +505,8 @@ export default defineSchema({
     messageId: v.optional(v.id("docMessages")),
     // Whether that email asks for work or only belongs to the task. Missing: work.
     effect: v.optional(v.union(v.literal("work"), v.literal("note"))),
+    // The email it was made from, and under what title: the same call again finds it, whatever people changed since.
+    made: v.optional(v.object({ messageId: v.id("docMessages"), title: v.string() })),
     createdBy: v.id("users"),
     createdAt: v.number(),
   })
@@ -1200,6 +1202,8 @@ export default defineSchema({
       v.literal("workflow_failed"),
       // An email of a workflow waits for an OK.
       v.literal("workflow_ask"),
+      // An email of the client came for a task (docs/mail/tasks.ts).
+      v.literal("client_email"),
     ),
     runId: v.optional(v.id("coworkerRuns")),
     // Set when a workflow wrote the row; the name as it was then.
@@ -1213,6 +1217,8 @@ export default defineSchema({
     docId: v.optional(v.id("docs")),
     docThreadId: v.optional(v.id("docThreads")),
     docCommentId: v.optional(v.id("docComments")),
+    // Of a client's email on a task, with its docId. Its words are read when the row is, by who may.
+    docMessageId: v.optional(v.id("docMessages")),
     // Plain-text snapshot at fan-out time (survives comment edits/deletes)
     previewText: v.string(),
     inboxState: v.union(

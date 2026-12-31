@@ -27,9 +27,10 @@ export type NotificationType =
   | "workflow"
   | "workflow_failed"
   | "workflow_ask"
+  | "client_email"
 
 /** Grouping class: the three comment-family types collapse into "comment". */
-export type TypeClass = "comment" | "assigned" | "mention_description" | "agent" | "workflow"
+export type TypeClass = "comment" | "assigned" | "mention_description" | "agent" | "workflow" | "email"
 
 export function typeClass(type: NotificationType): TypeClass {
   switch (type) {
@@ -49,6 +50,8 @@ export function typeClass(type: NotificationType): TypeClass {
     case "workflow_failed":
     case "workflow_ask":
       return "workflow"
+    case "client_email":
+      return "email"
   }
 }
 
@@ -220,6 +223,8 @@ export function groupVerb<R extends InboxRowBase>(group: InboxGroup<R>): string 
         default:
           return "has a message about"
       }
+    case "email":
+      return "added a client email to"
     case "comment":
       switch (group.latest.type) {
         case "mention_comment":

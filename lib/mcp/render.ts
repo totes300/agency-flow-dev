@@ -428,6 +428,7 @@ const ACTIVITY_TEXT: Record<string, (m: Record<string, unknown>) => string> = {
   comment_added: () => "commented",
   comment_resolved: () => "resolved a comment",
   comment_reopened: () => "re-opened a comment",
+  email_added: () => "added a client's email that asks for work",
   time_entry_logged: (m) => `logged ${m.duration}`,
   time_entry_edited: (m) => `edited a time entry ${m.oldDuration} → ${m.newDuration}`,
   time_entry_deleted: (m) => `deleted a time entry (${m.duration})`,
@@ -1314,6 +1315,7 @@ const INBOX_TEXT: Record<InboxData["items"][number]["type"], string> = {
   workflow: "has a message",
   workflow_failed: "got stuck",
   workflow_ask: "has an email that waits for an OK",
+  client_email: "added a client's email",
 };
 
 /**

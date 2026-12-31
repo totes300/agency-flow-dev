@@ -1,0 +1,133 @@
+import { ConvexError } from "convex/values";
+import type { MutationCtx } from "../../_generated/server";
+import type { Doc, Id } from "../../_generated/dataModel";
+import { logActivity } from "../../activityLog";
+import type { AuthContext } from "../../lib/auth";
+import { createNotifications } from "../../notifications";
+import { loadTaskForWrite } from "../../tasks/access";
+import { categoryOfStatus, isClosedCategory } from "../../tasks/model";
+import { defaultStatusFor, updateTask } from "../../tasks/write";
+import { changeMailLink, linkOf, linkTask } from "../write";
+import { clientOf, subjectOf } from "./place";
+import { emailWithWords } from "./read";
+import { markOnTask } from "./store";
+
+/**
+ * What an email does to a task (docs/plan-client-emails-build.md §4, rules
+ * 4–7). The link says which email the task is about; "work" also moves the
+ * task and tells its people, once for each email.
+ */
+
+type Project = Pick<Doc<"docs">, "projectId">;
+
+/** A client's email never goes on another client's task. `label`: how the refusal names the task or project. */
+export async function assertSameClient(ctx: MutationCtx, thread: Doc<"docs">, { projectId }: Project, label: string): Promise<void> {
+  const [ofThread, ofTask] = [await clientOf(ctx, thread), await clientOf(ctx, { projectId })];
+  if (!ofThread || !ofTask || ofThread === ofTask) return;
+  throw new ConvexError(`${label} belongs to another client than the thread "${subjectOf(thread)}" (${thread._id}). Name a task or project of this client, or save the email in a thread of the other one.`);
+}
+
+export type MailAsk = {
+  /** The email somebody named. Without it the quoted words say which one it is. */
+  messageId?: Id<"docMessages">;
+  quote?: string;
+  /** Missing: whoever links it moves the task itself (save_tasks). */
+  effect?: "work" | "note";
+  /** The title the task was just made under. */
+  title?: string;
+};
+
+export type MailLinked = {
+  /** "older": the task is about a newer email of the thread, and stays so. */
+  link: "new" | "moved" | "known" | "older";
+  changed: boolean;
+  /** Whether the email asks this task for work for the first time. */
+  acts: boolean;
+  /** With a quote: the email that says it; null when none does. */
+  wordsIn?: Id<"docMessages"> | null;
+};
+
+const isNewer = (a: Doc<"docMessages">, b: Doc<"docMessages">) => a.at > b.at || (a.at === b.at && a._creationTime > b._creationTime);
+
+/**
+ * Says which email of a thread a task is about. One link for a page and task:
+ * it moves to newer emails only. A quote is kept only with the email that says
+ * it, so nobody reads words the client did not write there.
+ */
+export async function linkEmail(ctx: MutationCtx, auth: AuthContext, thread: Doc<"docs">, task: Doc<"tasks">, ask: MailAsk): Promise<MailLinked> {
+  await assertSameClient(ctx, thread, task, task.identifier ?? "The task");
+  const wordsIn = ask.quote?.trim() ? await emailWithWords(ctx, thread._id, ask.quote, ask.messageId) : undefined;
+  const messageId = ask.messageId ?? wordsIn ?? undefined;
+  const quote = messageId && wordsIn === messageId ? ask.quote : undefined;
+  const { effect } = ask;
+
+  const link = await linkOf(ctx, thread._id, task._id);
+  if (!link) {
+    const made = ask.title !== undefined && messageId ? { messageId, title: ask.title } : undefined;
+    await linkTask(ctx, auth, thread._id, task._id, quote, { messageId, effect, made });
+    if (messageId) await markOnTask(ctx, messageId);
+    return { link: "new", changed: true, acts: effect === "work", wordsIn };
+  }
+  // Words nobody named an email for do not take a task off the email it has.
+  if (!messageId || (!ask.messageId && link.messageId)) return { link: "known", changed: false, acts: false, wordsIn };
+
+  await markOnTask(ctx, messageId);
+  const before = link.messageId ? await ctx.db.get(link.messageId) : null;
+  const same = before?._id === messageId;
+  if (before && !same && !isNewer((await ctx.db.get(messageId))!, before)) return { link: "older", changed: false, acts: false, wordsIn };
+  // An email that asked for work once has asked: a later "note" does not make it ask again.
+  const asked = same && link.effect !== "note";
+  const changed = await changeMailLink(ctx, link, {
+    messageId,
+    effect: asked ? link.effect : effect,
+    // The words are of the email the task had: they do not go with it to another one.
+    quote: quote ?? (same || !before ? link.quote : undefined),
+  });
+  return { link: same ? "known" : before ? "moved" : "new", changed, acts: effect === "work" && !asked, wordsIn };
+}
+
+export type StatusResult = {
+  outcome: "reopened" | "set" | "kept" | "already";
+  /** Before, when it changed. */
+  from?: string;
+  /** The task's status now. */
+  to: string;
+};
+
+/** The status of a task that this email leaves alone. */
+export async function statusNow(ctx: MutationCtx, taskId: Id<"tasks">, outcome: "kept" | "already"): Promise<StatusResult> {
+  const task = await ctx.db.get(taskId);
+  return { outcome, to: (task && (await ctx.db.get(task.statusId)))?.name ?? "unknown" };
+}
+
+/**
+ * The client asks for work on a task that exists: a finished one opens again,
+ * an open one gets `statusId` or stays, and its people are told. The email's
+ * words go nowhere: activity leaves the app in webhooks, and not everybody on
+ * the task may open the thread.
+ */
+export async function applyWork(ctx: MutationCtx, auth: AuthContext, taskId: Id<"tasks">, mail: Doc<"docMessages">, statusId: Id<"statuses"> | undefined, now: number): Promise<StatusResult> {
+  const access = await loadTaskForWrite(ctx, taskId, auth);
+  const { task } = access;
+  const key = task.identifier ?? task._id;
+  const status = (await ctx.db.get(task.statusId))!;
+  const category = task.statusCategory ?? categoryOfStatus(status);
+  if (task.archivedAt !== undefined || category === "canceled") {
+    throw new ConvexError(`${key} is ${task.archivedAt !== undefined ? "archived" : "cancelled"}, so it cannot take new work. Make a new task for this email (title instead of ref), use effect "note", or ask a person to bring it back.`);
+  }
+
+  await logActivity(ctx, { taskId, orgId: auth.orgId, userId: auth.userId, via: auth.via, type: "email_added", metadata: { effect: "work" }, at: now });
+  const isClosed = isClosedCategory(category);
+  const nextId = statusId ?? (isClosed ? (await defaultStatusFor(ctx, auth.orgId, ["unstarted", "backlog", "started"])).status._id : status._id);
+  if (nextId !== status._id) await updateTask(ctx, access, { statusId: nextId }, { now });
+  await createNotifications(ctx, {
+    orgId: auth.orgId,
+    actorId: auth.userId,
+    via: auth.via,
+    task,
+    mail,
+    events: task.assigneeIds.map((recipientId) => ({ recipientId, type: "client_email", previewText: "" })),
+  });
+  if (nextId === status._id) return { outcome: "kept", to: status.name };
+  return { outcome: isClosed ? "reopened" : "set", from: status.name, to: (await ctx.db.get(nextId))!.name };
+}

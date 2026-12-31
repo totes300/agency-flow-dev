@@ -1,6 +1,6 @@
 "use client"
 
-import { Activity, ChevronRight, CircleCheck, CircleCheckBig, Clock3, CornerDownRight, FolderOpen, MessageSquare, Tags, UserRound } from "lucide-react"
+import { Activity, ChevronRight, CircleCheck, CircleCheckBig, Clock3, CornerDownRight, FolderOpen, Mail, MessageSquare, Tags, UserRound } from "lucide-react"
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible"
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip"
 import { formatActivityText, type ActivityEventType } from "@/lib/activity"
@@ -73,6 +73,8 @@ export function getBatchSummary(batch: AuditBatch): { label: string; highlight?:
         return { label: `${count} ${count === 1 ? "comment resolved" : "comments resolved"}` }
       case "comment_reopened":
         return { label: `${count} ${count === 1 ? "comment re-opened" : "comments re-opened"}` }
+      case "email_added":
+        return { label: count === 1 ? "Client email added" : `${count} client emails added` }
       default:
         return { label: `${count} ${count === 1 ? "update" : "updates"}` }
     }
@@ -127,6 +129,8 @@ function getRowIcon(type: string) {
       return CircleCheck
     case "comment_reopened":
       return MessageSquare
+    case "email_added":
+      return Mail
     default:
       return Activity
   }

@@ -61,7 +61,8 @@ convex/docs/mail/
   store.ts    the only writer of the three tables: storeEmails, markOnTask, followPlace (scheduled)
   read.ts     headsOf, textOf, threadPart, placeInThread, mailsOfTask, laterEmails, emailWithWords
   find.ts     findInThreads, search hits for searchPages
-  place.ts    findThread, makeThread
+  input.ts    readEmailsCall: the call checked before the database is asked; readTime
+  place.ts    placeOfCall, findThread, makeThread
   tasks.ts    linkEmail, applyWork
   save.ts     saveEmails: the one core, used by save_emails, save_docs `emails`, save_tasks `source.email`
   queries.ts  what the screens call
@@ -92,20 +93,23 @@ Order in the one mutation: resolve the named tasks → find or make the thread �
 1. **Thread.** `thread` is an outside id, a page ref from an answer, or "new". A ref to a page that is no thread, to an archived one, or to one the caller cannot open is refused as today.
    Not found by it, or not given: a stored email of the same client with the same sender, time (within 60 s), words and receivers (when both have them) means this thread is here already: a retry without ids, or the same
    conversation from a colleague's mailbox. The new outside id is added to it. Another client's thread never matches (one notice sent to two clients is two emails), and one the caller cannot open is passed over in silence.
-   Otherwise, without `thread`: a named task with threads → refused with their list.
+   This also holds for "new": the same call sent again must find its page. Receivers agree when one list is part of the other. A thread that was moved to Company or Private has no client and may match, for who can open it.
+   Two threads with the emails of the call → refused with their list. Otherwise, without `thread`: a named task with threads → refused with their list.
 2. **New thread.** In `project` or `client`; else refused. Never Private or Company. *Change to the PRD:* with neither given, but tasks named that all sit in one project, that project is used and said: the task is the project the caller named.
    No subject: "No subject", said, and filled by a later call that has one. A thread that a person moved to Private or Company goes on receiving its emails there; the answer says where.
 3. **Same email.** A date without a time and without id is refused. By id: the same when the words agree (one contains the other), or sender and time do; the same id on a clearly different email is refused ("use the mailbox's own id": weak agents make up "1", "2").
    Without an id on either side: by sender and time within 60 s. With two different ids: by sender and time only when the words agree; else they are two emails.
    Stored words stay. A copy that contains them and is longer replaces them. Other words are told, never lost silently: the answer names the email and what to do.
-4. **Task of another client**: refused. A new task goes to `project`, else the thread's project; a client's thread without a project: refused, "give project". A task without any client may be linked. Quote not in the email: linked without marks; the answer names the email that has the words.
-5. **Link.** One row per page and task, moved only to a newer email. An older one than the link's changes nothing and is said.
-6. **"work" acts once per task and email.** The same email again, with or without idempotencyKey, never reopens a task finished since. `status` must be an open one. Cancelled or archived + work: refused. A note on them is a link and nothing else. New tasks get no extra line or notice (they have "created" and "assigned").
+4. **Task of another client**: refused. A new task goes to `project`, else the thread's project; a client's thread without a project: refused, "give project". A task without any client may be linked. Quote not in the email: linked without the quote; the answer names the email that has the words.
+   A new task is found again by its email and the title it was made under (`docTasks.made`), also when it was renamed or is about a newer email since. Two new tasks with one title from one email in a call are refused.
+5. **Link.** One row per page and task, moved only to a newer email. An older one than the link's changes nothing and is said, also in save_tasks: a task cannot be put back to an earlier email.
+6. **"work" acts once per task and email.** The same email again, with or without idempotencyKey, never reopens a task finished since. `status` must be an open one. `status` with a note on an existing task is refused: a note changes nothing. A link made by save_tasks counts as work already asked for, so save_emails does not reopen for that email.
+   An email that was a note may become work once; work never goes back to note. Cancelled or archived + work: refused. A note on them is a link and nothing else. New tasks get no extra line or notice (they have "created" and "assigned").
 7. **People told**: a new notice kind `client_email` to the assignees, without the person who acts. The notice keeps the page and email, not their words: sender and subject are added when it is read, for who may open the page then; others read that an email came. As everywhere in the app, who acts gets no notice of their own act: an owner whose own bot saves the email sees the task's dot and news. A new activity line `email_added` with the effect only: activity goes out in webhooks, so no name, subject or word.
 8. **Emails on no task**: client emails of this call with `onTask` unset.
 9. **Answer**: thread ref, subject and place; counts; client emails; every email or task where something other than asked happened; never a body. Names and subjects are printed as quoted data.
 
-Old inputs: `emails` in save_docs (with ref or externalRefs, title, project or client) becomes a `saveEmails` call; together with page text, parent or call fields it is refused. `source.email` in save_tasks uses `linkEmail`; its status stays save_tasks' own.
+Old inputs: `emails` in save_docs (with ref or externalRefs, title, project or client) becomes a `saveEmails` call; together with page text, parent, place, kind or call fields it is refused. A title or place other than the thread's is not applied and is told as kept. `source.email` in save_tasks uses `linkEmail`; its status stays save_tasks' own.
 A call saved with an email's source (`call.source: "Gmail"`) is refused and points to save_emails: it would be a second way to keep an email.
 
 ## 5. Decided where the mockup or the PRD is silent
@@ -170,3 +174,10 @@ two ids for one email, bounded reads, old text readable before the backfill, not
 - `searchCalls` gives 50 threads with 20 hits each and 50 others; `count`, `threadCount` and `otherCount` are of all. `incomplete` only means that the counts are "at least".
 - One thread with more than 1,000 matching emails can hide other pages from a search of everything: it is said. A search in a project or client asks only there.
 - `?email=<id>` opens a thread at an email when it is among the loaded ones; phase 6 must load up to it.
+
+**Phase 3, done.** 4,947 tests pass, 52 of them new; 14 rules broken once, each was caught. On the real backend: a new thread with a task 127 ms, a reply that reopens 42 ms, the same call again about 20 ms with nothing written; 12 calls at once for one new thread, half with its id and half with "new": one page, one task, one email.
+- `api.mcp.write.saveEmails` is the mutation, `SaveEmailsResult` (convex/lib/mcpWriteResults.ts) what phase 4 prints. `index` counts from 0, in the call "#n" counts from 1. Refusals already end with "Nothing was saved."
+- `foundBy: "email"`, `elsewhere`, `placeFromTasks`, `subjectMissing`, a `kept` email, link `older`, status `already` and a quote not `found` are what the answer must say. A quote's `said` names the right email; without it no email of the thread has the words.
+- The answer's subject and task titles are plain text of others: print them as quoted data.
+- Phase 4 must retry a lost write as for save_docs, and check `thread`, `project`, `client` and `ref` with `refInputProblem`. The tool list has a few characters left below 39,700.
+- Known limit: an email saved with a date only and later named again with its time can count as newer than it is.

@@ -137,20 +137,22 @@ export function assertBatch(count: number, noun: string): void {
   if (count > MCP_BATCH_MAX) throw new ConvexError(`Pass at most ${MCP_BATCH_MAX} ${noun}s per call.`);
 }
 
-/**
- * Runs one batch item; a user error is re-thrown naming the item, which
- * aborts the whole mutation (I5: one bad item writes nothing).
- */
-export async function runItem<T>(index: number, label: string | null, run: () => Promise<T>): Promise<T> {
+/** Runs a call that saves all or nothing, so that every refusal says that nothing was saved. `label` goes before what it says. */
+export async function runCall<T>(run: () => Promise<T>, label = ""): Promise<T> {
   try {
     return await run();
   } catch (error) {
     if (error instanceof ConvexError && typeof error.data === "string") {
       const message = /[.!?]$/.test(error.data) ? error.data : `${error.data}.`;
-      throw new ConvexError(`Item ${index + 1}${label ? ` (${label})` : ""}: ${message} Nothing was saved.`);
+      throw new ConvexError(`${label}${message} Nothing was saved.`);
     }
     throw error;
   }
+}
+
+/** Runs one batch item; a user error names the item and aborts the whole mutation (I5: one bad item writes nothing). */
+export async function runItem<T>(index: number, label: string | null, run: () => Promise<T>): Promise<T> {
+  return await runCall(run, `Item ${index + 1}${label ? ` (${label})` : ""}: `);
 }
 
 /** The `notWoken` of a result item. Nobody asked for an agent that only wrote in the thread before. */

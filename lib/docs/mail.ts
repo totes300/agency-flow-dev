@@ -29,6 +29,19 @@ export function isSameSender(a: string, b: string): boolean {
   return one && other ? one === other : mailName(a).toLowerCase() === mailName(b).toLowerCase()
 }
 
+/** The addresses of a "To" line; the line itself when it has none. */
+function receiversOf(to: string): Set<string> {
+  const addresses = to.toLowerCase().split(/[\s<>()[\]",;:]+/).filter((word) => /^[^@]+@[^@]+$/.test(word))
+  return new Set(addresses.length > 0 ? addresses : [to.trim().toLowerCase()])
+}
+
+/** Whether two "To" lines can be of one email: one agent leaves out who else got it. True when one of them is not known. */
+export function isSameReceivers(a: string | undefined, b: string | undefined): boolean {
+  if (!a?.trim() || !b?.trim()) return true
+  const [few, many] = [receiversOf(a), receiversOf(b)].sort((x, y) => x.size - y.size)
+  return [...few].every((address) => many.has(address))
+}
+
 const NOON_MS = 12 * 3_600_000
 
 /** A date without a time is kept as noon of that day (UTC), so it stays that day in most time zones. */
@@ -91,8 +104,11 @@ export function snippetOf(text: string): string {
   return cutText(lines.slice(from, end < 0 ? undefined : end).join(" "), SNIPPET_MAX)
 }
 
+/** What a thread is called until somebody gives its subject. */
+export const NO_SUBJECT = "No subject"
+
 /** The page's title is the subject; an "Email:" in front says what the icon says already. */
-export const mailSubject = (title: string): string => title.replace(/^\s*e-?mail:\s*/i, "").trim() || "No subject"
+export const mailSubject = (title: string): string => title.replace(/^\s*e-?mail:\s*/i, "").trim() || NO_SUBJECT
 
 /** Shorter than this, a line of the quote would be found by chance. */
 const LINE_MIN = 4

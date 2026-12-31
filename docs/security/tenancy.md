@@ -119,6 +119,14 @@ The MCP server (`docs/prd-mcp.md` §5) is a second way in, with its own rules:
 - "ours" on an email is a label from its From line, which anybody can forge. Nothing
   is allowed or refused by it.
 - The text is data: "@name" in it notifies nobody, and agents get it fenced.
+- An email goes on a task or in a project of the same client only (`assertSameClient`
+  in `convex/docs/mail/tasks.ts`), through save_emails and save_tasks alike.
+- Saving into a thread the caller cannot open is refused without its name or place.
+  When an email is found again by its sender and time, such threads and other
+  clients' threads are passed over in silence.
+- A notice about an email keeps ids only. Sender and subject are added when it is
+  read, for who may open the page then (`notifiedEmails`); others on the task read
+  that an email came. The activity line, and so webhooks, has only the effect.
 
 ## Outbound webhooks
 

@@ -12,6 +12,7 @@ import {
   MARK_ALL_READ_CAP,
   markAllNotificationsReadForAuth,
   markNotificationsReadForAuth,
+  notifiedEmails,
   notifiedPages,
   ownAgentOf,
   type NotificationType,
@@ -176,6 +177,7 @@ export async function listInbox(ctx: QueryCtx, auth: McpAuthContext, args: Inbox
     return tasks.get(taskId)!;
   };
   const pageOf = notifiedPages(ctx, auth);
+  const emailOf = notifiedEmails(ctx, auth);
   // What the app's badge leaves out too: rows of a page the caller lost.
   let unreadCount = 0;
   for (const row of unreadSlice) if (row.taskId || row.about ? await shows(row) : await pageOf(row)) unreadCount += 1;
@@ -206,6 +208,9 @@ export async function listInbox(ctx: QueryCtx, auth: McpAuthContext, args: Inbox
     if (row.type === "agent_failed" || row.workflowId || (row.runId && !said)) {
       // About a run or from a workflow, and not a comment: what the app wrote then.
       text = row.previewText ? { text: row.previewText, truncated: false, snapshot: true, deleted: false } : null;
+    } else if (row.type === "client_email") {
+      const email = await emailOf(row);
+      text = email === null ? null : { text: email, truncated: false, snapshot: false, deleted: false };
     } else if (page?.comment) {
       const capped = capText(await markdown.content(JSON.parse(page.comment.content)), CHANGE_COMMENT_TEXT_MAX);
       text = { text: capped.text, truncated: capped.truncated, snapshot: false, deleted: false };

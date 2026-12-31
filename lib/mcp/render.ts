@@ -130,10 +130,6 @@ export function renderMe(data: MeData, ctx: RenderContext): string {
 export function renderWorkspace(data: WorkspaceData): string {
   const parts: string[] = ["## Workspace"];
 
-  if (data.orgTaskKey) {
-    parts.push(`Task key for tasks without a project: ${data.orgTaskKey}`);
-  }
-
   // Category order (TASK_CATEGORIES), then the workspace's status order.
   const statusLines: string[] = [];
   for (const category of TASK_CATEGORIES) {
@@ -153,16 +149,20 @@ export function renderWorkspace(data: WorkspaceData): string {
   parts.push(
     section(
       "Members (name · email · role)",
-      data.members.map((m) => `- ${oneLine(m.name)} · ${m.agentId ? `agent, ref ${m.agentId}` : (m.email ?? "no email")} · ${m.role}`),
+      [
+        ...data.members.map((m) => `- ${oneLine(m.name)} · ${m.agentId ? `agent, ref ${m.agentId}` : (m.email ?? "no email")} · ${m.role}`),
+        'Anybody else, such as a client\'s person: search {"query": "<name>"} says which client they are of and what they asked for.',
+      ],
     ),
   );
 
   parts.push(
     section(
       "Projects (code · name · client)",
-      data.projects
-        .filter((p) => !p.archived)
-        .map((p) => `- ${p.code} · ${oneLine(p.name)} · ${p.client ? oneLine(p.client) : "no client"}`),
+      [
+        ...data.projects.filter((p) => !p.archived).map((p) => `- ${p.code} · ${oneLine(p.name)} · ${p.client ? oneLine(p.client) : "no client"}`),
+        ...(data.orgTaskKey ? [`A task without a project is of no client; its key starts with ${data.orgTaskKey}.`] : []),
+      ],
       archivedNote(data.projects),
     ),
   );
@@ -668,6 +668,9 @@ function attachmentTextSection(record: TaskRecord, files: readonly FileRow[], hi
   ].join("\n") + note;
 }
 
+/** Read just before somebody who was asked for the same thing again makes it a second time. */
+const DONE_ALREADY = ". If this is asked for again, make no new task: say that it is done, and ask whether it should open again.";
+
 function taskHeader(record: TaskRecord, ctx: RenderContext): string {
   const priority = record.priority === PRIORITY_LABELS[PRIORITY.none] ? null : record.priority;
   const effort = fields(
@@ -677,7 +680,7 @@ function taskHeader(record: TaskRecord, ctx: RenderContext): string {
   return [
     `## ${record.identifier} · ${oneLine(record.title)}`,
     `- Link: ${taskLink(ctx.appOrigin, record.identifier)}`,
-    `- Status: ${record.status ? oneLine(record.status) : "unknown"} (${record.statusCategory})`,
+    `- Status: ${record.status ? oneLine(record.status) : "unknown"} (${record.statusCategory})${record.statusCategory === "completed" && !record.archived ? DONE_ALREADY : ""}`,
     priority && `- Priority: ${priority}`,
     `- Project: ${record.project ? keyed(record.project.code, record.project.name) : "none"}`,
     record.client && `- Client: ${clientLabel(record.client)}`,

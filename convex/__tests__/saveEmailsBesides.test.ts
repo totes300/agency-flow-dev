@@ -17,15 +17,17 @@ const patch = (w: MailWorld, id: Id<"tasks">, status: "Done" | "Cancelled") =>
   w.t.run((ctx) => ctx.db.patch(id, { statusId: w.status[status], statusCategory: status === "Done" ? "completed" : "canceled" }));
 
 describe("a new task from an email that has one", () => {
-  it("is refused with that task and both ways on, and nothing is saved, the call's emails neither", async () => {
+  it("is refused with that task first, then what to do, and nothing is saved, the call's emails neither", async () => {
     const w = await world();
     const { key } = (await saveEmails(w.admin, first({ tasks: [asks("Change the menu", { quote: "change the menu" })] }))).tasks[0];
     const status = (await saveEmails(w.admin, first({ tasks: [asks("Change the menu")] }))).tasks[0].status.to;
     const again: Call = first({ emails: [email(), reply()], tasks: [asks("A new menu for the start page", { quote: "change the menu" })] });
     expect(await refused(w, w.admin, again)).toBe(
-      `tasks 1 (A new menu for the start page): This email has a task already: ${key} "Change the menu" (${status}). Send the whole call again, its emails too. If this is the same request: with "ref": "${key}" instead of title (in save_emails effect "work", or "note" if there is nothing to do). If it is another request: with "besides": ["${key}"] on this task. Nothing was saved.`,
+      `tasks 1 (A new menu for the start page): This email has a task already: ${key} "Change the menu" (${status}). The same request, in other words or finished: make no task. Tell the person which task it is and its status; only they say whether a finished one opens again. The email should be on it: send the whole call again, its emails too, with that task's key as "ref" instead of title. Another request, which that task is not: the whole call again with "besides": ["${key}"] on this task. Nothing was saved.`,
     );
-    // Both ways are what the tool takes.
+    // The key stands nowhere as the ref to send: which task is right is the agent's to say.
+    expect(await refused(w, w.admin, again)).not.toContain(`"ref": "${key}"`);
+    // Both ways on are what the tool takes.
     const [same] = await twice(w, w.admin, { ...again, tasks: [work({ ref: key })] });
     expect(same.tasks[0]).toMatchObject({ key, created: false, status: { outcome: "already" } });
     const [other] = await twice(w, w.admin, { ...again, tasks: [asks("A new menu for the start page", { besides: [key] })] });
@@ -92,7 +94,7 @@ describe("a new task from an email that has one", () => {
     const w = await world();
     const { key } = (await saveEmails(w.admin, first({ tasks: [asks("Secret redesign", { assignees: [] })] }))).tasks[0];
     const said = await refused(w, w.mia, first({ tasks: [asks("Change the menu")] }));
-    expect(said).toMatch(/This email has a task already that you cannot open\. Ask an admin whether that task is this request\. If it is not, send the emails without this task, and make it with save_tasks without source\. Nothing was saved\.$/);
+    expect(said).toMatch(/This email has a task already that you cannot open\. Make no task before an admin says whether that one is this request\. If it is not, send the emails without this task, and make it with save_tasks without source\. Nothing was saved\.$/);
     expect(said).not.toMatch(new RegExp(`Secret|${key}`));
     expect(await refused(w, w.mia, first({ tasks: [asks("Change the menu", { besides: [key] })] }))).toMatch(new RegExp(`${key} not found`));
     // With one of hers on it too: that one is named.
@@ -116,16 +118,16 @@ describe("save_tasks with an email as source", () => {
     w.admin.mutation(api.mcp.write.saveTasks, { items: items.map((item) => ({ ...(item.ref || item.parent ? {} : { project: "SHOP" }), ...item })) });
   const m1 = { ref: "gmail:t1", email: "m1" };
 
-  it("has the same rule for a new task, by the email's id or its words", async () => {
+  it("has the same rule for a new task that names the email exactly", async () => {
     const w = await world();
     const { key } = (await saveEmails(w.admin, first({ tasks: [asks("Change the menu")] }))).tasks[0];
     const before = await everything(w);
-    for (const source of [m1, { ref: "gmail:t1", quote: "change the menu" }]) await expect(add(w, [{ title: "Menu", source }])).rejects.toThrow(new RegExp(`Item 1 \\(Menu\\): This email has a task already: ${key} .*Nothing was saved`));
+    await expect(add(w, [{ title: "Menu", source: m1 }])).rejects.toThrow(new RegExp(`Item 1 \\(Menu\\): This email has a task already: ${key} .*Nothing was saved`));
     expect(await everything(w)).toEqual(before);
     expect((await add(w, [{ title: "Menu", source: m1, besides: [key] }])).items[0].action).toBe("created");
   });
 
-  it("lets items of one call and sub-tasks of the task through, and what names no email", async () => {
+  it("lets items of one call and sub-tasks of the task through, and a task that is there", async () => {
     const w = await world();
     await saveEmails(w.admin, first());
     const { items } = await add(w, [{ title: "One", source: m1 }, { title: "Two", source: m1 }]);
@@ -133,7 +135,6 @@ describe("save_tasks with an email as source", () => {
     const w2 = await world();
     const { key } = (await saveEmails(w2.admin, first({ tasks: [asks("Change the menu")] }))).tasks[0];
     expect((await add(w2, [{ title: "Draw it", parent: key, source: m1 }])).items[0].action).toBe("created");
-    expect((await add(w2, [{ title: "From the page", source: { ref: "gmail:t1", quote: "never said" } }])).items[0].action).toBe("created");
     expect((await add(w2, [{ ref: "SHOP-1", source: m1 }])).items[0].action).toBe("updated");
   });
 

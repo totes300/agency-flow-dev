@@ -7,12 +7,12 @@ import { createNotifications } from "../../notifications";
 import { loadTaskForWrite } from "../../tasks/access";
 import { categoryOfStatus, isClosedCategory } from "../../tasks/model";
 import { defaultStatusFor, updateTask } from "../../tasks/write";
-import { changeMailLink, linkOf, linkTask } from "../write";
+import { changeMailLink, linkOf, linkTask, quoted } from "../write";
 import { isMail } from "../../../lib/docs/mail";
 import { cutText, plainLine } from "../../../lib/plain-line";
 import { loadDocOrNull } from "../access";
 import { clientOf, named } from "./place";
-import { emailWithWords, linksTo, tasksOnEmails } from "./read";
+import { emailWithWords, linksTo, tasksOnEmails, type TaskOnEmail } from "./read";
 import { markOnTask } from "./store";
 
 /**
@@ -53,9 +53,18 @@ export type MailLinked = {
   acts: boolean;
   /** With a quote: the email that says it; null when none does. */
   wordsIn?: Id<"docMessages"> | null;
+  /** The task has other words of this email already, and keeps them. */
+  quoteKept?: boolean;
 };
 
 const TITLE_SHOWN = 80;
+
+/** "SHOP-1 "The menu" (Done)", as refusals name a task. */
+export const nameTask = ({ key, title, status, archived }: Pick<TaskOnEmail, "key" | "title" | "status" | "archived">): string =>
+  `${key} ${JSON.stringify(cutText(plainLine(title), TITLE_SHOWN))} (${archived ? "archived" : plainLine(status)})`;
+
+/** What comes first when an email or thread has tasks. */
+export const SAME_REQUEST = "The same request, in other words or finished: make no task. Tell the person which task it is and its status; only they say whether a finished one opens again.";
 
 /**
  * An agent makes a second task from an email only when it names every task the
@@ -70,14 +79,14 @@ async function assertKnowsTasks(ctx: MutationCtx, auth: AuthContext, thread: Doc
   const { byEmail, hidden } = await tasksOnEmails(ctx, auth, others, Infinity);
   const tasks = byEmail.get(messageId) ?? [];
   if (!hidden.has(messageId) && tasks.every(({ taskId }) => besides.has(taskId))) return;
-  const named = tasks.map(({ key, title, status, archived }) => `${key} ${JSON.stringify(cutText(plainLine(title), TITLE_SHOWN))} (${archived ? "archived" : plainLine(status)})`);
+  const names = tasks.map(nameTask).join(", ");
   if (hidden.has(messageId)) {
     throw new ConvexError(
-      `This email has a task already that you cannot open${named.length > 0 ? `, and ${named.join(", ")}` : ""}. Ask an admin whether that task is this request. If it is not, send the emails without this task, and make it with save_tasks without source.`,
+      `This email has a task already that you cannot open${names && `, and ${names}`}. Make no task before an admin says whether that one is this request. If it is not, send the emails without this task, and make it with save_tasks without source.`,
     );
   }
   throw new ConvexError(
-    `This email has ${tasks.length === 1 ? "a task" : "tasks"} already: ${named.join(", ")}. Send the whole call again, its emails too. If this is the same request: with "ref": "${tasks[0].key}" instead of title (in save_emails effect "work", or "note" if there is nothing to do). If it is another request: with "besides": ${JSON.stringify(tasks.map(({ key }) => key))} on this task.`,
+    `This email has ${tasks.length === 1 ? "a task" : "tasks"} already: ${names}. ${SAME_REQUEST} The email should be on ${tasks.length === 1 ? "it" : "one of them"}: send the whole call again, its emails too, with that task's key as "ref" instead of title. Another request, which ${tasks.length === 1 ? "that task is not" : "none of them is"}: the whole call again with "besides": ${JSON.stringify(tasks.map(({ key }) => key))} on this task.`,
   );
 }
 
@@ -113,13 +122,15 @@ export async function linkEmail(ctx: MutationCtx, auth: AuthContext, thread: Doc
   if (before && !same && !isNewer((await ctx.db.get(messageId))!, before)) return { link: "older", changed: false, acts: false, wordsIn };
   // An email that asked for work once has asked: a later "note" does not make it ask again.
   const asked = same && link.effect !== "note";
+  // Two chats quote one email differently: the first words stay, so that a repeated call changes nothing.
+  const quoteKept = same && quote !== undefined && link.quote !== undefined && link.quote !== quoted(quote);
   const changed = await changeMailLink(ctx, link, {
     messageId,
     effect: asked ? link.effect : effect,
     // The words are of the email the task had: they do not go with it to another one.
-    quote: quote ?? (same || !before ? link.quote : undefined),
+    quote: same ? (link.quote ?? quote) : (quote ?? (before ? undefined : link.quote)),
   });
-  return { link: same ? "known" : before ? "moved" : "new", changed, acts: effect === "work" && !asked, wordsIn };
+  return { link: same ? "known" : before ? "moved" : "new", changed, acts: effect === "work" && !asked, wordsIn, quoteKept };
 }
 
 /** The email somebody made a task from in the app, by words of it. They may open its thread, or it is as if it were not there. */
@@ -163,7 +174,7 @@ export async function applyWork(ctx: MutationCtx, auth: AuthContext, taskId: Id<
   const status = (await ctx.db.get(task.statusId))!;
   const category = task.statusCategory ?? categoryOfStatus(status);
   if (task.archivedAt !== undefined || category === "canceled") {
-    throw new ConvexError(`${key} is ${task.archivedAt !== undefined ? "archived" : "cancelled"}, so it cannot take new work. Make a new task for this email (title instead of ref, and "besides": ["${key}"]), use effect "note", or ask a person to bring it back.`);
+    throw new ConvexError(`${key} is ${task.archivedAt !== undefined ? "archived" : "cancelled"}, so it cannot take new work. Tell the person: only they bring it back. To show the email on it: effect "note". Another request: title instead of ref, and "besides": ["${key}"].`);
   }
 
   await logActivity(ctx, { taskId, orgId: auth.orgId, userId: auth.userId, via: auth.via, type: "email_added", metadata: { effect: "work" }, at: now });

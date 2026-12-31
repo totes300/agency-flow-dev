@@ -47,7 +47,7 @@ import {
   type ReportKind,
 } from "./limits";
 import { UNADVERTISED } from "./advertise";
-import { renderSaveEmails } from "./email-render";
+import { renderClientPeople, renderSaveEmails } from "./email-render";
 import { renderPlan } from "./plan-render";
 import { WORKFLOW_ACTIONS } from "@/convex/lib/mcpWriteResults";
 import { renderControlWorkflow, renderSaveWorkflow, renderTestWorkflow, renderWorkflow, renderWorkflows } from "./workflow-render";
@@ -556,6 +556,9 @@ const searchOperations = {
   doc: queryOperation(api.mcp.search.docs, renderDocSection),
 } satisfies Record<SearchType, McpOperation>;
 
+/** Asked beside every search for words: a name somebody says may be a client's person. */
+const peopleOperation = queryOperation(api.mcp.search.people, renderClientPeople);
+
 const searchRuns: Record<SearchType, SearchRun> = {
   task: searchRunner(searchOperations.task, (i, c) => ({
     offset: c.offset, limit: c.limit, now: c.now, query: i.query, assignee: i.assignee, mine: i.mine,
@@ -605,6 +608,15 @@ export function fitRows(rowCount: number, shown: (rows: number) => string, budge
   return { text, rows };
 }
 
+/** Whom of the clients a search names. The search itself stands without it. */
+async function clientPeople(query: string, ctx: McpToolContext): Promise<string> {
+  try {
+    return peopleOperation.render(await retryRead(() => runOperation(peopleOperation, ctx, { query })), { appOrigin: ctx.appOrigin });
+  } catch (error) {
+    return `Error searching the clients' people: ${mcpErrorMessage(error, "search")}`;
+  }
+}
+
 const searchTool: McpTool = {
   name: "search",
   title: "Search Agency Flow",
@@ -616,7 +628,7 @@ const searchTool: McpTool = {
   ].join(" "),
   inputSchema: searchInput,
   annotations: { readOnlyHint: true, openWorldHint: false },
-  operations: searchOperations,
+  operations: { ...searchOperations, people: peopleOperation },
   execute: async (raw, ctx) => {
     const input = searchInput.parse(raw);
     const types = [...new Set(input.types ?? (["task"] as SearchType[]))];
@@ -648,7 +660,7 @@ const searchTool: McpTool = {
     let failures = 0;
     // The types' queries run in parallel (each its own Convex call); the
     // output keeps `running` order, a failing type its own line.
-    const outcomes = await Promise.all(
+    const found = Promise.all(
       running.map(async (type) => {
         const offset = offsets[type]!;
         try {
@@ -659,6 +671,10 @@ const searchTool: McpTool = {
         }
       }),
     );
+    const words = cursor === undefined ? input.query?.trim() : undefined;
+    const people = words ? await clientPeople(words, ctx) : "";
+    const outcomes = await found;
+    if (people) sections.push(people);
     for (const { type, offset, result, error } of outcomes) {
       if (result === undefined) {
         failures += 1;
@@ -1098,9 +1114,10 @@ const taskItem = z.object({
     .array(z.string().min(3).max(300))
     .max(20)
     .optional()
-    .describe("Source refs to add (granola:<noteId>, gmail:<threadId>); add-only, one task each."),
+    .describe("Outside refs to add (granola:<noteId>, slack:<ts>); add-only, one task each."),
   source: z.object({ ref, email: z.string().max(MAIL_ID_MAX).optional().meta(UNADVERTISED), quote: z.string().max(QUOTE_MAX).optional() }).optional().describe("Page it came from."),
-  besides: z.array(ref).max(BESIDES_MAX).optional(),
+  // Goes with source.email, which older agents send.
+  besides: z.array(ref).max(BESIDES_MAX).optional().meta(UNADVERTISED),
   playbook: ref.optional().describe("Create: its text becomes the description; title defaults to its."),
   archived: z.boolean().optional().describe("true: with sub-tasks. false: restore."),
 });
@@ -1116,8 +1133,9 @@ const saveTasksTool: McpTool = {
   name: "save_tasks",
   title: "Create or update Agency Flow tasks",
   description: [
-    "Create or update tasks and sub-tasks, in order. What a client's email asks for: save_emails. With ref: update. Without: create, unless one of",
-    "its externalRefs is already on a task, which is then updated in place (never moved or reordered), so re-runs need no search and never",
+    "Create or update tasks and sub-tasks, in order. What a client's email asks for: save_emails. Somebody asked for it: search their name first,",
+    "it may be there, even finished. With ref: update. Without: create, unless one of",
+    "its externalRefs is already on a task, which is then updated in place (never moved or reordered), so re-runs never",
     "duplicate. An external ref works as its task's ref everywhere; give each sub-task its own (granola:<noteId>#1).",
     "A bare #1 is item 1 of this call, in parent only.",
     "A new sub-task takes its parent's project, assignees, priority and category unless given, and starts not started",

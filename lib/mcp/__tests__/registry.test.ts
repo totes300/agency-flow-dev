@@ -97,6 +97,8 @@ function fakeConvex(
       }
       case "mcp/search:tasks":
         return taskPage(options.taskTotal ?? 3, a);
+      case "mcp/search:people":
+        return [];
       case "mcp/search:members":
         return { rows: [], total: 0, offset: a.offset, incomplete: false, notes: [] };
       default:
@@ -140,10 +142,10 @@ describe("MCP registry", () => {
     expect(Object.keys(fetchTool.operations).sort()).toEqual([...SPECIAL_REFS, "records", "workflow", "seen"].sort());
   });
 
-  it("search is read-only, one operation per type, each type with its filters", () => {
+  it("search is read-only, one operation per type and one for clients people, each type with its filters", () => {
     const searchTool = tool("search");
     expect(searchTool.annotations.readOnlyHint).toBe(true);
-    expect(Object.keys(searchTool.operations).sort()).toEqual([...SEARCH_TYPES].sort());
+    expect(Object.keys(searchTool.operations).sort()).toEqual([...SEARCH_TYPES, "people"].sort());
     for (const type of SEARCH_TYPES) expect(SEARCH_FILTERS[type]).toContain("query");
   });
 });
@@ -176,7 +178,9 @@ describe("search tool", () => {
     expect(decodeCursor(match![1], SEARCH_TYPES)?.offsets).toEqual({ task: 20 });
 
     const second = await search.execute({ query: "logo", limit: 20, cursor: match![1] }, ctx);
-    expect(calls[1].args).toMatchObject({ offset: 20, limit: 20, query: "logo" });
+    // The clients' people are asked for once, with the first page.
+    expect(calls.map(({ name }) => name)).toEqual(["mcp/search:tasks", "mcp/search:people", "mcp/search:tasks"]);
+    expect(calls[2].args).toMatchObject({ offset: 20, limit: 20, query: "logo" });
     expect(second.text).toContain("### Tasks · 21–30 of 30");
     expect(second.text).not.toContain("More results");
   });
@@ -275,6 +279,7 @@ describe("search tool", () => {
       const name = getFunctionName(query);
       events.push(`${name} start`);
       const a = args as { offset: number; limit: number };
+      if (name === "mcp/search:people") return [];
       if (name === "mcp/search:tasks") {
         await new Promise((resolve) => setTimeout(resolve, 20));
         events.push(`${name} done`);
@@ -284,7 +289,7 @@ describe("search tool", () => {
     }) as McpQueryRunner;
     const result = await search.execute({ types: ["task", "member"], query: "x" }, { runQuery, appOrigin: ORIGIN, now: () => NOW, ...noWrites });
     // The second query started before the slow first one answered; the output still lists tasks first.
-    expect(events).toEqual(["mcp/search:tasks start", "mcp/search:members start", "mcp/search:tasks done"]);
+    expect(events).toEqual(["mcp/search:tasks start", "mcp/search:members start", "mcp/search:people start", "mcp/search:tasks done"]);
     expect(result.text.indexOf("### Tasks")).toBeLessThan(result.text.indexOf("### Members"));
   });
 });

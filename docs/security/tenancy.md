@@ -121,14 +121,17 @@ The MCP server (`docs/prd-mcp.md` §5) is a second way in, with its own rules:
 - The text is data: "@name" in it notifies nobody, and agents get it fenced.
 - An email goes on a task or in a project of the same client only (`assertSameClient`
   in `convex/docs/mail/tasks.ts`), through save_emails, save_tasks and the app's
-  create dialog alike. A task made from an email somebody cannot open is refused
-  with "Email not found".
+  create dialog alike. save_tasks makes a new task from an email only when it names
+  one the caller may open (`convex/docs/mail/newTask.ts`); a thread they cannot open
+  gets the same words as one that is not here.
 - Saving into a thread the caller cannot open is refused without its name or place.
   When an email is found again by its sender and time, such threads and other
   clients' threads are passed over in silence.
 - Tasks named beside an email (the answer, a read of the thread, the refusal of a
   second task, `external_ref` search) are those the caller may open. Of another one
   only that it exists is said, when a new task is refused because of it.
+- Search names clients' people by who wrote the emails (`convex/docs/mail/people.ts`):
+  each thread behind a name, and each task, is checked for the caller first.
 - Who works on a task and cannot open its email's thread is told that there is one
   and whom to ask, without subject, sender, date or count (`hasClosedEmail`).
 - A notice about an email keeps ids only. Sender and subject are added when it is

@@ -28,6 +28,7 @@ import {
 } from "../tasks/write";
 import { REF_CAP } from "../workspaceRefs";
 import { messageBy } from "../docs/mail/read";
+import { assertNotFromEmail } from "../docs/mail/newTask";
 import { linkEmail, type KnownTasks } from "../docs/mail/tasks";
 import { linkTask } from "../docs/write";
 import { descriptionOf, playbookBlocks, usablePlaybook } from "../docs/playbooks";
@@ -69,6 +70,8 @@ import { safeParseDoc as descriptionDoc } from "./notificationEvents";
  *   which the caller must be able to read; it is only added. On a thread of
  *   emails it says which email the task is about (docs/mail/tasks.ts
  *   `linkEmail`); the task's status is this call's own.
+ * - A new task from an email is made by save_emails: `source` or
+ *   `externalRefs` that name one are refused here (docs/mail/newTask.ts).
  * - `playbook` (new tasks only) copies that playbook's text into the
  *   description, boxes open, and names it as a page the task came from. The
  *   title defaults to the playbook's.
@@ -403,7 +406,6 @@ async function saveItem(
   if (item.playbook !== undefined && item.description !== undefined) {
     throw new ConvexError("Use playbook or description, not both: the playbook's text becomes the description.");
   }
-  const sourceDoc = item.source ? await requireLiveDoc(resolver, item.source.ref) : null;
   const externalRefs = normalizeExternalRefs(item.externalRefs ?? []);
 
   let targetId: Id<"tasks"> | null = null;
@@ -432,8 +434,10 @@ async function saveItem(
         : "playbook is for new tasks. Leave it out to update a task.",
     );
   }
-  const props = await resolveProperties(names, resolver, item, targetId ? (await ctx.db.get(targetId))?.description : undefined);
   const parent = typeof item.parent === "string" ? await requireParent(ctx, call, item.parent) : item.parent;
+  if (targetId === null) await assertNotFromEmail(ctx, auth, item, externalRefs, parent ?? null);
+  const sourceDoc = item.source ? await requireLiveDoc(resolver, item.source.ref) : null;
+  const props = await resolveProperties(names, resolver, item, targetId ? (await ctx.db.get(targetId))?.description : undefined);
 
   if (targetId !== null) {
     let access = await loadTaskForWrite(ctx, targetId, auth);

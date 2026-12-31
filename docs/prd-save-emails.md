@@ -23,7 +23,7 @@ are cut by some clients (seen at 2,048 characters; ours are 3,748). Rules live i
 | No thread id | If the named task already has threads, the answer lists them and saves nothing until one is chosen or a new one is asked for. Otherwise a new page, its ref in the answer. |
 | Thread stored elsewhere | Emails go where the thread is, the answer says where. No access: refused. |
 | Task of another client | Refused. |
-| New task, but the email has tasks | Refused with their names, nothing saved. Then `ref`, or the same call with `besides` naming all of them. The server knows what was made from an email, a new chat does not; whether it is the same request only the agent can say. |
+| New task, but the email has tasks | Refused with their names, nothing saved. The same request, also a finished one: no task, tell the person. Else `ref`, or the same call with `besides` naming all of them. The server knows what was made from an email, a new chat does not; whether it is the same request only the agent can say. |
 | Same email, same title | That task again, silently: a retry. |
 | Quote not in the email | Saved and linked without marks; the answer names the email that has the words. |
 | effect "work" | Finished task: reopened (`status`, else the default not-started one). Open task: `status` if given, else kept and named in the answer, because "waiting for the client" is each workspace's own word. People are told, an activity line is written. |
@@ -34,7 +34,7 @@ are cut by some clients (seen at 2,048 characters; ours are 3,748). Rules live i
 | Ours or the client's | A label from member addresses, never a reason to refuse. |
 
 The server never decides what an email means. No tool sends email. Email bodies are not repeated in answers.
-`emails` in save_docs and `source.email` in save_tasks stay accepted, leave the advertised schema, and use the same core.
+`emails` in save_docs and `source.email` in save_tasks stay accepted, leave the advertised schema, and use the same core. Any other new task in save_tasks that names a mail thread is refused: save_emails makes it.
 One docTasks row per page and task stays; it moves to the newest named email.
 The tool list is full (39,699 of 39,700 characters): first shorten, then raise the bound deliberately.
 

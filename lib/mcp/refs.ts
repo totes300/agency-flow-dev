@@ -68,7 +68,7 @@ export type RefParseResult =
 
 /** The forms a reference may take, for model-facing errors and descriptions. */
 export const REF_FORMS =
-  'a task key (ARLO-21) or a task\'s external ref (gmail:<threadId>), project code (ARLO), client prefix (client:KONV), member email, invoice number (INV-007, admins), record ID, an Agency Flow link, or "me" / "workspace"';
+  'a task key (ARLO-21), an outside id (gmail:<threadId>), project code (ARLO), client prefix (client:KONV), member email, invoice number (INV-007, admins), record ID, an Agency Flow link, or "me" / "workspace"';
 
 /** `<source>:<id>`: a source of letters, digits, `-` / `_` (starting with a letter) and an ID without spaces. */
 const EXTERNAL_REF = /^([A-Za-z][A-Za-z0-9_-]{0,31}):(\S{1,256})$/;
@@ -76,7 +76,7 @@ const EXTERNAL_REF = /^([A-Za-z][A-Za-z0-9_-]{0,31}):(\S{1,256})$/;
 export const RESERVED_EXTERNAL_SOURCES = ["client", "project"] as const;
 
 export const EXTERNAL_REF_FORMAT =
-  "<source>:<id>, e.g. gmail:18c2f0a1b2c3d4e5 (source: letters, digits, - or _; id: up to 256 characters, no spaces; client and project are reserved)";
+  "<source>:<id>, e.g. granola:18c2f0a1b2c3 (source: letters, digits, - or _; id: up to 256 characters, no spaces; client and project are reserved)";
 
 /**
  * The canonical form of an external source ref (D21): the source

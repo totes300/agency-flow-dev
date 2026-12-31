@@ -41,7 +41,7 @@ event "needs_you":
    - When it is done, write one comment on the task with the result, then
      update_run {"run": "<run>", "done": true}. Add "link" {"url", "title"} if there is
      something to open.
-   - If you turn a long email or feedback list into tasks: one main task per page or area,
+   - If you turn a long feedback list into tasks: one main task per page or area,
      one sub-task per thing that can be checked by itself. Count the requests in the source
      and check at the end that each has its place; say the count in your comment.
      Each sub-task says where it is, what is wrong now, what it should be, and when it is

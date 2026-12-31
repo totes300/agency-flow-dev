@@ -324,8 +324,8 @@ describe("playbooks", () => {
     expect((await playbooksOf(w.member)).some((p) => p.id === docId)).toBe(false);
     expect(await count(w, "tasks")).toBe(tasks);
 
-    const task = await saveTask(w.admin, { title: "One", externalRefs: ["gmail:t1"] });
+    const task = await saveTask(w.admin, { title: "One", externalRefs: ["linear:t1"] });
     await expect(saveTask(w.admin, { ref: task.identifier, playbook: docId })).rejects.toThrow("playbook is for new tasks");
-    await expect(saveTask(w.admin, { externalRefs: ["gmail:t1"], playbook: docId })).rejects.toThrow(`gmail:t1 is already on ${task.identifier}`);
+    await expect(saveTask(w.admin, { externalRefs: ["linear:t1"], playbook: docId })).rejects.toThrow(`linear:t1 is already on ${task.identifier}`);
   });
 });

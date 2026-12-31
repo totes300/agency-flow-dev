@@ -7,7 +7,7 @@ import type { RefResolver } from "../../lib/mcpRefs";
 import { docReader, loadDocOrNull, rootKeyOf, type DocPlace, type DocReader } from "../access";
 import { addExternalRefs, createDoc, ensureCallsPage, DOC_TITLE_MAX } from "../write";
 import { isMail, isSameReceivers, isSameSender, mailSubject, NO_SUBJECT } from "../../../lib/docs/mail";
-import { EXTERNAL_REF_FORMAT, parseRef } from "../../../lib/mcp/refs";
+import { parseRef } from "../../../lib/mcp/refs";
 import { cutText, plainLine } from "../../../lib/plain-line";
 import { mailsOfTask } from "./read";
 import { isSameWords, MINUTE_MS, type MailInput } from "./store";
@@ -147,7 +147,7 @@ export async function findThread(
     // "gmail:18c2#3" is one item of the thread gmail:18c2 (mail/read.ts).
     if (ref?.kind === "external") outsideRef = ref.ref.split("#", 1)[0];
     else if (ref?.kind !== "id" || (ref.table ?? "docs") !== "docs") throw new ConvexError(`"${cutText(plainLine(thread), 60)}" is not a thread. ${HOW_TO_NAME}`);
-    if (outsideRef?.endsWith(":")) throw new ConvexError(`thread must look like ${EXTERNAL_REF_FORMAT}.`);
+    if (outsideRef?.endsWith(":")) throw new ConvexError(HOW_TO_NAME);
     const docId = outsideRef ? await externalRefDoc(ctx, auth.orgId, outsideRef) : ctx.db.normalizeId("docs", ref.kind === "id" ? ref.id : "");
     const doc = docId && (await loadDocOrNull(ctx, auth, docId, reader));
     if (doc) {

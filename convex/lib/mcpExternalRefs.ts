@@ -4,11 +4,12 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { AuthContext } from "./auth";
 import { loadTaskForReadOrNull } from "../tasks/access";
 import { EXTERNAL_REFS_PER_TASK_MAX } from "../tasks/model";
+import { isMail } from "../../lib/docs/mail";
 import { normalizeExternalRef as parseExternalRef } from "../../lib/mcp/refs";
 
 /**
- * External source refs on tasks (docs/prd-mcp.md D21): `gmail:<threadId>`,
- * `granola:<noteId>`, `slack:<ts>`. A task carries many; a ref belongs to
+ * External source refs on tasks (docs/prd-mcp.md D21): `granola:<noteId>`,
+ * `slack:<ts>`, `linear:<id>`. A task carries many; a ref belongs to
  * at most one task per org. Adding a ref another task owns fails and names
  * that task; a ref is never moved. Refs are add-only through MCP and go away
  * with their task (tasks/write.ts `deleteTaskRecord`).
@@ -28,6 +29,9 @@ export function normalizeExternalRef(raw: string): string {
   if (!result.ok) throw new ConvexError(result.error);
   return result.ref;
 }
+
+/** Whether a canonical ref names an email or its thread: "gmail:18c2". */
+export const isMailRef = (ref: string): boolean => isMail(ref.slice(0, ref.indexOf(":")));
 
 /** Normalized, de-duplicated refs of one item. */
 export function normalizeExternalRefs(raw: readonly string[]): string[] {

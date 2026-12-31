@@ -56,6 +56,8 @@ import type * as docs_mail_backfill from "../docs/mail/backfill.js";
 import type * as docs_mail_content from "../docs/mail/content.js";
 import type * as docs_mail_find from "../docs/mail/find.js";
 import type * as docs_mail_input from "../docs/mail/input.js";
+import type * as docs_mail_newTask from "../docs/mail/newTask.js";
+import type * as docs_mail_people from "../docs/mail/people.js";
 import type * as docs_mail_place from "../docs/mail/place.js";
 import type * as docs_mail_queries from "../docs/mail/queries.js";
 import type * as docs_mail_read from "../docs/mail/read.js";
@@ -316,6 +318,8 @@ declare const fullApi: ApiFromModules<{
   "docs/mail/content": typeof docs_mail_content;
   "docs/mail/find": typeof docs_mail_find;
   "docs/mail/input": typeof docs_mail_input;
+  "docs/mail/newTask": typeof docs_mail_newTask;
+  "docs/mail/people": typeof docs_mail_people;
   "docs/mail/place": typeof docs_mail_place;
   "docs/mail/queries": typeof docs_mail_queries;
   "docs/mail/read": typeof docs_mail_read;

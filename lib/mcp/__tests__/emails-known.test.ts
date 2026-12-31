@@ -13,6 +13,7 @@ import { asAdmin } from "@/convex/__tests__/helpers/billingWorld";
 import { ADAM, MENU, email, first, mailWorld, reply, saveEmails, work, type Call, type MailWorld } from "@/convex/__tests__/helpers/mailWorld";
 import { renderSaveEmails } from "../email-render";
 import type { FetchInclude } from "../limits";
+import { MCP_TOOLS, type McpQueryRunner } from "../registry";
 import { renderDocSection, renderRecord, renderTaskSection } from "../render";
 
 const modules = import.meta.glob("../../../convex/**/*.*s");
@@ -78,16 +79,39 @@ describe("the answer to save_emails", () => {
     expect(await answer(w.admin, { thread: "gmail:t1", emails: [reply()], tasks: [work()] })).not.toContain("Oscar");
   });
 
-  it("says when the newest email here was, only when this call brought a later one", async () => {
+  it("ends with the days between which an email may be missing, only when this call brought a later one", async () => {
     const w = await world();
-    const words = "The newest email here before was of";
+    const last = async (call: Call) => (await answer(w.admin, call)).split("\n").at(-1)!;
+    const words = "Is an email missing?";
     expect(await answer(w.admin, first())).not.toContain(words);
     expect(await answer(w.admin, first())).not.toContain(words);
-    expect(await answer(w.admin, first({ emails: [email(), reply()] }))).toContain(`${words} 1 Dec 2026, 09:00 (UTC): send any in between that are missing.`);
+    const { thread } = await saveEmails(w.admin, first());
+    // Two new ones, and one of the client's on no task: the gap is up to the first, and stands last.
+    expect(await last(first({ emails: [reply({ id: "m3", at: "2026-12-03T08:00:00Z", text: "And the blog." }), reply(), email()] }))).toBe(
+      `- ${words} Before this call the newest here was of 1 Dec 2026, 09:00 (UTC); the next one you sent is of 2 Dec 2026, 10:30 (UTC). If the mailbox has any in between, ours too: save_emails {"thread": "${thread.docId}", "emails": [<those>]}.`,
+    );
     // One that was missing in between.
     expect(await answer(w.admin, first({ emails: [email({ id: "m1b", at: "2026-12-01T15:00:00Z", from: ADAM, text: "Which page?" })] }))).not.toContain(words);
-    await saveEmails(w.admin, first({ emails: [reply({ id: "m3", at: "2026-12-04", text: "And the blog." })] }));
-    expect(await answer(w.admin, first({ emails: [reply({ id: "m4", at: "2026-12-06T08:00:00Z", text: "Any news?" })] }))).toContain(`${words} 4 Dec 2026: send`);
+    await saveEmails(w.admin, first({ emails: [reply({ id: "m5", at: "2026-12-05", text: "And the shop." })] }));
+    expect(await last(first({ emails: [reply({ id: "m6", at: "2026-12-07T08:00:00Z", text: "Any news?" })] }))).toContain("was of 5 Dec 2026; the next one you sent is of 7 Dec 2026, 08:00 (UTC)");
+  });
+
+  it("the same email again keeps the words the task has, and says so", async () => {
+    const w = await world();
+    const quoteOf = async () => (await w.t.run((c) => c.db.query("docTasks").collect())).map(({ quote }) => quote);
+    await saveEmails(w.admin, first({ tasks: [work({ quote: "change the menu" })] }));
+    const again = await answer(w.admin, first({ tasks: [work({ quote: "the menu on the start page" })] }));
+    expect(again).toContain("it keeps the words of that email it had before");
+    expect(await quoteOf()).toEqual(["change the menu"]);
+    expect(await answer(w.admin, first({ tasks: [work({ quote: " change the menu " })] }))).not.toContain("it keeps the words");
+    // A newer email brings its own.
+    expect(await answer(w.admin, { thread: "gmail:t1", emails: [reply()], tasks: [work({ quote: "make the footer smaller" })] })).not.toContain("it keeps the words");
+    expect(await quoteOf()).toEqual(["make the footer smaller"]);
+    // One that had none takes the first it is given.
+    const w2 = await world();
+    await saveEmails(w2.admin, first({ tasks: [work()] }));
+    await saveEmails(w2.admin, first({ tasks: [work({ quote: "change the menu" })] }));
+    expect((await w2.t.run((c) => c.db.query("docTasks").collect()))[0].quote).toBe("change the menu");
   });
 });
 
@@ -161,9 +185,9 @@ describe("a task whose email the reader cannot open", () => {
 });
 
 describe("search", () => {
-  const LEFT = /finished or cancelled .* not shown/;
+  const LEFT = /finished or cancelled .* not in this list/;
 
-  it("says how many finished tasks the default left out, and only then", async () => {
+  it("says how many finished tasks the default left out, names those a search for words found, and only then", async () => {
     const w = await world();
     await w.t.run(async (c) => {
       await c.db.patch(w.menu, { searchText: "The menu" });
@@ -172,12 +196,12 @@ describe("search", () => {
     expect(await find(w.admin, { query: "menu" })).not.toMatch(LEFT);
     await finish(w, w.menu);
     const text = await find(w.admin, { query: "menu" });
-    expect(text).toContain('no matches\n1 finished or cancelled one is not shown: status "any" shows them.');
+    expect(text).toContain('no matches\n1 finished or cancelled one is not in this list: SHOP-1 "The menu" (Done).');
     for (const status of ["any", "open", "Done"]) expect(await find(w.admin, { query: "menu", status })).not.toMatch(LEFT);
     expect(await find(w.admin, { query: "barn" })).not.toMatch(LEFT);
     expect(await find(w.admin, { query: "menu", overdue: true })).not.toMatch(LEFT);
-    // A list of a project, an assignee or everything counts them too.
-    expect(await find(w.admin, { project: "SHOP" })).toMatch(LEFT);
+    // A list of a project, an assignee or everything only counts them.
+    expect(await find(w.admin, { project: "SHOP" })).toContain('1 finished or cancelled one is not in this list: status "any" shows them.');
     expect(await find(w.admin, { project: "FARM" })).not.toMatch(LEFT);
     expect(await find(w.admin, {})).toMatch(LEFT);
     expect(await find(w.mia, { mine: true })).toMatch(LEFT);
@@ -205,5 +229,41 @@ describe("search", () => {
     expect(await pages(w.admin)).toContain("Our menu");
     for (const as of [w.oscarsAgent, w.stranger]) expect(await pages(as)).not.toContain("Our menu");
     expect(await find(w.admin, { externalRefs: ["gmail:none"] })).not.toContain("is also a page");
+  });
+
+  it("for a name begins with the client's person, their tasks and where to look, whatever is searched", async () => {
+    const w = await world();
+    const { tasks } = await saveEmails(w.admin, first({ tasks: [work({ ref: undefined, title: "Chat button" })] }));
+    await w.t.run(async (c) => {
+      await c.db.patch(w.menu, { searchText: "The menu" });
+      await c.db.patch(w.barn, { searchText: "The barn" });
+    });
+    await finish(w, tasks[0].id);
+    const search = MCP_TOOLS.find(({ name }) => name === "search")!;
+    const run = async (as: Caller, input: object) => {
+      const unused = async () => { throw new Error("a search writes nothing"); };
+      const { text } = await search.execute(input, { appOrigin: ctx.appOrigin, now: Date.now, clientName: async () => "Grok", runQuery: as.query as McpQueryRunner, runMutation: unused, runAction: unused });
+      return text;
+    };
+    const line = `"Nora Field" writes for "Acme" (client:ACME). Tasks from these emails: ${tasks[0].key} "Chat button" (Done). All of this client, finished too: search {"client":"client:ACME","types":["task","doc"],"status":"any"}`;
+    for (const types of [undefined, ["member"], ["client"], ["member", "client", "task"]]) {
+      const text = await run(w.admin, { query: "Nora", types });
+      expect(text.split("\n")[0]).toBe(line);
+      expect(text).toContain("no matches");
+    }
+    // What it says to call answers with the finished task.
+    expect(await run(w.admin, { client: "client:ACME", types: ["task", "doc"], status: "any" })).toContain("Chat button");
+    expect(await run(w.admin, { query: "Zelda", types: ["member"] })).toBe("### Members · no matches");
+    expect(await run(w.oscarsAgent, { query: "Nora", types: ["member"] })).toBe("### Members · no matches");
+  });
+
+  it("a finished task that is read says what to do when it is asked for again", async () => {
+    const w = await world();
+    const words = "If this is asked for again, make no new task";
+    expect(await read(w.admin, "SHOP-1")).not.toContain(words);
+    await finish(w, w.menu);
+    expect(await read(w.admin, "SHOP-1")).toContain(`- Status: Done (completed). ${words}: say that it is done, and ask whether it should open again.`);
+    await finish(w, w.menu, "Cancelled");
+    expect(await read(w.admin, "SHOP-1")).not.toContain(words);
   });
 });

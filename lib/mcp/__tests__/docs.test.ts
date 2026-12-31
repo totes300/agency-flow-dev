@@ -260,12 +260,14 @@ describe("the client's email of a task", () => {
     const w = await world();
     const saved = (await w.admin.mutation(api.mcp.write.saveTasks, {
       items: [
-        { title: "Main", project: w.team, externalRefs: ["gmail:t1"] },
-        { title: "Another", project: w.team, externalRefs: ["gmail:t1#7"] },
+        { title: "Main", project: w.team },
+        { title: "Another", project: w.team },
         { title: "Its step", parent: "#1" },
-        { title: "Not from it", project: w.team, externalRefs: ["gmail:t12"] },
+        { title: "Not from it", project: w.team },
       ],
     })).items;
+    const refs = ["gmail:t1", "gmail:t1#7", null, "gmail:t12"];
+    await w.admin.mutation(api.mcp.write.saveTasks, { items: saved.flatMap(({ identifier }, i) => (refs[i] ? { ref: identifier, externalRefs: [refs[i]] } : [])) });
     const ids = await w.t.run(async (ctx) => {
       const all = await ctx.db.query("tasks").collect();
       return saved.map((row) => all.find((task) => task.identifier === row.identifier)!._id);
@@ -736,15 +738,15 @@ describe("the client's email of a task", () => {
 describe("refs", () => {
   it("an external ref on a task and a page returns both, never a guess", async () => {
     const w = await world();
-    await w.admin.mutation(api.mcp.write.saveTasks, { items: [{ title: "Reply", project: w.team, externalRefs: ["gmail:both"] }] });
-    const page = await saveOne(w.admin, { title: "The thread", externalRefs: ["gmail:both"] });
-    const result = await fetchRaw(w.admin, "gmail:both");
+    await w.admin.mutation(api.mcp.write.saveTasks, { items: [{ title: "Reply", project: w.team, externalRefs: ["granola:both"] }] });
+    const page = await saveOne(w.admin, { title: "The thread", externalRefs: ["granola:both"] });
+    const result = await fetchRaw(w.admin, "granola:both");
     expect(result).toMatchObject({ ok: false, candidates: [{ type: "task", name: "Reply" }, { type: "doc", id: page.docId, name: "The thread" }] });
     // Where a task or a page is expected there is nothing to choose.
-    expect((await w.admin.mutation(api.mcp.write.saveTasks, { items: [{ ref: "gmail:both", title: "Reply now" }] })).items[0].title).toBe("Reply now");
-    expect((await saveOne(w.admin, { ref: "gmail:both", title: "Thread" })).docId).toBe(page.docId);
+    expect((await w.admin.mutation(api.mcp.write.saveTasks, { items: [{ ref: "granola:both", title: "Reply now" }] })).items[0].title).toBe("Reply now");
+    expect((await saveOne(w.admin, { ref: "granola:both", title: "Thread" })).docId).toBe(page.docId);
     // The member sees neither: the page is private, the task is not theirs.
-    expect(await fetchRaw(w.member, "gmail:both")).toMatchObject({ ok: false, candidates: [], message: expect.stringContaining("not found") });
+    expect(await fetchRaw(w.member, "granola:both")).toMatchObject({ ok: false, candidates: [], message: expect.stringContaining("not found") });
   });
 
   it("reads a page by its link", async () => {

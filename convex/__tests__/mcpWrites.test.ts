@@ -147,15 +147,15 @@ describe("save_tasks: external refs (D21)", () => {
   it("creates a card for a source ref; a second run updates the same card", async () => {
     const t = createT();
     await setup(t);
-    const first = await saveTasks(t, "admin", [{ title: "Reply to Arlo", project: "ARLO", externalRefs: ["Gmail:thread-1"] }]);
+    const first = await saveTasks(t, "admin", [{ title: "Reply to Arlo", project: "ARLO", externalRefs: ["linear:thread-1"] }]);
     expect(first).toMatchObject({ tool: "save_tasks", replayed: false, items: [{ title: "Reply to Arlo", action: "created" }] });
     const key = first.items[0].identifier;
     expect(key).toMatch(/^ARLO-\d+$/);
 
     // Matched through a ref (no `ref`): the result names the ref that chose the task and what changed.
-    const second = await saveTasks(t, "admin", [{ title: "Reply to Arlo (follow-up)", externalRefs: ["gmail:thread-1", "granola:n1"] }]);
+    const second = await saveTasks(t, "admin", [{ title: "Reply to Arlo (follow-up)", externalRefs: ["linear:thread-1", "granola:n1"] }]);
     expect(second.items).toEqual([
-      { identifier: key, title: "Reply to Arlo (follow-up)", action: "updated", matchedRef: "gmail:thread-1", changed: ["title", "externalRefs"] },
+      { identifier: key, title: "Reply to Arlo (follow-up)", action: "updated", matchedRef: "linear:thread-1", changed: ["title", "externalRefs"] },
     ]);
     const third = await saveTasks(t, "admin", [{ externalRefs: ["granola:n1"] }]);
     expect(third.items).toEqual([{ identifier: key, title: "Reply to Arlo (follow-up)", action: "unchanged", matchedRef: "granola:n1", changed: [] }]);
@@ -165,41 +165,41 @@ describe("save_tasks: external refs (D21)", () => {
 
     // fetch shows the refs; search finds the card by ref (any status).
     const [record] = (await as(t, "admin").query(api.mcp.fetch.records, { refs: [key], include: [], now: Date.now() })).results;
-    expect(record.ok && record.record.type === "task" && record.record.externalRefs).toEqual({ refs: ["gmail:thread-1", "granola:n1"], truncated: false });
+    expect(record.ok && record.record.type === "task" && record.record.externalRefs).toEqual({ refs: ["linear:thread-1", "granola:n1"], truncated: false });
     await saveTasks(t, "admin", [{ ref: key, done: true }]);
-    const found = await as(t, "admin").query(api.mcp.search.tasks, { ...TASK_SEARCH, externalRefs: ["gmail:thread-1"], now: Date.now() });
+    const found = await as(t, "admin").query(api.mcp.search.tasks, { ...TASK_SEARCH, externalRefs: ["linear:thread-1"], now: Date.now() });
     expect(found.rows.map((r) => r.identifier)).toEqual([key]);
   });
 
   it("a ref owned by another task fails with that task's identifier and is never moved", async () => {
     const t = createT();
     const f = await setup(t);
-    const created = await saveTasks(t, "admin", [{ title: "Owner", externalRefs: ["gmail:abc"] }]);
+    const created = await saveTasks(t, "admin", [{ title: "Owner", externalRefs: ["linear:abc"] }]);
     const owner = created.items[0].identifier;
-    await expect(saveTasks(t, "admin", [{ ref: f.id.A, externalRefs: ["gmail:abc"] }])).rejects.toThrow(
-      `Item 1 (${f.id.A}): gmail:abc is already on ${owner}. Nothing was saved.`,
+    await expect(saveTasks(t, "admin", [{ ref: f.id.A, externalRefs: ["linear:abc"] }])).rejects.toThrow(
+      `Item 1 (${f.id.A}): linear:abc is already on ${owner}. Nothing was saved.`,
     );
     await saveTasks(t, "admin", [{ title: "Second", externalRefs: ["slack:1"] }]);
-    await expect(saveTasks(t, "admin", [{ title: "Both", externalRefs: ["gmail:abc", "slack:1"] }])).rejects.toThrow(
+    await expect(saveTasks(t, "admin", [{ title: "Both", externalRefs: ["linear:abc", "slack:1"] }])).rejects.toThrow(
       "one item cannot update two tasks",
     );
     // A member never learns the identifier of a task they cannot read.
-    await expect(saveTasks(t, "alice", [{ ref: f.id.A, externalRefs: ["gmail:abc"] }])).rejects.toThrow(
-      "gmail:abc is already on a task you cannot access",
+    await expect(saveTasks(t, "alice", [{ ref: f.id.A, externalRefs: ["linear:abc"] }])).rejects.toThrow(
+      "linear:abc is already on a task you cannot access",
     );
     const refs = await t.run(async (ctx) => await ctx.db.query("taskExternalRefs").collect());
-    expect(refs.find((r) => r.ref === "gmail:abc")?.taskId).toBe((await taskBy(t, owner))._id);
+    expect(refs.find((r) => r.ref === "linear:abc")?.taskId).toBe((await taskBy(t, owner))._id);
     await expect(saveTasks(t, "admin", [{ title: "Bad", externalRefs: ["not a ref"] }])).rejects.toThrow("Invalid external ref");
   });
 
   it("refs never match across orgs", async () => {
     const t = createT();
     await setup(t);
-    const elsewhere = await saveTasks(t, "other", [{ title: "Other org card", externalRefs: ["gmail:shared"] }]);
-    const mine = await saveTasks(t, "admin", [{ title: "My card", externalRefs: ["gmail:shared"] }]);
+    const elsewhere = await saveTasks(t, "other", [{ title: "Other org card", externalRefs: ["linear:shared"] }]);
+    const mine = await saveTasks(t, "admin", [{ title: "My card", externalRefs: ["linear:shared"] }]);
     expect(mine.items[0]).toMatchObject({ action: "created", title: "My card" });
     expect(mine.items[0].identifier).not.toBe(elsewhere.items[0].identifier);
-    const found = await as(t, "other").query(api.mcp.search.tasks, { ...TASK_SEARCH, externalRefs: ["gmail:shared"], now: Date.now() });
+    const found = await as(t, "other").query(api.mcp.search.tasks, { ...TASK_SEARCH, externalRefs: ["linear:shared"], now: Date.now() });
     expect(found.rows.map((r) => r.title)).toEqual(["Other org card"]);
   });
 });
@@ -212,7 +212,7 @@ describe("save_tasks: batches, idempotency, leads", () => {
     const activity = await t.run(async (ctx) => (await ctx.db.query("activityLog").collect()).length);
     await expect(
       saveTasks(t, "admin", [
-        { title: "Good one", externalRefs: ["gmail:x"] },
+        { title: "Good one", externalRefs: ["linear:x"] },
         { title: "Bad status", status: "Nope" },
       ]),
     ).rejects.toThrow('Item 2 (Bad status): No status "Nope". Use a name listed in fetch("workspace"). Nothing was saved.');
@@ -560,10 +560,10 @@ describe("save_tasks: sub-tasks (docs/prd-subtasks.md §2)", () => {
     const t = createT();
     await setup(t);
     const items = [
-      { title: "Reply", project: "ARLO", externalRefs: ["gmail:T"] },
-      { parent: "#1", title: "One", externalRefs: ["gmail:T#1"] },
-      { parent: "#1", title: "Two", externalRefs: ["gmail:T#2"], after: "gmail:T#1" },
-      { parent: "#1", title: "Three", externalRefs: ["gmail:T#3"], after: "gmail:T#1" },
+      { title: "Reply", project: "ARLO", externalRefs: ["linear:T"] },
+      { parent: "#1", title: "One", externalRefs: ["linear:T#1"] },
+      { parent: "#1", title: "Two", externalRefs: ["linear:T#2"], after: "linear:T#1" },
+      { parent: "#1", title: "Three", externalRefs: ["linear:T#3"], after: "linear:T#1" },
     ];
     const [card, one, two, three] = (await saveTasks(t, "admin", items)).items.map((i) => i.identifier);
     const other = (await saveTasks(t, "admin", [{ title: "Other", project: "ARLO" }])).items[0].identifier;
@@ -571,11 +571,11 @@ describe("save_tasks: sub-tasks (docs/prd-subtasks.md §2)", () => {
 
     const rerun = await saveTasks(t, "admin", items);
     expect(rerun.items).toEqual([
-      { identifier: card, title: "Reply", action: "unchanged", matchedRef: "gmail:T", changed: [] },
-      { identifier: one, title: "One", action: "unchanged", matchedRef: "gmail:T#1", changed: [], parentKept: other },
-      { identifier: two, title: "Two", action: "unchanged", matchedRef: "gmail:T#2", changed: [], parentKept: null },
+      { identifier: card, title: "Reply", action: "unchanged", matchedRef: "linear:T", changed: [] },
+      { identifier: one, title: "One", action: "unchanged", matchedRef: "linear:T#1", changed: [], parentKept: other },
+      { identifier: two, title: "Two", action: "unchanged", matchedRef: "linear:T#2", changed: [], parentKept: null },
       // Its own parent stands; a re-run never orders again.
-      { identifier: three, title: "Three", action: "unchanged", matchedRef: "gmail:T#3", changed: [], orderKept: true },
+      { identifier: three, title: "Three", action: "unchanged", matchedRef: "linear:T#3", changed: [], orderKept: true },
     ]);
     expect(rerun.parents).toBeUndefined();
     expect((await taskBy(t, one)).parentTaskId).toBe((await taskBy(t, other))._id);
@@ -584,7 +584,7 @@ describe("save_tasks: sub-tasks (docs/prd-subtasks.md §2)", () => {
     // The card itself became a sub-task: its known steps still re-run, a new one is told the real parent.
     await saveTasks(t, "admin", [{ ref: three, parent: null }, { ref: card, parent: other }]);
     expect((await saveTasks(t, "admin", items)).items.map((i) => i.action)).toEqual(Array(4).fill("unchanged"));
-    await expect(saveTasks(t, "admin", [...items, { parent: "#1", title: "Four", externalRefs: ["gmail:T#4"] }])).rejects.toThrow(
+    await expect(saveTasks(t, "admin", [...items, { parent: "#1", title: "Four", externalRefs: ["linear:T#4"] }])).rejects.toThrow(
       `Item 5 (Four): ${card} is itself a sub-task of ${other}. Use ${other} as the parent.`,
     );
   });
@@ -593,9 +593,9 @@ describe("save_tasks: sub-tasks (docs/prd-subtasks.md §2)", () => {
     const t = createT();
     await board(t);
     const items = [
-      { title: "Mail", project: "ARLO", externalRefs: ["gmail:M"] },
-      { title: "Launch", project: "ARLO", externalRefs: ["gmail:T"] },
-      { parent: "#2", project: "ARLO", title: "Step", externalRefs: ["gmail:T#1"] },
+      { title: "Mail", project: "ARLO", externalRefs: ["linear:M"] },
+      { title: "Launch", project: "ARLO", externalRefs: ["linear:T"] },
+      { parent: "#2", project: "ARLO", title: "Step", externalRefs: ["linear:T#1"] },
     ];
     const [mail, , step] = (await saveTasks(t, "admin", items)).items.map((i) => i.identifier);
     const beta = (await saveTasks(t, "admin", [{ title: "Beta card", project: "BETA" }])).items[0].identifier;
@@ -603,7 +603,7 @@ describe("save_tasks: sub-tasks (docs/prd-subtasks.md §2)", () => {
     const [mailNow, stepNow] = moved.items.map((i) => i.identifier);
     expect(mailNow).toMatch(/^BETA-/);
 
-    const rerun = await saveTasks(t, "admin", [{ ...items[0], title: "Mail, again" }, ...items.slice(1), { title: "Unrelated", externalRefs: ["gmail:N"] }]);
+    const rerun = await saveTasks(t, "admin", [{ ...items[0], title: "Mail, again" }, ...items.slice(1), { title: "Unrelated", externalRefs: ["linear:N"] }]);
     expect(rerun.items).toMatchObject([
       { identifier: mailNow, action: "updated", changed: ["title"], projectKept: "BETA" },
       { action: "unchanged" },
@@ -617,10 +617,10 @@ describe("save_tasks: sub-tasks (docs/prd-subtasks.md §2)", () => {
 
   /** A mail with three ordered steps, as an agent sends it every night. */
   const nightly = [
-    { title: "Mail", project: "ARLO", externalRefs: ["gmail:T"] },
-    { parent: "#1", title: "S1", externalRefs: ["gmail:T#1"] },
-    { parent: "#1", title: "S2", externalRefs: ["gmail:T#2"], after: "gmail:T#1" },
-    { parent: "#1", title: "S3", externalRefs: ["gmail:T#3"], after: "gmail:T#2" },
+    { title: "Mail", project: "ARLO", externalRefs: ["linear:T"] },
+    { parent: "#1", title: "S1", externalRefs: ["linear:T#1"] },
+    { parent: "#1", title: "S2", externalRefs: ["linear:T#2"], after: "linear:T#1" },
+    { parent: "#1", title: "S3", externalRefs: ["linear:T#3"], after: "linear:T#2" },
   ];
   const stepsOf = async (t: T, parent: string) => {
     const parentId = (await taskBy(t, parent))._id;
@@ -645,14 +645,14 @@ describe("save_tasks: sub-tasks (docs/prd-subtasks.md §2)", () => {
     await setup(t);
     const [mail, , s2, s3] = (await saveTasks(t, "admin", nightly)).items.map((i) => i.identifier);
     await saveTasks(t, "admin", [{ ref: s3, parent: null }]);
-    const followUp = await saveTasks(t, "admin", [...nightly, { parent: "#1", title: "S4", externalRefs: ["gmail:T#4"], after: "gmail:T#3" }]);
+    const followUp = await saveTasks(t, "admin", [...nightly, { parent: "#1", title: "S4", externalRefs: ["linear:T#4"], after: "linear:T#3" }]);
     expect(followUp.items[4]).toMatchObject({ action: "created", orderKept: true });
     await saveTasks(t, "admin", [{ ref: s2, archived: true }]);
-    const next = await saveTasks(t, "admin", [{ parent: mail, title: "S5", before: s2 }, { parent: mail, title: "S6", before: "gmail:T#1" }]);
+    const next = await saveTasks(t, "admin", [{ parent: mail, title: "S5", before: s2 }, { parent: mail, title: "S6", before: "linear:T#1" }]);
     expect(next.items.map((i) => i.orderKept)).toEqual([true, undefined]);
     expect(await stepsOf(t, mail)).toEqual(["S6", "S1", "S4", "S5"]);
     // Moving an existing task by ref is deliberate: a wrong sibling is an error.
-    await expect(saveTasks(t, "admin", [{ ref: "gmail:T#4", after: s3 }])).rejects.toThrow("another active sub-task of the same parent");
+    await expect(saveTasks(t, "admin", [{ ref: "linear:T#4", after: s3 }])).rejects.toThrow("another active sub-task of the same parent");
   });
 
   it("an archived step names both ways out, and the rest saves without it", async () => {
@@ -661,7 +661,7 @@ describe("save_tasks: sub-tasks (docs/prd-subtasks.md §2)", () => {
     const s2 = (await saveTasks(t, "admin", nightly)).items[2].identifier;
     await saveTasks(t, "admin", [{ ref: s2, archived: true }]);
     await expect(saveTasks(t, "admin", nightly)).rejects.toThrow(
-      `Item 3 (S2): gmail:T#2 is on archived ${s2}. Leave this item out, or set archived: false on it to restore it. Nothing was saved.`,
+      `Item 3 (S2): linear:T#2 is on archived ${s2}. Leave this item out, or set archived: false on it to restore it. Nothing was saved.`,
     );
     const rest = await saveTasks(t, "admin", nightly.filter((i) => i.title !== "S2"));
     expect(rest.items.map((i) => i.action)).toEqual(Array(3).fill("unchanged"));
@@ -894,7 +894,7 @@ describe("delete (D6)", () => {
   it("a sub-task deleted with its parent in the same call reports already deleted, and frees its refs", async () => {
     const t = createT();
     await setup(t);
-    const parent = (await saveTasks(t, "admin", [{ title: "Parent", externalRefs: ["gmail:p"] }])).items[0].identifier;
+    const parent = (await saveTasks(t, "admin", [{ title: "Parent", externalRefs: ["linear:p"] }])).items[0].identifier;
     const child = (await saveTasks(t, "admin", [{ parent, title: "Child" }])).items[0].identifier;
     const result = await remove(t, "admin", [parent, child]);
     expect(result.items.map((i) => i.action)).toEqual(["deleted", "already_deleted"]);
@@ -1034,9 +1034,9 @@ describe("external refs are task refs everywhere (D-EXTREF)", () => {
     const t = createT();
     await setup(t);
     const items = [
-      { title: "Reply to Arlo", project: "ARLO", externalRefs: ["gmail:T"] },
-      { title: "Send mockups", parent: "gmail:T", externalRefs: ["gmail:T#1"] },
-      { title: "Book call", parent: "gmail:T", externalRefs: ["gmail:T#2"], before: "gmail:T#1" },
+      { title: "Reply to Arlo", project: "ARLO", externalRefs: ["linear:T"] },
+      { title: "Send mockups", parent: "linear:T", externalRefs: ["linear:T#1"] },
+      { title: "Book call", parent: "linear:T", externalRefs: ["linear:T#2"], before: "linear:T#1" },
     ];
     const first = await saveTasks(t, "admin", items);
     expect(first.items.map((i) => i.action)).toEqual(["created", "created", "created"]);
@@ -1045,29 +1045,29 @@ describe("external refs are task refs everywhere (D-EXTREF)", () => {
     expect(rerun.items.map((i) => i.identifier)).toEqual(first.items.map((i) => i.identifier));
     expect((await allTasks(t)).filter((task) => task.title === "Send mockups")).toHaveLength(1);
 
-    const [parent] = (await as(t, "admin").query(api.mcp.fetch.records, { refs: ["gmail:T"], include: ["subtasks"], now: Date.now() })).results;
+    const [parent] = (await as(t, "admin").query(api.mcp.fetch.records, { refs: ["linear:T"], include: ["subtasks"], now: Date.now() })).results;
     if (!parent.ok || parent.record.type !== "task") throw new Error("expected a task");
     expect(parent.record.subtasks!.rows.map((s) => s.title)).toEqual(["Book call", "Send mockups"]);
 
     // Comment target and search task filter by external ref.
-    const comment = await saveComments(t, "admin", [{ task: "gmail:T#1", body: "Sent" }]);
+    const comment = await saveComments(t, "admin", [{ task: "linear:T#1", body: "Sent" }]);
     expect(comment.items[0].task).toBe(first.items[1].identifier);
     const found = await as(t, "admin").query(api.mcp.search.comments, {
-      offset: 0, limit: 25, task: "gmail:T#1", updated: {}, now: Date.now(),
+      offset: 0, limit: 25, task: "linear:T#1", updated: {}, now: Date.now(),
     });
     expect(found.rows.map((r) => r.id)).toEqual([comment.items[0].commentId]);
     // Delete by external ref; the ref is freed and unknown refs are not found.
-    await remove(t, "admin", ["gmail:T#2"]);
-    await expect(remove(t, "admin", ["gmail:T#2"])).rejects.toThrow("gmail:T#2 not found");
+    await remove(t, "admin", ["linear:T#2"]);
+    await expect(remove(t, "admin", ["linear:T#2"])).rejects.toThrow("linear:T#2 not found");
   });
 
   it("other orgs' and unreadable refs are not found; reserved sources are refused", async () => {
     const t = createT();
     await setup(t);
-    await saveTasks(t, "other", [{ title: "Theirs", externalRefs: ["gmail:theirs"] }]);
-    await expect(saveTasks(t, "admin", [{ ref: "gmail:theirs", title: "x" }])).rejects.toThrow("gmail:theirs not found");
-    await saveTasks(t, "admin", [{ title: "Admin's", assignees: [email("admin")], externalRefs: ["gmail:adm"] }]);
-    await expect(saveComments(t, "alice", [{ task: "gmail:adm", body: "x" }])).rejects.toThrow("gmail:adm not found");
+    await saveTasks(t, "other", [{ title: "Theirs", externalRefs: ["linear:theirs"] }]);
+    await expect(saveTasks(t, "admin", [{ ref: "linear:theirs", title: "x" }])).rejects.toThrow("linear:theirs not found");
+    await saveTasks(t, "admin", [{ title: "Admin's", assignees: [email("admin")], externalRefs: ["linear:adm"] }]);
+    await expect(saveComments(t, "alice", [{ task: "linear:adm", body: "x" }])).rejects.toThrow("linear:adm not found");
     await expect(saveTasks(t, "admin", [{ title: "x", externalRefs: ["client:KONV"] }])).rejects.toThrow("Invalid external ref");
     await expect(saveTasks(t, "admin", [{ title: "x", externalRefs: ["project:ARLO"] }])).rejects.toThrow("Invalid external ref");
   });
@@ -1102,12 +1102,12 @@ describe("archive and restore (D-ARCHIVE) and archived refs", () => {
   it("an external ref that finds an archived card is refused unless the item restores it", async () => {
     const t = createT();
     await setup(t);
-    const key = (await saveTasks(t, "admin", [{ title: "Old thread", externalRefs: ["gmail:old"] }])).items[0].identifier;
+    const key = (await saveTasks(t, "admin", [{ title: "Old thread", externalRefs: ["linear:old"] }])).items[0].identifier;
     await saveTasks(t, "admin", [{ ref: key, archived: true }]);
-    await expect(saveTasks(t, "admin", [{ title: "Old thread again", externalRefs: ["gmail:old"] }])).rejects.toThrow(
-      `gmail:old is on archived ${key}. Leave this item out, or set archived: false on it to restore it. Nothing was saved.`,
+    await expect(saveTasks(t, "admin", [{ title: "Old thread again", externalRefs: ["linear:old"] }])).rejects.toThrow(
+      `linear:old is on archived ${key}. Leave this item out, or set archived: false on it to restore it. Nothing was saved.`,
     );
-    const restored = await saveTasks(t, "admin", [{ title: "Old thread again", externalRefs: ["gmail:old"], archived: false }]);
+    const restored = await saveTasks(t, "admin", [{ title: "Old thread again", externalRefs: ["linear:old"], archived: false }]);
     expect(restored.items[0]).toMatchObject({ identifier: key, action: "updated", title: "Old thread again" });
   });
 });

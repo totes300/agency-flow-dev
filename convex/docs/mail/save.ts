@@ -111,13 +111,13 @@ async function saveTask(ctx: MutationCtx, save: Save, { task, mail, before, besi
   const made = task.ref === undefined && !before ? await makeTask(ctx, save, task) : null;
   const target = before ?? (await ctx.db.get(made!.taskId))!;
 
-  const { link, acts, wordsIn } = await linkEmail(ctx, auth, thread, target, { messageId: mail._id, quote: task.quote, effect: task.effect, title: made ? task.title : undefined, known: { besides, inCall } });
+  const { link, acts, wordsIn, quoteKept } = await linkEmail(ctx, auth, thread, target, { messageId: mail._id, quote: task.quote, effect: task.effect, title: made ? task.title : undefined, known: { besides, inCall } });
   const isNote = task.effect === "note";
   const status = made || isNote ? await statusNow(ctx, target._id, "kept") : acts ? await applyWork(ctx, auth, target._id, mail, statusId, save.now) : await statusNow(ctx, target._id, "already");
   const { _id: id, identifier, title, assigneeIds } = (await ctx.db.get(target._id))!;
 
   let quote: SavedTask["quote"];
-  if (wordsIn === mail._id) quote = { found: true };
+  if (wordsIn === mail._id) quote = { found: true, ...(quoteKept ? { kept: true } : {}) };
   else if (wordsIn !== undefined) {
     const index = stored.findIndex((email) => email.messageId === wordsIn);
     const words = wordsIn ? await ctx.db.get(wordsIn) : null;
@@ -200,7 +200,7 @@ export async function saveEmails(ctx: MutationCtx, auth: McpAuthContext, input: 
   const rows = await Promise.all(stored.map(({ messageId }) => ctx.db.get(messageId)));
   const doc = (await ctx.db.get(thread._id))!;
   const hadTasks = new Set([...stored.filter(({ outcome }) => outcome !== "new").map(({ messageId }) => messageId), ...asked.map(({ mail }) => mail._id)]);
-  const isLater = newestBefore !== undefined && stored.some(({ outcome }, index) => outcome === "new" && call.emails[index].at > newestBefore);
+  const later = newestBefore === undefined ? [] : stored.flatMap(({ outcome }, index) => (outcome === "new" && call.emails[index].at > newestBefore ? call.emails[index].at : []));
   return {
     tool: "save_emails",
     thread: {
@@ -213,7 +213,7 @@ export async function saveEmails(ctx: MutationCtx, auth: McpAuthContext, input: 
       ...(found.byEmail ? { foundBy: "email" as const } : {}),
       ...(!found.doc && fromTasks ? { placeFromTasks: true } : {}),
       ...(found.doc && place && !fromTasks && (await isElsewhere(ctx, doc, place)) ? { elsewhere: true } : {}),
-      ...(isLater ? { newestBefore } : {}),
+      ...(newestBefore !== undefined && later.length > 0 ? { gap: { from: newestBefore, to: Math.min(...later) } } : {}),
     },
     emails: stored.map((email, index) => ({ index, id: call.emails[index].externalId, ...email, ours: rows[index]?.ours ?? false })),
     tasks,

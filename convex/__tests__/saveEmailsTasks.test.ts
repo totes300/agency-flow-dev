@@ -83,7 +83,7 @@ describe("effect work", () => {
   it("is refused on a cancelled or archived task, where a note is only a link", async () => {
     const w = await world();
     await set(w, w.menu, "Cancelled");
-    expect(await refused(w, w.admin, first({ tasks: [work()] }))).toMatch(/SHOP-1 is cancelled, so it cannot take new work\. Make a new task for this email \(title instead of ref, and "besides": \["SHOP-1"\]\), use effect "note", or ask a person/);
+    expect(await refused(w, w.admin, first({ tasks: [work()] }))).toMatch(/SHOP-1 is cancelled, so it cannot take new work\. Tell the person: only they bring it back\. To show the email on it: effect "note"\. Another request: title instead of ref, and "besides": \["SHOP-1"\]/);
     await asAdmin(w).mutation(api.tasks.archive, { id: w.menu });
     expect(await refused(w, w.admin, first({ tasks: [work()] }))).toMatch(/SHOP-1 is archived/);
     const before = await task(w, w.menu);

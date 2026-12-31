@@ -198,8 +198,8 @@ export const saveEmailsResultValidator = v.object({
     placeFromTasks: v.optional(v.boolean()),
     /** It is not where the call says, and stays where it is. */
     elsewhere: v.optional(v.boolean()),
-    /** When its newest email was sent before this call, if the call brought a later one. */
-    newestBefore: v.optional(v.number()),
+    /** When its newest email before this call was sent, and the first later one of the call: others may be missing in between. */
+    gap: v.optional(v.object({ from: v.number(), to: v.number() })),
   }),
   emails: v.array(
     v.object({
@@ -235,6 +235,8 @@ export const saveEmailsResultValidator = v.object({
       quote: v.optional(
         v.object({
           found: v.boolean(),
+          /** The task had other words of this email, which stay. */
+          kept: v.optional(v.boolean()),
           said: v.optional(v.object({ messageId: v.id("docMessages"), id: v.optional(v.string()), index: v.optional(v.number()), newer: v.boolean() })),
         }),
       ),

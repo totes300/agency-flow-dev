@@ -18,6 +18,7 @@ import { visibleTimeEntries } from "../timeEntries";
 import { REF_CAP } from "../workspaceRefs";
 import { docReader, rootKeyOf, type DocReader } from "../docs/access";
 import { linksOf } from "../docs/mail/read";
+import { nameTask } from "../docs/mail/tasks";
 import { searchPages, type DocHit } from "../docs/search";
 import { placeOf } from "../docs/write";
 import { docPlace, docTitle } from "./mcpDocs";
@@ -383,7 +384,7 @@ export async function searchTasks(ctx: QueryCtx, auth: AuthContext, args: TaskSe
   // Attachment text (S2): tasks whose files match, through the same filters
   // and access rules, after the text hits; a task already matched is not repeated.
   let incomplete = loadTruncated;
-  const closedIds = new Set(leftOut.tasks.map((t) => t._id));
+  const closed = new Map(leftOut.tasks.map((t) => [t._id, t] as const));
   const matchedIn = new Map<Id<"tasks">, string>();
   const query = args.query?.trim();
   if (query) {
@@ -408,7 +409,7 @@ export async function searchTasks(ctx: QueryCtx, auth: AuthContext, args: TaskSe
         where: filterUpdated ? (t) => updatedMatch(t.lastActivityAt ?? t.updatedAt, args, clock) : undefined,
         candidates: { tasks: fileTasks, truncated: false },
       });
-      for (const task of viaFiles.leftOut.tasks) closedIds.add(task._id);
+      for (const task of viaFiles.leftOut.tasks) closed.set(task._id, task);
       // Keep the files' relevance order.
       const order = new Map(fileTasks.map((t, i) => [t._id, i] as const));
       for (const task of viaFiles.matched.sort((a, b) => order.get(a._id)! - order.get(b._id)!)) {
@@ -418,9 +419,7 @@ export async function searchTasks(ctx: QueryCtx, auth: AuthContext, args: TaskSe
     }
   }
 
-  if (closedIds.size > 0) {
-    notes.push(`${leftOut.truncated ? "At least " : ""}${closedIds.size} finished or cancelled ${closedIds.size === 1 ? "one is" : "ones are"} not shown: status "any" shows them.`);
-  }
+  if (closed.size > 0) notes.push(await closedNote(ctx, auth.orgId, [...closed.values()], leftOut.truncated, query !== undefined && query !== ""));
 
   const shown = page(matched, args);
   // Next steps of the page's open parents: capped, and the rest is said (`nextStepsCut`).
@@ -468,6 +467,18 @@ export async function searchTasks(ctx: QueryCtx, auth: AuthContext, args: TaskSe
     nextStepsCut: openParents.length > NEXT_STEP_SHOWN_CAP,
   };
   return result;
+}
+
+/** Finished tasks a search names although it lists open ones. */
+const CLOSED_NAMED = 5;
+
+/** What the list of open tasks leaves out. Asked for words, it names them: what somebody wants made may be done already. */
+async function closedNote(ctx: QueryCtx, orgId: string, tasks: readonly Doc<"tasks">[], truncated: boolean, byWords: boolean): Promise<string> {
+  const count = `${truncated ? "At least " : ""}${tasks.length} finished or cancelled ${tasks.length === 1 ? "one is" : "ones are"} not in this list`;
+  if (!byWords) return `${count}: status "any" shows them.`;
+  const named = await toAgentTaskRows(ctx, orgId, tasks.slice(0, CLOSED_NAMED));
+  const names = named.map(({ id, identifier, title, status }) => nameTask({ key: identifier ?? id, title, status: status ?? "unknown", archived: false }));
+  return `${count}: ${names.join(", ")}.${tasks.length > CLOSED_NAMED ? ' status "any" shows the rest.' : ""}`;
 }
 
 /**

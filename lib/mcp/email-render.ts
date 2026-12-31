@@ -53,7 +53,6 @@ function threadLines({ thread }: SaveEmailsData, ctx: RenderContext): string[] {
     ...(thread.elsewhere ? ["- The thread is not where you asked: it was here before, in the place above, and stays there. If that is wrong, tell a person."] : []),
     ...(thread.placeFromTasks ? ["- You gave no project, so the thread went to the project of its tasks."] : []),
     ...(thread.subjectMissing ? [`- The subject is missing. Send the same call again with "thread": "${docId}", "subject"; nothing is saved twice.`] : []),
-    ...(thread.newestBefore !== undefined ? [`- The newest email here before was of ${sentOn(thread.newestBefore)}: send any in between that are missing.`] : []),
   ];
 }
 
@@ -104,6 +103,7 @@ function accessText({ cannotOpen }: SavedTask): string | null {
 
 /** What to do about words that are not in the email named. A task that stays about a newer email takes no quote at all. */
 function quoteText({ thread, emails }: SaveEmailsData, { link, quote }: SavedTask, email: string, ctx: RenderContext): string | null {
+  if (quote?.kept) return "it keeps the words of that email it had before";
   if (!quote || quote.found || link === "older") return null;
   const { said } = quote;
   if (!said) return "the quote is in no email of the thread, so it was left out: send this task again with the client's exact words";
@@ -142,6 +142,25 @@ function noTaskLines({ thread, emails, onNoTask }: SaveEmailsData): string[] {
   return [`- From the client and on no task: ${open.map(withId).join(", ")}. Fine for a thank you. If one asks for something: ${how}; "title" instead of "ref" makes a new task.`];
 }
 
+/** Last, so that it is read: nobody but the agent can see what the mailbox has in between. */
+function gapLines({ thread: { docId, gap } }: SaveEmailsData): string[] {
+  if (!gap) return [];
+  return [`- Is an email missing? Before this call the newest here was of ${sentOn(gap.from)}; the next one you sent is of ${sentOn(gap.to)}. If the mailbox has any in between, ours too: save_emails {"thread": "${docId}", "emails": [<those>]}.`];
+}
+
 export function renderSaveEmails(data: SaveEmailsData, ctx: RenderContext): string {
-  return [writeHeader(headline(data), data.replayed), ...threadLines(data, ctx), ...emailLines(data), ...data.tasks.map((task) => taskLine(data, task, ctx)), ...alreadyLines(data), ...noTaskLines(data)].join("\n");
+  return [writeHeader(headline(data), data.replayed), ...threadLines(data, ctx), ...emailLines(data), ...data.tasks.map((task) => taskLine(data, task, ctx)), ...alreadyLines(data), ...noTaskLines(data), ...gapLines(data)].join("\n");
+}
+
+export type ClientPeopleData = FunctionReturnType<typeof api.mcp.search.people>;
+
+/** Whom of the clients the searched name belongs to, and what is there of them, open or not. */
+export function renderClientPeople(people: ClientPeopleData): string {
+  return people
+    .map(({ name, client, tasks }) => {
+      const named = tasks.map(({ key, title, status, archived }) => `${key} ${quoted(title)} (${archived ? "archived" : oneLine(status)})`);
+      const all = `search ${JSON.stringify({ client: client.ref, types: ["task", "doc"], status: "any" })}`;
+      return `${quoted(name)} writes for ${quoted(client.name)} (${client.ref}). ${named.length > 0 ? `Tasks from these emails: ${named.join(", ")}. ` : ""}All of this client, finished too: ${all}`;
+    })
+    .join("\n");
 }

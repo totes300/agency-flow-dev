@@ -1058,7 +1058,7 @@ export function withoutLinks(doc: PMNode, titles: ReadonlyMap<string, string>): 
 /** What a link says of the email a task is about. Only mail/tasks.ts decides it. */
 export type MailLink = Pick<Doc<"docTasks">, "messageId" | "effect" | "made">;
 
-const quoted = (quote: string | undefined) => cutEnd(quote?.trim().slice(0, QUOTE_MAX) ?? "") || undefined;
+export const quoted = (quote: string | undefined) => cutEnd(quote?.trim().slice(0, QUOTE_MAX) ?? "") || undefined;
 
 /** The link of a task and a page: one per pair. */
 export async function linkOf(ctx: QueryCtx, docId: Id<"docs">, taskId: Id<"tasks">): Promise<Doc<"docTasks"> | null> {

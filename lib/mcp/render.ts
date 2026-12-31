@@ -815,9 +815,9 @@ const numbered = (text: string, first: number) =>
     .join("\n");
 
 /** What follows a part of a long text: how to read on. */
-function nextPart(part: { nextOffset: number | null; total: number }, transcript: boolean): string {
+function nextPart(part: { nextOffset: number | null; total: number | null }, transcript: boolean): string {
   if (part.nextOffset === null) return "";
-  return `\nNext page: fetch this ref with ${transcript ? '"include": ["transcript"], ' : ""}"file": {"offset": ${part.nextOffset}} (${part.nextOffset} of ${part.total} characters read).`;
+  return `\nNext page: fetch this ref with ${transcript ? '"include": ["transcript"], ' : ""}"file": {"offset": ${part.nextOffset}} (${part.total === null ? "there is more" : `${part.nextOffset} of ${part.total} characters read`}).`;
 }
 
 /** One comment thread of a page: what it is about, then each comment with the ref to answer to. */
@@ -850,7 +850,9 @@ function renderDocRecord(record: DocRecord, ctx: RenderContext): string {
     `- Updated: ${formatTimestamp(record.updatedAt, ctx.timezone)} by ${oneLine(record.updatedBy)}`,
   ].filter((line): line is string => typeof line === "string");
   const parts = [head.join("\n")];
-  if (text) parts.push(`### Text\n${text.text ? userContent(text.text) : "(empty)"}${nextPart(text, false)}`);
+  // On a page of emails the offset reads on in the emails.
+  const notesCut = text && text.nextOffset !== null && summary && isMail(call?.source) ? `\n(The first ${text.nextOffset} of ${text.total} characters. Open the link for the rest.)` : null;
+  if (text) parts.push(`### Text\n${text.text ? userContent(text.text) : "(empty)"}${notesCut ?? nextPart(text, false)}`);
   if (summary) {
     const cut = summary.nextOffset === null ? "" : isMail(call?.source) ? nextPart(summary, false) : `\n(The first ${DOC_SUMMARY_SHOWN} of ${summary.total} characters. Open the link for the rest.)`;
     parts.push(`### ${isMail(call?.source) ? "The emails, oldest first" : call ? "Summary (not part of the text; save_docs summary replaces it)" : "From outside"}\n${userContent(summary.text)}${cut}`);

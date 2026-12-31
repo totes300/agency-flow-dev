@@ -326,7 +326,7 @@
               "description": "From the \"Next page\" hint.",
               "type": "integer",
               "minimum": 0,
-              "maximum": 50000
+              "maximum": 50000000
             }
           }
         }

@@ -128,6 +128,10 @@ export const SITEMAP_MARKDOWN_MAX = 200_000;
 
 /** A call's transcript (`save_docs`), in characters. */
 export const TRANSCRIPT_MAX_LENGTH = 400_000;
+/** The id an email has in its own mailbox. */
+export const MAIL_ID_MAX = 500;
+/** `fetch` file.offset: a thread of emails, or a transcript, may be far longer than the text of a file. */
+export const TEXT_OFFSET_MAX = 50_000_000;
 /** One page of a page's own text or of a transcript (`fetch` offset). */
 export const DOC_TEXT_PAGE = 30_000;
 /** A call summary or email shown in full up to this many characters. */

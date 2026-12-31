@@ -2,7 +2,7 @@ import type { QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { AuthContext } from "./auth";
 import { docReader, loadDocOrNull, rootKeyOf, sourceQuote, type DocPlace, type DocReader } from "../docs/access";
-import { mailsOfTask, restOfThread, type TaskMail } from "../docs/mail";
+import { mailsOfTask, placeInThread, restOfThread, type TaskMail } from "../docs/mail";
 import { findBrief } from "../docs/write";
 import { findTaskDocsForAuth, toAgentTaskRows } from "../tasks/lookup";
 import { projectOverviewForAuth } from "../timeEntries";
@@ -37,6 +37,8 @@ const NOTE_MAX = 3_000;
 const NOTES_SHOWN = 3;
 const SOURCE_MAX = 3_000;
 const MAIL_MAX = 12_000;
+/** Of its text; the rest of MAIL_MAX is for who, when and the quote. */
+const MAIL_TEXT_MAX = 10_000;
 const REST_MAIL_MAX = 2_500;
 const REST_MAILS_MAX = 5_000;
 const REST_MAILS_READ = 12;
@@ -161,7 +163,12 @@ async function addMail(ctx: QueryCtx, auth: AuthContext, out: Budget, found: Tas
   const count = doc.call?.emails ?? 1;
   const unsure = !named && count > 1 && "(The task does not say which email of the thread it is from; this is the last one before it was made.)";
   const all = count > 1 && `(${count} emails in this thread: fetch ${doc._id})`;
-  out.add(`The client's email: ${subject}`, [head(mail.from, mail.to, mail.at), unsure, about, mail.text, all].filter(Boolean).join("\n\n"), MAIL_MAX, doc._id);
+  const shown = capText(mail.text, MAIL_TEXT_MAX);
+  if (shown.truncated) {
+    const offset = (await placeInThread(ctx, doc, mail)) + shown.text.length;
+    out.leftOut.push(`the rest of the client's email (read it before work: fetch {"refs": ["${doc._id}"], "file": {"offset": ${offset}}})`);
+  }
+  out.add(`The client's email: ${subject}`, [head(mail.from, mail.to, mail.at), unsure, about, `${shown.text}${shown.truncated ? "\n(cut)" : ""}`, all].filter(Boolean).join("\n\n"), MAIL_MAX, doc._id);
   const rest: string[] = [];
   let left = REST_MAILS_MAX;
   for (const [i, next] of (await restOfThread(ctx, found, REST_MAILS_READ)).entries()) {

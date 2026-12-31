@@ -24,9 +24,10 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+const PROMPT = agentPrompt({ id: "t42", identifier: "KWAK-42" })
 type Task = Parameters<typeof OpenInAgent>[0]["task"]
 const show = (over: Record<string, unknown> = {}) =>
-  render(<OpenInAgent task={{ identifier: "KWAK-42", projectId: "p1", archivedAt: null, ...over } as unknown as Task} />)
+  render(<OpenInAgent task={{ _id: "t42", identifier: "KWAK-42", projectId: "p1", archivedAt: null, ...over } as unknown as Task} />)
 const link = () => screen.getByRole("link")
 async function choose(name: string) {
   fireEvent.keyDown(screen.getByRole("button", { name: "Where to open it" }), { key: "Enter" })
@@ -36,10 +37,15 @@ async function choose(name: string) {
 describe("Open in Claude", () => {
   it("each link brings the whole prompt over, short enough for Windows", () => {
     for (const app of AGENT_APPS) {
-      const params = new URL(app.link(agentPrompt("KWAK-42"))).searchParams
-      expect(params.get(app.id === "codex" ? "prompt" : "q")).toBe(agentPrompt("KWAK-42"))
+      const params = new URL(app.link(PROMPT)).searchParams
+      expect(params.get(app.id === "codex" ? "prompt" : "q")).toBe(PROMPT)
     }
-    for (const app of AGENT_APPS) expect(app.link(agentPrompt("KWAK-1234")).length).toBeLessThan(2_000)
+    for (const app of AGENT_APPS) expect(app.link(agentPrompt({ id: "x".repeat(32), identifier: "KWAKWAK-1234" })).length).toBeLessThan(2_000)
+  })
+
+  it("asks for the task by its id, which no other workspace has", () => {
+    expect(PROMPT).toContain('"refs": ["t42", "me"]')
+    expect(PROMPT).toMatch(/not found, stop/)
   })
 
   it("keeps the choice for the project, and only for it", async () => {
@@ -81,7 +87,7 @@ describe("Open in Claude", () => {
     expect(screen.queryByRole("link")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Copy prompt" }))
     await waitFor(() => expect(toast.success).toHaveBeenCalled())
-    expect(writeText).toHaveBeenCalledWith(agentPrompt("KWAK-42"))
+    expect(writeText).toHaveBeenCalledWith(PROMPT)
   })
 
   it("says so when the clipboard refuses", async () => {

@@ -23,6 +23,15 @@ describe("withLinks", () => {
   })
 })
 
+describe("an address that stands alone", () => {
+  it("stays, and is found by a quote", () => {
+    expect(withLinks("Contact <mailto:a@b.test> or Bob<mailto:bob@b.test>")).toBe("Contact a@b.test or Bob bob@b.test")
+    expect(withLinks("A@b.test <mailto:a@b.test>")).toBe("A@b.test ")
+    expect(passagesIn("See <https://example.test/a> please", quoteLines("See <https://example.test/a> please"))).toBe(1)
+    expect(passagesIn("See <https://example.test/a> please", quoteLines("https://example.test/a"))).toBe(1)
+  })
+})
+
 describe("mailName", () => {
   it("is the name, or the address alone", () => {
     expect(mailName('"Field, Nora" <h@a.test>')).toBe("Field, Nora")

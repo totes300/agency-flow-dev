@@ -29,7 +29,8 @@ import {
 } from "../docs/write";
 import { startPlaybooks } from "../sitemap/write";
 import { EMPTY_DOC } from "../../lib/docs/schema";
-import { MARKDOWN_MAX_LENGTH, TRANSCRIPT_MAX_LENGTH } from "../../lib/mcp/limits";
+import { docPlace } from "./mcpDocs";
+import { MAIL_ID_MAX, MARKDOWN_MAX_LENGTH, TRANSCRIPT_MAX_LENGTH } from "../../lib/mcp/limits";
 import { parseRef } from "../../lib/mcp/refs";
 import { cutText } from "../../lib/plain-line";
 
@@ -116,13 +117,20 @@ function callOf(call: SaveDocItem["call"]): OutsideInput["call"] {
   return { source, at, people: cutText(call.people?.trim() ?? "", 500) || undefined };
 }
 
+/** Never cut: two long ids that begin alike would become one email. */
+function mailId(raw: string, index: number): string {
+  const id = raw.trim();
+  if (id.length > MAIL_ID_MAX) throw new ConvexError(`The id of emails ${index + 1} is ${id.length} characters; at most ${MAIL_ID_MAX} are accepted.`);
+  return id;
+}
+
 function mailsOf(item: SaveDocItem): MailInput[] | undefined {
   if (!item.emails) return undefined;
   if (item.call || item.summary !== undefined || item.transcript !== undefined || item.kind === "brief") {
     throw new ConvexError("emails make a page of their own: leave out call, summary, transcript and kind.");
   }
   return item.emails.map((mail, i) => ({
-    externalId: cutText(mail.id.trim(), 200),
+    externalId: mailId(mail.id, i),
     from: cutText(mail.from.trim(), 200),
     to: cutText(mail.to?.trim() ?? "", 1000) || undefined,
     at: timeOf(mail.at, `emails ${i + 1} at`),
@@ -313,6 +321,13 @@ async function saveItem(ctx: MutationCtx, auth: McpAuthContext, resolver: RefRes
     if (item.title !== undefined && item.title.trim() !== doc.title) kept.push("title");
     const target = await targetFor(ctx, auth, resolver, item);
     if (target && (rootKeyOf(target.place) !== doc.rootKey || (target.parentDocId ?? doc.parentDocId) !== doc.parentDocId)) kept.push("place");
+    // A project's emails must not go where others read them because the page was moved.
+    if (mails && target && rootKeyOf(target.place) !== doc.rootKey) {
+      const { path } = await docPlace(ctx, doc, docReader(ctx, auth));
+      throw new ConvexError(
+        `The thread ${ref} is on "${doc.title}" in ${path[0]}, not where this item says. To add the emails there, pass its ref (${doc._id}) without a place; to move it, pass its ref with the place.`,
+      );
+    }
     const saved = await saveAll(doc._id);
     return await result(doc._id, changed || saved.changed ? "updated" : "unchanged", { emails: saved.emails, matchedRef: ref, ...(kept.length > 0 ? { kept } : {}) });
   }

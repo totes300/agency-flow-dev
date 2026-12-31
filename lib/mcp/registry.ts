@@ -19,6 +19,7 @@ import {
   INVOICE_ACTIONS,
   INVOICE_SEARCH_STATUSES,
   MAX_REFS,
+  MAIL_ID_MAX,
   MARKDOWN_MAX_LENGTH,
   MCP_BATCH_MAX,
   PERIOD_ACTIONS,
@@ -38,6 +39,7 @@ import {
   TIME_ENTRY_MINUTES_MAX,
   TIME_ENTRY_NOTE_MAX,
   SITEMAP_MARKDOWN_MAX,
+  TEXT_OFFSET_MAX,
   TODAY_ROWS_MAX,
   type BillingAction,
   type InviteRole,
@@ -109,7 +111,6 @@ import { SITEMAP_KINDS } from "@/convex/sitemap/model";
 import { CLIENT_PREFIX_MAX_LENGTH } from "@/convex/lib/clientPrefix";
 import { renderBillingCommit, renderBillingPreview } from "./billing-render";
 import { MAX_FILE_SIZE } from "@/lib/attachment";
-import { EXTRACT_TEXT_MAX } from "@/lib/attachments/contents";
 
 /**
  * The single source of truth for the MCP tool catalog (docs/prd-mcp.md §4,
@@ -755,7 +756,7 @@ const fetchInput = z.object({
         .number()
         .int()
         .min(0)
-        .max(EXTRACT_TEXT_MAX)
+        .max(TEXT_OFFSET_MAX)
         .optional()
         .describe('From the "Next page" hint.'),
     })
@@ -990,7 +991,7 @@ const taskItem = z.object({
     .max(20)
     .optional()
     .describe("Source refs to add (gmail:<threadId>, granola:<noteId>); add-only, one task each."),
-  source: z.object({ ref, email: z.string().max(200).optional(), quote: z.string().max(1000).optional() }).optional().describe("Page it came from; email: its id there."),
+  source: z.object({ ref, email: z.string().max(MAIL_ID_MAX).optional(), quote: z.string().max(1000).optional() }).optional().describe("Page it came from; email: its id there."),
   playbook: ref.optional().describe("Create: this playbook's text becomes the description; title defaults to its."),
   archived: z.boolean().optional().describe("Archive (true, with sub-tasks) or restore."),
 });

@@ -3,16 +3,18 @@ import { query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { getAuthContext, type AuthContext } from "../lib/auth";
 import { externalRefDoc } from "../lib/mcpExternalRefs";
-import { docMarkdown } from "../lib/mcpDocs";
 import { getOrgSettings } from "../lib/orgHelpers";
 import { richTextOptions } from "../lib/mcpWrites";
 import { ORG_TIMEZONE_FALLBACK } from "../lib/timer";
 import { MAIL_SOURCE, isMail, mailName, passagesIn, quoteLines, withLinks } from "../../lib/docs/mail";
 import { EMPTY_DOC } from "../../lib/docs/schema";
+import { pageStoredText } from "../../lib/attachments/contents";
 import { MARKDOWN_MAX_LENGTH } from "../../lib/mcp/limits";
+import { tiptapToMarkdown } from "../../lib/mcp/tiptap-markdown";
 import { loadTaskForReadOrNull } from "../tasks/access";
 import { EXTERNAL_REFS_PER_TASK_MAX } from "../tasks/model";
 import { docReader, loadDocForWrite, loadDocOrNull, sourceQuote, type DocReader } from "./access";
+import { markdownSyntax } from "./markdown";
 import { parseContent } from "./text";
 import { bodyOf, fitsPage, markdownContent, saveOutside } from "./write";
 
@@ -40,8 +42,8 @@ const MAILS_MAX = 5;
 const VIEW_BYTES_MAX = 400_000;
 /** Emails looked through for a quote when a task does not name its email. */
 const QUOTE_SEARCH_MAX = 100;
-/** The id of the row that holds what a page said before its emails were kept one by one. */
-const OLD_TEXT_ID = "earlier";
+/** The id of the row that holds what a page said before its emails were kept one by one. No email can have it: theirs is never empty. */
+const OLD_TEXT_ID = "";
 
 export type MailInput = { externalId: string; from: string; to?: string; at: number; text: string };
 
@@ -68,16 +70,58 @@ function mailContent(text: string): Node[] {
   return plainContent(text);
 }
 
-const newestFirst = (ctx: QueryCtx, docId: Id<"docs">) => ctx.db.query("docMessages").withIndex("by_docId_at", (q) => q.eq("docId", docId)).order("desc");
+const oldestFirst = (ctx: QueryCtx, docId: Id<"docs">) => ctx.db.query("docMessages").withIndex("by_docId_at", (q) => q.eq("docId", docId));
+const newestFirst = (ctx: QueryCtx, docId: Id<"docs">) => oldestFirst(ctx, docId).order("desc");
+
+/** "Nora Field · Dec 15, 2026", as a thread names each of its emails. */
+async function mailTitles(ctx: QueryCtx, orgId: string): Promise<(mail: Doc<"docMessages">) => string> {
+  const timeZone = (await getOrgSettings(ctx, orgId))?.timezone ?? ORG_TIMEZONE_FALLBACK;
+  const day = new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric", year: "numeric" });
+  return (mail) => `${mailName(mail.from)} · ${day.format(mail.at)}`;
+}
+
+/** An email in the thread as agents read it. */
+const threadPiece = (title: string, text: string) => ({ head: `**${title}**\n\n`, text, end: "\n\n---\n\n" });
+
+/**
+ * The thread as agents read it: every email as it was sent in, oldest first,
+ * `max` characters from `offset`. The page people see is cut at the size of a
+ * page; this is not. It reads no further than the part it gives.
+ */
+export async function threadPart(ctx: QueryCtx, doc: Doc<"docs">, offset: number, max: number): Promise<{ text: string; offset: number; nextOffset: number | null }> {
+  const title = await mailTitles(ctx, doc.orgId);
+  let skipped = 0;
+  let text = "";
+  for await (const mail of oldestFirst(ctx, doc._id)) {
+    const { head, text: words, end } = threadPiece(title(mail), mail.text);
+    const piece = head + words + end;
+    if (text === "" && skipped + piece.length <= offset) skipped += piece.length;
+    else text += piece;
+    if (skipped + text.length > offset + max) break;
+  }
+  const part = pageStoredText(text, offset - skipped, max);
+  return { text: part.text, offset: skipped + part.offset, nextOffset: part.nextOffset === null ? null : skipped + part.nextOffset };
+}
+
+/** Where the words of an email begin in `threadPart`. */
+export async function placeInThread(ctx: QueryCtx, doc: Doc<"docs">, mail: Doc<"docMessages">): Promise<number> {
+  const title = await mailTitles(ctx, doc.orgId);
+  let before = 0;
+  for await (const row of oldestFirst(ctx, doc._id)) {
+    const { head, text, end } = threadPiece(title(row), row.text);
+    if (row._id === mail._id) return before + head.length;
+    before += head.length + text.length + end.length;
+  }
+  return 0;
+}
 
 /** The page's text: the emails oldest first; what is too much for a page is left out at the old end and said. */
 async function threadView(ctx: QueryCtx, orgId: string, docId: Id<"docs">, total: number) {
-  const timeZone = (await getOrgSettings(ctx, orgId))?.timezone ?? ORG_TIMEZONE_FALLBACK;
-  const day = new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric", year: "numeric" });
+  const title = await mailTitles(ctx, orgId);
   const parts: Node[][] = [];
   let room = VIEW_BYTES_MAX;
   for await (const mail of newestFirst(ctx, docId)) {
-    const head: Node = { type: "paragraph", content: [{ type: "text", text: `${mailName(mail.from)} · ${day.format(mail.at)}`, marks: [{ type: "bold" }] } as Node] };
+    const head: Node = { type: "paragraph", content: [{ type: "text", text: title(mail), marks: [{ type: "bold" }] } as Node] };
     const part = [head, ...mailContent(mail.text)];
     room -= new TextEncoder().encode(JSON.stringify(part)).length;
     if (room < 0) break;
@@ -94,7 +138,8 @@ const messageBy = (ctx: QueryCtx, docId: Id<"docs">, externalId: string) =>
 
 /** A page that kept its thread as one text gets emails: that text stays, as the first of them. Answers how many rows it made. */
 async function keepOldText(ctx: MutationCtx, auth: AuthContext, doc: Doc<"docs">, call: NonNullable<Doc<"docs">["call"]>): Promise<number> {
-  const text = (await docMarkdown(ctx, auth, doc._id)).summary.trim();
+  const body = await bodyOf(ctx, doc._id, "synced");
+  const text = body ? tiptapToMarkdown(JSON.parse(body.content), (await markdownSyntax(ctx, auth, [body.content])).write).trim() : "";
   if (!text) return 0;
   await ctx.db.insert("docMessages", { orgId: doc.orgId, docId: doc._id, externalId: OLD_TEXT_ID, from: call.from ?? call.people ?? "Earlier emails", at: call.at, text });
   return 1;
@@ -108,6 +153,7 @@ async function keepOldText(ctx: MutationCtx, auth: AuthContext, doc: Doc<"docs">
 export async function saveMails(ctx: MutationCtx, auth: AuthContext, docId: Id<"docs">, inputs: readonly MailInput[]): Promise<{ saved: number; total: number }> {
   const doc = await loadDocForWrite(ctx, auth, docId);
   if (doc.call && !isMail(doc.call.source)) throw new ConvexError(`"${doc.title}" is the page of a call: save the emails as a page of their own.`);
+  if (doc.kind !== "page" || (!doc.call && (await bodyOf(ctx, docId, "synced")))) throw new ConvexError(`"${doc.title}" is not a page of emails: save them as a page of their own.`);
   let total = doc.call?.emails ?? 0;
   const changed = new Set<string>();
   if (doc.call && total === 0) total = await keepOldText(ctx, auth, doc, doc.call);
@@ -115,6 +161,7 @@ export async function saveMails(ctx: MutationCtx, auth: AuthContext, docId: Id<"
     if (!externalId || !input.from) throw new ConvexError("Each email needs its id and from.");
     if (input.text.length > MARKDOWN_MAX_LENGTH) throw new ConvexError(`The email ${externalId} is ${input.text.length} characters; at most ${MARKDOWN_MAX_LENGTH} are accepted.`);
     const row = await messageBy(ctx, docId, externalId);
+    if (row?.text && !input.text.trim()) throw new ConvexError(`The email ${externalId} has no text, but the page has: leave it out, or send its text.`);
     const fields = { ...input, to: input.to ?? row?.to };
     if (row && row.text === fields.text && row.from === fields.from && row.at === fields.at && row.to === fields.to) continue;
     if (row) await ctx.db.patch(row._id, fields);
@@ -126,7 +173,7 @@ export async function saveMails(ctx: MutationCtx, auth: AuthContext, docId: Id<"
   }
   if (changed.size > 0) {
     const last = (await newestFirst(ctx, docId).first())!;
-    const first = (await ctx.db.query("docMessages").withIndex("by_docId_at", (q) => q.eq("docId", docId)).first())!;
+    const first = (await oldestFirst(ctx, docId).first())!;
     await saveOutside(ctx, auth, docId, {
       call: { source: MAIL_SOURCE, at: last.at, from: first.from, people: first.to, emails: total },
       synced: await threadView(ctx, doc.orgId, docId, total),
@@ -147,7 +194,7 @@ export async function messageOfSource(ctx: QueryCtx, docId: Id<"docs">, source: 
   let found: Id<"docMessages"> | undefined;
   let most = 0;
   // A reply may repeat the words: the earliest email with most of them is the one that said them.
-  for (const mail of await ctx.db.query("docMessages").withIndex("by_docId_at", (q) => q.eq("docId", docId)).take(QUOTE_SEARCH_MAX)) {
+  for (const mail of await oldestFirst(ctx, docId).take(QUOTE_SEARCH_MAX)) {
     const held = passagesIn(mail.text, lines);
     if (held > most) [found, most] = [mail._id, held];
     if (most === lines.length) break;
@@ -201,7 +248,9 @@ export async function restOfThread(ctx: QueryCtx, { mail, named }: TaskMail, tak
     .withIndex("by_docId_at", (q) => (named ? q.eq("docId", mail.docId).gte("at", mail.at) : q.eq("docId", mail.docId)))
     .order("desc")
     .take(take + 1);
-  return rows.filter((row) => row._id !== mail._id).slice(0, take);
+  // Emails of one moment (a date alone is noon) keep the order they have on the page.
+  const after = (row: Doc<"docMessages">) => row.at > mail.at || row._creationTime > mail._creationTime;
+  return rows.filter((row) => row._id !== mail._id && (!named || after(row))).slice(0, take);
 }
 
 /** For the rows above a task's description. The text is read when one is opened. */

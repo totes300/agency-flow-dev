@@ -44,8 +44,9 @@ export function quoteLines(quote: string | null): string[] {
 
 /** How many passages of the quote stand in an email. */
 export function passagesIn(text: string, lines: readonly string[]): number {
-  const { flat } = flatten(withLinks(text).replace(/\[([^[\]]*)\]\([^)\s]{0,2000}\)/g, "$1").replace(/\*+/g, ""))
-  return lines.filter((line) => flat.includes(line)).length
+  const shown = flatten(withLinks(text).replace(/\[([^[\]]*)\]\([^)\s]{0,2000}\)/g, "$1").replace(/\*+/g, "")).flat
+  const sent = flatten(text).flat
+  return lines.filter((line) => shown.includes(line) || sent.includes(line)).length
 }
 
 /**
@@ -54,6 +55,10 @@ export function passagesIn(text: string, lines: readonly string[]): number {
  */
 export function withLinks(text: string): string {
   return text
-    .replace(/<mailto:[^<>\s]*>/gi, "")
+    .replace(/<mailto:([^<>\s]*)>/gi, (_, address: string, at: number) => {
+      const before = text.slice(Math.max(0, at - address.length - 1), at)
+      if (before.trimEnd().toLowerCase().endsWith(address.toLowerCase())) return ""
+      return /\s$|^$/.test(before) ? address : ` ${address}`
+    })
     .replace(/(?<![^\s<>[\]()])([^\s<>[\]()]+)[ \t]?<(https?:\/\/[^<>\s]+)>/g, (_, word: string, url: string) => (/^https?:/.test(word) ? url : `[${word}](${url})`))
 }

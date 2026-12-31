@@ -1045,8 +1045,12 @@ export async function linkTask(
   const rows = await ctx.db.query("docTasks").withIndex("by_taskId", (q) => q.eq("taskId", taskId)).take(50);
   const link = rows.find((row) => row.docId === docId);
   if (link) {
-    if (!messageId || link.messageId === messageId || (link.messageId && !named)) return "known";
-    await ctx.db.patch(link._id, { messageId, quote: words ?? link.quote });
+    if (!messageId || (link.messageId && !named)) return "known";
+    const moved = link.messageId !== messageId;
+    // The words are of the email the task had: they do not go with it to another one.
+    const next = words ?? (moved && link.messageId ? undefined : link.quote);
+    if (!moved && next === link.quote) return "known";
+    await ctx.db.patch(link._id, { messageId, quote: next });
     return "changed";
   }
   await ctx.db.insert("docTasks", {

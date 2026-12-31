@@ -6,6 +6,7 @@ import { threadsOf, withComments } from "../docs/comments";
 import { changesOf } from "../docs/history";
 import { markdownSyntax } from "../docs/markdown";
 import { parseContent } from "../docs/text";
+import { threadPart } from "../docs/mail";
 import { ancestorsOf, bodyOf, findPlaybooks, liveChildren, placeOf } from "../docs/write";
 import { listDocExternalRefs } from "./mcpExternalRefs";
 import { isMail } from "../../lib/docs/mail";
@@ -191,7 +192,7 @@ export async function docRecord(ctx: QueryCtx, auth: AuthContext, doc: Doc<"docs
     ? await ctx.db.query("docTranscripts").withIndex("by_docId", (q) => q.eq("docId", doc._id)).unique()
     : null;
   const paging = offset > 0;
-  // An email's page is the email: a long thread is read on by the offset, not its few words of notes.
+  // An email's page is the emails: the offset reads on in them, not in the few words of notes.
   const mail = isMail(doc.call?.source) && summary !== "" && !withTranscript;
   const open = paging ? null : await threadsOf(ctx, auth, doc, "open", THREADS_SHOWN);
   const by = await ctx.db.get(doc.updatedBy);
@@ -208,7 +209,13 @@ export async function docRecord(ctx: QueryCtx, auth: AuthContext, doc: Doc<"docs
     call: doc.call ? { source: doc.call.source, at: doc.call.at, from: doc.call.from ?? null, people: doc.call.people ?? null } : null,
     externalRefs: await listDocExternalRefs(ctx, doc._id),
     text: paging && (withTranscript || mail) ? null : { ...pageStoredText(text, withTranscript ? 0 : offset, DOC_TEXT_PAGE), total: text.length },
-    summary: (paging && !mail) || !summary ? null : { ...pageStoredText(summary, mail ? offset : 0, DOC_SUMMARY_SHOWN), total: summary.length },
+    /** `total`: null for a thread kept as emails, which is read no further than shown. */
+    summary:
+      mail && doc.call?.emails
+        ? { ...(await threadPart(ctx, doc, offset, DOC_SUMMARY_SHOWN)), total: null }
+        : (paging && !mail) || !summary
+          ? null
+          : { ...pageStoredText(summary, mail ? offset : 0, DOC_SUMMARY_SHOWN), total: summary.length },
     /** null: not asked for; "none": the page has none. */
     transcript: !withTranscript
       ? null

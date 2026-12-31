@@ -19,9 +19,9 @@ import {
 import { useIsMobile } from "@/lib/hooks/use-is-mobile"
 import { toastError } from "@/lib/toast-helpers"
 
-async function copyPrompt(identifier: string) {
+async function copyPrompt(prompt: string) {
   try {
-    await navigator.clipboard.writeText(agentPrompt(identifier))
+    await navigator.clipboard.writeText(prompt)
     toast.success("Prompt copied")
   } catch {
     toastError(new Error("Clipboard access denied"), "Failed to copy")
@@ -34,16 +34,17 @@ async function copyPrompt(identifier: string) {
  * menu only changes where the button leads. Phones have no such apps to open,
  * so they get the copy alone.
  */
-export function OpenInAgent({ task }: { task: Pick<TaskDetailDTO, "identifier" | "projectId" | "archivedAt"> }) {
+export function OpenInAgent({ task }: { task: Pick<TaskDetailDTO, "_id" | "identifier" | "projectId" | "archivedAt"> }) {
   const [app, choose] = useAgentApp(task.projectId ?? "none")
   const isMobile = useIsMobile()
   const { identifier } = task
   if (!identifier || task.archivedAt !== null) return null
+  const prompt = agentPrompt({ id: task._id, identifier })
 
   if (isMobile) {
     return (
       // An icon like its neighbours: with words it pushes the task's key under the timer.
-      <Button variant="ghost" size="icon-xs" onClick={() => void copyPrompt(identifier)} aria-label="Copy prompt" title="Copy the prompt for an agent">
+      <Button variant="ghost" size="icon-xs" onClick={() => void copyPrompt(prompt)} aria-label="Copy prompt" title="Copy the prompt for an agent">
         <CopyIcon />
       </Button>
     )
@@ -54,14 +55,14 @@ export function OpenInAgent({ task }: { task: Pick<TaskDetailDTO, "identifier" |
     <div role="group" aria-label="Work on it with an agent" className="mx-1 flex shrink-0">
       <Button asChild variant="outline" size="xs" className="rounded-r-none">
         <a
-          href={app.link(agentPrompt(identifier))}
+          href={app.link(prompt)}
           title={`${label}: a new chat with the prompt filled in`}
           aria-label={label}
           onClick={() =>
             watchForApp(() =>
               toast(`${app.name} did not open`, {
                 description: "It has to be installed on this computer. You can paste the prompt instead.",
-                action: { label: "Copy the prompt", onClick: () => void copyPrompt(identifier) },
+                action: { label: "Copy the prompt", onClick: () => void copyPrompt(prompt) },
               }),
             )
           }
@@ -84,7 +85,7 @@ export function OpenInAgent({ task }: { task: Pick<TaskDetailDTO, "identifier" |
             ))}
           </DropdownMenuRadioGroup>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => void copyPrompt(identifier)}>
+          <DropdownMenuItem onClick={() => void copyPrompt(prompt)}>
             <CopyIcon />
             <span className="flex flex-col">
               Copy the prompt

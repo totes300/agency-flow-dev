@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils"
 import { TaskDetailBody, type TaskDetailBodyHandle } from "@/components/task-detail/task-detail"
 import { TaskBreadcrumb } from "@/components/task-detail/task-breadcrumb"
 import { TaskProperties } from "@/components/task-detail/task-properties"
+import { OpenInAgent } from "@/components/task-detail/open-in-agent"
 import { TaskActionsMenu, TaskStepper, useTaskDetailMode } from "@/components/task-detail/task-detail-actions"
 import { navLabelFor, setDetailNavList } from "@/components/task-detail/detail-nav"
 import { useDrawerTask } from "@/components/task-detail/use-drawer-task"
@@ -328,7 +329,7 @@ export function TaskDetailDrawer({
 
 /**
  * The drawer header (unchanged layout): close · breadcrumb
- * (`TaskBreadcrumb`) · J/K stepper · timer · done · open as
+ * (`TaskBreadcrumb`) · J/K stepper · timer · done · open in Claude · open as
  * full page · properties toggle (property column only) · actions menu.
  */
 function DrawerHeader({
@@ -406,6 +407,8 @@ function DrawerHeader({
             <span className="hidden @min-[560px]:inline">{done.name}</span>
           </Button>
         ) : null}
+
+        {task ? <OpenInAgent task={task} /> : null}
 
         <Separator orientation="vertical" className="mx-0.5 data-vertical:h-4 data-vertical:self-auto" />
 

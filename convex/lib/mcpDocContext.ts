@@ -2,6 +2,7 @@ import type { QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { AuthContext } from "./auth";
 import { docReader, loadDocOrNull, rootKeyOf, sourceQuote, type DocPlace, type DocReader } from "../docs/access";
+import { mailsOfTask, placeInThread, restOfThread, type TaskMail } from "../docs/mail";
 import { findBrief } from "../docs/write";
 import { findTaskDocsForAuth, toAgentTaskRows } from "../tasks/lookup";
 import { projectOverviewForAuth } from "../timeEntries";
@@ -9,6 +10,7 @@ import { docChanges, docMarkdown, docPlace, docTitle } from "./mcpDocs";
 import { projectTermsForAuth } from "./mcpProjectTerms";
 import { getDateInTimezone } from "./timer";
 import { formatDuration } from "../../lib/duration";
+import { mailName, mailSubject } from "../../lib/docs/mail";
 import { CONTEXT_MAX_CHARS } from "../../lib/mcp/limits";
 import { oneLine } from "../../lib/mcp/markdown-text";
 import { capText } from "../../lib/mcp/tiptap-markdown";
@@ -34,6 +36,12 @@ const BRIEF_MAX = 9_000;
 const NOTE_MAX = 3_000;
 const NOTES_SHOWN = 3;
 const SOURCE_MAX = 3_000;
+const MAIL_MAX = 12_000;
+/** Of its text; the rest of MAIL_MAX is for who, when and the quote. */
+const MAIL_TEXT_MAX = 10_000;
+const REST_MAIL_MAX = 2_500;
+const REST_MAILS_MAX = 5_000;
+const REST_MAILS_READ = 12;
 const LINES_AROUND = 3;
 const CHANGE_MAX = 400;
 const TASKS_SHOWN = 30;
@@ -114,9 +122,10 @@ async function addTitles(ctx: QueryCtx, reader: DocReader, out: Budget, pages: r
   if (more || pages.length > TITLES_SHOWN) out.leftOut.push('more pages (search types ["doc"])');
 }
 
-/** The first page the task was made from that the caller may open, with the words. */
-async function sourceOfTask(ctx: QueryCtx, auth: AuthContext, reader: DocReader, taskId: Id<"tasks">) {
+/** The first page the task was made from that the caller may open, with the words; its emails apart. */
+async function sourceOfTask(ctx: QueryCtx, auth: AuthContext, reader: DocReader, taskId: Id<"tasks">, except: ReadonlySet<Id<"docs">>) {
   for (const row of await ctx.db.query("docTasks").withIndex("by_taskId", (q) => q.eq("taskId", taskId)).take(50)) {
+    if (except.has(row.docId)) continue;
     const doc = await loadDocOrNull(ctx, auth, row.docId, reader);
     if (doc && doc.archivedAt === undefined) return { doc, quote: sourceQuote(doc, row, auth) };
   }
@@ -135,10 +144,55 @@ function linesAround(texts: readonly string[], needles: readonly ((line: string)
   return "";
 }
 
+/**
+ * The email a task is about in full, then what was written after it, the
+ * newest first in line for the room: a later email can change what was asked.
+ * A long thread costs no more than a short one.
+ */
+async function addMail(ctx: QueryCtx, auth: AuthContext, out: Budget, found: TaskMail): Promise<void> {
+  const { doc, quote, mail, named } = found;
+  const subject = mailSubject(docTitle(doc));
+  const about = quote && `This task is about: ${quote.split("\n").filter((line) => line.trim()).map((line) => `"${oneLine(line)}"`).join(" … ")}`;
+  const head = (from?: string, to?: string, at?: number) =>
+    [from && `From: ${oneLine(from)}`, to && `To: ${oneLine(to)}`, at !== undefined && `Date: ${out.day(at)}`].filter(Boolean).join("\n");
+  if (!mail) {
+    const { text, summary } = await docMarkdown(ctx, auth, doc._id);
+    out.add(`The client's email: ${subject}`, [head(doc.call?.from, doc.call?.people, doc.call?.at), about, summary || text].filter(Boolean).join("\n\n"), MAIL_MAX, doc._id);
+    return;
+  }
+  const count = doc.call?.emails ?? 1;
+  const unsure = !named && count > 1 && "(The task does not say which email of the thread it is from; this is the last one before it was made.)";
+  const all = count > 1 && `(${count} emails in this thread: fetch ${doc._id})`;
+  const shown = capText(mail.text, MAIL_TEXT_MAX);
+  if (shown.truncated) {
+    const offset = (await placeInThread(ctx, doc, mail)) + shown.text.length;
+    out.leftOut.push(`the rest of the client's email (read it before work: fetch {"refs": ["${doc._id}"], "file": {"offset": ${offset}}})`);
+  }
+  out.add(`The client's email: ${subject}`, [head(mail.from, mail.to, mail.at), unsure, about, `${shown.text}${shown.truncated ? "\n(cut)" : ""}`, all].filter(Boolean).join("\n\n"), MAIL_MAX, doc._id);
+  const rest: string[] = [];
+  let left = REST_MAILS_MAX;
+  for (const [i, next] of (await restOfThread(ctx, found, REST_MAILS_READ)).entries()) {
+    if (left < 200 || i === REST_MAILS_READ - 1) {
+      rest.unshift("(more in between)");
+      break;
+    }
+    const shown = capText(next.text, Math.min(REST_MAIL_MAX, left));
+    rest.unshift(`${out.day(next.at)} ${oneLine(mailName(next.from))}:\n${shown.text}${shown.truncated ? "\n(cut)" : ""}`);
+    left -= shown.text.length;
+  }
+  out.add(named ? "Written after it in the same thread" : "Also in this thread", rest.join("\n\n"), REST_MAILS_MAX + 2_000, doc._id);
+}
+
 export async function taskContext(ctx: QueryCtx, auth: AuthContext, task: Doc<"tasks">, timezone: string) {
   const reader = docReader(ctx, auth);
   const out = budget(timezone);
-  const source = await sourceOfTask(ctx, auth, reader, task._id);
+  // The client's own words come first, and whole: who answers them must not need the mailbox.
+  const mails = await mailsOfTask(ctx, auth, task, reader);
+  for (const mail of mails) await addMail(ctx, auth, out, mail);
+  const mailIds = new Set(mails.map(({ doc }) => doc._id));
+  const source = await sourceOfTask(ctx, auth, reader, task._id, mailIds);
+  // A page with nothing to quote from it is still named, with the other pages below.
+  let quoted: Id<"docs"> | null = null;
   if (source) {
     const { text, summary } = await docMarkdown(ctx, auth, source.doc._id);
     // The words as people typed them carry no markdown marks: a few of them are enough to find the line.
@@ -147,7 +201,9 @@ export async function taskContext(ctx: QueryCtx, auth: AuthContext, task: Doc<"t
     const needles = [...(line ? [(l: string) => line.test(l)] : []), ...(words ? [words, words.slice(0, 40)].map((w) => (l: string) => l.includes(w)) : [])];
     const around = linesAround([text, summary], needles);
     const quote = source.quote && !around.includes(source.quote) ? `"${source.quote}"` : "";
-    out.add(`From the page ${docTitle(source.doc)}`, [quote, around].filter(Boolean).join("\n\n"), SOURCE_MAX, source.doc._id);
+    const body = [quote, around].filter(Boolean).join("\n\n");
+    if (body) quoted = source.doc._id;
+    out.add(`From the page ${docTitle(source.doc)}`, body, SOURCE_MAX, source.doc._id);
   }
   const project = task.projectId ? await ctx.db.get(task.projectId) : null;
   const clientId = project?.clientId ?? task.clientId;
@@ -162,7 +218,7 @@ export async function taskContext(ctx: QueryCtx, auth: AuthContext, task: Doc<"t
     await addBrief(ctx, auth, reader, out, place, "Client brief");
   }
   const { pages, more } = await pagesIn(ctx, auth, reader, places);
-  await addTitles(ctx, reader, out, pages.filter((p) => p._id !== source?.doc._id), more);
+  await addTitles(ctx, reader, out, pages.filter((p) => p._id !== quoted && !mailIds.has(p._id)), more);
   return { parts: out.parts, leftOut: out.leftOut };
 }
 

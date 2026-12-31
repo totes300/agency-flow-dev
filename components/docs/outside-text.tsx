@@ -13,6 +13,7 @@ import { WAIT_MS } from "@/components/docs/use-open-at"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Skeleton } from "@/components/ui/skeleton"
+import { isMail } from "@/lib/docs/mail"
 import { cn } from "@/lib/utils"
 
 /** The transcript line a source number points to; `at` makes a second click on it count. */
@@ -27,13 +28,13 @@ export function OutsideText({ docId, tasks, cited }: { docId: Id<"docs">; tasks:
   const textRef = useRef<HTMLDivElement>(null)
   const selected = useSelectedWords(textRef)
   if (!outside) return null
-  const mail = outside.source === "gmail"
+  const mail = isMail(outside.source)
   return (
     <section aria-label={mail ? "Email" : "Call summary"} className="mt-9 border-t border-border-subtle pt-5">
       <header className="flex min-h-7 flex-wrap items-center gap-1.5 text-ui text-muted-foreground">
         <DocIcon source={outside.source ?? "call"} />
         <span className="font-medium text-foreground">{mail ? "Email" : "Call summary"}</span>
-        {outside.source ? <span>from {mail ? "Gmail" : outside.source}</span> : null}
+        {outside.source && !mail ? <span>from {outside.source}</span> : null}
         <span className="flex-1" />
         {selected ? (
           // Pressing it must not take the selection away first.

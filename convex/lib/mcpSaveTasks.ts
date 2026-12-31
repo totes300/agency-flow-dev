@@ -27,6 +27,7 @@ import {
   type TaskPatch,
 } from "../tasks/write";
 import { REF_CAP } from "../workspaceRefs";
+import { messageOfSource } from "../docs/mail";
 import { linkTask } from "../docs/write";
 import { descriptionOf, playbookBlocks, usablePlaybook } from "../docs/playbooks";
 import { lineBecomesTask } from "../docs/taskLines";
@@ -105,7 +106,7 @@ export type SaveTaskItem = {
   category?: string | null;
   externalRefs?: string[];
   /** The page the task was made from, and the words. */
-  source?: { ref: string; quote?: string };
+  source?: { ref: string; email?: string; quote?: string };
   /** The playbook a new task gets its description from. */
   playbook?: string;
   archived?: boolean;
@@ -205,9 +206,10 @@ async function requirePlaybook(ctx: MutationCtx, auth: McpAuthContext, resolver:
 
 /** The task names its page, and the checkbox it was made from becomes the task. False when it named the page already. */
 async function linkSource(ctx: MutationCtx, auth: McpAuthContext, docId: Id<"docs">, taskId: Id<"tasks">, item: SaveTaskItem): Promise<boolean> {
-  if (!(await linkTask(ctx, auth, docId, taskId, item.source?.quote))) return false;
-  await lineBecomesTask(ctx, auth, docId, taskId, item.source?.quote ?? item.title ?? "");
-  return true;
+  const messageId = await messageOfSource(ctx, docId, item.source ?? {});
+  const linked = await linkTask(ctx, auth, docId, taskId, item.source?.quote, messageId, item.source?.email !== undefined);
+  if (linked === "new") await lineBecomesTask(ctx, auth, docId, taskId, item.source?.quote ?? item.title ?? "");
+  return linked !== "known";
 }
 
 /** The item's property values resolved to ids (`undefined` = not given, `null` = clear). `stored`: the description it replaces. */

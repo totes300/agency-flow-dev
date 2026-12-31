@@ -248,7 +248,8 @@ function Article({
             </Link>
           </Button>
         ) : null}
-        {doc.callPeople ? <span className="flex h-7 items-center px-2">{doc.callPeople}</span> : null}
+        {doc.callFrom ? <span className="flex h-7 items-center px-2">From {doc.callFrom}</span> : null}
+        {doc.callPeople ? <span className="flex h-7 items-center px-2">{doc.callFrom ? "To " : ""}{doc.callPeople}</span> : null}
         {doc.locked ? (
           <span className="flex h-7 items-center gap-1.5 px-2">
             <LockNavIcon size={14} />

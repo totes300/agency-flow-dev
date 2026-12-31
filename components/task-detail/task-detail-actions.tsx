@@ -5,7 +5,6 @@ import { useConvexAuth, useMutation, useQuery } from "convex/react"
 import { toast } from "sonner"
 import {
   ArchiveIcon,
-  BotIcon,
   ChevronDownIcon,
   ChevronUpIcon,
   CopyIcon,
@@ -36,7 +35,6 @@ import { LAYOUT_SETTINGS, type Layout } from "@/lib/layout-options"
 import { taskPagePath } from "@/lib/task-detail"
 import { toastArchiveSuccess, toastError } from "@/lib/toast-helpers"
 import { MoveMenuItems } from "@/components/task-detail/move-menu-items"
-import { ownAgentPrompt } from "@/components/task-detail/own-agent-copy"
 import { ParentPicker } from "@/components/task-detail/parent-picker"
 import { canLeaveParent } from "@/components/task-detail/subtask-model"
 import { useAfterMenuClose } from "@/components/task-detail/use-after-menu-close"
@@ -117,7 +115,7 @@ export function TaskStepper({
 
 /**
  * The detail's "…" menu, shared by the drawer and the full page: copy link
- * (the full-page URL), copy an instruction for your own agent, duplicate, add a sub-task or change where the task
+ * (the full-page URL), duplicate, add a sub-task or change where the task
  * sits (its parent), archive, delete (admins), and where tasks
  * open (the per-user drawer/page setting) and, in the panel, where the
  * properties show (also under Settings → Layout, which only admins can open).
@@ -181,16 +179,6 @@ export function TaskActionsMenu({
     }
   }
 
-  async function handleCopyForAgent() {
-    if (!task.identifier) return
-    try {
-      await navigator.clipboard.writeText(ownAgentPrompt(task.identifier))
-      toast.success("Copied. Your agent reads the rest from here")
-    } catch {
-      toastError(new Error("Clipboard access denied"), "Failed to copy")
-    }
-  }
-
   async function handleDuplicate() {
     try {
       await duplicateTask({ id: taskId })
@@ -223,15 +211,6 @@ export function TaskActionsMenu({
             <LinkIcon />
             Copy link
           </DropdownMenuItem>
-          {task.identifier && task.archivedAt === null ? (
-            <DropdownMenuItem onClick={() => void handleCopyForAgent()}>
-              <BotIcon />
-              <span className="flex flex-col">
-                Copy for your own agent
-                <span className="text-xs text-muted-foreground">Paste it into Claude or ChatGPT</span>
-              </span>
-            </DropdownMenuItem>
-          ) : null}
           <DropdownMenuItem onClick={handleDuplicate}>
             <CopyIcon />
             Duplicate

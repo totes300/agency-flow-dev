@@ -223,6 +223,7 @@ export const get = query({
       ...(await rowOf(ctx, doc, reader, people(ctx))),
       ...(await whereOf(ctx, doc, reader)),
       adminsOnly: doc.adminsOnly === true,
+      callFrom: doc.call?.from ?? null,
       callPeople: doc.call?.people ?? null,
       favorite: favorite !== null,
       archived: doc.archivedAt !== undefined,

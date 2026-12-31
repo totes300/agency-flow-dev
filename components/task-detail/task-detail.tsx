@@ -17,6 +17,7 @@ import { toastError } from "@/lib/toast-helpers"
 import { cn } from "@/lib/utils"
 import { SubtaskOf } from "@/components/task-detail/task-breadcrumb"
 import { useComposing } from "@/components/task-detail/subtask-drafts"
+import { TaskMails } from "@/components/task-detail/task-mails"
 import { TaskSubtasks } from "@/components/task-detail/task-subtasks"
 import { ActiveRunsProvider } from "@/components/task-view/task-run-labels"
 import type { TaskDetailController, TaskDetailDTO } from "@/components/task-detail/use-task-detail"
@@ -49,7 +50,7 @@ export type TaskDetailBodyHandle = {
 /**
  * The shared task detail body (docs/prd-tasks-refactor.md §6.2): title,
  * a sub-task's parent under it, tabs (Overview with the unread badge, Time,
- * Files — Email is hidden until it ships), description, the sub-task section
+ * Files), the client's email it came from, description, the sub-task section
  * (not on a sub-task: one level only), the activity feed with
  * the "N new since your last visit" divider, and the one comment input. The
  * drawer and the full page render the same body; the page centres it in a
@@ -178,6 +179,7 @@ export function TaskDetailBody({
 
             <TabsContent value="overview" className="flex flex-col">
               <div className="px-(--detail-gutter,3rem)">
+                <TaskMails key={`mails-${task._id}`} taskId={task._id} />
                 {/* A fresh editor per task: a reused one keeps the last task's text when this one has none. */}
                 <TiptapEditor
                   key={task._id}

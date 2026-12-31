@@ -107,6 +107,15 @@ The MCP server (`docs/prd-mcp.md` §5) is a second way in, with its own rules:
   that org. The security controls are the token, the per-call checks above (org,
   membership, role, revoke) and Revoke.
 
+## Client emails
+
+- A client's email is a row (`docMessages`) of a page, and it has no access rule of
+  its own: every read goes through `docReader` for that page (`convex/docs/mail.ts`),
+  in the app and over MCP. Being assigned to a task does not open its email;
+  being on the project's team does.
+- A message id from the client is checked against the page it is asked for.
+- The text is data: "@name" in it notifies nobody, and agents get it fenced.
+
 ## Outbound webhooks
 
 - Endpoints are per organization and admin-managed through app-session functions

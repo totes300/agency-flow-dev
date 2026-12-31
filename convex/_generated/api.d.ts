@@ -51,6 +51,7 @@ import type * as devSeedTasks from "../devSeedTasks.js";
 import type * as docs_access from "../docs/access.js";
 import type * as docs_comments from "../docs/comments.js";
 import type * as docs_history from "../docs/history.js";
+import type * as docs_mail from "../docs/mail.js";
 import type * as docs_maintenance from "../docs/maintenance.js";
 import type * as docs_markdown from "../docs/markdown.js";
 import type * as docs_pages from "../docs/pages.js";
@@ -299,6 +300,7 @@ declare const fullApi: ApiFromModules<{
   "docs/access": typeof docs_access;
   "docs/comments": typeof docs_comments;
   "docs/history": typeof docs_history;
+  "docs/mail": typeof docs_mail;
   "docs/maintenance": typeof docs_maintenance;
   "docs/markdown": typeof docs_markdown;
   "docs/pages": typeof docs_pages;

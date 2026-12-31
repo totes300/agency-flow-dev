@@ -332,7 +332,9 @@ describe("fetch file option", () => {
     expect((await tool("fetch").execute({ refs: ["ARLO-21"], file: { offset: 5 } }, ctx)).text).toMatch(/needs id/);
     expect((await tool("fetch").execute({ refs: ["ARLO-21", "ARLO-22"], file: { id: "f1" } }, ctx)).text).toMatch(/exactly one task ref/);
     expect((await tool("fetch").execute({ refs: ["inbox"], file: { id: "f1" } }, ctx)).text).toMatch(/exactly one task ref/);
-    expect(tool("fetch").inputSchema.safeParse({ refs: ["ARLO-21"], file: { id: "f", offset: 50_001 } }).success).toBe(false);
+    // Past the text of a file, as a long thread of emails is read on.
+    expect(tool("fetch").inputSchema.safeParse({ refs: ["d1"], file: { offset: 80_000 } }).success).toBe(true);
+    expect(tool("fetch").inputSchema.safeParse({ refs: ["ARLO-21"], file: { id: "f", offset: -1 } }).success).toBe(false);
     expect(calls).toEqual([]);
   });
 });

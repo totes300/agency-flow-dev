@@ -210,7 +210,7 @@ export async function listInbox(ctx: QueryCtx, auth: McpAuthContext, args: Inbox
       text = row.previewText ? { text: row.previewText, truncated: false, snapshot: true, deleted: false } : null;
     } else if (row.type === "client_email") {
       const email = await emailOf(row);
-      text = email === null ? null : { text: email, truncated: false, snapshot: false, deleted: false };
+      text = email === null ? null : { text: email.text, truncated: false, snapshot: false, deleted: false };
     } else if (page?.comment) {
       const capped = capText(await markdown.content(JSON.parse(page.comment.content)), CHANGE_COMMENT_TEXT_MAX);
       text = { text: capped.text, truncated: capped.truncated, snapshot: false, deleted: false };

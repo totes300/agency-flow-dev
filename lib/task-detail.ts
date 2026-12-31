@@ -10,6 +10,12 @@ import type { Id } from "@/convex/_generated/dataModel"
 /** Search param carrying a comment deep-link alongside the open task. */
 export const COMMENT_PARAM = "comment"
 
+/** Search param carrying an email of the task: `<thread page>.<email>`, both ids. */
+export const MAIL_PARAM = "mail"
+
+/** Leads to a place inside the task the URL opens. They belong to the navigation that set them. */
+const PLACE_PARAMS = [COMMENT_PARAM, MAIL_PARAM]
+
 /** The drawer param (docs/prd-tasks-refactor.md §6.1): `?task=<identifier>` on any route. */
 export const TASK_PARAM = "task"
 
@@ -35,16 +41,16 @@ export function isTaskDetailOpen(searchParams: URLSearchParams): boolean {
 /**
  * The search string that opens `target` in the drawer (or closes it for
  * null). Writes `?task=<identifier>`; a task without an identifier falls back
- * to `?detail=<id>`. Preserves the other params; the comment deep-link is
- * dropped unless `keepComment` (it only belongs to the navigation that set it).
+ * to `?detail=<id>`. Preserves the other params; the comment or email
+ * deep-link is dropped unless `keepPlace` (it only belongs to the navigation that set it).
  */
 export function buildTaskUrl(
   currentParams: URLSearchParams,
   target: { id: string; identifier: string | null } | null,
-  { keepComment = false }: { keepComment?: boolean } = {},
+  { keepPlace = false }: { keepPlace?: boolean } = {},
 ): string {
   const params = new URLSearchParams(currentParams.toString())
-  if (!keepComment) params.delete(COMMENT_PARAM)
+  if (!keepPlace) for (const param of PLACE_PARAMS) params.delete(param)
   params.delete(TASK_PARAM)
   params.delete(LEGACY_DETAIL_PARAM)
   if (target) {
@@ -72,17 +78,33 @@ export function taskPagePath(identifier: string, commentId?: string | null): str
   return commentId ? `${path}?${COMMENT_PARAM}=${encodeURIComponent(commentId)}` : path
 }
 
+/** The comment or email the URL leads to, as the end of a task's page path. */
+export function placeSuffix(searchParams: URLSearchParams): string {
+  const place = new URLSearchParams([...searchParams].filter(([param]) => PLACE_PARAMS.includes(param)))
+  return place.size > 0 ? `?${place.toString()}` : ""
+}
+
+export type MailPlace = { docId: Id<"docs">; messageId: Id<"docMessages"> }
+
+/** The email the URL leads to, or null. */
+export function parseMailParam(searchParams: URLSearchParams): MailPlace | null {
+  const [docId, messageId, ...rest] = searchParams.get(MAIL_PARAM)?.split(".") ?? []
+  return docId && messageId && rest.length === 0 ? { docId: docId as Id<"docs">, messageId: messageId as Id<"docMessages"> } : null
+}
+
 /**
  * Absolute deep link to a task's detail on /tasks, optionally anchored to a
- * comment (inbox row click). By id; the drawer canonicalises it.
+ * comment or an email (inbox row click). By id; the drawer canonicalises it.
  */
 export function buildTaskDeepLink(
   taskId: string,
-  commentId?: string | null
+  commentId?: string | null,
+  mail?: { docId: string; messageId: string } | null,
 ): string {
   const params = new URLSearchParams()
   params.set(LEGACY_DETAIL_PARAM, taskId)
   if (commentId) params.set(COMMENT_PARAM, commentId)
+  if (mail) params.set(MAIL_PARAM, `${mail.docId}.${mail.messageId}`)
   return `/tasks?${params.toString()}`
 }
 

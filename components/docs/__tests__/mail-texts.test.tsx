@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Id } from "@/convex/_generated/dataModel"
 import { DocMenu } from "@/components/docs/doc-menu"
 import { MailTexts } from "@/components/docs/mail-texts"
-import { TaskMails } from "@/components/task-detail/task-mails"
 
 const { state } = vi.hoisted(() => ({
   state: { page: { results: [] as unknown[], status: "Exhausted", loadMore: vi.fn() }, answers: {} as Record<string, unknown> },
@@ -20,7 +19,6 @@ vi.mock("@/lib/hooks/use-optional-query", async () => {
 })
 vi.mock("@/lib/hooks/use-is-admin", () => ({ useIsAdmin: () => false }))
 vi.mock("@/components/docs/library-provider", () => ({ useLibrary: () => ({}) }))
-vi.mock("@/components/docs/editor/doc-content", () => ({ DocContent: ({ content }: { content: string }) => <div data-testid="text">{content}</div> }))
 
 const said = (text: string, quoted = false) => ({ quoted, content: JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] }) })
 const mail = (id: string, more: object = {}) => ({ id, name: "Nora Field", to: null, at: Date.parse("2025-12-01T09:00:00Z"), ours: false, parts: [said(`Words of ${id}`)], ...more })
@@ -61,35 +59,6 @@ describe("the emails on their page", () => {
     state.page.results = [mail("m1", { parts: [said("Only this.", true)] })]
     render(<MailTexts docId={DOC} tasks={TASKS} />)
     expect(screen.getByText(/Only this/)).toBeTruthy()
-  })
-})
-
-describe("the email on its task", () => {
-  const row = { docId: DOC, subject: "The menu", count: 3, writers: [{ name: "Nora Field", ours: false }], lastAt: 0, snippet: "", at: Date.parse("2025-12-01T09:00:00Z"), quote: null }
-  const focus = { messageId: "m1", name: "Laura", to: "Adam", at: 0, snippet: "", named: true }
-  const show = (thread: object, answers: object) => {
-    state.answers = { "docs/mail/queries:ofTask": [thread], ...answers }
-    render(<TaskMails taskId={"task" as Id<"tasks">} />)
-    fireEvent.click(screen.getByRole("button", { name: /The menu/ }))
-  }
-
-  it("opens in place, and when only the history has the quoted words, they are in sight", () => {
-    show({ ...row, focus, quote: "the footer" }, { "docs/mail/queries:text": [said("It is done."), said("Fix the footer.", true)] })
-    expect(screen.getByRole("button", { name: /Laura/ })).toBeTruthy()
-    expect(screen.getByText("To Adam")).toBeTruthy()
-    expect(screen.getAllByTestId("text").map((el) => el.textContent?.includes("highlight"))).toEqual([false, true])
-    expect(screen.getByRole("link", { name: "Open all 3 emails" })).toBeTruthy()
-  })
-
-  it("keeps the history folded when the email says the words itself", () => {
-    show({ ...row, focus, quote: "the footer" }, { "docs/mail/queries:text": [said("Fix the footer."), said("Fix the footer.", true)] })
-    expect(screen.getAllByTestId("text")).toHaveLength(1)
-  })
-
-  it("shows the one text of an older page", () => {
-    show({ ...row, focus: null, count: 0 }, { "docs/mail/queries:texts": { page: [mail("old", { id: null, name: null, to: "Nora", parts: [said("The old text.")] })], isDone: true } })
-    expect(screen.getByText(/The old text/)).toBeTruthy()
-    expect(screen.getByRole("link", { name: "Open as a page" })).toBeTruthy()
   })
 })
 

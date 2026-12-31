@@ -114,7 +114,7 @@ export function InboxPanel({
         (err) => toastError(err, "Failed to mark notification as read"),
       )
     }
-    const { page, about, commentId, type, workflowId } = group.latest
+    const { page, about, commentId, mail, type, workflowId } = group.latest
     // Nowhere to go: the message is all there is.
     if (about && !about.path && type === "workflow") return
     if (variant === "sheet") onClose()
@@ -124,7 +124,7 @@ export function InboxPanel({
     else if (page) router.push(page.commentId ? commentHref(page.docId, page.commentId) : docHref(page.docId))
     else if (group.taskId) {
       const atComment = group.typeClass === "comment" || group.typeClass === "agent"
-      router.push(buildTaskDeepLink(group.taskId, atComment ? commentId : undefined))
+      router.push(buildTaskDeepLink(group.taskId, atComment ? commentId : undefined, mail))
     }
   }
 

@@ -1,11 +1,12 @@
 import { flatten, quoteLines } from "./mail"
+import type { Phrase } from "./phrase"
 import { docSchema } from "./schema"
 
 /**
- * Marks the words a task is about inside the email it came from. An agent
- * wrote them down, so spacing, letter case and the kind of quotation mark may
- * differ, and one quote may run over several paragraphs. Words that are not
- * found are simply not marked.
+ * Marks words inside a stored text: those a task is about in the email it came
+ * from, or those somebody looks for. An agent wrote a quote down, so spacing,
+ * letter case and the kind of quotation mark may differ, and one quote may run
+ * over several paragraphs. Words that are not found are simply not marked.
  */
 
 type Json = { type: string; text?: string; marks?: { type: string; attrs?: Record<string, unknown> }[]; content?: Json[]; attrs?: Record<string, unknown> }
@@ -40,16 +41,13 @@ function cut(node: Json, offset: number, ranges: readonly Range[]): Json[] {
   })
 }
 
-/** The stored text with the quote highlighted; the same text when nothing of it is found. */
-export function markQuote(content: string, quote: string | null): string {
-  const lines = quoteLines(quote)
-  if (lines.length === 0) return content
-  const whole = flatten(quote!).flat
+/** The stored text with those words of each paragraph highlighted; the same text when there are none. */
+function markWords(content: string, wordsIn: (text: string) => Range[]): string {
   let found = false
   const walk = (node: Json): Json => {
     if (!node.content) return node
     if (!node.content.some((n) => n.type === "text")) return { ...node, content: node.content.map(walk) }
-    const ranges = rangesIn(node.content.map(wordsOf).join(""), lines, whole)
+    const ranges = wordsIn(node.content.map(wordsOf).join(""))
     if (ranges.length === 0) return node
     found = true
     let offset = 0
@@ -71,4 +69,18 @@ export function markQuote(content: string, quote: string | null): string {
   } catch {
     return content
   }
+}
+
+/** The stored text with the quote highlighted. */
+export function markQuote(content: string, quote: string | null): string {
+  const lines = quoteLines(quote)
+  if (lines.length === 0) return content
+  const whole = flatten(quote!).flat
+  return markWords(content, (text) => rangesIn(text, lines, whole))
+}
+
+/** The stored text with every place of the phrase highlighted. */
+export function markPhrase(content: string, { pattern }: Phrase): string {
+  const all = new RegExp(pattern.source, `${pattern.flags}g`)
+  return markWords(content, (text) => [...text.matchAll(all)].map(({ index, 0: words }) => [index, index + words.length]))
 }

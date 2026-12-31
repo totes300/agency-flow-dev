@@ -65,6 +65,8 @@ export type InboxRowBase = {
   /** Null when it is about a comment on a page, or about something a workflow runs for. */
   taskId: string | null
   commentId?: string | null
+  /** The client's email it is about, for whoever may open its thread. */
+  mail?: { docId: string; messageId: string } | null
   taskTitle: string
   /** Thread and comment are null on a row about an agent's work asked for in the text. */
   page?: { docId: string; title: string; kind: "page" | "brief"; threadId: string | null; commentId: string | null } | null

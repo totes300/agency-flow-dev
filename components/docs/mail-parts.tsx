@@ -1,40 +1,52 @@
 "use client"
 
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { EllipsisIcon } from "lucide-react"
-import { DocContent } from "@/components/docs/editor/doc-content"
+import { StaticContent } from "@/components/docs/editor/static-content"
 import { Button } from "@/components/ui/button"
-import { markQuote } from "@/lib/docs/quote"
+import type { Phrase } from "@/lib/docs/phrase"
+import { markPhrase, markQuote } from "@/lib/docs/quote"
 
-type Part = { quoted: boolean; content: string }
+export type MailPart = { quoted: boolean; content: string }
 
 /**
- * The words of one email, the history it repeats folded behind "•••". With a
- * `quote` its words are marked; when only the history has them, it is open.
+ * The words of one email, the history it repeats folded behind "•••". The
+ * words of `phrase` are marked, without one those of `quote`; when only the
+ * history has them, it is open, unless `isPassing`: an email that repeats what
+ * is looked for is not the one that said it.
  */
-export function MailParts({ parts, quote = null, className }: { parts: readonly Part[]; quote?: string | null; className?: string }) {
-  const marked = parts.map((part) => ({ ...part, marked: markQuote(part.content, quote) }))
+export function MailParts({ parts, quote = null, phrase = null, isPassing = false, className = "doc-text" }: { parts: readonly MailPart[]; quote?: string | null; phrase?: Phrase | null; isPassing?: boolean; className?: string }) {
+  const marked = useMemo(
+    () => parts.map((part) => ({ ...part, marked: phrase ? markPhrase(part.content, phrase) : markQuote(part.content, quote) })),
+    [parts, phrase, quote],
+  )
   const found = (part: (typeof marked)[number]) => part.marked !== part.content
   const isOwnWord = marked.some((part) => !part.quoted && found(part))
   // An email that is all history, as somebody forwards one, has nothing else to show.
   const isAllHistory = parts.every((part) => part.quoted)
   return marked.map((part, i) =>
     part.quoted && !isAllHistory ? (
-      <QuotedPart key={i} content={part.marked} className={className} startsOpen={!isOwnWord && found(part)} />
+      <QuotedPart key={i} content={part.marked} className={className} isWanted={!isPassing && !isOwnWord && found(part)} />
     ) : (
-      <DocContent key={i} content={part.marked} className={className} />
+      <StaticContent key={i} content={part.marked} className={className} />
     ),
   )
 }
 
-function QuotedPart({ content, className, startsOpen }: { content: string; className?: string; startsOpen: boolean }) {
-  const [isOpen, setIsOpen] = useState(startsOpen)
+/** Opens when it is wanted, and closes only when somebody closes it. */
+function QuotedPart({ content, className, isWanted }: { content: string; className: string; isWanted: boolean }) {
+  const [isOpen, setIsOpen] = useState(isWanted)
+  const [wasWanted, setWasWanted] = useState(isWanted)
+  if (isWanted !== wasWanted) {
+    setWasWanted(isWanted)
+    if (isWanted) setIsOpen(true)
+  }
   return (
     <>
       <Button variant="quiet" size="icon-xs" aria-expanded={isOpen} aria-label={isOpen ? "Hide earlier emails" : "Show earlier emails"} onClick={() => setIsOpen(!isOpen)}>
         <EllipsisIcon />
       </Button>
-      {isOpen ? <DocContent content={content} className={className} /> : null}
+      {isOpen ? <StaticContent content={content} className={className} /> : null}
     </>
   )
 }

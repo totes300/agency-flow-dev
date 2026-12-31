@@ -39,6 +39,7 @@ Areas are separated by one step of grey, not by divider lines.
 | Action, focus | `primary`, `ring`; `primary-strong` for text on a primary tint and for a darker hover |
 | State | `success`, `warning`, `destructive`, `info` |
 | Planned for today | `today` |
+| Words looked for, the hit one stands at | `found`, `found-current` |
 
 - **Soft fill with readable text:** `tint tint-success`, for any colour token.
 - **Colours a person picked** (status, label, category, client) are stored as a

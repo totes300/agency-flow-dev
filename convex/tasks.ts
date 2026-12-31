@@ -12,6 +12,7 @@ import {
   loadTaskForReadOrNull,
   loadTaskForWrite,
 } from "./tasks/access";
+import { linkWords } from "./docs/mail/tasks";
 import { taskPriorityValidator } from "./tasks/model";
 import { loadSubtasksOf } from "./tasks/read";
 import {
@@ -99,17 +100,21 @@ export const create = mutation({
     startDate: v.optional(v.string()),
     priority: v.optional(taskPriorityValidator),
     labelIds: v.optional(v.array(v.id("labels"))),
+    /** The email the task is made from, and its words. */
+    email: v.optional(v.object({ messageId: v.id("docMessages"), quote: v.string() })),
   },
   handler: async (ctx, args) => {
     const auth = await getAuthContext(ctx);
-    const { estimate, ...input } = args;
-    return await createTask(
+    const { estimate, email, ...input } = args;
+    const taskId = await createTask(
       ctx,
       auth,
       { ...input, estimateMinutes: estimate },
       // The project's default assignee only when the caller did not pick assignees.
       { defaultAssignee: args.assigneeIds === undefined },
     );
+    if (email) await linkWords(ctx, auth, taskId, email);
+    return taskId;
   },
 });
 

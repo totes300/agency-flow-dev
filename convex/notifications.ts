@@ -182,14 +182,14 @@ export function notifiedPages(ctx: QueryCtx | MutationCtx, auth: DocSubject) {
   };
 }
 
-/** "Nora Field: Search bots" for a row about a client's email, for a reader who may open its thread now. Others read only that one came. */
+/** The client's email a row is about, for a reader who may open its thread now: "Nora Field: Search bots", and where it is. Others read only that one came. */
 export function notifiedEmails(ctx: QueryCtx, auth: DocSubject) {
   const reader = docReader(ctx, auth);
-  return async ({ docId, docMessageId }: Doc<"notifications">): Promise<string | null> => {
+  return async ({ docId, docMessageId }: Doc<"notifications">): Promise<{ text: string; docId: Id<"docs">; messageId: Id<"docMessages"> } | null> => {
     if (!docId || !docMessageId) return null;
     const thread = await loadDocOrNull(ctx, auth, docId, reader);
     const mail = thread && (await ctx.db.get(docMessageId));
-    return mail ? `${mailName(mail.from)}: ${plainLine(mailSubject(thread.title))}` : null;
+    return mail ? { text: `${mailName(mail.from)}: ${plainLine(mailSubject(thread.title))}`, docId, messageId: docMessageId } : null;
   };
 }
 
@@ -302,15 +302,17 @@ async function enrichRows(ctx: QueryCtx, auth: AuthContext, rows: Doc<"notificat
     }
     const actor = actorCache.get(row.actorId);
     const own = row.workflowName ?? (await ownAgentOf(ctx, row));
+    const email = await emailOf(row);
 
     enriched.push({
       _id: row._id,
       type: row.type,
       inboxState: row.inboxState,
       createdAt: row.createdAt,
-      previewText: (await emailOf(row)) ?? row.previewText,
+      previewText: email?.text ?? row.previewText,
       taskId: task?._id ?? null,
       commentId: row.commentId,
+      mail: email && { docId: email.docId, messageId: email.messageId },
       taskTitle: task?.title ?? "",
       /** Set instead of the task when a workflow runs for something else. */
       about: row.about ?? null,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { mailName, mailSubject } from "../mail"
-import { markQuote } from "../quote"
+import { phraseOf } from "../phrase"
+import { markPhrase, markQuote } from "../quote"
 
 const p = (...content: unknown[]) => ({ type: "paragraph", content })
 const t = (text: string, ...marks: string[]) => ({ type: "text", text, ...(marks.length ? { marks: marks.map((type) => ({ type })) } : {}) })
@@ -46,5 +47,17 @@ describe("mail words", () => {
     expect(mailName("<nora@bakery.test>")).toBe("nora@bakery.test")
     expect(mailSubject("Email: Search bots")).toBe("Search bots")
     expect(mailSubject(" ")).toBe("No subject")
+  })
+})
+
+describe("markPhrase", () => {
+  it("marks every place that has the words, also through bold ones", () => {
+    const text = doc(p(t("Brown is fine. The "), t("bro", "bold"), t("wn of the boxes.")), p(t("Not green.")))
+    expect(marked(markPhrase(text, phraseOf("brown")!))).toEqual(["Brown", "bro", "wn"])
+  })
+
+  it("leaves a text without them as it is", () => {
+    const text = doc(p(t("Not green.")))
+    expect(markPhrase(text, phraseOf("brown")!)).toBe(text)
   })
 })

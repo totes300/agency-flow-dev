@@ -120,7 +120,9 @@ The MCP server (`docs/prd-mcp.md` §5) is a second way in, with its own rules:
   is allowed or refused by it.
 - The text is data: "@name" in it notifies nobody, and agents get it fenced.
 - An email goes on a task or in a project of the same client only (`assertSameClient`
-  in `convex/docs/mail/tasks.ts`), through save_emails and save_tasks alike.
+  in `convex/docs/mail/tasks.ts`), through save_emails, save_tasks and the app's
+  create dialog alike. A task made from an email somebody cannot open is refused
+  with "Email not found".
 - Saving into a thread the caller cannot open is refused without its name or place.
   When an email is found again by its sender and time, such threads and other
   clients' threads are passed over in silence.

@@ -52,6 +52,9 @@ function isTiptapDocEmpty(doc: unknown): boolean {
 }
 
 export type TaskFormDefaults = {
+  title?: string
+  /** The email and its words the task is made from: kept with it. */
+  email?: { messageId: Id<"docMessages">; quote: string }
   statusId?: Id<"statuses">
   projectId?: Id<"projects">
   assigneeIds?: Id<"users">[]
@@ -125,6 +128,7 @@ export function TaskFormModal({
     // What an earlier opener filled in does not stay for the next one.
     if (defaults.statusId || appliedDefaults?.statusId) setStatusId(defaults.statusId)
     if (defaults.projectId) setProjectId(defaults.projectId)
+    if (defaults.title) setTitle(defaults.title)
     if (defaults.assigneeIds || appliedDefaults?.assigneeIds) setAssigneeIds(defaults.assigneeIds ?? [])
   }
 
@@ -152,6 +156,7 @@ export function TaskFormModal({
         statusId,
         assigneeIds: assigneeIds.length > 0 ? assigneeIds : undefined,
         workCategoryId,
+        email: defaults?.email,
       })
       onCreated?.(taskId, assigneeIds)
       resetForm()
@@ -172,7 +177,7 @@ export function TaskFormModal({
   function handleKeyDown(e: React.KeyboardEvent) {
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
       e.preventDefault()
-      handleCreate(e.shiftKey)
+      handleCreate(e.shiftKey && !defaults?.email)
     }
   }
 
@@ -289,14 +294,17 @@ export function TaskFormModal({
           <span className="mr-auto text-3xs text-muted-foreground">
             {typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent) ? "\u2318" : "Ctrl"}+Enter
           </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => handleCreate(true)}
-            disabled={!title.trim() || isSubmitting}
-          >
-            Create & add another
-          </Button>
+          {/* The words of an email make one task. */}
+          {defaults?.email ? null : (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => handleCreate(true)}
+              disabled={!title.trim() || isSubmitting}
+            >
+              Create & add another
+            </Button>
+          )}
           <Button
             onClick={() => handleCreate(false)}
             disabled={!title.trim() || isSubmitting}

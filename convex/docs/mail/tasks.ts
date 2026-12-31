@@ -8,6 +8,8 @@ import { loadTaskForWrite } from "../../tasks/access";
 import { categoryOfStatus, isClosedCategory } from "../../tasks/model";
 import { defaultStatusFor, updateTask } from "../../tasks/write";
 import { changeMailLink, linkOf, linkTask } from "../write";
+import { isMail } from "../../../lib/docs/mail";
+import { loadDocOrNull } from "../access";
 import { clientOf, named } from "./place";
 import { emailWithWords } from "./read";
 import { markOnTask } from "./store";
@@ -85,6 +87,15 @@ export async function linkEmail(ctx: MutationCtx, auth: AuthContext, thread: Doc
     quote: quote ?? (same || !before ? link.quote : undefined),
   });
   return { link: same ? "known" : before ? "moved" : "new", changed, acts: effect === "work" && !asked, wordsIn };
+}
+
+/** The email somebody made a task from in the app, by words of it. They may open its thread, or it is as if it were not there. */
+export async function linkWords(ctx: MutationCtx, auth: AuthContext, taskId: Id<"tasks">, { messageId, quote }: { messageId: Id<"docMessages">; quote: string }): Promise<void> {
+  const mail = await ctx.db.get(messageId);
+  const thread = mail && (await loadDocOrNull(ctx, auth, mail.docId));
+  if (!thread || !isMail(thread.call?.source)) throw new ConvexError("Email not found");
+  const task = (await ctx.db.get(taskId))!;
+  await linkEmail(ctx, auth, thread, task, { messageId, quote, title: task.title });
 }
 
 export type StatusResult = {

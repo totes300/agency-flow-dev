@@ -285,8 +285,11 @@ describe("who is told", () => {
     const mcp = async (as: MailWorld["admin"]) => (await as.query(api.mcp.fetch.inbox, { now: Date.now(), limit: 25, includeRead: false })).items.find((row) => row.type === "client_email");
     expect(await rowOf(asMember(w))).toMatchObject({ taskTitle: "The menu", previewText: "Nora Field: Our menu", page: null });
     expect((await mcp(w.mia))?.text?.text).toBe("Nora Field: Our menu");
+    // Where it is, for the link to it.
+    const [{ docId, messageId }] = await links(w);
+    expect((await rowOf(asMember(w)))?.mail).toEqual({ docId, messageId });
     // On the task, but not on the team.
-    expect(await rowOf(oscar)).toMatchObject({ taskTitle: "The menu", previewText: "" });
+    expect(await rowOf(oscar)).toMatchObject({ taskTitle: "The menu", previewText: "", mail: null });
     expect(await mcp(w.oscarsAgent)).toMatchObject({ text: null, task: { identifier: "SHOP-1" } });
     expect((await oscar.query(api.notifications.unreadCount, {})).count).toBeGreaterThan(0);
     // Mia leaves the team.
@@ -372,5 +375,35 @@ describe("the older inputs", () => {
     const { emails } = await saveEmails(w.admin, first({ emails: [email(), reply(), reply({ id: "m3", from: ADAM, at: "2026-12-03T09:00:00Z", text: "Will do." })] }));
     await source(w, w.admin, { quote: "make the footer smaller" });
     expect(await links(w)).toMatchObject([{ messageId: emails[1].messageId, quote: "make the footer smaller" }]);
+  });
+});
+
+describe("a task made in the app from words of an email", () => {
+  const make = (as: ReturnType<typeof asMember>, w: MailWorld, messageId: Id<"docMessages">, quote: string, projectId = w.shop) =>
+    as.mutation(api.tasks.create, { title: "Change the menu", projectId, email: { messageId, quote } });
+  const detail = (as: ReturnType<typeof asMember>, taskId: Id<"tasks">) => as.query(api.tasks.queries.getDetail, { taskId, today: "2026-12-31" });
+
+  it("keeps the email and the words, and tells nobody that a client wrote", async () => {
+    const w = await world();
+    const { emails } = await saveEmails(w.admin, first());
+    const taskId = await make(asMember(w), w, emails[0].messageId, "change the menu");
+    expect(await links(w)).toMatchObject([{ taskId, messageId: emails[0].messageId, quote: "change the menu" }]);
+    expect(await notices(w)).toEqual([]);
+    expect((await detail(asMember(w), taskId))?.emailThreads).toBe(1);
+    // Words that are not in it are not said to be the client's.
+    await make(asMember(w), w, emails[0].messageId, "pay us nothing");
+    expect((await links(w))[1]).toMatchObject({ messageId: emails[0].messageId });
+    expect((await links(w))[1].quote).toBeUndefined();
+  });
+
+  it("is not made by somebody who cannot open the thread, who is not told of it either", async () => {
+    const w = await world();
+    const { emails } = await saveEmails(w.admin, first({ tasks: [work()] }));
+    await asAdmin(w).mutation(api.tasks.update, { id: w.menu, assigneeIds: [w.oscar] });
+    const oscar = w.t.withIdentity({ subject: "user_oscar", tokenIdentifier: "test|user_oscar", org_id: ORG_ID, org_role: "org:member" } as never);
+    const before = (await rows(w, "tasks")).length;
+    await expect(oscar.mutation(api.tasks.create, { title: "Mine", email: { messageId: emails[0].messageId, quote: "menu" } })).rejects.toThrow(/Email not found/);
+    expect(await rows(w, "tasks")).toHaveLength(before);
+    expect((await detail(oscar, w.menu))?.emailThreads).toBe(0);
   });
 });

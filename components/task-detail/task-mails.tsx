@@ -63,7 +63,7 @@ function MailText({ mail }: { mail: TaskMail }) {
       {mail.people ? <p className="pt-1 pb-2 text-xs text-muted-foreground">{mail.from ? `To ${mail.people}` : mail.people}</p> : null}
       {content !== null ? (
         <div className="[&_mark]:bg-accent">
-          <DocContent content={content} />
+          <DocContent content={content} className="tiptap-content mail-text" />
         </div>
       ) : data === undefined && !error ? (
         <Skeleton className="h-16" />

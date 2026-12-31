@@ -356,3 +356,23 @@
   border-radius: inherit;
   cursor: inherit;
 }
+
+/* ─── A client's email on a task ─────────────────────────────────────────────── */
+/* Background to the task: the size of a comment, below the description. */
+
+.tiptap-content.mail-text {
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.tiptap-content.mail-text :is(p, ul, ol) {
+  margin: 0 0 0.5rem;
+}
+
+.tiptap-content.mail-text li :is(p, ul, ol) {
+  margin: 0;
+}
+
+.tiptap-content.mail-text li {
+  margin: 0 0 0.25rem;
+}

@@ -180,7 +180,7 @@ A deal exists before its proposal does, so the deal is the record and the propos
 
 ## 8. MCP
 
-`tools/list` is about 26,000 of the 28,000 characters allowed, so existing tools grow and three are added: the two here and `update_run` from the agents plan. All three are measured together in step 0.
+`tools/list` is about 26,000 of the 28,000 characters allowed, so existing tools grow and three are added: the two here and `update_run` from the agents plan. All three are measured together in step 0. (Numbers of 2026-12-25; today's bound is in `lib/mcp/__tests__/tools-list.test.ts`. Clients' emails go in with `save_emails` since 2026-12-31: `docs/prd-save-emails.md`.)
 
 - **`save_docs`**: create or update, batched. `kind` (page, brief, proposal), `title`, `project` / `deal` / `client`, `parent`, `markdown` or
   `edits: [{old_text, new_text, reason, source}]`, `external_refs`. `expected_version` is required: if someone edited the page meanwhile, the agent reads it again. `old_text` must match exactly once. On a brief, `reason` and `source` are required.

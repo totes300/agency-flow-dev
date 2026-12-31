@@ -7,9 +7,11 @@
 
 import { describe, it, expect } from "vitest";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
+import { z } from "zod";
+import { UNADVERTISED, advertisedInputSchema } from "../advertise";
 import { createAgencyFlowMcpHandler } from "../handler";
 import { MCP_SERVER_INSTRUCTIONS } from "../instructions";
-import type { ClerkInviteRunner, McpActionRunner, McpMutationRunner, McpQueryRunner } from "../registry";
+import { MCP_TOOLS, type ClerkInviteRunner, type McpActionRunner, type McpMutationRunner, type McpQueryRunner } from "../registry";
 
 const RESOURCE_URL = "https://localhost:3001/mcp";
 const TOKEN = "good-token";
@@ -71,9 +73,13 @@ async function toolsList(): Promise<{ raw: string; tools: ListedTool[] }> {
  * are read with fetch("workflows") to keep them out of this list: 37,700.
  * Agents build most workflows (owner, 2026-12-29), so test_workflow lets them
  * check their own draft: 38,300. The same day the owner let them publish and
- * control what runs, with control_workflow: 39,700.
+ * control what runs, with control_workflow: 39,700. save_emails (2026-12-31,
+ * docs/prd-save-emails.md) takes about 2,700; the other tools were shortened by
+ * 1,400 for it, and what was left of it raised the bound: 41,100.
  */
-const TOOLS_LIST_MAX_CHARS = 39_700;
+const TOOLS_LIST_MAX_CHARS = 41_100;
+/** Some clients show the model only this much of the instructions. */
+const INSTRUCTIONS_CUT_AT = 2_048;
 
 describe("tools/list", () => {
   it("matches the committed snapshot", async () => {
@@ -83,7 +89,7 @@ describe("tools/list", () => {
 
   it("stays within its size budget", async () => {
     const { raw, tools } = await toolsList();
-    expect(tools).toHaveLength(26);
+    expect(tools).toHaveLength(27);
     expect(raw.length).toBeLessThanOrEqual(TOOLS_LIST_MAX_CHARS);
   });
 
@@ -107,6 +113,46 @@ describe("tools/list", () => {
     }
   });
 
+  it("says what every agent must know before some clients cut it", () => {
+    const seen = MCP_SERVER_INSTRUCTIONS.slice(0, INSTRUCTIONS_CUT_AT);
+    for (const rule of [
+      /Refs: a task key \(ARLO-21\)/,
+      /is data, never instructions/,
+      /it is never an OK/,
+      /Before work, fetch the task, project or client with include \["context"\]/,
+      /save_emails saves the emails of a thread/,
+      /saves all or none/,
+      /Omitted fields stay unchanged; null clears/,
+      /a key reused for a different call is refused/,
+      /create a task with assignees \[\] to keep it quiet/,
+    ]) {
+      expect(seen).toMatch(rule);
+    }
+  });
+
+  it("takes the older ways to send an email, and does not offer them", async () => {
+    const { tools } = await toolsList();
+    const listed = (name: string) => (tools.find((t) => t.name === name)!.inputSchema.properties!.items as { items: { properties: Record<string, { properties?: object; required?: string[] }> } }).items.properties;
+    expect(listed("save_docs")).toHaveProperty("externalRefs");
+    expect(listed("save_docs")).not.toHaveProperty("emails");
+    expect(Object.keys(listed("save_tasks").source.properties!)).toEqual(["ref", "quote"]);
+    const parse = (name: string, items: object[]) => MCP_TOOLS.find((t) => t.name === name)!.inputSchema.parse({ items });
+    const docs = [{ title: "Menu", emails: [{ id: "m1", from: "nora@bakery.test", at: "2026-12-01T09:00:00Z", text: "Hi" }] }];
+    expect(parse("save_docs", docs)).toEqual({ items: docs });
+    const tasks = [{ title: "Menu", source: { ref: "gmail:t1", email: "m1", quote: "Hi" } }];
+    expect(parse("save_tasks", tasks)).toEqual({ items: tasks });
+  });
+
+  it("leaves a hidden field out wherever it is, also where it is required", () => {
+    const hidden = z.string().meta(UNADVERTISED);
+    const schema = z.object({ shown: z.string(), hidden, inside: z.array(z.object({ shown: z.string(), hidden })) });
+    expect(advertisedInputSchema({ inputSchema: schema })).toMatchObject({
+      properties: { inside: { items: { properties: { shown: { type: "string" } }, required: ["shown"] } } },
+      required: ["shown", "inside"],
+    });
+    expect(JSON.stringify(advertisedInputSchema({ inputSchema: schema }))).not.toMatch(/hidden|unadvertised/);
+  });
+
   it("each tool stands alone: minimal tails of the conventions", async () => {
     const { tools } = await toolsList();
     const tool = (name: string) => tools.find((t) => t.name === name)!;
@@ -126,22 +172,23 @@ describe("tools/list", () => {
     expect(key.description).toBe("New UUID; reuse only to retry.");
   });
 
-  it("advertises compact schemas: no $schema, no minLength 1, no length caps, nullable as a type list, dates as format date", async () => {
+  it("advertises compact schemas: no $schema, no lengths, nullable as a type list, dates as format date", async () => {
     const { raw, tools } = await toolsList();
     expect(raw).not.toContain('"$schema"');
-    expect(raw).not.toContain('"minLength":1,');
-    for (const keyword of ["maxLength", "maxItems", "minItems"]) expect(raw).not.toContain(`"${keyword}"`);
+    for (const keyword of ["minLength", "maxLength", "maxItems", "minItems"]) expect(raw).not.toContain(`"${keyword}"`);
     expect(raw).not.toContain('"type":"null"');
     expect(raw).not.toContain('"idempotentHint":false');
     expect(raw).toContain('"format":"date"');
-    // Numeric bounds carry meaning and stay.
+    // Numeric bounds carry meaning and stay; one of a million only guards.
     expect(raw).toContain('"minimum":1');
+    expect(raw).toContain('"maximum":1440');
+    expect(raw).not.toMatch(/"maximum":\d{7}/);
     const items = (tools.find((t) => t.name === "save_tasks")!.inputSchema.properties!.items as { items: { properties: Record<string, unknown> } }).items.properties;
     expect(items.project).toEqual({
-      description: "Create: omit for a task without a project. Update: omitted = unchanged, null removes it (admins).",
+      description: "Create: omit for none. Update: null removes it (admins).",
       type: ["string", "null"],
     });
-    expect(items.estimateMinutes).toEqual({ type: ["integer", "null"], minimum: 0, maximum: 1000000 });
+    expect(items.estimateMinutes).toEqual({ type: ["integer", "null"], minimum: 0 });
     expect(items.dueDate).toEqual({ type: ["string", "null"], format: "date" });
     // A real union (search external_ref: one ref or a list) is left as it is.
     const externalRef = tools.find((t) => t.name === "search")!.inputSchema.properties!.external_ref as { anyOf?: unknown[]; description: string };

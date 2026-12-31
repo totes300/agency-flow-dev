@@ -260,7 +260,7 @@ function due(date: string | null, overdue: boolean): string | null {
 }
 
 /** " · "-joined non-empty fields. */
-function fields(...values: Array<string | null | undefined | false>): string {
+export function fields(...values: Array<string | null | undefined | false>): string {
   return values.filter((v): v is string => typeof v === "string" && v.length > 0).join(" · ");
 }
 
@@ -771,7 +771,7 @@ export function renderRecord(record: FetchedRecord, ctx: RenderContext): string 
 /** What an agent should know first (include "context"); Convex keeps it within its token limit. */
 function renderContext(context: PageContext, ctx: RenderContext): string {
   const parts = context.parts.map(
-    (p) => `#### ${p.docId ? `[${linkText(p.title)}](${docLink(ctx.appOrigin, p.docId)})` : oneLine(p.title)}\n${userContent(p.text)}`,
+    (p) => `#### ${p.docId ? `[${linkText(p.title)}](${docLink(ctx.appOrigin, p.docId)})` : oneLine(p.title)}\n${p.note ? `${p.note}\n` : ""}${userContent(p.text)}`,
   );
   const leftOut = context.leftOut.length > 0 ? [`Left out to keep this short: ${context.leftOut.map(oneLine).join("; ")}.`] : [];
   return ["### Context", ...(parts.length > 0 ? parts : ["Nothing is written about this yet."]), ...leftOut].join("\n\n");
@@ -1462,7 +1462,7 @@ export function renderChanges(data: ChangesData, ctx: RenderContext): string {
 const REPLAYED =
   "Replayed: this idempotencyKey was already used, so nothing was written again. The first call's result:";
 
-function writeHeader(title: string, replayed: boolean): string {
+export function writeHeader(title: string, replayed: boolean): string {
   return replayed ? `## ${title}\n${REPLAYED}` : `## ${title}`;
 }
 
@@ -1479,7 +1479,7 @@ const NOT_WOKEN: Record<NonNullable<SaveCommentsData["items"][number]["notWoken"
 };
 
 /** Mentioned or assigned agents that were not started, and why. */
-function notWokenNote(agents: SaveCommentsData["items"][number]["notWoken"]): string | null {
+export function notWokenNote(agents: SaveCommentsData["items"][number]["notWoken"]): string | null {
   return agents && agents.length > 0 ? `agent not woken: ${agents.map((a) => `${oneLine(a.name)} (${NOT_WOKEN[a.why]})`).join(", ")}` : null;
 }
 

@@ -342,7 +342,7 @@ describe("the client's email of a task", () => {
     const context = await read(w.admin, "FERN-17", ["context"]);
     expect(context).toContain("Written after it in the same thread");
     expect(context).toContain("Please leave the /careers page out.");
-    expect(context).toContain("(2 emails in this thread: fetch ");
+    expect(context).toContain("2 emails in this thread: fetch ");
     const whole = await read(w.admin, page.docId);
     expect(whole).toMatch(/- Email: [^\n]*from Nora Field[\s\S]*### The emails, oldest first[\s\S]*Can you make[\s\S]*careers/);
     await w.t.run((ctx) => ctx.db.patch(page.docId, { archivedAt: Date.now() }));
@@ -571,7 +571,7 @@ describe("the client's email of a task", () => {
 
     expect(await mails(asAdmin(w), w.taskId)).toMatchObject([{ docId: page.docId, at: Date.parse(fix.at), quote: "The careers page should stay out of it.", count: 3 }]);
     const context = await read(w.admin, w.taskId, ["context"]);
-    expect(context).toMatch(/This task is about: "The careers page should stay out of it\."[\s\S]*3 emails in this thread: fetch/);
+    expect(context).toMatch(/The task is about this email now; older ones in the thread are history\.[^\n]*tick what is done, add what this email asks for[^\n]*3 emails in this thread: fetch \w+\.\n[\s\S]*This task is about: "The careers page should stay out of it\."/);
     const whole = await read(w.admin, page.docId);
     expect(whole).toMatch(/Can you make[\s\S]*the bots can read it now[\s\S]*should stay out/);
 
@@ -637,7 +637,52 @@ describe("the client's email of a task", () => {
     const context = await read(w.admin, w.team, ["context"]);
     expect(context).toContain("Note Kickoff");
     expect(context).not.toContain("Note Search bots");
-    expect(context).toMatch(/Other pages[\s\S]*Search bots/);
+    expect(context).not.toContain("Search bots");
+    expect(context).toMatch(/Left out[^\n]* 1 thread of emails \(find one by its words: search \{"types": \["doc"\], "project": "\w+", "query": "…"\}\)/);
+  });
+
+  it("threads never push a page out of the context: they are one line with their number", async () => {
+    const w = await world();
+    await saveOne(w.admin, { title: "Old plan", project: w.team, markdown: "Text." });
+    for (let i = 0; i < 65; i += 1) await mail(w, { title: `Thread ${i}`, externalRefs: [`gmail:x${i}`], emails: [{ ...FIRST, id: `x${i}`, text: `Wish number ${i} of many.` }] });
+    await link(w);
+    await mail(w);
+    await w.admin.mutation(api.mcp.write.saveTasks, { items: [{ ref: "FERN-17", source: { ref: "gmail:t1", email: "m1" } }] });
+    const context = await read(w.admin, "FERN-17", ["context"]);
+    expect(context).toContain("Old plan");
+    expect(context).toContain("The client's email: Search bots");
+    expect(context).toContain("65 threads of emails (find one by its words: search ");
+    expect(context).not.toContain("Thread 64");
+    // Nobody hears of threads they may not open.
+    await saveOne(w.admin, { title: "Secret", project: w.foreign, externalRefs: ["gmail:s"], emails: [FIRST] });
+    expect(await read(w.member, w.clientId, ["context"])).not.toContain("Secret");
+  });
+
+  it("the filter it names finds them, for a client's threads too", async () => {
+    const w = await world();
+    await mail(w, { project: undefined, client: w.clientId });
+    for (const ref of ["FERN-17", w.clientId]) {
+      const context = await read(w.admin, ref, ["context"]);
+      const { types, client, project } = JSON.parse(context.match(/1 thread of emails \(find one by its words: search (\{.*?\})\)/)![1]) as { types: "doc"[]; client?: string; project?: string };
+      expect(types).toEqual(["doc"]);
+      expect(project).toBeUndefined();
+      expect((await search(w.admin, "readable", { client })).rows.map((row) => row.title)).toEqual(["Search bots"]);
+    }
+  });
+
+  it("the email a task was made from is no later round, whatever is before it in the thread", async () => {
+    const w = await world();
+    const page = await mail(w);
+    const second = { ...FIRST, id: "m2", at: "2025-12-02T09:00:00Z", text: "And the footer." };
+    const saved = await w.admin.mutation(api.mcp.write.saveEmails, { thread: page.docId, emails: [second], tasks: [{ title: "Footer", email: "#1", effect: "work" }], clientName: "Grok Bot" });
+    expect(await read(w.admin, saved.tasks[0].id, ["context"])).not.toContain("older ones in the thread are history");
+    await w.admin.mutation(api.mcp.write.saveEmails, { thread: page.docId, emails: [{ ...second, id: "m3", at: "2025-12-03T09:00:00Z", text: "Smaller, please." }], tasks: [{ ref: saved.tasks[0].id, email: "#1", effect: "work" }], clientName: "Grok Bot" });
+    expect(await read(w.admin, saved.tasks[0].id, ["context"])).toContain("older ones in the thread are history");
+    // A thank you is no round: it asks for nothing, and the older emails still say what to do.
+    await w.admin.mutation(api.mcp.write.saveEmails, { thread: page.docId, emails: [{ ...second, id: "m4", at: "2025-12-04T09:00:00Z", text: "Thank you!" }], tasks: [{ ref: saved.tasks[0].id, email: "#1", effect: "note" }], clientName: "Grok Bot" });
+    const thanks = await read(w.admin, saved.tasks[0].id, ["context"]);
+    expect(thanks).toContain("This email asks for nothing.");
+    expect(thanks).not.toContain("are history");
   });
 
   it("is found by the words of one email, and the answer says which", async () => {

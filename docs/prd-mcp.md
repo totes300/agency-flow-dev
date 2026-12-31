@@ -257,7 +257,7 @@ Use this only if S1 proves the direct path impossible.
 
 Notion's lesson (blog, July 2025) is that curated, agent-oriented tools and dense
 markdown beat a 1:1 API mapping. Today Notion exposes about 60 tools. We started at 17
-(26 since pages, agent runs, `save_time_off`, `save_today`, `save_sitemap` and the workflow tools; `tools-list.test.ts` holds the number and
+(27 since pages, agent runs, `save_time_off`, `save_today`, `save_sitemap`, the workflow tools and `save_emails`; `tools-list.test.ts` holds the number and
 the size) because Codex loads
 every tool definition on every turn, and a batch-first design needs fewer calls.
 
@@ -265,6 +265,7 @@ every tool definition on every turn, and a batch-first design needs fewer calls.
 |---|---|---|
 | `search` | read-only | Text query plus structured filters: `types[]` (task, project, client, member, time_entry, invoice, daily_note, comment), assignee, status, label, client, project, date range (due / tracked / updated), `updated_since`, `external_ref` (D21), `next_assignee` (D24), `mine`, `cursor`, `limit`. Returns compact rows with references. |
 | `fetch` | read-only | `refs[]` (up to 25) → markdown detail. `include[]` controls depth (subtasks, comments, activity, time, plan, files, attachment_text; `sitemap` for a project). Special refs: `workspace` (also lists the playbooks), `today` (D-TODAY), `inbox`, `me`, `plan` with `{ from, to, members[], clients[], categories[], search, order, tasks }` (below), and `changes` with `{ cursor, types[], exclude_self, include_text }` (D22, D29). |
+| `save_emails` | write | A client's emails and what they mean for tasks, in one call: `thread`, `subject`, `project` or `client`, `emails[]`, `tasks[]` (`ref` or `title`, `email`, `quote`, `effect` work or note, `status`). Sending the same again saves nothing twice (`docs/prd-save-emails.md`). |
 | `save_tasks` | write | Batch. An item without `ref` creates a task, unless one of its `externalRefs` already belongs to a task, in which case it updates that task (D21). An item with `ref` patches it. Fields: title, description (markdown), project (optional, D28), parent (create, move or `null`, D24), status, `done`, `after` / `before` (order), assignees, labels, priority, start/due date, estimate, category, `externalRefs` (add-only), `playbook` (new tasks: its text becomes the description). Runs `tasks/write.ts`. |
 | `save_sitemap` | write | A project's sitemap as Markdown (`markdown`, `expectedVersion`), and the tasks of its pages (`createTasks`, admins, 25 a call; `jobs` sets playbook and assignee per job). Notifies nobody and wakes no agent (`docs/prd-project-start.md` §4, §6). |
 | `save_workflow` | write | Admins: a draft of a workflow (`name`, `trigger`, `steps`, `expectedRevision`), in names instead of ids. `fetch("workflows")` lists them and holds the forms, `fetch("workflow:<id>")` reads one. `test_workflow` tries the draft on a real record. |
@@ -312,8 +313,8 @@ Rules for every tool:
     Information, never a refusal. At most 20 people and 20 days each; the rest is counted.
   - Why somebody is away: admins and the person get the kind, everybody else reads `off`
     instead of `sick` and `other`, in reads, results, replays, changes and errors.
-- **Keeping the source on the card:** attach the original email or note with
-  `attach_file(ref, { inlineText, filename: "source.md" })`. No special field is needed.
+- **Keeping the source on the card:** a client's email with `save_emails`, which shows it on the
+  task; any other source with `attach_file(ref, { inlineText, filename: "source.md" })`.
 
 ## 7. References and output format
 

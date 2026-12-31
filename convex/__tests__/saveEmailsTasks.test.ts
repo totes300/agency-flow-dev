@@ -220,14 +220,14 @@ describe("which email, which words, which client", () => {
   it("a quote of another email is not kept, and the answer names the one that says it", async () => {
     const w = await world();
     const [saved] = await twice(w, w.admin, first({ emails: [email(), reply()], tasks: [work({ quote: "make the footer smaller" })] }));
-    expect(saved.tasks[0].quote).toEqual({ found: false, said: { messageId: saved.emails[1].messageId, id: "m2", index: 1 } });
+    expect(saved.tasks[0].quote).toEqual({ found: false, said: { messageId: saved.emails[1].messageId, id: "m2", index: 1, newer: true } });
     expect((await links(w))[0].quote).toBeUndefined();
     const [none] = await twice(w, w.admin, { thread: "gmail:t1", emails: [reply()], tasks: [work({ quote: "a logo in gold" })] });
     expect(none.tasks[0].quote).toEqual({ found: false });
     // What a reply only repeats was said before it.
     const history = `Yes please.\n\nOn Wed, Dec 2, 2026 at 10:30 AM Nora Field <nora@bakery.test> wrote:\n\n> ${FOOTER.replaceAll("\n", "\n> ")}`;
     const [third] = await twice(w, w.admin, { thread: "gmail:t1", emails: [reply({ id: "m3", at: "2026-12-03T08:00:00Z", text: history })], tasks: [work({ quote: "make the footer smaller" })] });
-    expect(third.tasks[0].quote).toMatchObject({ found: false, said: { id: "m2" } });
+    expect(third.tasks[0].quote).toMatchObject({ found: false, said: { id: "m2", newer: false } });
   });
 
   it("a task of another client is refused, one of no client is not", async () => {

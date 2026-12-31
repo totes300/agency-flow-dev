@@ -8,7 +8,7 @@ import { loadTaskForWrite } from "../../tasks/access";
 import { categoryOfStatus, isClosedCategory } from "../../tasks/model";
 import { defaultStatusFor, updateTask } from "../../tasks/write";
 import { changeMailLink, linkOf, linkTask } from "../write";
-import { clientOf, subjectOf } from "./place";
+import { clientOf, named } from "./place";
 import { emailWithWords } from "./read";
 import { markOnTask } from "./store";
 
@@ -24,7 +24,7 @@ type Project = Pick<Doc<"docs">, "projectId">;
 export async function assertSameClient(ctx: MutationCtx, thread: Doc<"docs">, { projectId }: Project, label: string): Promise<void> {
   const [ofThread, ofTask] = [await clientOf(ctx, thread), await clientOf(ctx, { projectId })];
   if (!ofThread || !ofTask || ofThread === ofTask) return;
-  throw new ConvexError(`${label} belongs to another client than the thread "${subjectOf(thread)}" (${thread._id}). Name a task or project of this client, or save the email in a thread of the other one.`);
+  throw new ConvexError(`${label} belongs to another client than the thread ${named(thread)}. Name a task or project of this client, or save the email in a thread of the other one.`);
 }
 
 export type MailAsk = {
@@ -47,7 +47,8 @@ export type MailLinked = {
   wordsIn?: Id<"docMessages"> | null;
 };
 
-const isNewer = (a: Doc<"docMessages">, b: Doc<"docMessages">) => a.at > b.at || (a.at === b.at && a._creationTime > b._creationTime);
+/** An email of a thread that came after another one: a task goes to newer ones only. */
+export const isNewer = (a: Doc<"docMessages">, b: Doc<"docMessages">) => a.at > b.at || (a.at === b.at && a._creationTime > b._creationTime);
 
 /**
  * Says which email of a thread a task is about. One link for a page and task:

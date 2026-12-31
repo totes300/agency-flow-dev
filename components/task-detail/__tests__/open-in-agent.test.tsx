@@ -48,6 +48,11 @@ describe("Open in Claude", () => {
     expect(PROMPT).toMatch(/not found, stop/)
   })
 
+  it("when the client came back, goes on with the list that is there", () => {
+    expect(PROMPT).toMatch(/older ones are history/)
+    expect(PROMPT).toMatch(/tick what is done and add the new asks; no rewrite, no second task/)
+  })
+
   it("keeps the choice for the project, and only for it", async () => {
     show()
     expect(link().getAttribute("href")).toMatch(/^claude:\/\/claude\.ai\/new\?q=Work\+on\+KWAK-42/)

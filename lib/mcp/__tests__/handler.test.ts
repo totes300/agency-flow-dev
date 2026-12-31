@@ -29,6 +29,8 @@ const seenMutations: Array<{ name: string; args: Record<string, unknown> }> = []
 const seenInvites: ClerkInviteRequest[] = [];
 /** Per-email Clerk answers for the invite stub (default: invited); an Error makes the stub throw. */
 const inviteAnswers = new Map<string, ClerkInviteOutcome | Error>();
+/** What the mutation stub refuses a save_emails call with; set per test. */
+let saveEmailsRefusal = "";
 /** What the mutation stub answers an invite_members call (an Error is thrown); set per test. */
 let inviteCheckResult: Record<string, unknown> | Error | null = null;
 
@@ -67,6 +69,7 @@ const handler = createAgencyFlowMcpHandler({
         if (!inviteCheckResult || inviteCheckResult instanceof Error) throw inviteCheckResult ?? new Error("inviteCheckResult not set");
         return inviteCheckResult;
       }
+      if (getFunctionName(mutation) === "mcp/write:saveEmails") throw new ConvexError(saveEmailsRefusal);
       return {
         tool: "save_comments",
         replayed: false,
@@ -166,6 +169,7 @@ describe("MCP protocol", () => {
     expect(listed.map((t) => t.name)).toEqual([
       "search",
       "fetch",
+      "save_emails",
       "save_tasks",
       "save_comments",
       "update_run",
@@ -200,6 +204,7 @@ describe("MCP protocol", () => {
       "file",
     ]);
     for (const name of [
+      "save_emails",
       "save_tasks",
       "save_comments",
       "save_docs",
@@ -228,7 +233,7 @@ describe("MCP protocol", () => {
     expect(hints.search).toMatchObject({ readOnlyHint: true });
     expect(hints.fetch).toMatchObject({ readOnlyHint: true });
     // idempotentHint false is the spec default, so it is not advertised.
-    for (const name of ["save_tasks", "save_comments", "save_docs", "save_sitemap", "save_workflow", "save_time_entries", "timer", "save_clients", "save_projects", "save_plan", "save_time_off", "save_today", "save_daily_notes"]) {
+    for (const name of ["save_emails", "save_tasks", "save_comments", "save_docs", "save_sitemap", "save_workflow", "save_time_entries", "timer", "save_clients", "save_projects", "save_plan", "save_time_off", "save_today", "save_daily_notes"]) {
       expect(hints[name]).toEqual({ readOnlyHint: false, destructiveHint: false, openWorldHint: false });
     }
     expect(hints.mark_read).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true });
@@ -270,6 +275,35 @@ describe("MCP protocol", () => {
       content: [{ type: "text", text: "## Me\n- User: Ada <ada@x.test>\n- Org: org_1\n- Role: admin\n- Today: Saturday 2026-10-24 (UTC)\n- Timer: not running" }],
     });
     expect(seenTokens).toEqual([GOOD_TOKEN]);
+  });
+
+  it("save_emails: the refusal arrives word for word, a bad ref is stopped before Convex, and nothing of the email is logged", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const call = async (args: object) => {
+      const { result } = await rpcResult(await handler(rpc({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "save_emails", arguments: args } }, GOOD_TOKEN)));
+      return result as { isError: boolean; content: { text: string }[] };
+    };
+    const args = {
+      thread: "gmail:18c2f0a1",
+      emails: [{ id: "m1", from: "Nora <nora@bakery.test>", at: "2026-12-01T09:00:00Z", text: "The secret wish" }],
+      tasks: [{ title: "Menu", email: "#1", quote: "The secret wish", effect: "work" }],
+    };
+    saveEmailsRefusal = "A new thread needs a project or a client. Nothing was saved.";
+    seenMutations.length = 0;
+    expect(await call(args)).toEqual({ isError: true, content: [{ type: "text", text: `Error: ${saveEmailsRefusal}` }] });
+    expect(seenMutations).toEqual([{ name: "mcp/write:saveEmails", args: { ...args, clientName: "Test Client" } }]);
+
+    seenMutations.length = 0;
+    for (const bad of [{ thread: "https://evil.test/docs/1" }, { project: "https://evil.test/projects/1" }, { tasks: [{ ...args.tasks[0], title: undefined, ref: "https://evil.test/tasks/A-1" }] }]) {
+      const result = await call({ ...args, ...bad });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toMatch(/evil\.test|link/i);
+    }
+    expect(seenMutations).toEqual([]);
+    expect(JSON.stringify([...info.mock.calls, ...log.mock.calls])).not.toContain("secret wish");
+    info.mockRestore();
+    log.mockRestore();
   });
 
   it("a renderer exception never reaches the model raw: generic text with a log ref, and one log line per call", async () => {

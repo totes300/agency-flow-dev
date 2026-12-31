@@ -30,8 +30,8 @@ export async function clientOf(ctx: QueryCtx, { projectId, clientId }: Pick<Doc<
 
 export const subjectOf = (doc: Doc<"docs">): string => cutText(plainLine(mailSubject(doc.title)), DOC_TITLE_MAX);
 
-/** How a refusal names a thread. */
-const named = (doc: Doc<"docs">) => `"${subjectOf(doc)}" (thread ${doc._id})`;
+/** How a refusal names a thread. Its subject is written outside: between quotes it cannot close. */
+export const named = (doc: Doc<"docs">) => `${JSON.stringify(subjectOf(doc))} (thread ${doc._id})`;
 
 export type CallPlace = {
   /** Where a new thread goes; null when the call does not say it. */
@@ -106,7 +106,7 @@ const HOW_TO_NAME = 'As thread give the thread\'s id in the mailbox, e.g. "gmail
 /** `outsideRef`: the mailbox's id that led here. */
 function assertTakesEmails(doc: Doc<"docs">, outsideRef?: string): void {
   if (!isMail(doc.call?.source)) {
-    const page = `the page "${cutText(plainLine(doc.title), DOC_TITLE_MAX)}", which is not a thread of emails`;
+    const page = `the page ${JSON.stringify(cutText(plainLine(doc.title), DOC_TITLE_MAX))}, which is not a thread of emails`;
     throw new ConvexError(outsideRef ? `${outsideRef} is on ${page}. Use thread "new": the emails get a page of their own, and the ref in the answer finds it again.` : `thread names ${page}. ${HOW_TO_NAME}`);
   }
   if (doc.archivedAt !== undefined) throw new ConvexError(`${named(doc)} is archived. Leave these emails out, or ask a person to restore it.`);

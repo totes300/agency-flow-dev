@@ -230,7 +230,7 @@ export const saveEmailsResultValidator = v.object({
       quote: v.optional(
         v.object({
           found: v.boolean(),
-          said: v.optional(v.object({ messageId: v.id("docMessages"), id: v.optional(v.string()), index: v.optional(v.number()) })),
+          said: v.optional(v.object({ messageId: v.id("docMessages"), id: v.optional(v.string()), index: v.optional(v.number()), newer: v.boolean() })),
         }),
       ),
       notWoken,

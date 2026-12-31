@@ -35,8 +35,8 @@ const THREADS_MAX = 20;
 const QUOTE_SEARCH_MAX = 100;
 const QUOTE_SEARCH_CHARS = 3_000_000;
 
-/** `mail`: null on a page that keeps one text. `named`: the task says it is this one. */
-export type TaskMail = { doc: Doc<"docs">; quote: string | null; mail: Head | null; named: boolean };
+/** `mail`: null on a page that keeps one text. `named`: the task says it is this one. `made`: the task was made from this one. `note`: it asks for nothing. */
+export type TaskMail = { doc: Doc<"docs">; quote: string | null; mail: Head | null; named: boolean; made?: boolean; note?: boolean };
 
 const oldestFirst = (ctx: QueryCtx, docId: Id<"docs">) => ctx.db.query("docMessages").withIndex("by_docId_at", (q) => q.eq("docId", docId));
 
@@ -123,9 +123,9 @@ export async function emailWithWords(ctx: QueryCtx, docId: Id<"docs">, quote: st
   return found;
 }
 
-async function taskMail(ctx: QueryCtx, task: Doc<"tasks">, doc: Doc<"docs">, quote: string | null, messageId?: Id<"docMessages">): Promise<TaskMail> {
-  const named = messageId ? await ctx.db.get(messageId) : null;
-  if (named?.docId === doc._id) return { doc, quote, mail: headOf(named), named: true };
+async function taskMail(ctx: QueryCtx, task: Doc<"tasks">, doc: Doc<"docs">, quote: string | null, link: Pick<Doc<"docTasks">, "messageId" | "made" | "effect"> = {}): Promise<TaskMail> {
+  const named = link.messageId ? await ctx.db.get(link.messageId) : null;
+  if (named?.docId === doc._id) return { doc, quote, mail: headOf(named), named: true, made: link.made?.messageId === named._id, note: link.effect === "note" };
   if (!doc.call?.emails) return { doc, quote, mail: null, named: false };
   const before = await ctx.db
     .query("docMessages")
@@ -144,7 +144,7 @@ async function ownMails(ctx: QueryCtx, auth: AuthContext, reader: DocReader, tas
   };
   for (const row of await ctx.db.query("docTasks").withIndex("by_taskId", (q) => q.eq("taskId", task._id)).take(50)) {
     const doc = await mailPage(row.docId);
-    if (doc) mails.set(doc._id, await taskMail(ctx, task, doc, sourceQuote(doc, row, auth), row.messageId));
+    if (doc) mails.set(doc._id, await taskMail(ctx, task, doc, sourceQuote(doc, row, auth), row));
   }
   const refs = await ctx.db.query("taskExternalRefs").withIndex("by_taskId", (q) => q.eq("taskId", task._id)).take(EXTERNAL_REFS_PER_TASK_MAX);
   for (const thread of new Set(refs.map((r) => r.ref.split("#", 1)[0]))) {
@@ -164,6 +164,11 @@ export async function mailsOfTask(ctx: QueryCtx, auth: AuthContext, task: Doc<"t
   const parent = mails.length === 0 && task.parentTaskId ? await ctx.db.get(task.parentTaskId) : null;
   if (parent && parent.orgId === auth.orgId) mails = await ownMails(ctx, auth, reader, parent);
   return mails.sort((a, b) => sentAt(a) - sentAt(b)).slice(-THREADS_MAX);
+}
+
+/** Whether the client came back to a task that was there: the email that asks now is not the one it came from. */
+export async function isLaterRound(ctx: QueryCtx, { doc, mail, named, made, note }: TaskMail): Promise<boolean> {
+  return mail !== null && named && !made && !note && (await oldestFirst(ctx, doc._id).first())?._id !== mail._id;
 }
 
 /** The rest of the thread, newest first: what came after `mail`, or everything when nobody said the task is about it. */

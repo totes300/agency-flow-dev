@@ -567,6 +567,21 @@ describe("a write that lost against another one", () => {
     for (const call of calls) expect(call).toEqual(calls[0]);
   });
 
+  it("holds for save_emails as well", async () => {
+    const thread = { docId: "d1", subject: "Menu", subjectMissing: false, place: ["Shop"], created: true, total: 1 };
+    const errors = [conflict(), conflict()];
+    const { ctx, calls } = fakeWrites(() => {
+      const error = errors.shift();
+      if (error) throw error;
+      return { tool: "save_emails", replayed: false, thread, emails: [], tasks: [], onNoTask: [] };
+    });
+    const done = tool("save_emails").execute({ thread: "gmail:t1", project: "ARLO", emails: [{ id: "m1", from: "nora@bakery.test", at: "2025-12-01T09:00:00Z", text: "Hi" }] }, ctx);
+    await vi.runAllTimersAsync();
+    expect(await done).toMatchObject({ text: expect.stringContaining('Thread "Menu" · new') });
+    expect(calls.map((call) => call.name)).toEqual(Array(3).fill("mcp/write:saveEmails"));
+    for (const call of calls) expect(call).toEqual(calls[0]);
+  });
+
   it("is given up after the fifth time, in words", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const { ctx, calls } = failing(Array.from({ length: 9 }, conflict));
@@ -590,6 +605,32 @@ describe("a write that lost against another one", () => {
       expect(await run(ctx)).toMatchObject({ isError: true });
       expect(calls).toHaveLength(1);
     }
+  });
+});
+
+describe("save_emails takes", () => {
+  const { inputSchema } = tool("save_emails");
+  const mail = { id: "18c2f0a1", from: "Nora <nora@bakery.test>", to: "adam@agency.test", at: "2026-12-30T09:12:00+01:00", text: "Hi, please make the menu bigger." };
+
+  it("its own example, and every kind of call the PRD names", () => {
+    const { description } = tool("save_emails");
+    const calls = [
+      JSON.parse(description.slice(description.indexOf("Example: ") + 9)),
+      { thread: "gmail:18c2f0a1", subject: "Menu", client: "client:ARLO", emails: [mail] },
+      { thread: "gmail:18c2f0a1", emails: [mail], tasks: [{ ref: "ARLO-21", email: "18c2f0a1", quote: "the menu", effect: "work", status: "Next up" }] },
+      { thread: "new", project: "ARLO", emails: [mail], tasks: [{ title: "Menu", assignees: [], email: "#1", effect: "work" }] },
+      { tasks: [{ ref: "ARLO-21", email: "18c2f0a1", effect: "note" }], idempotencyKey: "0b7e5a52-8a55-4a5e-9a6b-1f7e4b7f7f11" },
+    ];
+    for (const call of calls) expect(inputSchema.parse(call)).toEqual(call);
+  });
+
+  it("what the other tools forgive too: fields it does not know, and an id that is empty or not there", () => {
+    expect(inputSchema.parse({ thread: "gmail:1", cc: "x", emails: [{ ...mail, id: "", cc: "bo@bakery.test", subject: "Menu" }] })).toEqual({ thread: "gmail:1", emails: [{ ...mail, id: "" }] });
+    expect(inputSchema.safeParse({ emails: [{ ...mail, id: undefined }] }).success).toBe(true);
+  });
+
+  it("no task that does not say what the email means for it", () => {
+    for (const task of [{ ref: "ARLO-21", email: "#1" }, { ref: "ARLO-21", email: "#1", effect: "reopen" }, { ref: "ARLO-21", effect: "work" }]) expect(inputSchema.safeParse({ emails: [mail], tasks: [task] }).success).toBe(false);
   });
 });
 

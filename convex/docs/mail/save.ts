@@ -18,7 +18,7 @@ import { readEmailsCall, type EmailsCall, type EmailTask, type SaveEmailsInput }
 import { findThread, makeThread, placeOfCall, subjectOf } from "./place";
 import { messageBy } from "./read";
 import { storeEmails, type StoredEmail } from "./store";
-import { applyWork, assertSameClient, linkEmail, statusNow } from "./tasks";
+import { applyWork, assertSameClient, isNewer, linkEmail, statusNow } from "./tasks";
 
 /**
  * Saves a client's emails and what they mean for tasks
@@ -90,7 +90,7 @@ type NewTask = Extract<EmailTask, { title: string }>;
 
 /** Makes the task, in the project the call names or the thread's. */
 async function makeTask(ctx: MutationCtx, { auth, resolver, names, thread, projectId = thread.projectId, now }: Save, task: NewTask) {
-  if (!projectId) throw new ConvexError(`a new task needs a project, and the thread "${subjectOf(thread)}" is not in one. Give project, e.g. "ARLO", and leave client out.`);
+  if (!projectId) throw new ConvexError(`a new task needs a project, and the thread ${JSON.stringify(subjectOf(thread))} is not in one. Give project, e.g. "ARLO", and leave client out.`);
   await assertSameClient(ctx, thread, { projectId }, "The project");
   const assigneeIds = task.assignees && (await Promise.all(task.assignees.map((ref) => requireMember(resolver, ref))));
   return await postTask(ctx, auth, { title: task.title, projectId, assigneeIds, statusId: await openStatus(ctx, names, task.status) }, { defaultAssignee: assigneeIds === undefined, now });
@@ -117,7 +117,8 @@ async function saveTask(ctx: MutationCtx, save: Save, task: EmailTask, existing:
   if (wordsIn === mail._id) quote = { found: true };
   else if (wordsIn !== undefined) {
     const index = stored.findIndex((email) => email.messageId === wordsIn);
-    const said = wordsIn ? { messageId: wordsIn, id: (await ctx.db.get(wordsIn))?.externalId || undefined, index: index < 0 ? undefined : index } : undefined;
+    const words = wordsIn ? await ctx.db.get(wordsIn) : null;
+    const said = wordsIn ? { messageId: wordsIn, id: words?.externalId || undefined, index: index < 0 ? undefined : index, newer: words !== null && isNewer(words, mail) } : undefined;
     quote = { found: false, said };
   }
   return { id, key: identifier ?? id, title, created: made !== null, messageId: mail._id, link, effect: task.effect, status, quote, ...(made ? notWoken(made.wakes) : {}) };

@@ -181,3 +181,10 @@ two ids for one email, bounded reads, old text readable before the backfill, not
 - The answer's subject and task titles are plain text of others: print them as quoted data.
 - Phase 4 must retry a lost write as for save_docs, and check `thread`, `project`, `client` and `ref` with `refInputProblem`. The tool list has a few characters left below 39,700.
 - Known limit: an email saved with a date only and later named again with its time can count as newer than it is.
+
+**Phase 4, done.** 4,974 tests pass, 27 of them new; 8 things broken once, each was caught. About 25 real calls on the real backend, every answer read. Tool list 39,691 → 41,028 characters: `save_emails` takes 2,700, the others were cut by about 1,360; bound 39,700 → 41,100, since more cuts would have cost rules. Server instructions 3,748 → 3,717, and the first 1,857 of them now stand alone.
+- `lib/mcp/email-render.ts` is the answer, `save_emails` stands right after `fetch`. A field with `.meta(UNADVERTISED)` (lib/mcp/advertise.ts) is accepted and not listed.
+- The schema leaves the numbers of emails and tasks, and what `thread` may be, to the core: it refuses in better words than zod or `refInputProblem`. Only a link to somewhere else is stopped before Convex.
+- A context part has a `note`, the app's own words outside the quoted text: a later round (tick, add, no second task), an email that is only a note, how many emails the thread has. Threads are one line with their number; they no longer take the places of pages.
+- Known limit, from the core: a task linked to the newer email with the words of an older one stays on the newer, since a link never goes back. The answer says that the words are elsewhere and that only a newer email can take over.
+- For phase 5: nothing. For the agents' trial: `docs/agent-recipes.md` recipe 1 is the prompt for any agent.

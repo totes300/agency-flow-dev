@@ -1,0 +1,159 @@
+# Client emails: development plan
+
+What to build and the rule table: `docs/prd-save-emails.md`. Screens: `docs/mockups/email-threads-v5.html`.
+This file is the memory of the build: design, interfaces, phases, and after each phase its result.
+Whoever continues needs only this file and the PRD.
+
+## 1. What was measured (2026-12-31, local backend, real MCP handler)
+
+| Parallel saves | Before | Without the two causes |
+|---|---|---|
+| New threads in one project, 4 / 12 workers | 10 / 21 of 80 failed, median 88 / 238 ms | 0 / 0, 33 / 67 ms |
+| Different threads | 0 / 4 of 80 (4 = threads that failed before) | 0 / 0 |
+| The same thread | 4 / 6 of 40 failed | 1 / 4 of 40 failed |
+
+- Cause 1: `sortKeyFor` reads the last page under "Calls and emails", so every new thread collides with every other.
+- Cause 2: each save writes the whole page text and its search row again (`threadView`, `docBodies`, `docTexts`).
+- What remains is real: two saves into one thread change one row. Convex undoes the losing one completely, so sending it again is safe.
+- Baseline: tsc clean, 4,788 tests pass, 16 lint errors that were there before (none in files of this work).
+
+## 2. Storage
+
+A thread stays a page (`docs`): place, access, archiving, comments, outside ids and task links already work on it.
+Its emails live only in three tables. There is no generated page text for a thread any more.
+
+- **`docMessages`: one light row per email.** `orgId, docId, externalId` ("" = no id known, never looked up)`, from, to?, at, ours, snippet, chars, hash, onTask?`.
+  `ours`: the sender was a member when it was saved; a label only, a From line can be forged. `hash`: of the words without spacing and quote style, so "the same" is decided without reading texts.
+  `onTask`: a task named this email at some time. Indexes: `by_docId_at`, `by_docId_externalId`, new `by_orgId_externalId`, `by_orgId_at`.
+- **`docMessageTexts`: its text as sent in.** `orgId, docId, messageId, text`; index `by_messageId`. Never touched again, except by a longer copy.
+- **`docMessageWords`: what search reads.** `orgId, docId, messageId, audience?, scope?, text`: the email's own words, without the quoted history (the oldest email of a thread keeps its history: nothing else has it).
+  Indexes `by_messageId`, `by_docId`; search index on `text` with filters `orgId, docId, audience, scope`. Archived thread: no audience and scope, so search passes over it.
+- **`docs.call` on a thread** also keeps what a list row shows: `emails` (count), `firstAt`, `at` (newest), `writers` [{name, ours}] (clients first, at most 12), `snippet` (newest email).
+- **`docTexts` part "people"**: subject and writers of a thread, so search finds it by a name.
+- **`docTasks.effect?`**: "work" or "note" of the email the link is on. Missing = work (old links came with the task).
+
+Why three: quoted history is never cut from the text. In a thread of 50 such an email is about 75 KB. A list that reads texts would read megabytes; a search that reads them would
+return the same sentence 25 times; and a move or lock that rewrites them would pass Convex's 16 MiB per transaction. Light rows are about 0.4 KB, own words 1-3 KB: a whole thread's
+list is one small live query, gaps and positions need no counting, texts load when opened. (Gmail starts a new thread after 100 emails; we take up to 1,000 and refuse the next one with words.)
+
+One search index serves the task (filter `docId`), a project's list and a member's search (`scope`) and an admin's (`audience`). When a thread moves, is locked, archived or restored, its word rows follow in a
+scheduled job of its own, in batches by bytes, never inside the lock or move. Every hit's page is still checked with `docReader`, so a late row can hide an email for a moment, never show one.
+
+Simpler options judged: *text in `docMessages`* and *one text table with the search index* (both fail as above); *a table of threads beside `docs`* (access, moves, archive,
+links and comments written twice); *raising the 400,000-byte page* (same cut later, conflicts stay).
+
+**Conflicts.** Pages under "Calls and emails" get one fixed sort key, without reading siblings: that list is ordered by date, never by hand.
+A save writes only its own emails and the thread's row. `runMutationOperation` (lib/mcp/registry.ts) sends a mutation again, at most 4 times
+with a growing random wait, only for `OptimisticConcurrencyControlFailure` (nothing was saved). If all fail, the answer says so in words.
+
+**Limits.** One email 200,000 characters (today 50,000, which refuses late replies with their history); one call 50 emails and 2,000,000 characters; beyond that: refused with "send in parts". Reads inside the save are bounded: same or not by `hash`, texts only for the longer-copy check, words of at most 100 emails when looking for a quote.
+
+**Existing rows.** `convex/docs/mail/backfill.ts`, internal: walks the pages in batches; per thread, in batches by bytes: moves texts to the new tables, fills the new fields, turns a page
+with a generated or single old text (a synced body on a page with an email source) into rows and removes that text. It has no signed-in user, so it converts without looking up people. `dryRun` (the default) only counts. Safe to run again and beside new saves.
+All new fields, and `docMessages.text`, are optional in the schema. Between the deploy and the backfill `textOf` reads the old field when there is no text row, so nobody sees an empty email. After it, `docMessages.text` and `docs.call.from` are empty and leave the schema in a later release.
+
+## 3. Modules and interfaces
+
+```
+lib/docs/mail.ts        + mailAddress(from), snippetOf(text), wordsHash(text), isLongerCopy(stored, sent)
+lib/docs/quoted.ts      splitQuoted(text): { quoted: boolean; text: string }[]
+convex/docs/mail/
+  store.ts    the only writer of the three tables: storeEmails, markOnTask, followPlace (scheduled)
+  read.ts     headsOf, textOf, threadPart, placeInThread, mailsOfTask, laterEmails, emailWithWords
+  find.ts     findInThreads, search hits for searchPages
+  place.ts    findThread, makeThread
+  tasks.ts    linkEmail, applyWork
+  save.ts     saveEmails: the one core, used by save_emails, save_docs `emails`, save_tasks `source.email`
+  queries.ts  what the screens call
+  backfill.ts
+```
+
+- `storeEmails(ctx, auth, thread: Doc<"docs">, emails: MailInput[]): Promise<StoredEmail[]>`
+  `MailInput = { externalId?: string; from; to?; at: number; dateOnly?: boolean; text }`, `StoredEmail = { messageId, outcome: "new" | "same" | "longer" | "kept", matchedBy?: "id" | "minute" }`.
+- `saveEmails(ctx, auth, input: SaveEmailsInput, now): Promise<SaveEmailsResult>`: see section 4.
+- Queries, all access-checked with `docReader`; no access = null or empty, the same as missing:
+  - `ofTask({ taskId })`: threads `{ docId, subject, count, writers, lastAt, snippet, focus: { messageId, at, snippet, named } , quote }`, at most 20.
+  - `thread({ docId })`: `{ docId, subject, count, firstAt, lastAt, writers, emails: [{ id, name, to, at, snippet, ours, tasks: [{ taskId, key }] }] }`; only tasks the reader may open.
+  - `text({ messageId })`: parts `[{ quoted, content }]` (Tiptap JSON). `texts({ docId, paginationOpts })`: the same per email, for Read all, paged by bytes.
+  - `find({ taskId } | { docId }, text)`: `{ total, incomplete, threads: [{ docId, subject, hits: [{ messageId, name, at, line }] }] }`.
+  - `calls({ docId, paginationOpts })`: rows of "Calls and emails", newest first, calls too. `searchCalls({ docId, text })`: hits by thread, then subjects, people and calls.
+- `DocHit` (docs/search.ts) gets `messageId | null`, so ⌘K and MCP search can point to the email.
+
+**Find** works as in the mockup: from 2 characters, the whole phrase from the start of a word, case ignored, counted in emails. The index gives the candidates, the phrase is
+checked in the email's own words. Words that stand only in quoted history are not hits: the email that said them is. `total` is "at least" when `incomplete`. Convex looks at 1,024 candidates at most. The field waits for a pause in typing.
+
+**Quoted history** (`splitQuoted`): runs of ">" lines with the "On … wrote:" line above them; an Outlook block ("From: / Sent: / To: / Subject:", "Original Message") to the end; English, Hungarian, German headers.
+Lines without ">" between quoted runs are answers and stay visible. When in doubt, visible. Shown as one quiet "•••" button, as in Gmail. The text itself never changes.
+
+## 4. save_emails: how each rule is decided
+
+Order in the one mutation: resolve the named tasks → find or make the thread → check clients → store → link → effect → answer. A refusal anywhere saves nothing.
+
+1. **Thread.** `thread` is an outside id, a page ref from an answer, or "new". A ref to a page that is no thread, to an archived one, or to one the caller cannot open is refused as today.
+   Not found by it, or not given: a stored email of the same client with the same sender, time (within 60 s), words and receivers (when both have them) means this thread is here already: a retry without ids, or the same
+   conversation from a colleague's mailbox. The new outside id is added to it. Another client's thread never matches (one notice sent to two clients is two emails), and one the caller cannot open is passed over in silence.
+   Otherwise, without `thread`: a named task with threads → refused with their list.
+2. **New thread.** In `project` or `client`; else refused. Never Private or Company. *Change to the PRD:* with neither given, but tasks named that all sit in one project, that project is used and said: the task is the project the caller named.
+   No subject: "No subject", said, and filled by a later call that has one. A thread that a person moved to Private or Company goes on receiving its emails there; the answer says where.
+3. **Same email.** A date without a time and without id is refused. By id: the same when the words agree (one contains the other), or sender and time do; the same id on a clearly different email is refused ("use the mailbox's own id": weak agents make up "1", "2").
+   Without an id on either side: by sender and time within 60 s. With two different ids: by sender and time only when the words agree; else they are two emails.
+   Stored words stay. A copy that contains them and is longer replaces them. Other words are told, never lost silently: the answer names the email and what to do.
+4. **Task of another client**: refused. A new task goes to `project`, else the thread's project; a client's thread without a project: refused, "give project". A task without any client may be linked. Quote not in the email: linked without marks; the answer names the email that has the words.
+5. **Link.** One row per page and task, moved only to a newer email. An older one than the link's changes nothing and is said.
+6. **"work" acts once per task and email.** The same email again, with or without idempotencyKey, never reopens a task finished since. `status` must be an open one. Cancelled or archived + work: refused. A note on them is a link and nothing else. New tasks get no extra line or notice (they have "created" and "assigned").
+7. **People told**: a new notice kind `client_email` to the assignees, without the person who acts. The notice keeps the page and email, not their words: sender and subject are added when it is read, for who may open the page then; others read that an email came. As everywhere in the app, who acts gets no notice of their own act: an owner whose own bot saves the email sees the task's dot and news. A new activity line `email_added` with the effect only: activity goes out in webhooks, so no name, subject or word.
+8. **Emails on no task**: client emails of this call with `onTask` unset.
+9. **Answer**: thread ref, subject and place; counts; client emails; every email or task where something other than asked happened; never a body. Names and subjects are printed as quoted data.
+
+Old inputs: `emails` in save_docs (with ref or externalRefs, title, project or client) becomes a `saveEmails` call; together with page text, parent or call fields it is refused. `source.email` in save_tasks uses `linkEmail`; its status stays save_tasks' own.
+A call saved with an email's source (`call.source: "Gmail"`) is refused and points to save_emails: it would be a second way to keep an email.
+
+## 5. Decided where the mockup or the PRD is silent
+
+- The Emails tab shows only when the reader can open a thread of the task. No count on it.
+- Writers: clients first, then ours, by first appearance. Snippet on a task: the quoted words, else the start of the email.
+- A hit's line is cut around the word, so the mark is always visible.
+- "Calls and emails" lists calls too, as rows with icon, title and date; the field says "Search calls and emails".
+- The page's own notes, comments and tasks stay under the thread. A thread cannot be duplicated (one thread, one page); the menu item goes.
+- Agents: a task's context no longer lists other threads; one line says how to search them. A fetched thread shows each email's id, time and ours/client.
+
+## 6. Phases
+
+Each ends with tsc, lint on changed files, its tests, a look at the diff, a commit, and its result written here. One writer at a time.
+
+**1. Storage and reading.** Schema, `store.ts`, `read.ts`, `queries.ts` (ofTask, thread, text, texts), `backfill.ts`, `lib/docs/quoted.ts` and mail helpers, fixed sort key, retry in the registry, search place on move, lock and archive.
+save_docs, fetch and task context read and write the new tables. The thread page shows `texts` (it stays as Read all).
+`task-mails.tsx` is ported to the new queries as it looks now; `messageOfSource` moves to `read.ts` until phase 3.
+Deleted: `convex/docs/mail.ts`, `threadView`, `keepOldText`, the synced text of threads. Tests: outcomes, summary row, access (other org, outside the project), backfill twice and dry, quoted text cases, lock and move of a thread bigger than 16 MiB, a read before the backfill.
+*Proof:* the load script: no failure with 4 and 12 workers in all three cases; a thread above 400,000 bytes reads to its end over MCP and in the page.
+
+**2. Search.** `find.ts`, `searchPages` with email hits, "people" row, `find` and `searchCalls` queries, MCP and ⌘K hits. Tests: oldest email of a long thread, members' places, private and admins' threads, moved and archived threads, a word that is in all 1,200 emails.
+*Proof:* with 1,200 emails the oldest one is found by its own words; nobody finds an email they cannot open.
+
+**3. The save_emails core.** `place.ts`, `tasks.ts`, `save.ts`, `client_email`, `email_added`, mapping of the old inputs. Deleted: the email parts of mcpSaveDocs and `messageOfSource`.
+Tests: one per row of the PRD table and per rule above, each also from another organization and from a member outside the project.
+*Proof:* all rule tests; every call run twice leaves the same data.
+
+**4. The tool and the words around it.** Registry, args, result, renderer, unadvertised old inputs, shorter tool list, then a new bound with the number and reason here; server instructions with the most important in the first 2,048 characters; agent prompt, Grok prompt, recipes; less noise in task and project context.
+*Proof:* first gate run with one weak and one strong agent; tool list and instructions sizes written here.
+
+**5. The task's screens.** Thread row, thread in place, Emails tab with find, hit stepping, Read all; docked narrow panel by container width. Deleted: `task-mails.tsx` as it is.
+*Proof:* each mockup state at 1440, 950, 390 and in the 440 px panel, no console errors.
+
+**6. The Docs screens.** "Calls and emails" as one line in the tree and a searchable list, thread page, inbox row, ⌘K to an email. Deleted: the email branch of `outside-text.tsx`.
+*Proof:* as phase 5, with 150 threads.
+
+**7. Verification** (brief): full checks and build, load test, story with separate agents, release gate, backfill rehearsal on a copy of old-shaped data, independent review of the diff. Repeat until all pass.
+
+## 7. Release steps (only with the owner's yes)
+
+Not provable locally: that production names a lost write conflict the same way (same backend code; platform errors are not redacted). First parallel save there shows it in the log.
+`convex/_generated/ai/guidelines.md` targets Convex 1.44, installed is 1.52: version-specific APIs are read in `node_modules/convex/docs`.
+Deploy → backfill dry run → backfill → look at one old thread. Grok must be reconnected to see the new tool, and gets the shorter prompt.
+
+## 8. Results
+
+Phase 0: plan reviewed by an independent Fable agent. 1 blocker and 7 real findings, all checked and built in above: the third table, scheduled search place, matching only inside one client,
+two ids for one email, bounded reads, old text readable before the backfill, notices that keep no words, the PRD rows that were not written out.
+
+(filled phase by phase)

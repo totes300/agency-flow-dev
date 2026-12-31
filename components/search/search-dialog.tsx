@@ -155,11 +155,11 @@ function rowsOf({ places, pages, tasks }: Results, words: string[], isAdmin: boo
     key: doc._id,
     href: doc.email ? emailHref(doc._id, doc.email.id) : docHref(doc._id),
     icon: <DocIcon source={doc.source} />,
-    title: docLabel(doc),
+    title: docLabel({ ...doc, callSource: doc.source }),
     writer: doc.email?.name,
     passage: doc.passage,
     meta: `${whereText(doc)} · ${shortDate(doc.email?.at ?? doc.at)}`,
-    // Names of who wrote in a thread stand nowhere on its page.
+    // Who wrote in a thread is no sentence of it.
     target: doc.passage && doc.part !== "people" ? { docId: doc._id, words, part: doc.part ?? "page", line: doc.line } : undefined,
   })
   const best = pages.filter((p) => p.hasAll)

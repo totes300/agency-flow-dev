@@ -16,16 +16,17 @@ const TITLE_MAX = 200
 /**
  * Emails a task can be made from: words selected in one of them bring a
  * button, in sight as long as that email is. The task keeps the email and the
- * words it was made from.
+ * words it was made from. `createFrom`: for a text that is no email of its own.
  */
-export function TaskFromWords({ projectId, children }: { projectId: Id<"projects"> | null; children: ReactNode }) {
+export function TaskFromWords({ projectId, createFrom, children }: { projectId: Id<"projects"> | null; createFrom?: (words: string) => Promise<void>; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
-  const selected = useSelection(ref, "[data-mail] [data-mail-words]")
+  const selected = useSelection(ref, createFrom ? "[data-mail-words]" : "[data-mail] [data-mail-words]")
   const [defaults, setDefaults] = useState<TaskFormDefaults>()
   const [isOpen, setIsOpen] = useState(false)
 
   const create = () => {
     if (!selected) return
+    if (createFrom) return void createFrom(plainLine(selected.words))
     const messageId = selected.element.closest<HTMLElement>("[data-mail]")!.dataset.mail as Id<"docMessages">
     setDefaults({ title: cutText(plainLine(selected.words), TITLE_MAX), projectId: projectId ?? undefined, email: { messageId, quote: selected.words } })
     setIsOpen(true)

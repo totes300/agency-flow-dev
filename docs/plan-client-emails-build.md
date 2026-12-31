@@ -212,3 +212,17 @@ two ids for one email, bounded reads, old text readable before the backfill, not
 - The tasks in the titles of a read thread are not counted as characters, so the next part starts at the same place whatever happens to a task meanwhile. At most 500 links and 200 tasks are read.
 - `search` without a status counts closed matches among the rows it reads anyway; a list by project or of everything reads 100 more. With more than that it says "at least", and says nothing when none of those 100 match.
 - Known limits: a member sees only their own tasks, so their agent is often refused because of a colleague's task and has to ask an admin. A new task in save_tasks with only `externalRefs: ["gmail:…#2"]` names no email and is not refused.
+
+**Phase 6, done.** 5,061 tests pass, 27 more than before; 8 things broken once, each was caught. List, search, hit and thread page were looked at in the real app beside the mockup at 1440, 950 and 390, as a made-up member.
+- "Calls and emails" is one line in the tree, lit for each page in it. A project's or client's own page shows the newest 5 and "Show all".
+- The way back from a thread keeps the words, the opened hits and the place, one page away from the list. The words go to the thread in memory, never in the address.
+- For whoever is further down the list nothing moves: what is new waits until they are at the top again.
+- Comments, notes and pages stand under the emails. Notes are shown only where somebody wrote some: `hasNotes` on `docs.pages.get`, the only addition in Convex.
+- In the dev build: the list of 151 threads is there in 0.7 s and a search in it in 0.4 s; the link to email 900 of 1,000 opens in 0.7 to 1.4 s, page load included.
+- Not seen in the app: the client's and project's own pages, which only admins open. They are covered by tests.
+
+**Trial 2 with agents (after phase 4b).** The story: 156 of 160. Real second requests: 20 of 20. With our prompt nobody made a second task a day later (16 of 16); haiku with no prompt did in 13 of 24. The gate is that case: the app is for agencies whose agents we do not know, so the server alone must teach them. Phase 4c, causes and rules:
+1. *The wrong path is taken out.* `save_tasks` made a new task from an email that was never saved, and its own example shows it. A new task from an email is made with save_emails; save_tasks refuses it and says so. No example or description leads there.
+2. *People are found by the name the user says.* "Owen asked for it": search knows the people who wrote a client's emails and names the client.
+3. *The refusal for an email that has tasks* has a way for "the same request, and it is done": make nothing, tell the person. It does not suggest the first task as the right one.
+4. The gap line stands last, with a ready call. A repeated call keeps the quote the task has.

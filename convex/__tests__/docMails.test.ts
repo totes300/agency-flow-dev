@@ -237,6 +237,23 @@ describe("what a list shows of a thread", () => {
     expect((await asAdmin(w).query(api.docs.pages.get, { docId: w.docId }))?.writers).toEqual(["Nora Field", "Laura", "Adam"]);
   });
 
+  it("a page of emails or calls says whether somebody also wrote on it, any other page nothing", async () => {
+    const w = await world();
+    await store(w, [mail()]);
+    const notes = async (docId: Id<"docs">) => (await asAdmin(w).query(api.docs.pages.get, { docId }))?.hasNotes;
+    const calls = (await doc(w)).parentDocId!;
+    expect([await notes(w.docId), await notes(calls)]).toEqual([false, false]);
+    for (const docId of [w.docId, calls]) {
+      await w.t.run(async (ctx) => {
+        const body = await ctx.db.query("docBodies").withIndex("by_docId_part", (q) => q.eq("docId", docId).eq("part", "page")).unique();
+        await ctx.db.patch(body!._id, { content: JSON.stringify(markdownToTiptap("Ask Nora.")) });
+      });
+      expect(await notes(docId)).toBe(true);
+    }
+    const page = await w.t.run(async (ctx) => await createDoc(ctx, w.auth, { place: { kind: "company" }, title: "Plain" }));
+    expect(await notes(page)).toBeNull();
+  });
+
   it("the oldest email keeps its history for search until an older one comes", async () => {
     const w = await world();
     const reply = mail({ externalId: "m2", at: AT + 3_600_000, text: "Yes, that one.\n\nOn Mon, Dec 1, 2025 Adam <adam@agency.test> wrote:\n> The croissant page?" });

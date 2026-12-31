@@ -21,8 +21,8 @@ function Page({ emails = true }: { emails?: boolean }) {
       {emails ? (
         <div data-outside>
           {["m1", "m2"].map((id) => (
-            <article key={id} data-email={id}>
-              <div className="doc-text">
+            <article key={id} data-mail={id}>
+              <div data-mail-words>
                 <p>Hello {id}</p>
                 <p>The oven of {id}</p>
               </div>
@@ -66,10 +66,10 @@ it("waits for the email to be there", async () => {
   await vi.waitFor(() => expect(shown.mock.calls).toEqual([["The oven of m1"]]))
 })
 
-it("shows the whole email when nobody searched, as from a link", () => {
+it("leaves a link without a search to the list of emails", () => {
   email = "m2"
   render(<Page />)
-  expect(shown.mock.calls).toEqual([["Hello m2The oven of m2"]])
+  expect(shown).not.toHaveBeenCalled()
 })
 
 it("without an email shows the page's own sentence", () => {

@@ -1,5 +1,6 @@
 import type { Id } from "@/convex/_generated/dataModel"
 import type { PlaceInput } from "@/convex/docs/pages"
+import { isMail, mailSubject } from "@/lib/docs/mail"
 import type { BreadcrumbParent } from "@/lib/hooks/use-breadcrumb-title"
 
 /** A place in the library as one string: the key of its open state and the end of its address. */
@@ -28,7 +29,8 @@ export const samePlace = (a: PlaceInput, b: PlaceInput) => placeKey(a) === place
 
 export const UNTITLED = "New page"
 
-export function docLabel(doc: { kind?: "page" | "brief"; title: string }): string {
+export function docLabel(doc: { kind?: "page" | "brief"; title: string; callSource?: string | null }): string {
+  if (isMail(doc.callSource)) return mailSubject(doc.title)
   return doc.kind === "brief" ? "Brief" : doc.title || UNTITLED
 }
 

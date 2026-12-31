@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { emailDates, itemsOf, receiverNames, viewAt, writerNames } from "../mail-view"
+import { threadLine, emailDates, itemsOf, receiverNames, viewAt, writerNames } from "../mail-view"
 
 const thread = (count: number) => Array.from({ length: count }, (_, i) => ({ id: `m${i + 1}` }))
 const seen = (count: number, target: number | null, later = 0) => {
@@ -43,5 +43,26 @@ describe("who and when", () => {
       new Date(2026, 11, 31),
     )
     expect([...dates.values()]).toEqual(["Sep 2, 8:12", "Sep 2, 11:40", "Sep 4"])
+  })
+})
+
+describe("the line over a thread", () => {
+  const NOW = new Date(2026, 11, 31)
+  const day = (year: number, month: number, date: number) => new Date(year, month - 1, date, 10).getTime()
+  const client = (name: string) => ({ name, ours: false })
+  const line = (count: number, names: string[], firstAt: number, lastAt: number) => threadLine({ count, writers: [...names.map(client), { name: "Adam Toth", ours: true }], firstAt, lastAt }, NOW)
+
+  it("names the client's people, never ours, and the first and the last day", () => {
+    expect(line(50, ["Nora Field", "Bo Lind"], day(2026, 9, 2), day(2026, 12, 31))).toBe("50 emails with Nora Field and Bo Lind, September 2 to December 31")
+    expect(line(3, ["Nora", "Bo", "Laura"], day(2026, 9, 2), day(2026, 9, 3))).toBe("3 emails with Nora, Bo and Laura, September 2 to September 3")
+    expect(line(9, ["A", "B", "C", "D", "E"], day(2026, 9, 2), day(2026, 9, 3))).toBe("9 emails with A, B, C and 2 others, September 2 to September 3")
+  })
+  it("says one day once, and the year when it is not this one", () => {
+    expect(line(1, ["Nora"], day(2026, 9, 2), day(2026, 9, 2))).toBe("1 email with Nora, September 2")
+    expect(line(2, [], day(2025, 3, 1), day(2025, 9, 2))).toBe("2 emails, March 1 to September 2, 2025")
+    expect(line(2, ["Nora"], day(2025, 12, 1), day(2026, 1, 2))).toBe("2 emails with Nora, December 1, 2025 to January 2, 2026")
+  })
+  it("does not count what was kept as one text", () => {
+    expect(line(0, ["Nora"], day(2026, 6, 12), day(2026, 6, 12))).toBe("Emails with Nora, June 12")
   })
 })

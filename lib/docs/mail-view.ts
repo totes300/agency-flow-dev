@@ -58,3 +58,23 @@ export function emailDates(emails: readonly Dated[], now = new Date()): Map<stri
   const time = (at: number) => `${new Date(at).getHours()}:${String(new Date(at).getMinutes()).padStart(2, "0")}`
   return new Map(emails.map(({ id, at }) => [id, perDay.get(day(at))! > 1 && !isDateOnly(at) ? `${shortDate(at, now)}, ${time(at)}` : shortDate(at, now)]))
 }
+
+/** Names in the line over a thread; the others are a number. */
+const PEOPLE_MAX = 4
+
+/** "50 emails with Nora Field and Bo Lind, September 2 to December 31": the client's people, and from when to when. */
+export function threadLine({ count, writers, firstAt, lastAt }: { count: number; writers: readonly { name: string; ours: boolean }[]; firstAt: number; lastAt: number }, now = new Date()): string {
+  const clients = writers.filter(({ ours }) => !ours).map(({ name }) => name)
+  const named = clients.length > PEOPLE_MAX ? [...clients.slice(0, PEOPLE_MAX - 1), `${clients.length - PEOPLE_MAX + 1} others`] : clients
+  const people = named.length > 1 ? `${named.slice(0, -1).join(", ")} and ${named.at(-1)}` : named[0]
+  // A page kept as one text: nobody knows how many it has.
+  const emails = count === 0 ? "Emails" : count === 1 ? "1 email" : `${count} emails`
+  return `${emails}${people ? ` with ${people}` : ""}, ${daysOf(new Date(firstAt), new Date(lastAt), now)}`
+}
+
+function daysOf(first: Date, last: Date, now: Date): string {
+  const day = (date: Date, withYear: boolean) => date.toLocaleDateString("en-US", { month: "long", day: "numeric", ...(withYear ? { year: "numeric" } : {}) })
+  const isOtherYear = first.getFullYear() !== last.getFullYear()
+  const end = day(last, isOtherYear || last.getFullYear() !== now.getFullYear())
+  return first.toDateString() === last.toDateString() ? end : `${day(first, isOtherYear)} to ${end}`
+}

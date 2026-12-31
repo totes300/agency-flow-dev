@@ -8,6 +8,7 @@ import { findTaskDocsForAuth } from "../tasks/lookup";
 import { docReader, loadDoc, loadDocOrNull, memberScopes, rootKeyOf, type DocPlace, type DocReader } from "./access";
 import { threadPart } from "./mail/read";
 import { threadRow } from "./mail/thread";
+import { parseContent } from "./text";
 import {
   ancestorsOf,
   archiveDoc,
@@ -125,6 +126,13 @@ async function rowOf(ctx: QueryCtx, doc: Doc<"docs">, reader: DocReader, person:
   };
 }
 
+/** As a page starts: one line with nothing on it. */
+function isBlank(body: Doc<"docBodies"> | null): boolean {
+  if (!body) return true;
+  const { childCount, firstChild } = parseContent(body.content);
+  return childCount === 0 || (childCount === 1 && firstChild!.isTextblock && firstChild!.content.size === 0);
+}
+
 /** Where a page is, in words: client, project and the pages above it. */
 export async function whereOf(ctx: QueryCtx, doc: Doc<"docs">, reader: DocReader) {
   const place = placeOf(doc);
@@ -239,6 +247,8 @@ export const get = query({
         doc.parentDocId && doc.parentDocId === (await findPlaybooks(ctx, auth.orgId))?._id
           ? { summary: doc.summary ?? null, usable: doc.scope === "company" && doc.archivedAt === undefined }
           : null,
+      /** A page that shows calls or emails: whether somebody also wrote a text on it. Null on other pages. */
+      hasNotes: isMail(doc.call?.source) || doc.systemKey === "calls" ? !isBlank(await bodyOf(ctx, doc._id, "page")) : null,
       /** Something from outside stands under the page's own text. */
       hasSynced: doc.call?.emails !== undefined || (await bodyOf(ctx, doc._id, "synced")) !== null,
       linkedFrom,

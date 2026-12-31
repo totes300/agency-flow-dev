@@ -27,6 +27,8 @@ export type MoveTarget = {
 }
 
 type Library = {
+  /** The page that is open in Docs. */
+  currentDocId?: string
   isOpen: (key: string) => boolean
   toggle: (key: string) => void
   /** Opens every step above a page, so its row can be seen. */
@@ -202,6 +204,7 @@ export function LibraryProvider({ children, currentDocId }: { children: ReactNod
 
   const library = useMemo<Library>(
     () => ({
+      currentDocId,
       isOpen: (key) => open.has(key),
       toggle,
       reveal,
@@ -217,7 +220,7 @@ export function LibraryProvider({ children, currentDocId }: { children: ReactNod
       dragged,
       setDragged,
     }),
-    [open, toggle, reveal, treeHidden, setTreeHidden, createPage, move, archive, duplicate, setFavorite, setAdminsOnly, dragged],
+    [currentDocId, open, toggle, reveal, treeHidden, setTreeHidden, createPage, move, archive, duplicate, setFavorite, setAdminsOnly, dragged],
   )
 
   return (

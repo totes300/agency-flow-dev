@@ -6,6 +6,7 @@ import { HeaderActions } from "@/components/header-actions"
 import { LibraryProvider, useLibrary } from "@/components/docs/library-provider"
 import { LibraryTree } from "@/components/docs/library-tree"
 import { PanelNavIcon } from "@/components/icons/nav-icons"
+import { ListMemoryProvider } from "@/components/mails/list-memory"
 import { PanelDropPreview } from "@/components/task-detail/panel-controls"
 import { TaskDetailDrawer } from "@/components/task-detail/task-detail-drawer"
 import { useTaskPanel } from "@/components/task-detail/use-task-panel"
@@ -22,7 +23,9 @@ export function DocsShell({ children }: { children: ReactNode }) {
   const docId = pathname.startsWith("/docs/in/") ? undefined : pathname.split("/")[2]
   return (
     <LibraryProvider currentDocId={docId}>
-      <Panes isStart={pathname === "/docs"}>{children}</Panes>
+      <ListMemoryProvider>
+        <Panes isStart={pathname === "/docs"}>{children}</Panes>
+      </ListMemoryProvider>
     </LibraryProvider>
   )
 }

@@ -1,16 +1,15 @@
 "use client"
 
-import { memo, useEffect, useMemo, useRef } from "react"
+import { memo, useEffect, useMemo } from "react"
 import { usePaginatedQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import { scrollerOf } from "@/components/docs/editor/geometry"
+import { LoadMore } from "@/components/mails/load-more"
 import { MailTasks, type Email } from "@/components/mails/mail-row"
 import { MailText, MailWords, type Quoted } from "@/components/mails/mail-text"
 import type { Aim } from "@/components/mails/thread-emails"
 import { UserAvatar } from "@/components/user-avatar"
-import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { shortDate } from "@/lib/docs/dates"
 import { receiverNames } from "@/lib/docs/mail-view"
@@ -20,8 +19,6 @@ type Text = FunctionReturnType<typeof api.docs.mail.queries.texts>["page"][numbe
 
 /** Emails one step brings; the server ends it earlier when they are long. */
 const STEP = 20
-/** The next step is asked for this far before its place is on the screen. */
-const AHEAD = "1200px"
 
 /** A thread to read through: the words of every email, in steps as somebody scrolls. */
 export function ThreadTexts({ docId, emails, dates, aim, quoted }: { docId: Id<"docs">; emails: readonly Email[]; dates: Map<string, string>; aim: Aim | null; quoted: Quoted }) {
@@ -46,25 +43,8 @@ export function ThreadTexts({ docId, emails, dates, aim, quoted }: { docId: Id<"
           quoted={quoted}
         />
       ))}
-      {status === "CanLoadMore" || status === "LoadingMore" ? <MoreEmails isLoading={status === "LoadingMore"} onMore={() => loadMore(STEP)} /> : null}
+      {status === "CanLoadMore" || status === "LoadingMore" ? <div className="flex justify-center"><LoadMore isLoading={status === "LoadingMore"} onMore={() => loadMore(STEP)} /></div> : null}
     </div>
-  )
-}
-
-/** Loads the next emails before somebody gets there. A button too, for whoever is faster. */
-function MoreEmails({ isLoading, onMore }: { isLoading: boolean; onMore: () => void }) {
-  const ref = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    const button = ref.current
-    if (!button || isLoading) return
-    const observer = new IntersectionObserver(([entry]) => entry.isIntersecting && onMore(), { root: scrollerOf(button), rootMargin: AHEAD })
-    observer.observe(button)
-    return () => observer.disconnect()
-  }, [isLoading, onMore])
-  return (
-    <Button ref={ref} variant="quiet" size="sm" className="self-center" disabled={isLoading} onClick={onMore}>
-      {isLoading ? "Loading…" : "Show more"}
-    </Button>
   )
 }
 

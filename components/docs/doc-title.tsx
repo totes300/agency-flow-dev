@@ -6,6 +6,7 @@ import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { UNTITLED } from "@/lib/docs/places"
 import { toastError } from "@/lib/toast-helpers"
+import { cn } from "@/lib/utils"
 
 const SAVE_AFTER_MS = 600
 
@@ -13,6 +14,8 @@ const SAVE_AFTER_MS = 600
 export function DocTitle({
   docId,
   title,
+  placeholder = UNTITLED,
+  size = "lg",
   autoFocus,
   onEnter,
   catchKey,
@@ -20,12 +23,16 @@ export function DocTitle({
 }: {
   docId: Id<"docs">
   title: string
+  placeholder?: string
+  /** `sm`: over a list or emails, where it is no headline of a text. */
+  size?: "lg" | "sm"
   autoFocus?: boolean
-  onEnter: () => void
+  /** Where Enter goes; without it the title is just done. */
+  onEnter?: () => void
   /** True when the key belongs to the text, which is not there yet. */
-  catchKey: (key: string) => boolean
+  catchKey?: (key: string) => boolean
   /** A click back into the title. */
-  onLeaveText: () => void
+  onLeaveText?: () => void
 }) {
   const rename = useMutation(api.docs.pages.rename)
   // What is typed but not yet the page's name; null while there is nothing to save.
@@ -68,7 +75,7 @@ export function DocTitle({
       ref={field}
       rows={1}
       aria-label="Title"
-      placeholder={UNTITLED}
+      placeholder={placeholder}
       maxLength={300}
       value={draft ?? title}
       onChange={(event) => {
@@ -79,14 +86,18 @@ export function DocTitle({
       onBlur={() => void save()}
       onPointerDown={onLeaveText}
       onKeyDown={(event) => {
-        if (!event.metaKey && !event.ctrlKey && !event.nativeEvent.isComposing && catchKey(event.key)) return event.preventDefault()
+        if (!event.metaKey && !event.ctrlKey && !event.nativeEvent.isComposing && catchKey?.(event.key)) return event.preventDefault()
         if (event.key === "Enter" && !event.nativeEvent.isComposing) {
           event.preventDefault()
           void save()
-          onEnter()
+          if (onEnter) onEnter()
+          else event.currentTarget.blur()
         }
       }}
-      className="block field-sizing-content w-full resize-none bg-transparent text-2xl font-semibold tracking-tight outline-none placeholder:text-subtle-foreground md:text-3xl"
+      className={cn(
+        "block field-sizing-content w-full resize-none bg-transparent font-semibold tracking-tight outline-none placeholder:text-subtle-foreground",
+        size === "sm" ? "text-xl" : "text-2xl md:text-3xl",
+      )}
     />
   )
 }

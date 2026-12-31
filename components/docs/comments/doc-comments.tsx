@@ -140,7 +140,20 @@ class Host {
  * DocTasks. It puts the cards beside the text, the list on the right and its
  * button in the header; `PageThreads` and `AddCommentButton` go under the title.
  */
-export function DocComments({ docId, editor, canWrite, children }: { docId: Id<"docs">; editor: Editor | null; canWrite: boolean; children: ReactNode }) {
+export function DocComments({
+  docId,
+  editor,
+  hasText = true,
+  canWrite,
+  children,
+}: {
+  docId: Id<"docs">
+  editor: Editor | null
+  /** False on a page without a text of its own: no editor will come. */
+  hasText?: boolean
+  canWrite: boolean
+  children: ReactNode
+}) {
   const convex = useConvex()
   const startThread = useMutation(api.docs.comments.start)
   const setUnread = useMutation(api.docs.comments.setUnread)
@@ -340,7 +353,7 @@ export function DocComments({ docId, editor, canWrite, children }: { docId: Id<"
     latest.current = { goTo, fits }
   })
   useEffect(() => {
-    if (!linked || !editor) return
+    if (!linked || (hasText && !editor)) return
     let current = true
     convex.query(api.docs.comments.locate, { docId, commentId: linked }).then(
       (found) => {
@@ -350,7 +363,7 @@ export function DocComments({ docId, editor, canWrite, children }: { docId: Id<"
         window.history.replaceState(null, "", url)
         if (!found) return void toast("This comment was deleted, or you cannot read it.")
         const { threadId, resolved, aboutPage } = found
-        const beside = anchorsOf(editor.state.doc).has(threadId) && latest.current.fits
+        const beside = !!editor && anchorsOf(editor.state.doc).has(threadId) && latest.current.fits
         if (resolved || (!aboutPage && !beside)) {
           setFilter({ state: resolved ? "all" : "open", person: null })
           setPanelOpen(true)
@@ -366,7 +379,7 @@ export function DocComments({ docId, editor, canWrite, children }: { docId: Id<"
     return () => {
       current = false
     }
-  }, [linked, editor, docId, convex])
+  }, [linked, editor, hasText, docId, convex])
 
   const outer = useDocEditorSlots()
   const slots = useMemo<DocEditorSlots>(

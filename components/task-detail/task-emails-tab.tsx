@@ -1,18 +1,17 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react"
+import { useMemo, useRef, useState } from "react"
 import type { Id } from "@/convex/_generated/dataModel"
-import { scrollerOf } from "@/components/docs/editor/geometry"
-import { FindBar } from "@/components/mails/find-bar"
+import { FindBar, ReadAllButton } from "@/components/mails/find-bar"
 import { MailHits } from "@/components/mails/mail-hits"
 import { MailsProvider, type Mails } from "@/components/mails/mails-context"
 import { TaskFromWords } from "@/components/mails/task-from-words"
 import { ThreadEmails, type Aim } from "@/components/mails/thread-emails"
 import { ThreadRow } from "@/components/mails/thread-row"
 import { useMailFinder, type PickedHit } from "@/components/mails/use-mail-finder"
+import { useListInSight, useScrollToMail } from "@/components/mails/use-mail-scroll"
 import { ThreadRowsSkeleton } from "@/components/task-detail/task-email-rows"
 import { lineOf, useInOrder, type TaskThread } from "@/components/task-detail/use-task-threads"
-import { Button } from "@/components/ui/button"
 
 type TaskEmailsTabProps = {
   taskId: Id<"tasks">
@@ -76,18 +75,14 @@ function Emails({ taskId, projectId, threads: found, linked, onOpenTask }: Omit<
   return (
     <div ref={ref}>
       <FindBar finder={finder}>
-        <Button
-          variant="outline"
-          aria-expanded={isFlat}
-          className="text-ui @max-lg:h-10"
-          onClick={() => {
+        <ReadAllButton
+          isFlat={isFlat}
+          onToggle={() => {
             setIsFlat(!isFlat)
             setClosedFlat(new Set())
             if (isListing) finder.step(1)
           }}
-        >
-          {isFlat ? "Fold" : "Read all"}
-        </Button>
+        />
       </FindBar>
       <MailsProvider value={mails}>
         {isListing ? <MailHits threads={finder.threads} onPick={finder.pick} /> : null}
@@ -117,50 +112,4 @@ function Emails({ taskId, projectId, threads: found, linked, onOpenTask }: Omit<
       </MailsProvider>
     </div>
   )
-}
-
-/** From the top of the panel to a picked email: the find field, and a little of the email before it. */
-const ABOVE_PX = 110
-
-/** Scrolls to the email a hit or link leads to, once its words are on the screen. Answers with what to call when they are. */
-function useScrollToMail(ref: RefObject<HTMLElement | null>, picked: PickedHit | null, linked: PickedHit | null) {
-  const wanted = useRef<{ hit: PickedHit; isHit: boolean } | null>(null)
-
-  const onTextShown = useCallback((messageId: string) => {
-    if (wanted.current?.hit.messageId !== messageId) return
-    const mail = ref.current?.querySelector<HTMLElement>(`[data-mail="${CSS.escape(messageId)}"]`)
-    if (!mail?.querySelector("[data-mail-words]")) return
-    const { isHit } = wanted.current
-    wanted.current = null
-    const scroller = scrollerOf(mail)
-    const [view, box] = [scroller.getBoundingClientRect(), mail.getBoundingClientRect()]
-    if (!isHit && box.top >= view.top && box.bottom <= view.bottom) return
-    // Words far down in a long email are what somebody looks for, not where it starts.
-    const word = isHit ? mail.querySelector("mark")?.getBoundingClientRect() : undefined
-    const isFar = word && word.bottom - box.top > view.height - 2 * ABOVE_PX
-    scroller.scrollTop += (isFar ? word.top - view.height / 3 : box.top - ABOVE_PX) - view.top
-  }, [ref])
-
-  useEffect(() => {
-    if (!picked) return
-    wanted.current = { hit: picked, isHit: true }
-    onTextShown(picked.messageId)
-  }, [picked, onTextShown])
-  useEffect(() => {
-    if (!linked) return
-    wanted.current = { hit: linked, isHit: false }
-    onTextShown(linked.messageId)
-  }, [linked, onTextShown])
-  return onTextShown
-}
-
-/** Hits come in at the top of the emails: whoever was further down is brought there. */
-function useListInSight(ref: RefObject<HTMLElement | null>, isListing: boolean) {
-  useEffect(() => {
-    const top = isListing ? ref.current : null
-    if (!top) return
-    const scroller = scrollerOf(top)
-    const above = scroller.getBoundingClientRect().top - top.getBoundingClientRect().top
-    if (above > 0) scroller.scrollTop -= above
-  }, [ref, isListing])
 }

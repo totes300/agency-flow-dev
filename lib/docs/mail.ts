@@ -1,4 +1,8 @@
-/** An email kept as a page: how it is told from a call, and how its words are found. */
+import { sha256Hex } from "../mcp/sha256"
+import { cutText, plainLine } from "../plain-line"
+import { ownWords } from "./quoted"
+
+/** An email kept as a page: how it is told from a call, how one is told from another, and how its words are found. */
 
 /** What the app writes as the source of a page that keeps emails. */
 export const MAIL_SOURCE = "Email"
@@ -10,6 +14,81 @@ export const isMail = (source: string | null | undefined): boolean => !!source &
 export function mailName(from: string): string {
   const name = from.replace(/<[^<>]*>\s*$/, "").trim().replace(/^"(.*)"$/, "$1").trim()
   return name || from.replace(/[<>]/g, "").trim()
+}
+
+/** The address in "Nora Field <nora@bakery.test>", in small letters; null when there is none. */
+export function mailAddress(from: string): string | null {
+  const open = from.lastIndexOf("<")
+  const words = (open < 0 ? from : from.slice(open)).split(/[\s<>()[\]",;:]+/)
+  return words.find((word) => /^[^@]+@[^@]+$/.test(word))?.toLowerCase() ?? null
+}
+
+/** Whether two "From" lines are one person: by the address, by the name when one of them has none. */
+export function isSameSender(a: string, b: string): boolean {
+  const [one, other] = [mailAddress(a), mailAddress(b)]
+  return one && other ? one === other : mailName(a).toLowerCase() === mailName(b).toLowerCase()
+}
+
+const NOON_MS = 12 * 3_600_000
+
+/** A date without a time is kept as noon of that day (UTC), so it stays that day in most time zones. */
+export const isDateOnly = (at: number): boolean => at % (2 * NOON_MS) === NOON_MS
+
+/** Two copies of one email differ in these: spaces, "> ", the kind of quotation marks, unseen signs. */
+const wordsOf = (text: string): string =>
+  text
+    .normalize("NFC")
+    .replace(/^[ \t>]+/gm, "")
+    .replace(/[\s\p{Cf}]+/gu, "")
+    .replace(/[‘’“”„–—]/g, (sign) => SAME[sign])
+    .toLowerCase()
+
+/** The same for two copies of one email, however they are spaced and quoted. */
+export const wordsHash = (text: string): string => sha256Hex(wordsOf(text))
+
+/** Whether `part` stands in `whole`, in time of their lengths also for text made to be slow (`includes` is not). */
+function holds(whole: string, part: string): boolean {
+  const back = new Int32Array(part.length)
+  for (let i = 1, k = 0; i < part.length; i += 1) {
+    while (k > 0 && part.charCodeAt(i) !== part.charCodeAt(k)) k = back[k - 1]
+    if (part.charCodeAt(i) === part.charCodeAt(k)) k += 1
+    back[i] = k
+  }
+  let k = 0
+  for (let i = 0; k < part.length && i < whole.length; i += 1) {
+    while (k > 0 && whole.charCodeAt(i) !== part.charCodeAt(k)) k = back[k - 1]
+    if (whole.charCodeAt(i) === part.charCodeAt(k)) k += 1
+  }
+  return k === part.length
+}
+
+/** Whether `sent` says all that is `stored`, and more: a copy that was cut before, or came without its history. */
+export function isLongerCopy(stored: string, sent: string): boolean {
+  const [had, has] = [wordsOf(stored), wordsOf(sent)]
+  return has.length > had.length && holds(has, had)
+}
+
+const SNIPPET_MAX = 200
+/** A line this long is a sentence, whatever it begins with. */
+const SHORT_LINE = 60
+/** "Hi Adam and Laura," and "Hello there": a few words, and no sentence after them. */
+const GREETING =
+  /^(?:hi|hello|hey|dear|good (?:morning|afternoon|evening)|szia|sziasztok|helló|kedves|tisztelt|üdv|jó (?:reggelt|napot|estét)|hallo|liebe[rs]?|guten (?:morgen|tag|abend)|sehr geehrte[rs]?)(?:(?: [^\s,.!?]+\.?){0,5} ?[,!:]|(?: [^\s,.!?]+){0,2})$/iu
+/** "Thanks, Nora Field", "Best regards," and what phones add. */
+const SIGN_OFF =
+  /^(?:(?:--|(?:many |best |kind |warm )?(?:thanks|thank you|regards|wishes|best|cheers|sincerely)|köszönöm|köszönettel|köszi|üdv|üdvözlettel|mit freundlichen grüßen|(?:viele|beste|liebe) grüße|danke|vielen dank)(?:[ ,.!–-]+[^\s,.!?–-]+){0,2}[ ,.!–-]*$|(?:sent from my|get outlook for|von meinem) )/iu
+
+/** The start of what an email says, for a list: no greeting, no signature, no history. */
+export function snippetOf(text: string): string {
+  const lines = cutText(ownWords(text), 5_000)
+    .replace(/<(?:https?:\/\/|mailto:)[^<>\s]*>/gi, "")
+    .replaceAll("*", "")
+    .split("\n")
+    .map(plainLine)
+    .filter((line) => line !== "")
+  const from = lines.length > 1 && lines[0].length <= SHORT_LINE && GREETING.test(lines[0]) ? 1 : 0
+  const end = lines.findIndex((line, i) => i > from && line.length <= SHORT_LINE && SIGN_OFF.test(line))
+  return cutText(lines.slice(from, end < 0 ? undefined : end).join(" "), SNIPPET_MAX)
 }
 
 /** The page's title is the subject; an "Email:" in front says what the icon says already. */

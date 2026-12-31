@@ -1637,6 +1637,7 @@ export function renderSaveDocs(data: SaveDocsData, ctx: RenderContext): string {
         `ref ${i.docId}`,
         i.matchedRef && `found by ${i.matchedRef}`,
         i.emails && `${i.emails.saved} new or changed of ${i.emails.total} emails`,
+        i.emails?.kept && `stored before with other words, which stay: ${i.emails.kept.map((id) => JSON.stringify(oneLine(id))).join(", ")} (fetch the page and compare; if one is another email, send it with its own id and time)`,
         i.kept && `kept its ${i.kept.join(" and ")} (pass ref to change it)`,
       )}`,
   );

@@ -714,7 +714,7 @@
                 ]
               },
               "emails": {
-                "description": "A thread with its externalRef; later only new. id: the mailbox's. text: exact, no quoted email.",
+                "description": "A thread with its externalRef; later only new. id: the mailbox's, or \"\". text: exact.",
                 "type": "array",
                 "items": {
                   "type": "object",

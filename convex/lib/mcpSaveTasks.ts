@@ -27,7 +27,8 @@ import {
   type TaskPatch,
 } from "../tasks/write";
 import { REF_CAP } from "../workspaceRefs";
-import { messageOfSource } from "../docs/mail";
+import { messageOfSource } from "../docs/mail/read";
+import { markOnTask } from "../docs/mail/store";
 import { linkTask } from "../docs/write";
 import { descriptionOf, playbookBlocks, usablePlaybook } from "../docs/playbooks";
 import { lineBecomesTask } from "../docs/taskLines";
@@ -208,6 +209,7 @@ async function requirePlaybook(ctx: MutationCtx, auth: McpAuthContext, resolver:
 async function linkSource(ctx: MutationCtx, auth: McpAuthContext, docId: Id<"docs">, taskId: Id<"tasks">, item: SaveTaskItem): Promise<boolean> {
   const messageId = await messageOfSource(ctx, docId, item.source ?? {});
   const linked = await linkTask(ctx, auth, docId, taskId, item.source?.quote, messageId, item.source?.email !== undefined);
+  if (messageId && linked !== "known") await markOnTask(ctx, messageId);
   if (linked === "new") await lineBecomesTask(ctx, auth, docId, taskId, item.source?.quote ?? item.title ?? "");
   return linked !== "known";
 }

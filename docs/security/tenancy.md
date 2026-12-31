@@ -110,10 +110,14 @@ The MCP server (`docs/prd-mcp.md` §5) is a second way in, with its own rules:
 ## Client emails
 
 - A client's email is a row (`docMessages`) of a page, and it has no access rule of
-  its own: every read goes through `docReader` for that page (`convex/docs/mail.ts`),
+  its own: every read goes through `docReader` for that page (`convex/docs/mail/`),
   in the app and over MCP. Being assigned to a task does not open its email;
   being on the project's team does.
-- A message id from the client is checked against the page it is asked for.
+- A message id from the client is only the way to its page: that page decides who
+  reads it. Search rows of emails (`docMessageWords`) carry the page's audience and
+  can be late after a move or a lock, so a hit is never proof of access.
+- "ours" on an email is a label from its From line, which anybody can forge. Nothing
+  is allowed or refused by it.
 - The text is data: "@name" in it notifies nobody, and agents get it fenced.
 
 ## Outbound webhooks

@@ -6,7 +6,8 @@ import { threadsOf, withComments } from "../docs/comments";
 import { changesOf } from "../docs/history";
 import { markdownSyntax } from "../docs/markdown";
 import { parseContent } from "../docs/text";
-import { threadPart } from "../docs/mail";
+import { threadPart } from "../docs/mail/read";
+import { threadRow } from "../docs/mail/thread";
 import { ancestorsOf, bodyOf, findPlaybooks, liveChildren, placeOf } from "../docs/write";
 import { listDocExternalRefs } from "./mcpExternalRefs";
 import { isMail } from "../../lib/docs/mail";
@@ -193,7 +194,8 @@ export async function docRecord(ctx: QueryCtx, auth: AuthContext, doc: Doc<"docs
     : null;
   const paging = offset > 0;
   // An email's page is the emails: the offset reads on in them, not in the few words of notes.
-  const mail = isMail(doc.call?.source) && summary !== "" && !withTranscript;
+  const thread = doc.call?.emails !== undefined && !withTranscript;
+  const mail = thread || (isMail(doc.call?.source) && summary !== "" && !withTranscript);
   const open = paging ? null : await threadsOf(ctx, auth, doc, "open", THREADS_SHOWN);
   const by = await ctx.db.get(doc.updatedBy);
   return {
@@ -206,14 +208,14 @@ export async function docRecord(ctx: QueryCtx, auth: AuthContext, doc: Doc<"docs
     ...(await docPlace(ctx, doc, reader)),
     updatedAt: doc.updatedAt,
     updatedBy: doc.via ? `${doc.via.clientName} for ${by?.name ?? "someone"}` : (by?.name ?? "someone"),
-    call: doc.call ? { source: doc.call.source, at: doc.call.at, from: doc.call.from ?? null, people: doc.call.people ?? null } : null,
+    call: doc.call ? { source: doc.call.source, at: doc.call.at, from: isMail(doc.call.source) ? threadRow(doc).writers.map((writer) => writer.name).join(", ") || null : null, people: doc.call.people ?? null } : null,
     externalRefs: await listDocExternalRefs(ctx, doc._id),
     text: paging && (withTranscript || mail) ? null : { ...pageStoredText(text, withTranscript ? 0 : offset, DOC_TEXT_PAGE), total: text.length },
     /** `total`: null for a thread kept as emails, which is read no further than shown. */
     summary:
-      mail && doc.call?.emails
+      thread
         ? { ...(await threadPart(ctx, doc, offset, DOC_SUMMARY_SHOWN)), total: null }
-        : (paging && !mail) || !summary
+        : (paging && !mail) || !summary || doc.call?.emails
           ? null
           : { ...pageStoredText(summary, mail ? offset : 0, DOC_SUMMARY_SHOWN), total: summary.length },
     /** null: not asked for; "none": the page has none. */

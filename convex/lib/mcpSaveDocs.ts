@@ -7,7 +7,7 @@ import { runItem } from "./mcpWrites";
 import type { SaveDocsResult } from "./mcpWriteResults";
 import { externalRefDoc, normalizeExternalRefs } from "./mcpExternalRefs";
 import { docReader, loadDocOrNull, rootKeyOf, type DocPlace } from "../docs/access";
-import { saveMails, type MailInput } from "../docs/mail";
+import { checkMailSizes, storeEmails, type MailInput } from "../docs/mail/store";
 import { markdownSyntax } from "../docs/markdown";
 import { parseContent } from "../docs/text";
 import {
@@ -51,8 +51,9 @@ import { cutText } from "../../lib/plain-line";
  *   `parent`, or in Company or Private. Nothing given is Private, which shows
  *   it to nobody else. A call of a project or client goes under its "Calls and
  *   emails".
- * - `emails` are the messages of one thread, each kept by its id: a later save
- *   sends only what is new. The page's date, sender and text follow from them.
+ * - `emails` are the messages of one thread, each kept once
+ *   (docs/mail/store.ts): a later save sends only what is new. What a list
+ *   shows of the page follows from them.
  * - `kind: "brief"` finds or makes the brief of a project or client. Its edits
  *   need a reason and a source (`editDoc` checks it).
  * - `parent: "playbooks"` is the Playbooks page, made on first use. On a page
@@ -77,7 +78,7 @@ export type SaveDocItem = {
   externalRefs?: string[];
   /** `at`: a date or an ISO date-time. */
   call?: { source: string; at: string; people?: string };
-  /** The emails of one thread (docs/mail.ts): only new or changed ones are needed, the rest stays. */
+  /** The emails of one thread: only new ones are needed, the rest stays. An `id` is empty when nobody knows it. */
   emails?: { id: string; from: string; to?: string; at: string; text: string }[];
   /** The call's summary, kept apart from the note; on a playbook when to use it. */
   summary?: string;
@@ -102,9 +103,11 @@ function assertItem(item: SaveDocItem): void {
   if ((item.edits ?? []).length > 50) throw new ConvexError("Send at most 50 edits for one page.");
 }
 
+const isBareDate = (raw: string) => /^\d{4}-\d{2}-\d{2}$/.test(raw);
+
 function timeOf(raw: string, field: string): number {
   // A bare date is that day at noon, so it stays the same day in most time zones.
-  const at = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T12:00:00Z` : raw);
+  const at = Date.parse(isBareDate(raw) ? `${raw}T12:00:00Z` : raw);
   if (Number.isNaN(at)) throw new ConvexError(`${field} must be a date or an ISO date-time, e.g. "2026-10-24T08:00:00Z".`);
   return at;
 }
@@ -131,10 +134,11 @@ function mailsOf(item: SaveDocItem): MailInput[] | undefined {
   }
   return item.emails.map((mail, i) => ({
     externalId: mailId(mail.id, i),
-    from: cutText(mail.from.trim(), 200),
-    to: cutText(mail.to?.trim() ?? "", 1000) || undefined,
-    at: timeOf(mail.at, `emails ${i + 1} at`),
-    text: mail.text.trim(),
+    from: mail.from,
+    to: mail.to,
+    at: timeOf(mail.at.trim(), `emails ${i + 1} at`),
+    dateOnly: isBareDate(mail.at.trim()),
+    text: mail.text,
   }));
 }
 
@@ -257,15 +261,14 @@ async function saveItem(ctx: MutationCtx, auth: McpAuthContext, resolver: RefRes
   if (mails && item.ref === undefined && externalRefs.length === 0) {
     throw new ConvexError('emails need the externalRef of their thread, e.g. "gmail:<threadId>", so the next one finds this page.');
   }
-  // The emails, or a call's summary: on one page the one would write over the other.
   const saveAll = async (docId: Id<"docs">) => {
-    if ((item.call || item.summary !== undefined) && (await ctx.db.get(docId))!.call?.emails) {
-      throw new ConvexError("This page keeps the emails of a thread: send emails, not call and summary.");
-    }
     const changed = await saveRest(ctx, auth, docId, item, outside);
     if (!mails) return { changed };
-    const emails = await saveMails(ctx, auth, docId, mails);
-    return { changed: changed || emails.saved > 0, emails };
+    const stored = await storeEmails(ctx, auth, (await ctx.db.get(docId))!, mails);
+    const saved = stored.filter(({ outcome }) => outcome === "new" || outcome === "longer").length;
+    const kept = stored.flatMap(({ outcome }, i) => (outcome === "kept" ? [mails[i].externalId || `#${i + 1}`] : []));
+    const total = (await ctx.db.get(docId))!.call?.emails ?? 0;
+    return { changed: changed || saved > 0, emails: { saved, total, ...(kept.length > 0 ? { kept } : {}) } };
   };
 
   const result = async (docId: Id<"docs">, action: SavedItem["action"], extra: Partial<SavedItem> = {}): Promise<SavedItem> => {
@@ -351,6 +354,7 @@ async function saveItem(ctx: MutationCtx, auth: McpAuthContext, resolver: RefRes
 
 /** Runs every item in order; the first failing item aborts the whole call. */
 export async function saveDocs(ctx: MutationCtx, auth: McpAuthContext, items: readonly SaveDocItem[]): Promise<SaveDocsResult> {
+  checkMailSizes(items.flatMap((item) => (item.emails ?? []).map(({ id, text }) => ({ externalId: id.trim(), text }))));
   const resolver = createRefResolver(ctx, auth);
   const results: SavedItem[] = [];
   for (const [index, item] of items.entries()) {

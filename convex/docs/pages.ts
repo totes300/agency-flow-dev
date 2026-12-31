@@ -6,6 +6,8 @@ import { docMarkdown } from "../lib/mcpDocs";
 import { loadTaskForReadOrNull } from "../tasks/access";
 import { findTaskDocsForAuth } from "../tasks/lookup";
 import { docReader, loadDoc, loadDocOrNull, memberScopes, rootKeyOf, type DocPlace, type DocReader } from "./access";
+import { threadPart } from "./mail/read";
+import { threadRow } from "./mail/thread";
 import {
   ancestorsOf,
   archiveDoc,
@@ -27,6 +29,7 @@ import {
   type DocTarget,
   type MoveResult,
 } from "./write";
+import { isMail } from "../../lib/docs/mail";
 
 /** The library: the tree, a page's frame, and what can be done to a page (docs/prd-docs.md §3). */
 
@@ -42,6 +45,8 @@ const FAVORITES_MAX = 100;
 const MEETING_TASKS = 5;
 const FIND_SCAN = 200;
 const FIND_MAX = 20;
+/** Characters of a thread that "Copy as Markdown" takes. */
+const COPIED_EMAILS_MAX = 1_000_000;
 
 /** A place as the app sends it. "private" is always the caller's own. */
 export const placeValidator = v.union(
@@ -223,8 +228,9 @@ export const get = query({
       ...(await rowOf(ctx, doc, reader, people(ctx))),
       ...(await whereOf(ctx, doc, reader)),
       adminsOnly: doc.adminsOnly === true,
-      callFrom: doc.call?.from ?? null,
       callPeople: doc.call?.people ?? null,
+      /** Who wrote the emails of a thread. */
+      writers: isMail(doc.call?.source) ? threadRow(doc).writers.map((writer) => writer.name) : [],
       favorite: favorite !== null,
       archived: doc.archivedAt !== undefined,
       isAuthor: doc.authorId === auth.userId,
@@ -233,7 +239,8 @@ export const get = query({
         doc.parentDocId && doc.parentDocId === (await findPlaybooks(ctx, auth.orgId))?._id
           ? { summary: doc.summary ?? null, usable: doc.scope === "company" && doc.archivedAt === undefined }
           : null,
-      hasSynced: (await bodyOf(ctx, doc._id, "synced")) !== null,
+      /** Something from outside stands under the page's own text. */
+      hasSynced: doc.call?.emails !== undefined || (await bodyOf(ctx, doc._id, "synced")) !== null,
       linkedFrom,
       source: source ? { _id: source._id, title: source.title } : null,
     };
@@ -247,7 +254,9 @@ export const markdown = query({
     const auth = await getAuthContext(ctx);
     const doc = await loadDoc(ctx, auth, docId);
     const { text, summary } = await docMarkdown(ctx, auth, docId);
-    return [doc.kind === "brief" ? "" : `# ${doc.title || "Untitled"}`, text, summary].filter(Boolean).join("\n\n");
+    const emails = doc.call?.emails ? await threadPart(ctx, doc, 0, COPIED_EMAILS_MAX) : null;
+    const cut = emails && emails.nextOffset !== null ? "(The later emails are left out here: the thread is too long to copy.)" : "";
+    return [doc.kind === "brief" ? "" : `# ${doc.title || "Untitled"}`, text, emails ? emails.text : summary, cut].filter(Boolean).join("\n\n");
   },
 });
 

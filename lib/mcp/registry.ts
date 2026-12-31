@@ -20,6 +20,7 @@ import {
   INVOICE_SEARCH_STATUSES,
   MAX_REFS,
   MAIL_ID_MAX,
+  MAILS_PER_CALL,
   MARKDOWN_MAX_LENGTH,
   MCP_BATCH_MAX,
   PERIOD_ACTIONS,
@@ -250,13 +251,40 @@ export async function runOperation<Query extends FunctionReference<"query">>(
   return await ctx.runQuery(operation.query, args);
 }
 
-/** Runs an operation's Convex mutation as the caller and returns its data. */
+/** Two writes at once changed the same rows. Convex undid all of this one, so sending it again repeats nothing. */
+function isWriteConflict(error: unknown): boolean {
+  if (!(error instanceof Error) || error instanceof ConvexError) return false;
+  try {
+    const answer: unknown = JSON.parse(error.message);
+    return typeof answer === "object" && answer !== null && "code" in answer && answer.code === "OptimisticConcurrencyControlFailure";
+  } catch {
+    return false;
+  }
+}
+
+const CONFLICT_RETRIES = 4;
+const CONFLICT_WAIT_MS = 100;
+
+/** Runs an operation's Convex mutation as the caller and returns its data. After a lost write conflict, and only then, it is sent again. */
 export async function runMutationOperation<Mutation extends FunctionReference<"mutation">>(
   operation: McpMutationOperation<Mutation>,
   ctx: McpToolContext,
   args: FunctionArgs<Mutation>,
 ): Promise<FunctionReturnType<Mutation>> {
-  return await ctx.runMutation(operation.mutation, args);
+  for (let retry = 0; ; retry += 1) {
+    try {
+      return await ctx.runMutation(operation.mutation, args);
+    } catch (error) {
+      if (!isWriteConflict(error)) throw error;
+      if (retry === CONFLICT_RETRIES) {
+        console.error("[mcp] write conflict", error);
+        throw new ConvexError("Others changed the same data at the same moment, so nothing was saved. Send the same call again.");
+      }
+      // Longer each time, and never the same for two callers, or they would meet again.
+      const wait = CONFLICT_WAIT_MS * 2 ** retry * (0.5 + Math.random());
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
 }
 
 /**
@@ -301,7 +329,8 @@ function hasErrorHint(error: unknown): boolean {
 /**
  * Runs a read once more after a failure that is neither a refusal nor a
  * known deterministic error (so: a transient transport or server failure)
- * before the error is rendered. Reads only: a mutation is never retried.
+ * before the error is rendered. Reads only: a mutation is sent again only
+ * after a lost write conflict (`runMutationOperation`).
  */
 async function retryRead<T>(run: () => Promise<T>): Promise<T> {
   try {
@@ -1117,9 +1146,9 @@ const docItem = z.object({
   emails: z
     .array(z.object({ id: z.string(), from: z.string(), to: z.string().optional(), at: z.string(), text: z.string() }))
     .min(1)
-    .max(50)
+    .max(MAILS_PER_CALL)
     .optional()
-    .describe("A thread with its externalRef; later only new. id: the mailbox's. text: exact, no quoted email."),
+    .describe("A thread with its externalRef; later only new. id: the mailbox's, or \"\". text: exact."),
   summary: z.string().optional().describe("Of the call. Playbook: when to use it."),
   transcript: z.string().optional().describe("One line per turn. [^12] in the summary cites line 12."),
 });

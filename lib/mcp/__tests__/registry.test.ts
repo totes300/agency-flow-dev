@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { ConvexError } from "convex/values";
 import { getFunctionName } from "convex/server";
 import { z } from "zod";
@@ -528,6 +528,70 @@ function fakeWrites(result: (name: string, args: Record<string, unknown>) => unk
   const ctx: McpToolContext = { runQuery, runMutation, runAction, appOrigin: ORIGIN, now: () => NOW, clientName: async () => "Claude" };
   return { ctx, calls };
 }
+
+describe("a write that lost against another one", () => {
+  /** What the Convex client throws for it, word for word. */
+  const conflict = () =>
+    new Error(JSON.stringify({ code: "OptimisticConcurrencyControlFailure", message: 'Documents read from or written to the "docs" table changed while this mutation was being run and on every subsequent retry.' }));
+  const ITEMS = { items: [{ title: "Search bots", project: "ARLO", externalRefs: ["gmail:t1"], emails: [{ id: "m1", from: "nora@bakery.test", at: "2025-12-01T09:00:00Z", text: "Hi" }] }] };
+  const saved = { tool: "save_docs", items: [], replayed: false };
+  /** Fails with each error in turn, then answers. */
+  const failing = (errors: Error[]) =>
+    fakeWrites(() => {
+      const error = errors.shift();
+      if (error) throw error;
+      return saved;
+    });
+  const run = async (ctx: McpToolContext) => {
+    const done = tool("save_docs").execute(ITEMS, ctx);
+    await vi.runAllTimersAsync();
+    return await done;
+  };
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("is sent again, the very same call, after a wait that grows", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const { ctx, calls } = failing([conflict(), conflict(), conflict()]);
+    const done = tool("save_docs").execute(ITEMS, ctx);
+    const sentAfter = [];
+    for (const ms of [0, 99, 1, 199, 1, 399, 1]) {
+      await vi.advanceTimersByTimeAsync(ms);
+      sentAfter.push(calls.length);
+    }
+    expect(sentAfter).toEqual([1, 1, 2, 2, 3, 3, 4]);
+    expect(await done).toMatchObject({ text: expect.stringContaining("Saved 0 pages") });
+    for (const call of calls) expect(call).toEqual(calls[0]);
+  });
+
+  it("is given up after the fifth time, in words", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { ctx, calls } = failing(Array.from({ length: 9 }, conflict));
+    expect(await run(ctx)).toEqual({ text: expect.stringMatching(/nothing was saved\. Send the same call again\./), isError: true });
+    expect(calls).toHaveLength(5);
+    expect(log).toHaveBeenCalledTimes(1);
+  });
+
+  it("no other error is ever sent again: something may have been saved", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const others = [
+      new Error("fetch failed"),
+      new Error("Server Error"),
+      new Error("null"),
+      new Error(JSON.stringify({ code: "InternalServerError", message: "OptimisticConcurrencyControlFailure" })),
+      new Error("Uncaught Error: OptimisticConcurrencyControlFailure"),
+      new ConvexError(conflict().message),
+    ];
+    for (const error of others) {
+      const { ctx, calls } = failing([error]);
+      expect(await run(ctx)).toMatchObject({ isError: true });
+      expect(calls).toHaveLength(1);
+    }
+  });
+});
 
 describe("write tools", () => {
   it("are write tools with honest hints; only delete is destructive", () => {

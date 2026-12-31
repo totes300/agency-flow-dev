@@ -22,8 +22,9 @@ const GUARDED = new Set(["tasks", "taskAssignees", "taskLabels", "taskIdentifier
 const DOCS_WRITER = "convex/docs/write.ts";
 const COMMENTS_WRITER = "convex/docs/comments.ts";
 const COMMENT_TABLES = new Set(["docThreads", "docComments", "docThreadPeople", "docNotify"]);
-const MAIL_WRITER = "convex/docs/mail.ts";
-const docsWriterOf = (table: string) => (COMMENT_TABLES.has(table) ? COMMENTS_WRITER : table === "docMessages" ? MAIL_WRITER : DOCS_WRITER);
+const MAIL_WRITER = "convex/docs/mail/store.ts";
+const MAIL_TABLES = new Set(["docMessages", "docMessageTexts", "docMessageWords"]);
+const docsWriterOf = (table: string) => (COMMENT_TABLES.has(table) ? COMMENTS_WRITER : MAIL_TABLES.has(table) ? MAIL_WRITER : DOCS_WRITER);
 const isDocsTable = (table: string) => /^doc[A-Z]|^docs$/.test(table);
 const WRITE_METHODS = new Set(["insert", "patch", "replace", "delete"]);
 
@@ -94,7 +95,7 @@ describe("T2: one writer for the task tables", () => {
     expect(violations).toEqual([]);
   });
 
-  it("no module but docs/write.ts writes the pages' tables, docs/comments.ts those of their comments, and docs/mail.ts the emails", () => {
+  it("no module but docs/write.ts writes the pages' tables, docs/comments.ts those of their comments, and docs/mail/store.ts the emails", () => {
     expect(writes.filter((w) => w.file === DOCS_WRITER && w.tables.includes("docs")).length).toBeGreaterThan(5);
     expect(writes.some((w) => w.file === COMMENTS_WRITER && w.tables.includes("docThreads"))).toBe(true);
     const violations = writes

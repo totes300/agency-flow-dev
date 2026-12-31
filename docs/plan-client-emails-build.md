@@ -157,3 +157,10 @@ Phase 0: plan reviewed by an independent Fable agent. 1 blocker and 7 real findi
 two ids for one email, bounded reads, old text readable before the backfill, notices that keep no words, the PRD rows that were not written out.
 
 (filled phase by phase)
+
+**Phase 1, done.** 4,864 tests pass. Parallel saves: 0 failed of 80 / 80 / 40 with 4, 12 and 24 workers. A thread of 742,400 bytes, saved out of order in 3 parts, reads back whole over MCP.
+- More files than planned: `mail/thread.ts` (the thread's row from its emails, one pure function), `mail/content.ts` (text to foldable parts). Every access rule is also in docs/security/tenancy.md.
+- Same words prove one email only from 20 characters up ("Yes" stands in many). A date-only email without an id on one side matches only on equal words of that day.
+- `texts` gives 20 emails or 500,000 characters a step; an email beyond that comes with `parts: null` and is read with `text`.
+- For phase 3: call `markOnTask` on every link; page finding is still in mcpSaveDocs; a call with an email's source is still accepted and read as a page with one text.
+- For phase 5: `MailTexts` and `MailParts` (components/docs) are ready for Read all and for one open email.

@@ -13,7 +13,7 @@ import { docHref, docLabel, placeHref, placeKey } from "@/lib/docs/places"
 import { pluralize } from "@/lib/format"
 import { toastError } from "@/lib/toast-helpers"
 
-export type DocRef = { _id: Id<"docs">; title: string; kind?: "page" | "brief"; place: PlaceInput; parentDocId: Id<"docs"> | null }
+export type DocRef = { _id: Id<"docs">; title: string; kind?: "page" | "brief"; place: PlaceInput; parentDocId: Id<"docs"> | null; callSource?: string | null }
 
 export type MoveTarget = {
   place: PlaceInput

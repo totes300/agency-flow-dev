@@ -5,6 +5,7 @@
 // search, delete and a task's source, and that nobody reads, finds, counts or
 // changes a page they may not open in the app.
 import { convexTest } from "convex-test";
+import type { FunctionReturnType } from "convex/server";
 import { describe, expect, it } from "vitest";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -243,7 +244,7 @@ describe("the client's email of a task", () => {
   const NORA = "Nora Field <nora@bakery.test>";
   const LONG = `Hi Adam,\n\nCan you make bakery.test readable for the bots?\n\n${"More words about it. ".repeat(200)}\n\nThanks, Nora`;
   const FIRST = { id: "m1", from: NORA, to: "Adam <adam@konverted.test>", at: "2025-11-30T09:00:00Z", text: LONG };
-  const mails = (as: World["admin"], taskId: Id<"tasks">) => as.query(api.docs.mail.ofTask, { taskId });
+  const mails = (as: World["admin"], taskId: Id<"tasks">) => as.query(api.docs.mail.queries.ofTask, { taskId });
   const mail = (w: World, more: Partial<SaveDocItem> = {}) =>
     saveOne(w.admin, { title: "Search bots", project: w.team, externalRefs: ["gmail:t1"], emails: [FIRST], ...more });
   const link = (w: World, quote?: string) =>
@@ -267,7 +268,7 @@ describe("the client's email of a task", () => {
     const page = await mail(w);
     expect(page).toMatchObject({ action: "created", emails: { saved: 1, total: 1 } });
     for (const i of [0, 1, 2]) {
-      expect(await mails(asAdmin(w), ids[i])).toMatchObject([{ docId: page.docId, title: "Search bots", from: NORA, people: FIRST.to, quote: null, count: 1 }]);
+      expect(await mails(asAdmin(w), ids[i])).toMatchObject([{ docId: page.docId, subject: "Search bots", focus: { name: "Nora Field", to: FIRST.to, named: false }, quote: null, count: 1 }]);
     }
     expect(await mails(asAdmin(w), ids[3])).toEqual([]);
   });
@@ -301,21 +302,19 @@ describe("the client's email of a task", () => {
     const page = await mail(w);
     await link(w);
     const [row] = await mails(asMember(w), w.taskId);
-    const text = (as: World["admin"]) => as.query(api.docs.mail.text, { docId: page.docId, messageId: row.messageId });
+    const text = async (as: World["admin"]) => JSON.stringify(await as.query(api.docs.mail.queries.text, { messageId: row.focus!.messageId }));
+    expect(page.docId).toBe(row.docId);
     expect(await text(asMember(w))).toContain("Thanks, Nora");
     expect(await read(w.member, "FERN-17", ["context"])).toContain("Thanks, Nora");
     // Still on the task, but no longer on the project's team.
     await w.t.run((ctx) => ctx.db.patch(w.team, { teamMembers: [] }));
     expect(await mails(asMember(w), w.taskId)).toEqual([]);
-    expect(await text(asMember(w))).toBeNull();
+    expect(await text(asMember(w))).toBe("null");
     expect(await read(w.member, "FERN-17", ["context"])).not.toContain("Nora");
     // Another workspace learns nothing.
     const stranger = w.t.withIdentity({ subject: "user_other", tokenIdentifier: "test|user_other", org_id: "org_other", org_role: "org:admin" } as never) as never;
     expect(await mails(stranger, w.taskId)).toEqual([]);
-    expect(await text(stranger)).toBeNull();
-    // An email of one page is not read through another page.
-    const open = await saveOne(w.admin, { title: "Open", project: w.team });
-    expect(await asAdmin(w).query(api.docs.mail.text, { docId: open.docId, messageId: row.messageId })).toBeNull();
+    expect(await text(stranger)).toBe("null");
   });
 
   it("a thread grows by its new emails only, and each task keeps the email it is about", async () => {
@@ -332,7 +331,7 @@ describe("the client's email of a task", () => {
     expect(again).toMatchObject({ docId: page.docId, action: "updated", kept: ["title"], emails: { saved: 1, total: 2 } });
     // The same call once more changes nothing.
     expect(await saveOne(w.admin, { externalRefs: ["gmail:t1"], emails: [reply, FIRST] })).toMatchObject({ action: "unchanged", emails: { saved: 0, total: 2 } });
-    expect(await mails(asAdmin(w), w.taskId)).toMatchObject([{ from: NORA, at: Date.parse(FIRST.at), count: 2 }]);
+    expect(await mails(asAdmin(w), w.taskId)).toMatchObject([{ focus: { name: "Nora Field", at: Date.parse(FIRST.at), named: true }, count: 2 }]);
 
     const context = await read(w.admin, "FERN-17", ["context"]);
     expect(context).toContain("Written after it in the same thread");
@@ -389,7 +388,8 @@ describe("the client's email of a task", () => {
     const save = (source: object) => w.admin.mutation(api.mcp.write.saveTasks, { items: [{ ref: "FERN-17", source: { ref: "front:cnv_9", ...source } }] });
     const shown = async () => {
       const [row] = await mails(asAdmin(w), w.taskId);
-      return await asAdmin(w).query(api.docs.mail.text, { docId: page.docId, messageId: row.messageId });
+      expect(row.docId).toBe(page.docId);
+      return JSON.stringify(await asAdmin(w).query(api.docs.mail.queries.text, { messageId: row.focus!.messageId }));
     };
     await save({ email: "a" });
     expect(await shown()).toContain("the menu");
@@ -418,7 +418,7 @@ describe("the client's email of a task", () => {
     await mail(w, { emails: [{ ...FIRST, text: "Should we launch Friday?\nNo rush on the logo." }] });
     const answer = "On Mon, Dec 1, 2025 at 9:00 AM Adam <adam@k.test> wrote:\n> Should we launch Friday?\nNo";
     await saveOne(w.admin, { externalRefs: ["gmail:t1"], emails: [{ id: "m2", from: NORA, at: "2025-12-01", text: answer }] });
-    const rows = await w.t.run((ctx) => ctx.db.query("docMessages").collect());
+    const rows = await w.t.run((ctx) => ctx.db.query("docMessageTexts").collect());
     expect(rows.map((row) => row.text)).toContain(answer);
   });
 
@@ -429,12 +429,19 @@ describe("the client's email of a task", () => {
     expect(page).toMatchObject({ emails: { saved: 14, total: 14 } });
     const deep = Array.from({ length: 60 }, (_, i) => `${">".repeat(i + 1)} level ${i}`).join("\n\n");
     expect(await saveOne(w.admin, { externalRefs: ["gmail:t1"], emails: [{ id: "deep", from: NORA, at: "2025-12-05", text: deep }] })).toMatchObject({ emails: { saved: 1, total: 15 } });
-    // People see the newest ones and are told of the rest; an agent reads on in all of them.
-    const shown = await w.t.run(async (ctx) => (await bodyOf(ctx, page.docId, "synced"))!.content);
-    expect(shown).toMatch(/older emails are kept, but too long to show here/);
+    // People and agents read on in all of them: no text of the page is made from them.
+    expect(await w.t.run((ctx) => bodyOf(ctx, page.docId, "synced"))).toBeNull();
+    let shown = "";
+    for (let cursor: string | null = null, isDone = false; !isDone; ) {
+      const step: FunctionReturnType<typeof api.docs.mail.queries.texts> = await asAdmin(w).query(api.docs.mail.queries.texts, { docId: page.docId, paginationOpts: { numItems: 5, cursor } });
+      shown += JSON.stringify(step.page);
+      ({ isDone, continueCursor: cursor } = step);
+    }
+    for (let i = 0; i < 14; i += 1) expect(shown).toContain(`Big ${i}.`);
+    expect(shown).toContain("level 59");
     await link(w, "Big 0.");
     const [row] = await mails(asAdmin(w), w.taskId);
-    expect(await asAdmin(w).query(api.docs.mail.text, { docId: page.docId, messageId: row.messageId })).toContain("Big 0.");
+    expect(row.focus).toMatchObject({ named: true, at: Date.parse(FIRST.at) });
   });
 
   it("a page saved as one text keeps that text when emails come", async () => {
@@ -450,9 +457,12 @@ describe("the client's email of a task", () => {
     expect(await mail(w, { emails: [later] })).toMatchObject({ action: "unchanged", emails: { saved: 0, total: 2 } });
   });
 
-  it("the same id twice in one call is one email", async () => {
+  it("the same id twice in one call is one email, and the words that came first stay and are told", async () => {
     const w = await world();
-    expect(await mail(w, { emails: [FIRST, { ...FIRST, text: "Corrected." }] })).toMatchObject({ emails: { saved: 1, total: 1 } });
+    const saved = await mail(w, { emails: [FIRST, { ...FIRST, text: "Corrected." }] });
+    expect(saved).toMatchObject({ emails: { saved: 1, total: 1, kept: ["m1"] } });
+    expect(await read(w.admin, saved.docId)).toContain("Thanks, Nora");
+    expect(renderSaveDocs({ tool: "save_docs", items: [saved], replayed: false }, { appOrigin: ORIGIN })).toContain('stored before with other words, which stay: "m1"');
   });
 
   it("a quote does not move a task off the email it was given by name", async () => {
@@ -462,23 +472,24 @@ describe("the client's email of a task", () => {
     await source({ email: "m1" });
     const [before] = await mails(asAdmin(w), w.taskId);
     await source({ quote: "move the button" });
-    expect((await mails(asAdmin(w), w.taskId))[0].messageId).toBe(before.messageId);
+    expect((await mails(asAdmin(w), w.taskId))[0].focus!.messageId).toBe(before.focus!.messageId);
     await source({ email: "m2" });
-    expect((await mails(asAdmin(w), w.taskId))[0].messageId).not.toBe(before.messageId);
+    expect((await mails(asAdmin(w), w.taskId))[0].focus!.messageId).not.toBe(before.focus!.messageId);
   });
 
-  it("a copy of the page has the text and claims no emails", async () => {
+  it("a page of emails is not copied: one thread is one page", async () => {
     const w = await world();
-    const page = await mail(w, { emails: [{ ...FIRST, text: "Hello there." }] });
-    const docs = await w.t.run(async (ctx) => {
-      const user = (await ctx.db.query("users").collect())[0];
-      return { user, doc: (await ctx.db.get(page.docId as Id<"docs">))! };
-    });
-    expect(docs.doc.call?.emails).toBe(1);
-    const copyId = await asAdmin(w).mutation(api.docs.pages.duplicate, { docId: docs.doc._id });
-    const copy = await w.t.run((ctx) => ctx.db.get(copyId));
-    expect(copy?.call?.emails).toBeUndefined();
-    expect(await read(w.admin, copyId)).toContain("Hello there.");
+    const page = await mail(w);
+    const pages = await count(w, "docs");
+    await expect(asAdmin(w).mutation(api.docs.pages.duplicate, { docId: page.docId })).rejects.toThrow(/cannot be copied/);
+    expect(await count(w, "docs")).toBe(pages);
+  });
+
+  it("is copied as markdown with every email in it", async () => {
+    const w = await world();
+    const page = await mail(w, { emails: [FIRST, { ...FIRST, id: "m2", at: "2025-12-01T09:00:00Z", text: "And the footer." }] });
+    const markdown = await asAdmin(w).query(api.docs.pages.markdown, { docId: page.docId });
+    expect(markdown).toMatch(/^# Search bots[\s\S]*Thanks, Nora[\s\S]*And the footer\./);
   });
 
   // From the review of PR #33.
@@ -497,7 +508,8 @@ describe("the client's email of a task", () => {
     const id = "A".repeat(200);
     expect(await mail(w, { emails: [{ ...FIRST, id: `${id}1` }, { ...FIRST, id: `${id}2`, text: "Second." }] })).toMatchObject({ emails: { saved: 2, total: 2 } });
     await expect(mail(w, { emails: [{ ...FIRST, id: "B".repeat(501) }] })).rejects.toThrow(/id of emails 1/);
-    await expect(mail(w, { emails: [{ ...FIRST, id: `${id}1`, text: "  \n" }] })).rejects.toThrow(/has no text/);
+    expect(await mail(w, { emails: [{ ...FIRST, id: `${id}1`, text: "  \n" }] })).toMatchObject({ action: "unchanged", emails: { saved: 0, total: 2 } });
+    expect(await read(w.admin, "gmail:t1")).toContain("Thanks, Nora");
     // Only an attachment: that is an email too.
     expect(await mail(w, { emails: [{ ...FIRST, id: "only-file", text: "" }] })).toMatchObject({ emails: { saved: 1, total: 3 } });
   });
@@ -596,6 +608,48 @@ describe("the client's email of a task", () => {
     expect(context).not.toContain("One: the menu.");
   });
 
+  it("takes an email of 200,000 characters, and refuses more than one call carries, however it is spread", async () => {
+    const w = await world();
+    const whole = `Start. ${"x".repeat(199_980)} The end.`;
+    const page = await mail(w, { emails: [{ ...FIRST, text: whole }] });
+    let read = "";
+    for (let offset: number | null = 0; offset !== null; ) {
+      const part: NonNullable<Awaited<ReturnType<typeof fetchDoc>>["summary"]> = (await fetchDoc(w.admin, page.docId, [], { offset })).summary!;
+      read += part.text;
+      offset = part.nextOffset;
+    }
+    expect(read).toContain(whole);
+    expect(read).toMatch(/^\*\*Nora Field · Nov 30, 2025, 09:00 · client · id m1\*\*\n/);
+    const item = (n: number) => ({ title: `T${n}`, project: w.team, externalRefs: [`gmail:big${n}`], emails: Array.from({ length: 6 }, (_, i) => ({ ...FIRST, id: `${n}-${i}`, text: whole })) });
+    await expect(save(w.admin, [item(1), item(2)])).rejects.toThrow(/at most 2000000.*in parts/);
+  });
+
+  it("is found by who wrote in it, and is no note of its project", async () => {
+    const w = await world();
+    const page = await mail(w);
+    expect((await search(w.admin, "Nora")).rows).toMatchObject([{ id: page.docId, passage: "Nora Field", passageIn: "written by" }]);
+    expect((await search(w.other, "Nora")).rows).toEqual([]);
+    await saveOne(w.admin, { title: "Kickoff", project: w.team, externalRefs: ["granola:k"], call: CALL, summary: "- Launch" });
+    const context = await read(w.admin, w.team, ["context"]);
+    expect(context).toContain("Note Kickoff");
+    expect(context).not.toContain("Note Search bots");
+    expect(context).toMatch(/Other pages[\s\S]*Search bots/);
+  });
+
+  it("a task with many threads shows an agent the newest, and names the others", async () => {
+    const w = await world();
+    for (let i = 1; i <= 7; i += 1) {
+      await mail(w, { title: `Thread ${i}`, externalRefs: [`gmail:n${i}`], emails: [{ ...FIRST, at: `2025-12-0${i}T09:00:00Z`, text: `Wish number ${i}.` }] });
+      await w.admin.mutation(api.mcp.write.saveTasks, { items: [{ ref: "FERN-17", source: { ref: `gmail:n${i}`, email: "m1" } }] });
+    }
+    expect(await mails(asAdmin(w), w.taskId)).toHaveLength(7);
+    const context = await read(w.admin, "FERN-17", ["context"]);
+    expect(context).toContain("Wish number 7.");
+    expect(context).toContain("Wish number 3.");
+    expect(context).not.toContain("Wish number 2.");
+    expect(context).toMatch(/the emails "Thread 2" \(fetch /);
+  });
+
   it("never writes over the page of a call", async () => {
     const w = await world();
     const call = await saveOne(w.admin, { title: "Kickoff", project: w.team, externalRefs: ["granola:k"], call: CALL, summary: "- Launch" });
@@ -606,8 +660,10 @@ describe("the client's email of a task", () => {
     const w = await world();
     const page = await saveOne(w.admin, { title: "Old", project: w.team, externalRefs: ["gmail:t1"], call: { source: "gmail", at: "2025-11-30T09:00:00Z", people: "Nora" }, summary: "The old text" });
     await link(w);
-    expect(await mails(asAdmin(w), w.taskId)).toMatchObject([{ docId: page.docId, messageId: null, from: null, people: "Nora", count: 0 }]);
-    expect(await asAdmin(w).query(api.docs.mail.text, { docId: page.docId, messageId: null })).toContain("The old text");
+    expect(await mails(asAdmin(w), w.taskId)).toMatchObject([{ docId: page.docId, focus: null, writers: [], count: 0 }]);
+    const shown = await asAdmin(w).query(api.docs.mail.queries.texts, { docId: page.docId, paginationOpts: { numItems: 1, cursor: null } });
+    expect(shown.page).toMatchObject([{ id: null, to: "Nora", parts: [{ quoted: false }] }]);
+    expect(shown.page[0].parts![0].content).toContain("The old text");
     expect(await read(w.admin, "FERN-17", ["context"])).toContain("The old text");
   });
 });

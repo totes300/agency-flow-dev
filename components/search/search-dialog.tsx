@@ -157,7 +157,8 @@ function rowsOf({ places, pages, tasks }: Results, words: string[], isAdmin: boo
     title: docLabel(doc),
     passage: doc.passage,
     meta: `${whereText(doc)} · ${shortDate(doc.at)}`,
-    target: doc.passage ? { docId: doc._id, words, part: doc.part ?? "page", line: doc.line } : undefined,
+    // Names of who wrote in a thread stand nowhere on its page.
+    target: doc.passage && doc.part !== "people" ? { docId: doc._id, words, part: doc.part ?? "page", line: doc.line } : undefined,
   })
   const best = pages.filter((p) => p.hasAll)
   return [

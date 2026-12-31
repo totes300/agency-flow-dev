@@ -169,8 +169,12 @@ export const saveDocsResultValidator = v.object({
       matchedRef: v.optional(v.string()),
       /** What the item sent and a page found by its external ref kept as it was. */
       kept: v.optional(v.array(v.string())),
-      /** With `emails`: how many were new or changed, and how many the page has now. */
-      emails: v.optional(v.object({ saved: v.number(), total: v.number() })),
+      /**
+       * With `emails`: how many were new or came whole now, and how many the
+       * page has. `kept`: ids (or places in the call) of those stored before
+       * with other words, which stayed.
+       */
+      emails: v.optional(v.object({ saved: v.number(), total: v.number(), kept: v.optional(v.array(v.string())) })),
     }),
   ),
 });

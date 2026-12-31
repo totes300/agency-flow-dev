@@ -24,6 +24,7 @@ import {
 import { cutEnd, keepAnchors } from "../../lib/docs/anchors";
 import { DocEditError, appendMarkdown, applyMarkdownEdit, parseRewrite, replaceAll, type MarkdownSyntax } from "../../lib/docs/edit";
 import { MarkdownTooDeepError, markdownToTiptap } from "../../lib/mcp/markdown-tiptap";
+import { isMail } from "../../lib/docs/mail";
 import { cutText } from "../../lib/plain-line";
 import { markdownSyntax } from "./markdown";
 import { STARTER_PLAYBOOKS } from "./starterPlaybooks";
@@ -32,7 +33,7 @@ import { mentionedDocs, parseContent, plainText, searchBody } from "./text";
 /**
  * THE write path of pages (docs/prd-docs.md §10): the only code that inserts,
  * patches or deletes rows of the `doc*` tables (tasksWriteBoundary.test.ts),
- * comments (comments.ts) and the emails of a thread (mail.ts) apart.
+ * comments (comments.ts) and the emails of a thread (mail/store.ts) apart.
  *
  * Kept true here:
  * - A page and its parent share one root; a move rewrites the root and `scope`
@@ -168,10 +169,12 @@ async function resolveTarget(ctx: MutationCtx, auth: AuthContext, target: DocTar
   return { rootKey, parent };
 }
 
-async function sortKeyFor(ctx: MutationCtx, orgId: string, rootKey: string, target: DocTarget, moving?: Id<"docs">): Promise<string> {
+async function sortKeyFor(ctx: MutationCtx, orgId: string, rootKey: string, parent: Doc<"docs"> | null, target: DocTarget, moving?: Id<"docs">): Promise<string> {
   const siblings = () => liveChildren(ctx, orgId, rootKey, target.parentDocId);
   const anchorId = target.beforeId ?? target.afterId;
   if (!anchorId) {
+    // Calls and emails are listed by date. Reading the last one here would make every two saves at once collide.
+    if (parent?.systemKey === "calls") return generateKeyBetween(null, null);
     const last = await siblings().order("desc").first();
     return generateKeyBetween(last?.sortKey ?? null, null);
   }
@@ -536,6 +539,8 @@ export async function refreshDerived(ctx: MutationCtx, docId: Id<"docs">): Promi
   }
   const transcript = await ctx.db.query("docTranscripts").withIndex("by_docId", (q) => q.eq("docId", docId)).unique();
   if (transcript) await writeText(ctx, doc, "transcript", searchBody(doc.title, transcript.text));
+  const writers = doc.call?.writers;
+  if (writers) await writeText(ctx, doc, "people", searchBody(doc.title, writers.map((writer) => writer.name).join("\n")));
 
   const rows = await ctx.db.query("docLinks").withIndex("by_fromDocId", (q) => q.eq("fromDocId", docId)).collect();
   for (const row of rows) if (!links.delete(row.toDocId)) await ctx.db.delete(row._id);
@@ -548,7 +553,8 @@ export async function refreshDerived(ctx: MutationCtx, docId: Id<"docs">): Promi
 /**
  * Search rows follow their page's audience and disappear with it. A big branch
  * is finished in the background; until then search still asks `docReader` about
- * every page it finds, so a late row shows nobody a page.
+ * every page it finds, so a late row shows nobody a page. The words of a
+ * thread's emails follow in a job of their own.
  */
 export async function syncAudiences(ctx: MutationCtx, docIds: readonly Id<"docs">[]): Promise<void> {
   for (const docId of docIds.slice(0, AUDIENCE_BATCH)) {
@@ -557,6 +563,7 @@ export async function syncAudiences(ctx: MutationCtx, docIds: readonly Id<"docs"
     if (!doc || doc.archivedAt !== undefined) for (const row of rows) await ctx.db.delete(row._id);
     else if (rows.length === 0) await refreshDerived(ctx, docId);
     else for (const row of rows) if (row.scope !== doc.scope) await ctx.db.patch(row._id, { audience: audienceOf(doc.scope), scope: doc.scope });
+    if (doc?.call?.emails) await ctx.scheduler.runAfter(0, internal.docs.mail.store.followPlace, { docId });
   }
   const rest = docIds.slice(AUDIENCE_BATCH);
   if (rest.length > 0) await ctx.scheduler.runAfter(0, internal.docs.maintenance.syncAudiences, { docIds: rest });
@@ -586,7 +593,7 @@ async function insertDoc(ctx: MutationCtx, auth: AuthContext, input: InsertInput
     ...placeFields(input.place),
     scope: scopeOf(rootKey, input.adminsOnly, parent),
     parentDocId: parent?._id,
-    sortKey: await sortKeyFor(ctx, auth.orgId, rootKey, input),
+    sortKey: await sortKeyFor(ctx, auth.orgId, rootKey, parent, input),
     adminsOnly: input.adminsOnly || undefined,
     systemKey: input.systemKey,
     authorId: auth.userId,
@@ -737,7 +744,7 @@ function newReadersCounter(ctx: MutationCtx, orgId: string): CountNewReaders {
 async function opened(ctx: MutationCtx, doc: Doc<"docs">, scope: string, count: CountNewReaders): Promise<Partial<Doc<"docs">>> {
   if (scope === doc.scope) return {};
   // Undo of a move: back to the people who could read all of it.
-  if (doc.movedFrom?.scope === scope && !(await writtenSince(ctx, doc._id, doc.movedFrom.at))) {
+  if (doc.movedFrom?.scope === scope && !(await writtenSince(ctx, doc, doc.movedFrom.at))) {
     return { lockedUntil: doc.movedFrom.lockedUntil, movedFrom: undefined };
   }
   if (doc.scope.startsWith("private:")) {
@@ -752,7 +759,9 @@ async function opened(ctx: MutationCtx, doc: Doc<"docs">, scope: string, count: 
 }
 
 /** Whether the text or the comments of a page changed from `at` on. */
-async function writtenSince(ctx: MutationCtx, docId: Id<"docs">, at: number): Promise<boolean> {
+async function writtenSince(ctx: MutationCtx, { _id: docId, call, updatedAt }: Doc<"docs">, at: number): Promise<boolean> {
+  // New emails show only in when their page changed.
+  if (call?.emails && updatedAt >= at) return true;
   for (const part of ["page", "synced"] as const) {
     if (((await bodyOf(ctx, docId, part))?.editedAt ?? 0) >= at) return true;
   }
@@ -831,7 +840,7 @@ export async function moveDoc(ctx: MutationCtx, auth: AuthContext, docId: Id<"do
     if (wider > 0) return { status: "confirm", newReaders: wider, pagesInside: below.filter((d) => d.archivedAt === undefined).length };
   }
   const from: DocTarget = { place: placeOf(doc), parentDocId: doc.parentDocId, ...(await positionOf(ctx, doc)) };
-  const sortKey = await sortKeyFor(ctx, auth.orgId, rootKey, target, docId);
+  const sortKey = await sortKeyFor(ctx, auth.orgId, rootKey, parent, target, docId);
   await ctx.db.patch(docId, {
     ...placeFields(target.place),
     parentDocId: parent?._id,
@@ -898,7 +907,7 @@ export async function restoreDoc(ctx: MutationCtx, auth: AuthContext, docId: Id<
   if (orphan) {
     await ctx.db.patch(docId, {
       parentDocId: undefined,
-      sortKey: await sortKeyFor(ctx, doc.orgId, doc.rootKey, { place: placeOf(doc) }, docId),
+      sortKey: await sortKeyFor(ctx, doc.orgId, doc.rootKey, null, { place: placeOf(doc) }, docId),
       // The lock it had from above stays.
       ...(doc.scope === "admins" ? { adminsOnly: true } : {}),
     });
@@ -909,6 +918,8 @@ export async function restoreDoc(ctx: MutationCtx, auth: AuthContext, docId: Id<
 /** A copy next to the page, without the pages inside. Task lines become plain checkboxes. */
 export async function duplicateDoc(ctx: MutationCtx, auth: AuthContext, docId: Id<"docs">, titles: ReadonlyMap<string, string>): Promise<Id<"docs">> {
   const doc = await loadDocForWrite(ctx, auth, docId);
+  // One thread, one page: the next email would go to only one of them.
+  if (isMail(doc.call?.source)) throw new ConvexError("A page of emails cannot be copied.");
   const copyOf = async (part: DocPart) => {
     const body = await bodyOf(ctx, docId, part);
     return body ? withoutLinks(parseContent(body.content), titles) : undefined;
@@ -920,8 +931,7 @@ export async function duplicateDoc(ctx: MutationCtx, auth: AuthContext, docId: I
     afterId: doc.kind === "brief" ? undefined : docId,
     title: cutText(`${doc.title || "Untitled"} copy`, DOC_TITLE_MAX),
     content: await copyOf("page"),
-    // The emails stay with the page they were saved on; the copy has their text only.
-    call: doc.call && { ...doc.call, emails: undefined },
+    call: doc.call,
     summary: doc.summary,
     adminsOnly: doc.adminsOnly,
   });
@@ -929,7 +939,7 @@ export async function duplicateDoc(ctx: MutationCtx, auth: AuthContext, docId: I
   return copyId;
 }
 
-/** Stores a call summary or an email under the page's own text, replacing the earlier one. False when it was the same. */
+/** Stores a call summary under the page's own text, replacing the earlier one. False when it was the same. */
 export async function writeSynced(ctx: MutationCtx, auth: AuthContext, doc: Doc<"docs">, content: PMNode): Promise<boolean> {
   const now = Date.now();
   const json = checkedContent(content);
@@ -943,9 +953,26 @@ export async function writeSynced(ctx: MutationCtx, auth: AuthContext, doc: Doc<
   return true;
 }
 
+/** Writes the row of a thread (mail/thread.ts) and what search finds it by. `by`: who saved its emails; without, nobody changed it. */
+export async function setThread(ctx: MutationCtx, docId: Id<"docs">, call: NonNullable<Doc<"docs">["call"]>, by?: AuthContext): Promise<void> {
+  if (by) await assertAgentMayEdit(ctx, by, (await ctx.db.get(docId))!);
+  await ctx.db.patch(docId, { call, happenedAt: call.at, ...(by ? { updatedAt: Date.now(), updatedBy: by.userId, via: by.via } : {}) });
+  await refreshDerived(ctx, docId);
+}
+
+/** Takes the synced text off a page, with its search row. Null when it has none. */
+export async function takeSynced(ctx: MutationCtx, docId: Id<"docs">): Promise<string | null> {
+  const body = await bodyOf(ctx, docId, "synced");
+  if (!body) return null;
+  await ctx.db.delete(body._id);
+  const row = await ctx.db.query("docTexts").withIndex("by_docId_part", (q) => q.eq("docId", docId).eq("part", "synced")).unique();
+  if (row) await ctx.db.delete(row._id);
+  return body.content;
+}
+
 export type OutsideInput = {
-  call?: NonNullable<Doc<"docs">["call"]>;
-  /** The summary of the call, or the text of the email. */
+  call?: { source: string; at: number; people?: string };
+  /** The summary of the call. */
   synced?: PMNode;
   transcript?: string;
   /** Outside ids (granola:<id>) the page is found by; only added. */
@@ -962,17 +989,14 @@ export async function saveOutside(ctx: MutationCtx, auth: AuthContext, docId: Id
   if (doc.kind === "brief" && (input.call || input.synced || input.transcript !== undefined)) {
     throw new ConvexError("A brief holds no call. Save the call as a page of its own.");
   }
+  if (doc.call?.emails && (input.call || input.synced)) {
+    throw new ConvexError("This page keeps the emails of a thread: send emails, not call and summary.");
+  }
   let changed = false;
   if (input.call) {
-    const call = {
-      source: input.call.source,
-      at: input.call.at,
-      from: input.call.from ?? doc.call?.from,
-      people: input.call.people ?? doc.call?.people,
-      emails: input.call.emails ?? doc.call?.emails,
-    };
     const before = doc.call;
-    if (!before || (Object.keys(call) as (keyof typeof call)[]).some((field) => call[field] !== before[field])) {
+    const call = { ...before, ...input.call, people: input.call.people ?? before?.people };
+    if (!before || before.source !== call.source || before.at !== call.at || before.people !== call.people) {
       await ctx.db.patch(docId, { call, happenedAt: call.at });
       changed = true;
     }

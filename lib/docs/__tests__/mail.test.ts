@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { isMail, mailName, passagesIn, quoteLines, withLinks } from "../mail"
+import { isDateOnly, isLongerCopy, isMail, isSameSender, mailAddress, mailName, passagesIn, quoteLines, snippetOf, withLinks, wordsHash } from "../mail"
 
 describe("isMail", () => {
   it("is what the app writes or an email saved as one text, not a call whose name sounds like it", () => {
@@ -53,5 +53,71 @@ describe("a pasted file without a space", () => {
   it("a long address is still one link", () => {
     const url = `https://bakery.test/${"a".repeat(400)}`
     expect(withLinks(`See ${url}<${url}> now`)).toBe(`See ${url} now`)
+  })
+})
+
+describe("mailAddress and isSameSender", () => {
+  it("reads the address wherever it stands, and knows a person by it", () => {
+    expect(mailAddress("Nora Field <Nora@Bakery.test>")).toBe("nora@bakery.test")
+    expect(mailAddress("nora@bakery.test")).toBe("nora@bakery.test")
+    expect(mailAddress("nora@bakery.test (Nora)")).toBe("nora@bakery.test")
+    expect(mailAddress('"boss@agency.test" <nora@bakery.test>')).toBe("nora@bakery.test")
+    expect(mailAddress("Nora Field")).toBeNull()
+    expect(isSameSender("Nora <nora@bakery.test>", "NORA@bakery.test")).toBe(true)
+    expect(isSameSender("Nora Field", "nora field <nora@bakery.test>")).toBe(true)
+    expect(isSameSender("Nora <nora@bakery.test>", "Nora <other@bakery.test>")).toBe(false)
+  })
+})
+
+describe("isDateOnly", () => {
+  it("is noon to the millisecond, which a bare date is kept as", () => {
+    expect(isDateOnly(Date.parse("2025-12-01T12:00:00Z"))).toBe(true)
+    expect(isDateOnly(Date.parse("2025-12-01T12:00:01Z"))).toBe(false)
+  })
+})
+
+describe("two copies of one email", () => {
+  it("are the same words whatever the spacing, quote marks and unseen signs", () => {
+    expect(wordsHash("It’s “fine”.\n\n> The  menu?")).toBe(wordsHash("It's \"fine\".\r\n>> The menu?\u200b"))
+    expect(wordsHash("cafe\u0301")).toBe(wordsHash("café"))
+    expect(wordsHash("The menu.")).not.toBe(wordsHash("The menus."))
+  })
+
+  it("one is longer when it says all of the other, and more", () => {
+    expect(isLongerCopy("The menu.", "Hi,\nthe  menu. Thanks")).toBe(true)
+    expect(isLongerCopy("", "Anything")).toBe(true)
+    expect(isLongerCopy("The menu.", "The menu.")).toBe(false)
+    expect(isLongerCopy("The menu, please.", "The menu.")).toBe(false)
+    expect(isLongerCopy("aab", "aaab")).toBe(true)
+    expect(isLongerCopy("abab", "abaabac")).toBe(false)
+  })
+
+  it("are compared in time of their length, also when made to be slow", () => {
+    const half = "a".repeat(50_000)
+    const started = performance.now()
+    expect(isLongerCopy(`${half}b${half}`, "a".repeat(200_000))).toBe(false)
+    expect(performance.now() - started).toBeLessThan(500)
+  })
+})
+
+describe("snippetOf", () => {
+  const cases: [string, string][] = [
+    ["Hi Adam,\n\nCan you fix the *menu* on bakery.test<http://bakery.test/>?\n\nThanks, Nora", "Can you fix the menu on bakery.test?"],
+    ["Kedves Ádám!\n\nKérem az új menüt.\n\nÜdvözlettel,\nNóra", "Kérem az új menüt."],
+    ["Guten Tag Herr Toth,\nbitte das Menü.\nMit freundlichen Grüßen\nNora", "bitte das Menü."],
+    ["Looks good.\n-- \nNora Field\nBakery", "Looks good."],
+    ["Hi Adam, can you call me?\nIt is urgent.", "Hi Adam, can you call me? It is urgent."],
+    ["Thanks! The careers page should stay out.\n\nNora", "Thanks! The careers page should stay out. Nora"],
+    ["Thanks, Nora", "Thanks, Nora"],
+    ["Hello", "Hello"],
+    ["Yes.\n\nOn Mon, Dec 1, 2025 Adam <a@agency.test> wrote:\n> The menu?", "Yes."],
+    ["", ""],
+  ]
+  for (const [text, said] of cases) it(`${JSON.stringify(text.slice(0, 30))} says ${JSON.stringify(said)}`, () => expect(snippetOf(text)).toBe(said))
+
+  it("is short, and quick for a long email", () => {
+    const started = performance.now()
+    for (const run of ["word ", "<", "<http://", "*", "hi ", "\n", "-- "]) expect(snippetOf(run.repeat(200_000 / run.length)).length).toBeLessThanOrEqual(200)
+    expect(performance.now() - started).toBeLessThan(1_000)
   })
 })

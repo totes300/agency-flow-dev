@@ -5,6 +5,7 @@ import { ArchiveNavIcon, CopyNavIcon, LockNavIcon, StarNavIcon } from "@/compone
 import { FolderInputIcon } from "lucide-react"
 import { useLibrary, type DocRef } from "@/components/docs/library-provider"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { isMail } from "@/lib/docs/mail"
 import { useIsAdmin } from "@/lib/hooks/use-is-admin"
 
 /** "…" of a page, the same in the tree and on the page itself. */
@@ -41,10 +42,12 @@ export function DocMenu({
             Move to…
           </DropdownMenuItem>
         )}
-        <DropdownMenuItem onSelect={() => void library.duplicate(doc)}>
-          <CopyNavIcon />
-          Duplicate
-        </DropdownMenuItem>
+        {isMail(doc.callSource) ? null : (
+          <DropdownMenuItem onSelect={() => void library.duplicate(doc)}>
+            <CopyNavIcon />
+            Duplicate
+          </DropdownMenuItem>
+        )}
         {isAdmin && !fixed && doc.place.kind !== "private" && adminsOnly !== undefined ? (
           <DropdownMenuItem onSelect={() => void library.setAdminsOnly(doc._id, !adminsOnly)}>
             <LockNavIcon />

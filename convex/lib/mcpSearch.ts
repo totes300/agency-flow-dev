@@ -1074,7 +1074,7 @@ const DOC_HITS = 40;
 /** Pages read, latest first, when there is no query. */
 const DOC_SCAN_CAP = 500;
 
-const PASSAGE_IN = { page: null, synced: "summary", transcript: "transcript" } as const;
+const PASSAGE_IN = { page: null, synced: "summary", transcript: "transcript", people: "written by" } as const;
 
 /** Pages, checked one by one with docs/access.ts; the full-text part is docs/search.ts, shared with the app. */
 export async function searchDocs(ctx: QueryCtx, auth: AuthContext, args: PageArgs & { query?: string; client?: string; project?: string }) {

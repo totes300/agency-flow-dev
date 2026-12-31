@@ -130,6 +130,13 @@ export const SITEMAP_MARKDOWN_MAX = 200_000;
 export const TRANSCRIPT_MAX_LENGTH = 400_000;
 /** The id an email has in its own mailbox. */
 export const MAIL_ID_MAX = 500;
+/** One email, with the history it repeats. A Convex document holds it also when every letter takes three bytes. */
+export const MAIL_TEXT_MAX = 200_000;
+/** Emails in one call, and the characters of all of them: one mutation writes at most 16 MiB. */
+export const MAILS_PER_CALL = 50;
+export const MAILS_CHARS_MAX = 2_000_000;
+/** Emails one thread keeps. Gmail itself starts a new thread after 100. */
+export const THREAD_MAILS_MAX = 1000;
 /** `fetch` file.offset: a thread of emails, or a transcript, may be far longer than the text of a file. */
 export const TEXT_OFFSET_MAX = 50_000_000;
 /** One page of a page's own text or of a transcript (`fetch` offset). */

@@ -22,6 +22,7 @@ import { DocEditor } from "@/components/docs/editor/doc-editor"
 import { DocEditorSlotsContext, useDocEditorSlots, type DocEditorSlots } from "@/components/docs/editor/slots"
 import { HistoryDialog } from "@/components/docs/history/history-dialog"
 import { MeetingLayout } from "@/components/docs/meeting-layout"
+import { MailTexts } from "@/components/docs/mail-texts"
 import { OutsideText, type CitedLine } from "@/components/docs/outside-text"
 import { ShortcutsDialog } from "@/components/docs/shortcuts-dialog"
 import { NewPlaybookTaskButton } from "@/components/playbooks/new-task-button"
@@ -39,6 +40,7 @@ import { HeaderActions } from "@/components/header-actions"
 import { ClientsNavIcon, CopyNavIcon, LockNavIcon, MoreNavIcon } from "@/components/icons/nav-icons"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { isMail } from "@/lib/docs/mail"
 import { useBreadcrumbTrail } from "@/lib/hooks/use-breadcrumb-title"
 import { useIsAdmin } from "@/lib/hooks/use-is-admin"
 import { docHref, docLabel, placeHref, placeKey, trailOf } from "@/lib/docs/places"
@@ -248,8 +250,8 @@ function Article({
             </Link>
           </Button>
         ) : null}
-        {doc.callFrom ? <span className="flex h-7 items-center px-2">From {doc.callFrom}</span> : null}
-        {doc.callPeople ? <span className="flex h-7 items-center px-2">{doc.callFrom ? "To " : ""}{doc.callPeople}</span> : null}
+        {doc.writers.length > 0 ? <span className="flex h-7 items-center px-2">From {doc.writers.join(", ")}</span> : null}
+        {doc.callPeople ? <span className="flex h-7 items-center px-2">{doc.writers.length > 0 ? "To " : ""}{doc.callPeople}</span> : null}
         {doc.locked ? (
           <span className="flex h-7 items-center gap-1.5 px-2">
             <LockNavIcon size={14} />
@@ -294,7 +296,7 @@ function Article({
         />
         {empty && editor && !isBrief && !doc.isCalls && !doc.playbook && !doc.archived && !doc.hasSynced && inside?.length === 0 ? <MeetingLayout docId={doc._id} editor={editor} /> : null}
       </div>
-      <OutsideText docId={doc._id} tasks={tasks} cited={line} />
+      {isMail(doc.callSource) ? <MailTexts docId={doc._id} tasks={tasks} /> : <OutsideText docId={doc._id} tasks={tasks} cited={line} />}
       {inside && inside.length > 0 ? (
         <section aria-label="Pages inside" className="mt-8 -ml-2 border-t border-border-subtle pt-3">
           {inside.map((page) => (

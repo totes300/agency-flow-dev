@@ -543,6 +543,28 @@ describe("the client's email of a task", () => {
     expect((await read(w.admin, page.docId)).match(/Next page:/g)).toHaveLength(1);
   });
 
+  it("goes round again on the same task: our answer, then the fix the client asks for", async () => {
+    const w = await world();
+    const page = await mail(w);
+    await link1(w, { email: "m1", quote: "readable for the bots" });
+    const ours = { id: "m2", from: "Adam <adam@konverted.test>", to: NORA, at: "2025-12-02T09:00:00Z", text: "Hi Nora, the bots can read it now." };
+    const fix = { id: "m3", from: NORA, to: "Adam <adam@konverted.test>", at: "2025-12-03T09:00:00Z", text: "Thanks! The careers page should stay out of it.\n\nNora" };
+    // Told by hand, days later: what is missing goes in, and one that is there already does no harm.
+    expect(await saveOne(w.admin, { project: w.team, externalRefs: ["gmail:t1"], emails: [FIRST, ours, fix] })).toMatchObject({ docId: page.docId, emails: { saved: 2, total: 3 } });
+    await link1(w, { email: "m3", quote: "The careers page should stay out of it." });
+
+    expect(await mails(asAdmin(w), w.taskId)).toMatchObject([{ docId: page.docId, at: Date.parse(fix.at), quote: "The careers page should stay out of it.", count: 3 }]);
+    const context = await read(w.admin, w.taskId, ["context"]);
+    expect(context).toMatch(/This task is about: "The careers page should stay out of it\."[\s\S]*3 emails in this thread: fetch/);
+    const whole = await read(w.admin, page.docId);
+    expect(whole).toMatch(/Can you make[\s\S]*the bots can read it now[\s\S]*should stay out/);
+
+    // A client who starts a new thread for it: the task shows both.
+    await mail(w, { title: "One more thing", externalRefs: ["gmail:t2"], emails: [{ ...fix, id: "k1", at: "2025-12-05T09:00:00Z", text: "And the news page." }] });
+    await w.admin.mutation(api.mcp.write.saveTasks, { items: [{ ref: "FERN-17", source: { ref: "gmail:t2", email: "k1" } }] });
+    expect((await mails(asAdmin(w), w.taskId)).map((row) => row.at)).toEqual([Date.parse(fix.at), Date.parse("2025-12-05T09:00:00Z")]);
+  });
+
   it("the task's id, as the prompt gives it, finds it here and nowhere else", async () => {
     const w = await world();
     await mail(w);

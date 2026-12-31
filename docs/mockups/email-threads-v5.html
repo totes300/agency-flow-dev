@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Email threads: like Gmail, v5</title>
+<style>
+:root{--side:oklch(.953 0 0);--bg:oklch(.982 0 0);--card:#fff;--ink:oklch(.248 .002 90);--mut:oklch(.52 .0084 80.71);--sub:oklch(.65 .008 80);--fill:oklch(.953 0 0);--fill2:oklch(.967 0 0);--acc:oklch(.93 0 0);--line:oklch(.922 0 0);--pri:oklch(.565 .161 252.33);--float:0 0 0 1px rgb(0 0 0/.05),0 1px 3px rgb(0 0 0/.06)}
+*{box-sizing:border-box;margin:0}[hidden]{display:none!important}
+body{font:14px/1.5 Inter,-apple-system,system-ui,sans-serif;color:var(--ink);background:var(--side);height:100vh;display:flex;flex-direction:column;overflow:hidden;-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit;background:none;border:0;text-align:left}button{cursor:pointer}
+:focus-visible{outline:2px solid var(--pri);outline-offset:1px}
+svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.demo{background:oklch(.27 0 0);color:#fff;padding:8px 14px;display:flex;gap:6px 18px;align-items:center;flex-wrap:wrap;font-size:13px}
+.demo div{display:flex;gap:2px;flex-wrap:wrap}.demo button{padding:4px 10px;border-radius:8px;color:oklch(.82 0 0)}.demo button:hover{color:#fff}.demo [aria-pressed=true]{background:oklch(.42 0 0);color:#fff}
+.demo .say{color:oklch(.8 0 0);flex-basis:100%;font-size:13px}
+.app{flex:1;min-height:0;display:flex}
+.nav{width:212px;flex:none;padding:14px 12px;font-size:13px;overflow:auto}.nav b{display:block;font-weight:600;padding:0 8px 12px}.nav small{display:block;color:var(--mut);font-size:12px;padding:14px 8px 4px}
+.nav button{display:flex;gap:9px;align-items:center;width:100%;padding:5px 8px;border-radius:8px}.nav button:hover{background:var(--acc)}.nav .on{background:oklch(.913 0 0)}
+.sheet{flex:1;min-width:0;background:var(--bg);margin:7px 7px 7px 0;border-radius:14px;box-shadow:var(--float);display:flex;flex-direction:column;overflow:hidden}
+.top{height:44px;flex:none;display:flex;align-items:center;gap:8px;padding:0 18px;font-size:13px;color:var(--mut);border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden}.top b{font-weight:500;color:var(--ink)}.top button:hover{color:var(--ink)}
+.row{flex:1;min-height:0;display:flex}.scroll{flex:1;min-width:0;overflow:auto}
+.page{max-width:760px;margin:0 auto;padding:34px 36px 80px}
+h1{font-size:20px;line-height:1.3;font-weight:600;letter-spacing:-.01em}
+.meta{font-size:13px;color:var(--mut);margin-top:4px}
+.tabs{display:flex;gap:6px;margin:16px 0 18px}.tabs button{font-size:13px;padding:3px 11px;border-radius:99px;background:var(--card);box-shadow:var(--float)}.tabs .on{background:var(--acc);box-shadow:none;font-weight:500}.tabs i{font-style:normal;color:var(--mut);margin-left:4px;font-weight:400}
+.mrow{display:flex;align-items:center;gap:9px;width:100%;min-height:36px;padding:0 10px;border-radius:10px;background:var(--fill2);font-size:13px}.mrow:hover{background:var(--fill)}
+.mrow b,.m b,.t b{font-weight:500;white-space:nowrap}.cut{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mut)}.r{color:var(--mut);font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.box{background:var(--fill2);border-radius:10px;margin-bottom:18px}.box .in{padding:2px 16px 10px 35px}
+.txt p{margin:0 0 8px;font-size:14px;line-height:1.5}.txt p:last-child{margin:0}mark{background:var(--acc);color:inherit;border-radius:3px;padding:0 1px}mark.f{background:oklch(.93 .09 95)}
+.q{display:inline-flex;gap:7px;align-items:center;font-size:13px;color:var(--mut);padding:4px 8px;margin-left:-8px;border-radius:8px}.q:hover{background:var(--fill);color:var(--ink)}
+.desc{font-size:16px}.desc p{margin-bottom:6px}.chk{display:flex;gap:9px;align-items:center;margin:5px 0}.chk:before{content:"";width:15px;height:15px;border-radius:4px;border:1px solid var(--line);background:#fff}
+.sec{font-size:13px;font-weight:600;margin:30px 0 12px}.com{display:flex;gap:9px;font-size:13px;margin-bottom:16px}.av{width:20px;height:20px;border-radius:50%;background:oklch(.52 0 0);color:#fff;font-size:9px;display:grid;place-items:center;flex:none}.com .r{margin-left:6px}
+.props{width:236px;flex:none;border-left:1px solid var(--line);padding:16px 18px;font-size:13px;overflow:auto}.props div{display:grid;grid-template-columns:78px 1fr;padding:5px 0}.props span{color:var(--mut)}.props b{font-weight:400}
+.find{display:flex;align-items:center;gap:8px;height:32px;padding:0 10px;border-radius:9px;background:var(--card);box-shadow:var(--float);font-size:13px;color:var(--mut)}.find input{flex:1;min-width:0;outline:0;color:var(--ink)}.find:focus-within{box-shadow:0 0 0 2px var(--pri)}
+.bar{display:flex;gap:8px;align-items:center;margin:18px 0 12px}.bar .find{flex:1}.btn{height:32px;padding:0 11px;border-radius:9px;background:var(--card);box-shadow:var(--float);font-size:13px;white-space:nowrap}.btn:hover{background:var(--fill)}
+.m{display:flex;align-items:center;gap:9px;width:100%;height:38px;padding:0 12px;border-radius:9px;font-size:13px}.m:hover{background:var(--fill)}.m b{width:84px;overflow:hidden;text-overflow:ellipsis}.key{font-size:12px;color:var(--mut);white-space:nowrap}
+.open{background:var(--card);box-shadow:var(--float);border-radius:12px;margin:5px 0}.open .m:hover{background:none}.open .in{padding:2px 20px 18px 41px}.to{font-size:12px;color:var(--mut);margin-bottom:10px}
+.gap{display:flex;align-items:center;gap:12px;width:100%;padding:7px 12px;color:var(--mut);font-size:13px}.gap:before,.gap:after{content:"";flex:1;height:1px;background:var(--line)}.gap:hover{color:var(--ink)}
+.mon{font-size:12px;color:var(--mut);padding:14px 12px 5px}
+.t{display:flex;align-items:center;gap:10px;width:100%;height:40px;padding:0 12px;border-radius:9px;font-size:13px}.t:hover{background:var(--fill)}.t b{overflow:hidden;text-overflow:ellipsis;max-width:46%;flex:none}.t .n{width:64px;text-align:right}.t .d{width:46px;text-align:right}
+.tree{width:212px;flex:none;border-right:1px solid var(--line);padding:12px 8px;font-size:13px;overflow:auto}.tree button{display:flex;gap:8px;align-items:center;width:100%;padding:5px 8px;border-radius:7px}.tree button:hover,.tree .on{background:var(--fill)}.tree .r{margin-left:auto}
+.say2{padding:12px 0;border-top:1px solid var(--line)}.say2 .h{display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:4px}.say2 .h b{font-weight:500}.say2 .h .r:last-child{margin-left:auto}.say2 .txt{padding-left:28px}.say2.cl .txt{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.say2.cl .txt p{display:inline}.say2.cl .txt p:after{content:" "}.more{font-size:13px;color:var(--mut);margin:3px 0 0 28px}.more:hover{color:var(--ink)}
+.draft{background:var(--card);box-shadow:var(--float);border-radius:12px;padding:14px 16px;margin-top:12px}.draft .h{display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:8px}.draft .btn{margin-left:auto}
+.col{flex:none;border-right:1px solid var(--line);overflow:auto;padding:10px 8px}.col .find{margin-bottom:8px}.c{display:block;width:100%;padding:8px 10px;border-radius:9px;font-size:13px}.c:hover{background:var(--fill)}.c.on{background:var(--acc)}.c div{display:flex;gap:8px;align-items:baseline}.c b{font-weight:500;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.c p{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.none{text-align:center;color:var(--mut);font-size:13px;padding:60px 0}
+@media(max-width:1100px){.props{display:none}}@media(max-width:900px){.nav,.tree{display:none}.page{padding:24px 16px 60px}}@media(max-width:640px){.sheet{margin:0;border-radius:0}}
+
+.fold{display:flex;align-items:center;gap:9px;width:100%;height:32px;padding:0 12px 0 41px;border-radius:9px;font-size:13px;color:var(--mut)}.fold:hover{background:var(--fill);color:var(--ink)}.fold span{margin-left:auto}.fold svg{width:14px;height:14px}.fold[aria-expanded=true] svg,.mrow[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+.flat{padding:0 12px;margin-bottom:24px}.flat .h{display:flex;gap:9px;align-items:center;font-size:13px;margin-bottom:4px}.flat .h b{font-weight:500}.flat .h .r:last-child{margin-left:auto}.flat .txt,.flat .files{padding-left:29px}
+.files{font-size:13px;color:var(--mut);margin-top:8px}.files button{text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px;margin-right:10px}.files button:hover{color:var(--ink)}
+mark.f{background:oklch(.95 .06 95)}mark.now{background:oklch(.86 .14 92)}
+.cnt{font-size:12px;white-space:nowrap}.prev{margin:0 -10px 6px -35px}.prev .m{height:34px;padding:0 10px}.prev .open{box-shadow:none;background:none;margin:0}.prev .open .in{padding:0 0 10px 29px}.newer{display:block;font-size:13px;color:var(--mut);padding:3px 0}.newer:hover{color:var(--ink)}
+.box{margin-bottom:20px}.chk.done{color:var(--mut)}.chk.done:before{content:"✓";font-size:11px;line-height:14px;text-align:center;background:oklch(.6 .12 150);border-color:transparent;color:#fff}
+.back{margin-left:-6px;padding:4px 8px;border-radius:8px}.back:hover{background:var(--fill)}
+.t .cut{min-width:40px}.t .n{width:28px}.t .d{width:78px}.t.sub{padding-left:26px;height:36px}.t.sub b{font-weight:400;width:84px;max-width:none}.m .r,.flat .r{min-width:44px;text-align:right}
+.c.on{background:var(--card);box-shadow:var(--float)}
+@media(max-width:1000px){.tree.th{display:none}}
+@media(max-width:640px){body{font-size:15px}.top .crumb{display:none}.page{padding:20px 12px 60px}.m,.t,.t.sub{height:auto;min-height:44px;flex-wrap:wrap;padding:8px 10px;gap:2px 9px}.m .cut,.t .cut{order:9;flex-basis:100%;padding-left:29px}.t .cut{padding-left:0}.m b{width:auto;flex:1}.t b{flex:1;max-width:none}.fold,.mrow{min-height:44px}.open .in{padding:2px 14px 16px}.flat .txt,.flat .files{padding-left:0}.prev{margin-left:-35px}.col.one{display:block;width:100%!important}.col.one.hide{display:none}.t .n{display:none}}
+.tl{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;padding:0 12px;border-radius:10px;font-size:13px}.tl:hover{background:var(--fill)}.tl .who{width:128px;flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tl .who i{font-style:normal;color:var(--mut);font-size:12px;margin-left:4px}.tl .cut b{font-weight:500;color:var(--ink);margin-right:8px}.tl svg{width:14px;height:14px;color:var(--mut)}.tl[aria-expanded=true] svg{transform:rotate(180deg)}
+.th1{background:var(--fill2);border-radius:12px;margin-bottom:8px}.th1 .tl{background:none}.th1 .tl:hover{background:var(--fill)}.th1.o .tl:hover{background:none}.th1 .ls{padding:0 6px 8px}.th1 .m{padding:0 8px}.th1 .open{margin:3px 0}.th1 .open .in{padding:2px 16px 16px 37px}.th1+.desc{margin-top:18px}.gap{padding:5px 12px}
+@media(max-width:640px){.tl{flex-wrap:wrap;padding:8px 10px;gap:2px 8px}.tl .who{flex:1;width:auto}.tl .cut{order:9;flex-basis:100%}}
+.stick{position:sticky;top:0;z-index:2;background:var(--bg);margin:0 -12px 8px;padding:10px 12px}.stick .bar{margin:0}.nx{display:flex;gap:2px}.nx button{width:26px;height:26px;display:grid;place-items:center;border-radius:7px;color:var(--mut)}.nx button:hover{background:var(--fill);color:var(--ink)}.nx svg{width:14px;height:14px}.nx .up svg{transform:rotate(180deg)}
+.key[role=link]{cursor:pointer}.key[role=link]:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}.tl .cut em{font-style:normal;margin-right:8px;font-size:12px}
+@media(max-width:640px){.tabs button{min-height:36px}.nx button{width:40px;height:40px}.btn,.find{min-height:40px}.find{min-width:0}.nx+.btn{display:none}}
+@media(max-width:640px){.tl .cut b{display:block;overflow:hidden;text-overflow:ellipsis;margin:0 0 2px}.key[role=link]{padding:6px 4px;margin:-6px 0}}
+.ev{font-size:13px;color:var(--mut);padding:4px 0 4px 29px;margin:6px 0}
+</style></head><body>
+<div class="demo"><div id="sol"></div><div id="scr"></div><p class="say" id="say"></p></div>
+<div class="app" id="app"></div>
+<script>
+const I={mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',down:'<path d="m6 9 6 6 6-6"/>',find:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',doc:'<path d="M6 3h8l4 4v14H6zM14 3v4h4"/>',task:'<rect x="4" y="4" width="16" height="16" rx="4"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',box:'<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>',user:'<circle cx="12" cy="8" r="4"/><path d="M4 20c1-4 4-6 8-6s7 2 8 6"/>',copy:'<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5h10"/>'};
+const ic=n=>`<svg viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`,$=i=>document.getElementById(i);
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const RAW=`N|Sep 2|Hi Adam,//We talked about it with Bo over the weekend and we would like to go ahead with the new homepage. The old one still says we only do bread.//Could you send me what you need from us to start?//Nora|BAKE-9
+A|Sep 2|Great news! I need three things: your logo as a vector file, ten good photos, and the opening hours of both shops.
+N|Sep 4|Logo attached. The photos are on my phone, I will send them in a few batches.
+B|Sep 5|Hi, Bo here. Please keep the wheat drawing somewhere, my father made it.
+A|Sep 5|Of course. I will keep it in the footer and on the About page.
+N|Sep 9|First batch of photos. The one with the croissants is my favourite.
+N|Sep 9|Second batch. Sorry for the many emails!
+A|Sep 11|Thank you, these are lovely. I will show you a first design next Thursday.
+A|Sep 18|Here is the first design. Please look at the order of the sections first, colours can still change.
+N|Sep 19|Hi Adam,//We love it! We sat down with Bo last night and went through it section by section, and this is what we wrote down://1. The green feels cold next to the bread. Our bags and boxes are brown, maybe that is closer to us.//2. I miss the cakes. They are a third of what we sell and nobody knows we make them.//3. The photo at the top is beautiful, please do not touch it.//4. My mother could not find the phone number, and if she can not find it then nobody can.//We are at the market until Sunday, so no hurry. Have a nice weekend!//Nora//Nora Field, Field Bakery|BAKE-12
+B|Sep 19|Agree with Nora about the green. Brown maybe?
+A|Sep 22|Second version with your brown and a cake section. Same link.
+N|Sep 23|Much better. Can the cakes come before the shops?
+A|Sep 23|Done, please reload the page.
+N|Sep 29|Approved from both of us. When can it be live?
+A|Sep 30|I plan six weeks for building it. We go live in the middle of November.
+N|Oct 6|Quick question: can people order cakes on the site, or only call us?|BAKE-15
+A|Oct 6|Both are possible. An order form is about two extra days, shall I add it?
+N|Oct 7|Yes please, the form. The orders should come to orders@fieldbakery.test.
+B|Oct 8|And please make people pick a day at least 48 hours ahead. We can not bake it faster.
+A|Oct 8|Noted, the form will not accept anything earlier.
+N|Oct 14|Our second shop is closed on Mondays from now on.
+A|Oct 14|Changed on the new page.
+A|Oct 24|The first half is ready to click through. The form is not connected yet.
+N|Oct 27|It works on my phone, the photos load a bit slowly.|BAKE-18
+A|Oct 28|Photos are smaller now, it should open in about two seconds.
+N|Oct 28|Yes, much faster!
+B|Nov 3|The address of the second shop is wrong, it is number 14 and not 41.
+A|Nov 3|Sorry about that, corrected.
+N|Nov 6|Hi Adam,//Can we have the Christmas menu on the first screen from December? Last year people called us about it every day and Bo could not bake because he was on the phone.//It should be the first thing they see, above the bread. In January the page can go back to normal.//Nora|BAKE-19
+A|Nov 6|Yes. Send me the text and a photo by November 24.
+A|Nov 13|Everything is connected. Please send one test order each.
+N|Nov 13|Test order sent, and it arrived.
+B|Nov 14|Mine arrived too. The day is missing from the email though.
+A|Nov 14|The day is in the email now.
+N|Nov 17|Then let us go live!
+A|Nov 18|You are live. Congratulations to you both!
+N|Nov 18|It looks beautiful. My mother cried a little.
+N|Nov 24|Christmas menu text and photo attached.
+A|Nov 25|It is prepared and will appear on December 1.
+N|Dec 1|I see it, perfect.
+N|Dec 9|Four cake orders in one day, all from the site!
+A|Dec 9|That is great to hear.
+B|Dec 15|Can you tell us how many people look at the cakes page?
+A|Dec 16|About 40 a day, twice as many as in November.
+N|Dec 22|We are closed from December 24 to 27, can you put a line on the top?|BAKE-22
+A|Dec 22|The line is up and goes away by itself on the 28th.
+N|Dec 29|Hi Adam,//Happy almost New Year! Two small things about the header.//When I scroll down it turns see-through and I can not read the menu over the photos. Could it stay white?//And please make the Order a cake button brown like the others, it is still green.//Before January 6 would be great, we have an ad in the paper that day.//Nora
+A|Dec 30|Hi Nora,//Both are live: the header stays white when you scroll, and the button has your brown.//Adam
+N|Dec 31|Hi Adam,//The header is perfect now, thank you!//The button is a bit too dark for me. Could it be the lighter brown from the cake boxes? And could it say Order your cake?//Everything else can stay as it is.//Nora|BAKE-24`;
+const WHO={N:'Nora Field',B:'Bo Lind',A:'Adam Toth'},MON={Jul:'July',Aug:'August',Sep:'September',Oct:'October',Nov:'November',Dec:'December'};
+const M=RAW.split('\n').map((l,i)=>{const[w,d,t,k,f]=l.split('|');return{i,w,who:WHO[w],d,t:t.split('//'),k,f:f?f.split(', '):[],mon:d.split(' ')[0]}}),L=M.length-1;
+M.forEach((m,i)=>{const same=M.filter(x=>x.d===m.d);m.day=m.d;if(same.length>1)m.time=(8+same.indexOf(m)*3)+':'+['12','40','05'][same.indexOf(m)%3]});
+const SUB='Homepage redesign';
+const TASK={24:{key:'BAKE-24',title:'Header changes before the newspaper ad',at:L,status:'Next up',due:'Jan 5',ask:['The button is a bit too dark for me.','Could it be the lighter brown from the cake boxes?','And could it say Order your cake?'],desc:[['Header stays white while scrolling',1],['Order button is brown',1],['Lighter brown, from the cake boxes',0],['Button says Order your cake',0]],com:[['CT','Csaba Török','Dec 30','Both are done and live. The header keeps its white background, the button uses the brown of the site.'],['AT','Adam Toth','Dec 31','Nora wants two more changes on the button. I added them to the list.']]},
+19:{key:'BAKE-19',title:'Christmas menu on the first screen',at:M.findIndex(m=>m.k==='BAKE-19'),status:'Done',due:'Dec 1',ask:['Can we have the Christmas menu on the first screen from December?'],desc:[['Christmas menu above the bread section',1],['Goes away by itself in January',1]],com:[['CT','Csaba Török','Nov 25','The menu is prepared and appears on December 1.']]}};
+const T=[[SUB,'Nora, Bo, Adam',50,'Dec 31']].concat(`Invoice for December|Nora, Adam|3|Dec 30|0
+Photos for Instagram|Bo, Adam|6|Dec 28|1
+Newsletter before Christmas|Nora, Adam|14|Dec 21|2
+Google shows the old address|Bo, Adam|5|Dec 17|1
+Job ad for a baker|Nora, Adam|9|Dec 11|1
+Gift cards on the site|Nora, Bo, Adam|22|Dec 8|3
+Cookie banner|Nora, Adam|4|Dec 3|1
+Domain renewal|Adam, Nora|3|Nov 28|0
+Wholesale page for cafes|Bo, Adam|31|Nov 26|4
+Allergen list as a PDF|Nora, Adam|8|Nov 20|1
+Order email goes to spam|Nora, Adam|11|Nov 19|1
+Opening day of the second shop|Nora, Bo, Adam|17|Nov 12|2
+Menu for the window|Bo, Adam|6|Nov 7|1
+Reviews on the homepage|Nora, Adam|5|Nov 4|1
+Bread course in January|Nora, Adam|12|Oct 30|2
+New price list|Bo, Adam|4|Oct 22|1
+Map does not load|Nora, Adam|3|Oct 16|1
+Text for the About page|Nora, Bo, Adam|19|Oct 9|1
+Login to the old site|Nora, Adam|7|Sep 25|0
+Contract and first invoice|Nora, Adam|10|Sep 3|0
+Offer for a new homepage|Nora, Adam|13|Aug 27|1
+Slow site on phones|Nora, Adam|6|Aug 12|1
+Summer opening hours|Bo, Adam|3|Jul 1|1`.split('\n').map(l=>l.split('|')));
+const AD=[['B','Dec 28','Hi Adam,//We have an ad in the paper on January 6 and it says order your cake online. The big button on the page should say the same.//Bo'],['A','Dec 29','Good idea. Send me the ad and I will match it.'],['B','Dec 30','Here it is. The brown in the ad is the one from the cake boxes.']].map((x,i)=>({i:100+i,w:x[0],who:WHO[x[0]],d:x[1],t:x[2].split('//'),f:[],ask:i===2?['The brown in the ad is the one from the cake boxes.']:[]}));
+const S={sol:2,scr:'task',task:24,two:false,thr:new Set(),all:false,pick:false,open:new Set(),mons:new Set(),vis:new Set(),read:false,q:'',fi:0,lq:'',ly:0,from:null,more:false,shown:false};
+const tk=()=>TASK[S.task];
+const SAY={1:'1. Külön oldal. A feladatról egy külön oldal nyílik a teljes levelezéssel. A Docsban minden levelezés egyetlen sor mögött van.',2:'2. Email fül a feladaton (ezt ajánlom). Ugyanaz a levelezés, de a feladaton belül nyílik meg. Régi levelet a Docsban keresel.',3:'3. Levelező nézet. Külön Emails menüpont: bal oldalt az összes levelezés, mellette a kiválasztott.'};
+const rx=q=>new RegExp('(?<![\\p{L}\\d])('+esc(q.trim()).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','iug');
+const hit=(t,q,now)=>q?esc(t).replace(rx(q),`<mark class="f ${now?'now':''}">$1</mark>`):esc(t);
+const found=q=>q.trim().length>1?M.concat(S.scr==='tab'&&S.two?AD:[]).filter(m=>rx(q).test(m.t.join(' '))):[];
+const snip=m=>m.t.filter(p=>!/^(Hi |Nora$|Adam$|Nora Field,)/.test(p)).join(' ');
+const near=(m,q)=>{const p=m.t.find(x=>rx(q).test(x))||snip(m);return (p.match(/[^.!?]+[.!?]*/g)||[p]).find(x=>rx(q).test(x))?.trim()||p};
+const av=m=>`<span class="av">${{A:'AT',B:'BL',N:'NF'}[m.w]}</span>`;
+const date=m=>`<span class="r">${m.d}${m.time?', '+m.time:''}</span>`;
+const key=m=>m.k&&m.k!==(S.scr==='tab'||S.scr==='task'?tk().key:'')?`<span class="key" ${/19|24/.test(m.k)?'role="link" data-k="'+m.k.slice(5)+'"':""}>${m.k}</span>`:'';
+const to=m=>`<p class="to">To ${m.w==='A'?'Nora Field, Bo Lind':'Adam Toth, '+(m.w==='N'?'Bo Lind':'Nora Field')}</p>`;
+const body=(m,q='',now)=>'<div class="txt">'+m.t.map(p=>{let h=hit(p,q,now);if((m.ask||m.i===tk().at)&&!q)(m.ask||tk().ask).forEach(a=>h=h.replace(a,`<mark>${a}</mark>`));return`<p>${h}</p>`}).join('')+'</div>'+(m.f.length?`<p class="files">${m.f.map(f=>`<button>${f}</button>`).join('')}</p>`:'');
+function row(m,o=S.open.has(m.i),q='',now){const h=`<button class="m" data-o="${m.i}" aria-expanded="${o}">${av(m)}<b>${m.who}</b><span class="cut">${o?'':esc(snip(m))}</span>${key(m)}${date(m)}</button>`;return o?`<div class="open" id="e${m.i}">${h}<div class="in">${to(m)}${body(m,q,now)}</div></div>`:h.replace('<button','<button id="e'+m.i+'"')}
+function aim(i){S.read=false;S.all=false;S.open=new Set([i]);S.vis=new Set([0,i-2,i-1,i,i+1,L].filter(x=>x>=0&&x<=L))}
+const flat=m=>{const f=found(S.q);return`<div class="flat" id="e${m.i}"><div class="h">${av(m)}<b>${m.who}</b>${key(m)}${date(m)}</div>${body(m,f.includes(m)?S.q:'',m===f[S.fi])}</div>`};
+function letters(){const f=found(S.q),cur=f[S.fi];
+if(S.read)return M.map(flat).join('');
+let out='',i=0;while(i<=L){const m=M[i];if(S.all||S.vis.has(i)){out+=row(m,S.open.has(i),f.includes(m)?S.q:'',m===cur);i++}else{let n=0,g=i;while(i<=L&&!S.vis.has(i)){n++;i++}out+=`<button class="gap" data-g="${g}-${i}">${n} more ${n>1?"emails":"email"}</button>`}}return out}
+const tl=(who,n,sub,txt,d,o,attr,q='',od='')=>`<button class="tl" ${attr} ${o===null?'':`aria-expanded="${o}"`}><span class="who">${who}${n>1?`<i>${n}</i>`:''}</span><span class="cut"><b>${hit(sub,q)}</b>${o?'':(od?`<em>${od}</em>`:'')+esc(txt)}</span><span class="r">${d}</span>${o===null?'':ic('down')}</button>`;
+function threadsOf(){const t=tk(),a=[[1,'Nora, Bo, Adam',50,SUB,t.ask[0],M[L].d,t.at<L?M[t.at].d:'']];if(S.two&&S.task===24)a.push([2,'Bo, Adam',3,'Ad in the paper on January 6',AD[2].t[0],'Dec 30']);
+return a.map(([k,w,n,sb,x,d,od])=>{const o=S.thr.has(k);return`<div class="th1 ${o?'o':''}">${tl(w,n,sb,x,d,o,`data-th="${k}"`,'',od)}${o?`<div class="ls">${k===1?letters():AD.map(m=>S.read?flat(m):row(m,S.open.has(m.i),found(S.q).includes(m)?S.q:'',found(S.q)[S.fi]===m)).join('')}</div>`:''}</div>`}).join('')}
+const tools=()=>{const f=found(S.q),on=S.q.trim().length>1;return`<div class="stick"><div class="bar"><label class="find">${ic('find')}<input id="q" value="${esc(S.q)}" placeholder="Find in these emails" aria-label="Find in these emails">${on?`<span class="cnt" aria-live="polite">${!f.length?'Not found':S.pick?`${S.fi+1} of ${f.length}`:f.length+(f.length>1?' emails':' email')}</span>`:''}</label>${on&&f.length&&S.pick?`<span class="nx"><button class="up" data-a="prev" aria-label="Previous email">${ic('down')}</button><button data-a="next" aria-label="Next email">${ic('down')}</button></span>`:''}<button class="btn" data-a="read">${S.read?'Fold':'Read all'}</button></div></div>`};
+const listing=()=>S.q.trim().length>1&&!S.pick;
+const hitsIn=()=>found(S.q).map((m,i,f)=>(S.two&&S.scr==='tab'&&(!i||(f[i-1].i<100)!==(m.i<100))?`<div class="mon">${m.i<100?SUB:'Ad in the paper on January 6'}</div>`:'')+`<button class="t sub" style="padding-left:12px" data-p="${i}"><b>${m.who}</b><span class="cut" style="color:var(--ink)">${hit(near(m,S.q),S.q)}</span><span class="r d">${m.d}</span></button>`).join('')||'<p class="none">No email says that.</p>';
+const nav=()=>{const t=S.scr==='task'||S.scr==='tab';return`<nav class="nav"><b>Konverted Web Agency</b><small>Work</small><button data-go="task" class="${t?'on':''}">${ic('task')}Tasks</button><button data-go="${S.sol===3?'':'list'}" class="${!t&&S.sol!==3?'on':''}">${ic('doc')}Docs</button>${S.sol===3?`<button data-go="list" class="${t?'':'on'}">${ic('mail')}Emails</button>`:''}<small>Manage</small><button>${ic('user')}Clients</button><button>${ic('box')}Projects</button></nav>`};
+function task(){const t=tk(),e=S.scr==='tab';return`<div class="top"><span class="crumb">Field Bakery</span><span class="crumb">/</span><span class="crumb">Field Bakery website</span><span class="crumb">/</span><b>${t.key}</b></div><div class="row"><div class="scroll" id="sc"><div class="page"><h1>${t.title}</h1><div class="tabs"><button class="${e?'':'on'}" data-go="task">Overview</button>${S.sol===2?`<button class="${e?'on':''}" data-go="tab">Emails</button>`:''}<button>Time</button><button>Files</button></div>${e?tools()+(listing()?hitsIn():threadsOf()):threadsOf()+`<div class="desc">${t.desc.map(d=>`<div class="chk ${d[1]?'done':''}">${d[0]}</div>`).join('')}</div><p class="sec">Activity</p>${t.com.map((c,i)=>(S.task===24&&i===1?'<p class="ev">Adam Toth changed status from Done to Next up · Dec 31</p>':'')+`<div class="com"><span class="av">${c[0]}</span><div><b style="font-weight:500">${c[1]}</b><span class="r">${c[2]}</span><p>${c[3]}</p></div></div>`).join('')}`}</div></div><aside class="props"><div><span>Status</span><b>${t.status}</b></div><div><span>Assignees</span><b>Csaba Török</b></div><div><span>Due date</span><b>${t.due}</b></div><div><span>Project</span><b>Field Bakery website</b></div><div><span>Billing</span><b>Billable</b></div></aside></div>`}
+const tree=c=>`<div class="tree ${c||''}"><button>${ic('user')}Field Bakery</button><div style="padding-left:14px"><button>${ic('box')}Website</button><div style="padding-left:14px"><button>${ic('doc')}Brief</button><button>${ic('doc')}Sitemap</button><button>${ic('doc')}Launch plan</button><button class="on" data-go="list">${ic('mail')}Calls and emails</button></div></div></div>`;
+const back=()=>S.from==='task'?`<button class="back" data-go="task">‹ ${tk().key}</button>`:`<button class="back" data-go="list">‹ Calls and emails</button>`;
+const head=()=>`<h1>${SUB}</h1><p class="meta">50 emails with Nora Field and Bo Lind, September 2 to December 31</p>`;
+const page=()=>`<div class="top">${back()}</div><div class="row">${tree('th')}<div class="scroll" id="sc"><div class="page">${head()}${tools()}${listing()?hitsIn():letters()}</div></div></div>`;
+function hits(n=9){const q=S.lq.trim(),f=found(q).slice().reverse(),ts=T.filter(t=>rx(q).test(t[0]+' '+t[1])&&!(t[0]===SUB&&f.length)),lim=S.more?99:3;return{q,f,ts,lim}}
+const SN=["The header is perfect now, thank you! The button is a bit too dark for me.", "Got it, thank you. We pay it on Friday.", "I took new ones this morning, please use the one with the snow.", "It looks great, you can send it on Monday.", "It is fixed, thank you!", "Two people wrote already. Can we take it down?", "Can the card be printed at home as well?", "Yes, the simple one is fine.", "Renewed for two years.", "They want to order for the whole week at once.", "The new list is attached, please swap it.", "It arrives in the inbox now.", "The date is fixed: November 15 at nine.", "This one is better, thank you.", "Only the ones with a name, please.", "Twelve places, and we start at four.", "From Monday on, please.", "It works again.", "My father read it and he liked it.", "We found it, it was in the old notebook.", "Signed, attached. We are excited!", "We talk about it on the weekend and write to you.", "It is better, but still slow on my old phone.", "We close at two in July."];
+const line=(t,q)=>tl(t[1],+t[2],t[0],SN[T.indexOf(t)],t[3],null,`data-t="${t[0]===SUB?1:''}"`,q);
+function rows(){const{q,f,ts,lim}=hits();if(q.length<2)return T.map(t=>line(t)).join('');
+return(f.length?`<div class="mon">${SUB}</div>`+f.slice(0,lim).map(m=>`<button class="t sub" data-h="${m.i}"><b>${m.who}</b><span class="cut" style="color:var(--ink)">${hit(near(m,q),q)}</span><span class="r d">${m.d}</span></button>`).join('')+(f.length>lim?`<button class="fold" style="padding-left:26px" data-a="more">${f.length-lim} more</button>`:''):'')+(ts.length?`<div class="mon">Subjects and people</div>`+ts.map(t=>line(t,q)).join(''):'')||'<p class="none">No email says that. Try another word or a name.</p>'}
+const list=()=>`<div class="top"><span class="crumb">Field Bakery</span><span class="crumb">/</span><span class="crumb">Field Bakery website</span><span class="crumb">/</span><b>Calls and emails</b></div><div class="row">${tree()}<div class="scroll" id="sc"><div class="page"><h1>Calls and emails</h1><div class="bar"><label class="find">${ic('find')}<input id="lq" value="${esc(S.lq)}" placeholder="Search every email" aria-label="Search every email"></label></div>${rows()}</div></div></div>`;
+function reader(){const{q,f,ts,lim}=hits();const left=q.length<2?T.map(t=>`<button class="c ${t[0]===SUB?'on':''}" data-t="${t[0]===SUB?1:''}"><div><b>${t[0]}</b><span class="r">${t[3]}</span></div><p>Field Bakery · ${t[1]}</p></button>`).join(''):f.slice(0,S.more?99:6).map(m=>`<button class="c ${found(S.q)[S.fi]===m?'on':''}" data-h="${m.i}"><div><b>${m.who}</b><span class="r">${m.d}</span></div><p>${hit(near(m,q),q)}</p></button>`).join('')+ts.map(t=>`<button class="c"><div><b>${hit(t[0],q)}</b><span class="r">${t[3]}</span></div><p>Field Bakery · ${t[1]}</p></button>`).join('')||'<p class="none">No email says that.</p>';
+return`<div class="top">${S.from==='task'?back():'<b>Emails</b>'}</div><div class="row"><div class="col one ${S.shown?'hide':''}" style="width:300px"><label class="find">${ic('find')}<input id="lq" value="${esc(S.lq)}" placeholder="Search every email" aria-label="Search every email"></label>${left}</div><div class="scroll" id="sc"><div class="page">${head()}${tools()}${listing()?hitsIn():letters()}</div></div></div>`}
+function draw(focus){$('sol').innerHTML='';const onT=S.scr==='task';$('scr').innerHTML=[['task','A feladaton',onT&&S.task===24&&!S.two],['all','Emails fül',S.scr==='tab'&&!S.two],['two','Két levelezés egy feladaton',S.scr==='tab'&&S.two],['old','Régi, lezárt feladat',onT&&S.task===19],['list','Régi levél keresése',S.scr==='list'||S.scr==='page']].map(([n,t,p])=>`<button data-go="${n}" aria-pressed="${p}">${t}</button>`).join('');
+$('say').textContent={task:'Egy levelezés egy sor, az eredeti tárggyal. Kattints rá, és lenyílik a szál.',tab:S.q?'A találatok listája. Kattints egyre, és a szál annál a levélnél nyílik meg.':S.two?'Ha két külön levelezés tartozik a feladathoz, két sor van.':'Ugyanaz a sor, itt lehet keresni és végigolvasni is.',list:'A projekt összes levelezése, mint a Gmail listája.',page:'A találat a teljes szálban, a keresett szónál.'}[S.scr];
+$('app').innerHTML=nav()+`<main class="sheet">${S.scr==='task'||S.scr==='tab'?task():S.sol===3?reader():S.scr==='page'?page():list()}</main>`;
+if(focus){const e=$(focus);if(e){e.focus();e.setSelectionRange(e.value.length,e.value.length)}}}
+const see=i=>{const e=$('e'+i),c=$('sc');if(e&&c)c.scrollTop+=e.getBoundingClientRect().top-c.getBoundingClientRect().top-110};
+const keep=f=>{const y=$('sc')?.scrollTop;f();draw();if($('sc'))$('sc').scrollTop=y};
+function pick(i){const m=found(S.q)[i];S.fi=i;S.pick=true;const rd=S.read;if(m.i<100)aim(m.i);else{aim(tk().at);S.open=new Set([m.i])}S.read=rd;S.thr=new Set(rd?[1,2]:[m.i<100?1:2]);draw();see(m.i)}
+const step=n=>{const f=found(S.q);if(f.length)pick(S.pick?(S.fi+n+f.length)%f.length:0)};
+function go(g){if(!g)return;S.pick=false;S.q='';if(g==='list'&&S.scr==='page'){S.scr='list';draw('lq');$('sc').scrollTop=S.ly;return}S.lq='';S.from=null;S.more=false;
+if(g==='old'||g==='task'){aim(tk().at);if(g==='old')S.task=19;aim(tk().at);S.thr=new Set();S.scr='task';return draw()}
+if(g==='two'){S.task=24;S.two=true;S.thr=new Set();S.scr='tab';aim(L);S.open.add(102);return draw()}
+if(g==='all'||g==='tab'){aim(tk().at);S.open.add(102);S.thr=new Set([1]);S.scr='tab';draw();if(tk().at!==L)see(tk().at-2);return}
+S.scr=g;draw()}
+document.addEventListener('click',e=>{const k=e.target.closest('[data-k]');if(k&&!k.closest('.demo')){S.two=false;return go(k.dataset.k==='19'?'old':(S.task=24,'task'))}const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+if(d.s){S.sol=+d.s;const w=S.scr;if(w==='tab'||w==='page')go('all');else draw()}
+else if('go' in d){if(b.closest('#scr')&&d.go!=='two'){S.task=24;S.two=false}if(b.closest('.nav')&&d.go==='task'){S.task=24}go(d.go)}
+else if(d.o)keep(()=>S.open.has(+d.o)?S.open.delete(+d.o):S.open.add(+d.o));
+else if(d.th)keep(()=>{const k=+d.th;if(S.thr.has(k))S.thr.delete(k);else{S.thr.add(k);if(k===1)aim(tk().at);S.open.add(102)}});
+else if('t' in d){if(d.t){S.ly=$('sc').scrollTop;S.task=24;aim(L);S.q='';S.scr='page';S.shown=true;draw()}}
+else if(d.h){S.ly=$('sc').scrollTop;S.scr='page';S.q=S.lq.trim();S.pick=true;S.fi=found(S.q).findIndex(m=>m.i===+d.h);aim(+d.h);S.shown=true;draw();see(+d.h)}
+else if(d.g){const[a,z]=d.g.split('-').map(Number),c=$('sc'),y=$('e'+z)?.getBoundingClientRect().top,k=c.scrollTop;for(let i=a;i<z;i++)S.vis.add(i);draw();$('sc').scrollTop=k;const n=$('e'+z);if(n&&S.open.size&&Math.min(...S.open)>=z)$('sc').scrollTop+=n.getBoundingClientRect().top-y}
+else if(d.a==='more')keep(()=>S.more=true);
+else if(d.a==='read'){if(listing()&&found(S.q).length){S.read=true;return pick(0)}S.read=!S.read;S.thr=new Set(S.read?[1,2]:[1]);S.pick=S.pick&&!!S.q;draw()}
+else if(d.p)pick(+d.p);else if(d.a==='next')step(1);else if(d.a==='prev')step(-1)});
+document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;S.fi=0;S.pick=false;draw('q');$('sc').scrollTop=0}if(e.target.id==='lq'){S.lq=e.target.value;S.more=false;draw('lq')}});
+document.addEventListener('keydown',e=>{if(e.target.id!=='q')return;if(e.key==='Enter'){e.preventDefault();step(e.shiftKey?-1:1);$('q').focus({preventScroll:true})}if(e.key==='Escape'){S.q='';S.pick=false;keep(()=>{})}});
+draw();
+</script></body></html>

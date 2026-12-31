@@ -28,7 +28,7 @@ import {
 } from "../tasks/write";
 import { REF_CAP } from "../workspaceRefs";
 import { messageBy } from "../docs/mail/read";
-import { linkEmail } from "../docs/mail/tasks";
+import { linkEmail, type KnownTasks } from "../docs/mail/tasks";
 import { linkTask } from "../docs/write";
 import { descriptionOf, playbookBlocks, usablePlaybook } from "../docs/playbooks";
 import { lineBecomesTask } from "../docs/taskLines";
@@ -110,6 +110,8 @@ export type SaveTaskItem = {
   externalRefs?: string[];
   /** The page the task was made from, and the words; with `email`, the one of that thread. */
   source?: { ref: string; email?: string; quote?: string };
+  /** Of a new task from an email: every task that email has already (docs/mail/tasks.ts). */
+  besides?: string[];
   /** The playbook a new task gets its description from. */
   playbook?: string;
   archived?: boolean;
@@ -207,13 +209,14 @@ async function requirePlaybook(ctx: MutationCtx, auth: McpAuthContext, resolver:
   return playbook;
 }
 
-/** The task names its page or the email of a thread, and the checkbox of a page it was made from becomes the task. False when it named that already. */
-async function linkSource(ctx: MutationCtx, auth: McpAuthContext, doc: Doc<"docs">, taskId: Id<"tasks">, item: SaveTaskItem): Promise<boolean> {
+/** The task names its page or the email of a thread, and the checkbox of a page it was made from becomes the task. False when it named that already. `known`: the task was just made. */
+async function linkSource(ctx: MutationCtx, auth: McpAuthContext, doc: Doc<"docs">, taskId: Id<"tasks">, item: SaveTaskItem, known?: KnownTasks): Promise<boolean> {
   const { email, quote } = item.source ?? {};
   if (email !== undefined || doc.call?.emails) {
     const named = email === undefined ? null : await messageBy(ctx, doc._id, email.trim());
     if (email !== undefined && !named) throw new ConvexError(`source: the page has no email ${email.trim()}. Save it with save_emails first`);
-    return (await linkEmail(ctx, auth, doc, (await ctx.db.get(taskId))!, { messageId: named?._id, quote })).changed;
+    const task = (await ctx.db.get(taskId))!;
+    return (await linkEmail(ctx, auth, doc, task, { messageId: named?._id, quote, ...(known ? { title: task.title, known } : {}) })).changed;
   }
   if (!(await linkTask(ctx, auth, doc._id, taskId, quote))) return false;
   await lineBecomesTask(ctx, auth, doc._id, taskId, quote ?? item.title ?? "");
@@ -567,7 +570,11 @@ async function saveItem(
   const { taskId, wakes } = await postTask(ctx, auth, input, { defaultAssignee: item.assignees === undefined });
   const created = (await ctx.db.get(taskId))!;
   await addExternalRefs(ctx, auth, created, externalRefs, now);
-  if (sourceDoc) await linkSource(ctx, auth, sourceDoc, taskId, item);
+  if (sourceDoc) {
+    const besides = await Promise.all((item.besides ?? []).map((ref) => requireTask(resolver, ref)));
+    const inCall = new Set([...call.saved, ...(parent ? [parent._id] : [])]);
+    await linkSource(ctx, auth, sourceDoc, taskId, item, { besides: new Set(besides.map(({ _id }) => _id)), inCall });
+  }
   if (playbook) await linkTask(ctx, auth, playbook._id, taskId);
   const order = await position(ctx, auth, resolver, created, item, true);
   if (parent) call.parents.add(parent._id);

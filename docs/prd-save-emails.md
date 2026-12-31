@@ -10,10 +10,10 @@ are cut by some clients (seen at 2,048 characters; ours are 3,748). Rules live i
 
 ## save_emails: one call, one mutation
 - `thread?` the mailbox's thread id (`gmail:<id>`) or the ref an earlier answer gave
-- `subject?`, `project?` or `client?`: for a new thread
+- `subject?`, `project?`, `client?`: for a new thread; both are taken when they belong together
 - `emails?` [{ `id?`, `from`, `to?`, `at`, `text` }]
-- `tasks?` [{ `ref?` or `title?` + `assignees?`, `email` (its id, or "#2" of this call), `quote?`, `effect`: "work" | "note", `status?` }]
-- `idempotencyKey?`
+- `tasks?` [{ `ref?` or `title?` + `assignees?`, `email` (its id, or "#2" of this call), `quote?`, `effect`: "work" | "note", `status?`, `besides?` }]
+- `idempotencyKey?`: accepted, not listed; the same call again saves nothing twice without it
 
 | Case | Rule |
 |---|---|
@@ -23,9 +23,12 @@ are cut by some clients (seen at 2,048 characters; ours are 3,748). Rules live i
 | No thread id | If the named task already has threads, the answer lists them and saves nothing until one is chosen or a new one is asked for. Otherwise a new page, its ref in the answer. |
 | Thread stored elsewhere | Emails go where the thread is, the answer says where. No access: refused. |
 | Task of another client | Refused. |
+| New task, but the email has tasks | Refused with their names, nothing saved. Then `ref`, or the same call with `besides` naming all of them. The server knows what was made from an email, a new chat does not; whether it is the same request only the agent can say. |
+| Same email, same title | That task again, silently: a retry. |
 | Quote not in the email | Saved and linked without marks; the answer names the email that has the words. |
 | effect "work" | Finished task: reopened (`status`, else the default not-started one). Open task: `status` if given, else kept and named in the answer, because "waiting for the client" is each workspace's own word. People are told, an activity line is written. |
 | effect "note" | The task shows the email; nothing else changes. |
+| Same email, task finished since | Nothing done, and the answer says to leave it so. |
 | Cancelled or archived + "work" | Refused: a new task, or ask a person. |
 | No tasks (thank you, our answer) | Stored only. The answer lists client emails on no task. |
 | Ours or the client's | A label from member addresses, never a reason to refuse. |

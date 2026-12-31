@@ -155,14 +155,14 @@ describe("MCP protocol", () => {
       };
     });
     expect(listed).toEqual(expected);
-    // The compact form keeps every property and requirement of the zod schema.
+    // The compact form keeps every property and requirement of the zod schema, but for save_emails' key.
     for (const [index, tool] of MCP_TOOLS.entries()) {
       const full = z.toJSONSchema(tool.inputSchema, { target: "draft-7", io: "input" }) as {
         properties?: Record<string, unknown>;
         required?: string[];
       };
       const advertised = listed[index].inputSchema as { properties?: Record<string, unknown>; required?: string[] };
-      expect(Object.keys(advertised.properties ?? {})).toEqual(Object.keys(full.properties ?? {}));
+      expect(Object.keys(advertised.properties ?? {})).toEqual(Object.keys(full.properties ?? {}).filter((name) => tool.name !== "save_emails" || name !== "idempotencyKey"));
       expect(advertised.required).toEqual(full.required);
     }
     // Guard against both sides being trivially empty.
@@ -204,7 +204,6 @@ describe("MCP protocol", () => {
       "file",
     ]);
     for (const name of [
-      "save_emails",
       "save_tasks",
       "save_comments",
       "save_docs",

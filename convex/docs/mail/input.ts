@@ -28,6 +28,8 @@ export type EmailTaskInput = {
   quote?: string;
   effect: "work" | "note";
   status?: string;
+  /** Of a new task: every task the email has already, so nobody makes one without knowing of them. */
+  besides?: string[];
 };
 
 /** An email named by its place in this call (from 0), or by its id. */
@@ -35,7 +37,7 @@ export type NamedEmail = { index: number } | { id: string };
 export type EmailTask = Omit<EmailTaskInput, "email" | "ref" | "title"> & { email: NamedEmail } & ({ ref: string; title?: undefined } | { ref?: undefined; title: string });
 export type EmailsCall = Pick<SaveEmailsInput, "project" | "client"> & { thread?: string; subject?: string; emails: MailInput[]; tasks: EmailTask[] };
 
-const AT_EXAMPLE = '"2026-12-30T09:12:00+01:00"';
+const AT_EXAMPLE = '"2026-12-30T09:12:00Z"';
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** What `Date.parse` may be asked: it also reads "email 1" as a day in 2001. ISO, or the Date line of an email. */
 const DATE_TIME = /^(?:\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}|(?:[A-Za-z]{3}, )?\d{1,2} [A-Za-z]{3} \d{4} \d{2}:\d{2})/;
@@ -84,6 +86,7 @@ function readTask(input: EmailTaskInput, i: number, emails: readonly MailInput[]
   if (Boolean(key) === Boolean(words)) throw new ConvexError(`${label} needs either ref (a task that exists, e.g. "ARLO-21") or title (a new task)${key ? ", not both" : ""}.`);
   if (!key) return { ...named, title: words! };
   if (rest.assignees) throw new ConvexError(`${label}: assignees are for a new task. Leave them out here and change the people of ${shown(key)} with save_tasks.`);
+  if (rest.besides) throw new ConvexError(`${label}: besides is for a new task. Leave it out here.`);
   if (rest.status !== undefined && rest.effect === "note") {
     throw new ConvexError(`${label}: a "note" leaves the task as it is. Leave status out, or use effect "work" if the email asks for work.`);
   }
@@ -95,7 +98,6 @@ const isSame = (a: NamedEmail, b: NamedEmail) => ("index" in a ? "index" in b &&
 export function readEmailsCall(input: SaveEmailsInput): EmailsCall {
   const { project, client } = input;
   const [thread, subject] = [input.thread?.trim() || undefined, plainLine(input.subject ?? "") || undefined];
-  if (project !== undefined && client !== undefined) throw new ConvexError("Use project or client, not both. A project's client is known.");
   const emails = (input.emails ?? []).map(readEmail);
   checkMailSizes(emails);
   const sent = input.tasks ?? [];

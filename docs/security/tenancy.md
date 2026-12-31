@@ -126,6 +126,11 @@ The MCP server (`docs/prd-mcp.md` §5) is a second way in, with its own rules:
 - Saving into a thread the caller cannot open is refused without its name or place.
   When an email is found again by its sender and time, such threads and other
   clients' threads are passed over in silence.
+- Tasks named beside an email (the answer, a read of the thread, the refusal of a
+  second task, `external_ref` search) are those the caller may open. Of another one
+  only that it exists is said, when a new task is refused because of it.
+- Who works on a task and cannot open its email's thread is told that there is one
+  and whom to ask, without subject, sender, date or count (`hasClosedEmail`).
 - A notice about an email keeps ids only. Sender and subject are added when it is
   read, for who may open the page then (`notifiedEmails`); others on the task read
   that an email came. The activity line, and so webhooks, has only the effect.

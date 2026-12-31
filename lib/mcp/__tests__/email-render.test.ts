@@ -20,7 +20,7 @@ const answer = async (w: MailWorld, call: Call, as = w.admin) => {
 };
 const finish = (w: MailWorld, id: Id<"tasks">) => w.t.run((c) => c.db.patch(id, { statusId: w.status.Done, statusCategory: "completed", completedAt: Date.parse("2026-12-01T12:00:00Z") }));
 /** The words of an answer that say something went another way than asked. */
-const ODD = /not where you asked|found by one of its emails|You gave no project|subject is missing|other words|longer copy|known by sender|older|had asked for work|quote is|on no task|not notified|already/i;
+const ODD = /not where you asked|found by one of its emails|You gave no project|subject is missing|other words|longer copy|known by sender|older|had asked for work|quote is|on no task|not notified|already|dealt with|cannot open|Tasks from before|here before was/i;
 
 describe("the answer to save_emails", () => {
   it("a new thread with two requests: what was made, and not a word more", async () => {
@@ -95,7 +95,7 @@ describe("the answer to save_emails", () => {
     const call = first({ emails: [email({ id: undefined })] });
     const { text } = await answer(w, call);
     expect(text).toContain('on no task: #1. ');
-    expect(text).toContain('send the same call again with "tasks": [{"ref": "<task>", "email": "#1", "effect": "work"}] and a new idempotencyKey');
+    expect(text).toContain('send the same call again with "tasks": [{"ref": "<task>", "email": "#1", "effect": "work"}]; "title"');
     expect((await answer(w, call)).text).toContain("here before: #1 (known by sender and time)");
   });
 
@@ -121,7 +121,7 @@ describe("the answer to save_emails", () => {
     const w = await world();
     const call = first({ subject: undefined, tasks: [work()] });
     const { data, text } = await answer(w, call);
-    expect(text).toContain(`The subject is missing. Send the same call again with "thread": "${data.thread.docId}", "subject" and a new idempotencyKey; nothing is saved twice.`);
+    expect(text).toContain(`The subject is missing. Send the same call again with "thread": "${data.thread.docId}", "subject"; nothing is saved twice.`);
     const fixed = await answer(w, { ...call, thread: data.thread.docId, subject: "Our menu" });
     expect(fixed.text).toContain('Thread "Our menu"');
     expect(fixed.text).not.toContain("subject is missing");

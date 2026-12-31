@@ -200,6 +200,8 @@ export type FindTasksInput = {
    * apply, `search` as a case-insensitive match on title + description.
    */
   candidates?: Loaded;
+  /** Also tell which closed tasks match but for being closed. */
+  closedToo?: boolean;
 };
 
 export type FoundTaskDocs = {
@@ -207,7 +209,12 @@ export type FoundTaskDocs = {
   matched: Doc<"tasks">[];
   /** A bounded loader hit its cap: more matches may exist beyond `matched`. */
   loadTruncated: boolean;
+  /** With `closedToo`: the closed matches left out; `truncated`: maybe more. */
+  leftOut: Loaded;
 };
+
+/** Closed tasks read only to say that they are left out. */
+const LEFT_OUT_CAP = 100;
 
 /**
  * The `findTasks` core for an already-authorized caller, shared by the UI
@@ -247,22 +254,24 @@ export async function findTaskDocsForAuth(
     statusCategory: status ? categoryOfStatus(status) : undefined,
     includeClosed: args.includeClosed,
   });
-  const filters = agentTaskViewFilters(
-    {
-      statusId: status?._id,
-      clientId: client?._id,
-      projectId: project?._id,
-      assigneeId: assigneeId ?? undefined,
-      workCategoryId: workCategory?._id,
-      labelId: label?._id,
-    },
-    categories,
-  );
+  const pinned = {
+    statusId: status?._id,
+    clientId: client?._id,
+    projectId: project?._id,
+    assigneeId: assigneeId ?? undefined,
+    workCategoryId: workCategory?._id,
+    labelId: label?._id,
+  };
+  const filters = agentTaskViewFilters(pinned, categories);
   const open = categories.filter((c) => !isClosedCategory(c));
   const closed = categories.filter(isClosedCategory);
   const search = args.search?.trim();
 
+  const leftOut = args.closedToo ? TASK_CATEGORIES.filter((c) => isClosedCategory(c) && !categories.includes(c)) : [];
+
   let loaded: Loaded;
+  // The closed tasks left out, when the load of the others does not read them anyway.
+  let closedRows: Loaded | null = null;
   // True when the load itself proved every row readable (loadMemberVisible).
   let readableByLoad = false;
   if (args.candidates) {
@@ -302,6 +311,7 @@ export async function findTaskDocsForAuth(
           await loadProjectTasks(ctx, orgId, plan.projectId, open, OPEN_ROW_CAP),
           await loadProjectTasks(ctx, orgId, plan.projectId, closed, CLOSED_ROW_DEFAULT),
         );
+        if (leftOut.length > 0) closedRows = await loadProjectTasks(ctx, orgId, plan.projectId, leftOut, LEFT_OUT_CAP);
         break;
       case "createdBy":
       case "category":
@@ -311,6 +321,7 @@ export async function findTaskDocsForAuth(
             ? await loadRecentlyClosed(ctx, orgId, CLOSED_ROW_DEFAULT)
             : { tasks: [], truncated: false },
         );
+        if (leftOut.length > 0) closedRows = await loadRecentlyClosed(ctx, orgId, LEFT_OUT_CAP);
         break;
     }
   }
@@ -318,17 +329,26 @@ export async function findTaskDocsForAuth(
   const readable = readableByLoad
     ? loaded.tasks.filter((t) => t.orgId === orgId)
     : await filterReadableTasks(ctx, auth, loaded.tasks);
-  const matched = readable.filter(
-    (t) =>
-      !t.archivedAt &&
-      t.statusCategory !== undefined &&
-      categories.includes(t.statusCategory) &&
-      matchesFilters(t, filters, auth.userId) &&
-      inDueRange(t.dueDate, args) &&
-      (args.where === undefined || args.where(t)),
-  );
+  const matching = (tasks: readonly Doc<"tasks">[], within: readonly TaskCategory[]) => {
+    const viewFilters = agentTaskViewFilters(pinned, within);
+    return tasks.filter(
+      (t) =>
+        !t.archivedAt &&
+        t.statusCategory !== undefined &&
+        within.includes(t.statusCategory) &&
+        matchesFilters(t, viewFilters, auth.userId) &&
+        inDueRange(t.dueDate, args) &&
+        (args.where === undefined || args.where(t)),
+    );
+  };
+  const matched = matching(readable, categories);
   if (!search || args.candidates) matched.sort(byRecentActivity);
-  return { matched, loadTruncated: loaded.truncated };
+  const closedReadable = closedRows ? await filterReadableTasks(ctx, auth, closedRows.tasks) : readable;
+  return {
+    matched,
+    loadTruncated: loaded.truncated,
+    leftOut: { tasks: leftOut.length > 0 ? matching(closedReadable, leftOut) : [], truncated: (closedRows ?? loaded).truncated },
+  };
 }
 
 /** `findTasks` rows for `tasks` (names resolved, memoized per call). */

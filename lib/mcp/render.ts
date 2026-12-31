@@ -774,7 +774,10 @@ function renderContext(context: PageContext, ctx: RenderContext): string {
     (p) => `#### ${p.docId ? `[${linkText(p.title)}](${docLink(ctx.appOrigin, p.docId)})` : oneLine(p.title)}\n${p.note ? `${p.note}\n` : ""}${userContent(p.text)}`,
   );
   const leftOut = context.leftOut.length > 0 ? [`Left out to keep this short: ${context.leftOut.map(oneLine).join("; ")}.`] : [];
-  return ["### Context", ...(parts.length > 0 ? parts : ["Nothing is written about this yet."]), ...leftOut].join("\n\n");
+  const closed = context.closedEmail
+    ? ["A client's email came for this task, in a thread you cannot open. Tell the person you work for, and ask who gave you the task or an admin of the workspace for access. Do not start or close the task before you know what the email asks."]
+    : [];
+  return ["### Context", ...closed, ...(parts.length > 0 ? parts : ["Nothing is written about this yet."]), ...leftOut].join("\n\n");
 }
 
 /** A project's sitemap (include "sitemap"). The Markdown is always whole: what is missing from it is deleted when it is saved back. */

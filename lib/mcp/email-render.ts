@@ -1,5 +1,6 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "@/convex/_generated/api";
+import { isDateOnly } from "@/lib/docs/mail";
 import { plainLine } from "@/lib/plain-line";
 import { docLink, emailLink, taskLink } from "./links";
 import { oneLine } from "./markdown-text";
@@ -38,6 +39,12 @@ function headline({ emails, tasks }: SaveEmailsData): string {
   return parts.length > 0 ? parts.join(", ") : "No new email and no new work";
 }
 
+const DAY = { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" } as const;
+const dayOf = new Intl.DateTimeFormat("en-GB", DAY);
+const momentOf = new Intl.DateTimeFormat("en-GB", { ...DAY, hour: "2-digit", minute: "2-digit" });
+/** "23 Dec 2026, 10:20 (UTC)"; the day alone when nobody gave a time. */
+const sentOn = (at: number): string => (isDateOnly(at) ? dayOf.format(at) : `${momentOf.format(at)} (UTC)`);
+
 function threadLines({ thread }: SaveEmailsData, ctx: RenderContext): string[] {
   const { docId } = thread;
   return [
@@ -45,7 +52,8 @@ function threadLines({ thread }: SaveEmailsData, ctx: RenderContext): string[] {
     ...(thread.foundBy ? ["- The thread was found by one of its emails, not by a thread id: the conversation is here already, so it was not started again."] : []),
     ...(thread.elsewhere ? ["- The thread is not where you asked: it was here before, in the place above, and stays there. If that is wrong, tell a person."] : []),
     ...(thread.placeFromTasks ? ["- You gave no project, so the thread went to the project of its tasks."] : []),
-    ...(thread.subjectMissing ? [`- The subject is missing. Send the same call again with "thread": "${docId}", "subject" and a new idempotencyKey; nothing is saved twice.`] : []),
+    ...(thread.subjectMissing ? [`- The subject is missing. Send the same call again with "thread": "${docId}", "subject"; nothing is saved twice.`] : []),
+    ...(thread.newestBefore !== undefined ? [`- The newest email here before was of ${sentOn(thread.newestBefore)}: send any in between that are missing.`] : []),
   ];
 }
 
@@ -84,8 +92,14 @@ function statusText({ created, effect, status }: SavedTask): string {
   if (status.outcome === "reopened") return `opened again, status ${oneLine(status.from ?? "")} → ${to}`;
   if (status.outcome === "set") return `status ${oneLine(status.from ?? "")} → ${to}`;
   if (effect === "note") return `only a note, status stays ${to}`;
+  if (status.outcome === "already" && status.closed) return `nothing done, status stays ${to}: this email was dealt with before and the task was ${status.closed} since. Leave it so, unless a person asks`;
   if (status.outcome === "kept") return `status stays ${to}: if that means waiting for the client, change it with save_tasks`;
   return `nothing done, since this email or a newer one had asked for work already; status is ${to}, to change it use save_tasks`;
+}
+
+/** People on the task who cannot read what the client wrote. */
+function accessText({ cannotOpen }: SavedTask): string | null {
+  return cannotOpen ? `${cannotOpen.map(oneLine).join(", ")} cannot open this thread: tell the person you work for; an admin can give access` : null;
 }
 
 /** What to do about words that are not in the email named. A task that stays about a newer email takes no quote at all. */
@@ -104,7 +118,17 @@ function quoteText({ thread, emails }: SaveEmailsData, { link, quote }: SavedTas
 function taskLine(data: SaveEmailsData, task: SavedTask, ctx: RenderContext): string {
   const index = data.emails.find(({ messageId }) => messageId === task.messageId)?.index;
   const email = index === undefined ? "the email you named" : nth(index);
-  return `- Task ${fields(`[${task.key}](${taskLink(ctx.appOrigin, task.key)})`, quoted(task.title), aboutText(task, email), statusText(task), quoteText(data, task, email, ctx), notWokenNote(task.notWoken))}`;
+  return `- Task ${fields(`[${task.key}](${taskLink(ctx.appOrigin, task.key)})`, quoted(task.title), aboutText(task, email), statusText(task), quoteText(data, task, email, ctx), accessText(task), notWokenNote(task.notWoken))}`;
+}
+
+/** Tasks the call does not name, so that nobody makes them again. */
+function alreadyLines({ thread, emails, alreadyOn }: SaveEmailsData): string[] {
+  if (!alreadyOn) return [];
+  const tasks = alreadyOn.tasks.map(({ messageId, key, title, status, archived }) => {
+    const index = emails.find((email) => email.messageId === messageId)?.index;
+    return `${index === undefined ? "the email you named" : nth(index)} is on ${key} ${quoted(title)} (${archived ? "archived" : oneLine(status)})`;
+  });
+  return [`- Tasks from before: ${tasks.join("; ")}${alreadyOn.more ? `; more: fetch ${thread.docId}` : ""}`];
 }
 
 /** The client's emails nobody works on: often right, never silent. */
@@ -114,10 +138,10 @@ function noTaskLines({ thread, emails, onNoTask }: SaveEmailsData): string[] {
   // Without its id an email can only be named by its place in a call that sends it.
   const byId = open.every(({ id }) => id);
   const task = `"tasks": [{"ref": "<task>", "email": ${byId ? quoted(open[0].id!) : `"${nth(open[0].index)}"`}, "effect": "work"}]`;
-  const how = byId ? `save_emails {"thread": "${thread.docId}", ${task}}` : `send the same call again with ${task} and a new idempotencyKey`;
+  const how = byId ? `save_emails {"thread": "${thread.docId}", ${task}}` : `send the same call again with ${task}`;
   return [`- From the client and on no task: ${open.map(withId).join(", ")}. Fine for a thank you. If one asks for something: ${how}; "title" instead of "ref" makes a new task.`];
 }
 
 export function renderSaveEmails(data: SaveEmailsData, ctx: RenderContext): string {
-  return [writeHeader(headline(data), data.replayed), ...threadLines(data, ctx), ...emailLines(data), ...data.tasks.map((task) => taskLine(data, task, ctx)), ...noTaskLines(data)].join("\n");
+  return [writeHeader(headline(data), data.replayed), ...threadLines(data, ctx), ...emailLines(data), ...data.tasks.map((task) => taskLine(data, task, ctx)), ...alreadyLines(data), ...noTaskLines(data)].join("\n");
 }

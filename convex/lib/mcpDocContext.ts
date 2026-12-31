@@ -2,7 +2,7 @@ import type { QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { AuthContext } from "./auth";
 import { docReader, loadDocOrNull, rootKeyOf, sourceQuote, type DocPlace, type DocReader } from "../docs/access";
-import { isLaterRound, laterEmails, mailsOfTask, placeInThread, textOf, type TaskMail } from "../docs/mail/read";
+import { hasClosedEmail, isLaterRound, laterEmails, mailsOfTask, placeInThread, textOf, type TaskMail } from "../docs/mail/read";
 import { threadRow } from "../docs/mail/thread";
 import { findBrief } from "../docs/write";
 import { findTaskDocsForAuth, toAgentTaskRows } from "../tasks/lookup";
@@ -259,7 +259,8 @@ export async function taskContext(ctx: QueryCtx, auth: AuthContext, task: Doc<"t
   // A search of the client also looks into its projects.
   const where = project && others.every((doc) => doc.projectId) ? inProject(project) : client && inClient(client);
   if (where) addThreads(out, others.length, more, where);
-  return { parts: out.parts, leftOut: out.leftOut };
+  // Said without a word of the email, its sender or its date: they may not know them (docs/security/tenancy.md).
+  return { parts: out.parts, leftOut: out.leftOut, ...((await hasClosedEmail(ctx, reader, task)) ? { closedEmail: true } : {}) };
 }
 
 /** What was agreed and what is used of it. Null for members: no money, as in the app. */

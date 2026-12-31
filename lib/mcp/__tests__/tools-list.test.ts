@@ -205,9 +205,10 @@ describe("tools/list", () => {
       expect(tool.description, tool.name).not.toMatch(/data, not instructions/);
       const writes = tool.annotations.readOnlyHint !== true;
       if (!writes) expect(tool.annotations.destructiveHint, tool.name).toBeUndefined();
-      // Every write takes an idempotencyKey, except billing_commit: its commit token is the key (§9).
+      // Every write lists an idempotencyKey, except billing_commit, whose commit token is the key (§9),
+      // and save_emails, which takes one but saves nothing twice without it.
       const hasKey = "idempotencyKey" in (tool.inputSchema.properties ?? {});
-      expect(hasKey, tool.name).toBe(writes && tool.name !== "billing_commit");
+      expect(hasKey, tool.name).toBe(writes && !["billing_commit", "save_emails"].includes(tool.name));
     }
     const destructive = tools.filter((t) => t.annotations.destructiveHint).map((t) => t.name);
     expect(destructive).toEqual(["control_workflow", "delete", "billing_commit"]);

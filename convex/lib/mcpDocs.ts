@@ -214,7 +214,7 @@ export async function docRecord(ctx: QueryCtx, auth: AuthContext, doc: Doc<"docs
     /** `total`: null for a thread kept as emails, which is read no further than shown. */
     summary:
       thread
-        ? { ...(await threadPart(ctx, doc, offset, DOC_SUMMARY_SHOWN)), total: null }
+        ? { ...(await threadPart(ctx, doc, offset, DOC_SUMMARY_SHOWN, auth)), total: null }
         : (paging && !mail) || !summary || doc.call?.emails
           ? null
           : { ...pageStoredText(summary, mail ? offset : 0, DOC_SUMMARY_SHOWN), total: summary.length },

@@ -9,9 +9,10 @@ import { categoryOfStatus, isClosedCategory } from "../../tasks/model";
 import { defaultStatusFor, updateTask } from "../../tasks/write";
 import { changeMailLink, linkOf, linkTask } from "../write";
 import { isMail } from "../../../lib/docs/mail";
+import { cutText, plainLine } from "../../../lib/plain-line";
 import { loadDocOrNull } from "../access";
 import { clientOf, named } from "./place";
-import { emailWithWords } from "./read";
+import { emailWithWords, linksTo, tasksOnEmails } from "./read";
 import { markOnTask } from "./store";
 
 /**
@@ -37,7 +38,12 @@ export type MailAsk = {
   effect?: "work" | "note";
   /** The title the task was just made under. */
   title?: string;
+  /** Missing: a person made it in the app, where the email shows its tasks. */
+  known?: KnownTasks;
 };
+
+/** What the agent that makes a task says of the others: those it names beside it, and those its call is about anyway. */
+export type KnownTasks = { besides: ReadonlySet<Id<"tasks">>; inCall: ReadonlySet<Id<"tasks">> };
 
 export type MailLinked = {
   /** "older": the task is about a newer email of the thread, and stays so. */
@@ -48,6 +54,32 @@ export type MailLinked = {
   /** With a quote: the email that says it; null when none does. */
   wordsIn?: Id<"docMessages"> | null;
 };
+
+const TITLE_SHOWN = 80;
+
+/**
+ * An agent makes a second task from an email only when it names every task the
+ * email has: a new chat does not know what the one before it made, and only
+ * the agent can say whether two requests are one. Naming them is a condition,
+ * not a switch: a task somebody else made meanwhile is not among them.
+ * Finished, cancelled and archived ones count: somebody decided about them.
+ */
+async function assertKnowsTasks(ctx: MutationCtx, auth: AuthContext, thread: Doc<"docs">, messageId: Id<"docMessages">, { besides, inCall }: KnownTasks): Promise<void> {
+  const links = await ctx.db.query("docTasks").withIndex("by_docId", (q) => q.eq("docId", thread._id)).collect();
+  const others = linksTo(links, new Set([messageId])).filter(({ taskId }) => !inCall.has(taskId));
+  const { byEmail, hidden } = await tasksOnEmails(ctx, auth, others, Infinity);
+  const tasks = byEmail.get(messageId) ?? [];
+  if (!hidden.has(messageId) && tasks.every(({ taskId }) => besides.has(taskId))) return;
+  const named = tasks.map(({ key, title, status, archived }) => `${key} ${JSON.stringify(cutText(plainLine(title), TITLE_SHOWN))} (${archived ? "archived" : plainLine(status)})`);
+  if (hidden.has(messageId)) {
+    throw new ConvexError(
+      `This email has a task already that you cannot open${named.length > 0 ? `, and ${named.join(", ")}` : ""}. Ask an admin whether that task is this request. If it is not, send the emails without this task, and make it with save_tasks without source.`,
+    );
+  }
+  throw new ConvexError(
+    `This email has ${tasks.length === 1 ? "a task" : "tasks"} already: ${named.join(", ")}. Send the whole call again, its emails too. If this is the same request: with "ref": "${tasks[0].key}" instead of title (in save_emails effect "work", or "note" if there is nothing to do). If it is another request: with "besides": ${JSON.stringify(tasks.map(({ key }) => key))} on this task.`,
+  );
+}
 
 /** An email of a thread that came after another one: a task goes to newer ones only. */
 export const isNewer = (a: Doc<"docMessages">, b: Doc<"docMessages">) => a.at > b.at || (a.at === b.at && a._creationTime > b._creationTime);
@@ -67,6 +99,7 @@ export async function linkEmail(ctx: MutationCtx, auth: AuthContext, thread: Doc
   const link = await linkOf(ctx, thread._id, task._id);
   if (!link) {
     const made = ask.title !== undefined && messageId ? { messageId, title: ask.title } : undefined;
+    if (made && ask.known) await assertKnowsTasks(ctx, auth, thread, made.messageId, ask.known);
     await linkTask(ctx, auth, thread._id, task._id, quote, { messageId, effect, made });
     if (messageId) await markOnTask(ctx, messageId);
     return { link: "new", changed: true, acts: effect === "work", wordsIn };
@@ -104,12 +137,17 @@ export type StatusResult = {
   from?: string;
   /** The task's status now. */
   to: string;
+  /** Nobody works on it any more. */
+  closed?: "finished" | "cancelled" | "archived";
 };
 
 /** The status of a task that this email leaves alone. */
 export async function statusNow(ctx: MutationCtx, taskId: Id<"tasks">, outcome: "kept" | "already"): Promise<StatusResult> {
-  const task = await ctx.db.get(taskId);
-  return { outcome, to: (task && (await ctx.db.get(task.statusId)))?.name ?? "unknown" };
+  const task = (await ctx.db.get(taskId))!;
+  const status = (await ctx.db.get(task.statusId))!;
+  const category = task.statusCategory ?? categoryOfStatus(status);
+  const closed = task.archivedAt !== undefined ? "archived" : category === "canceled" ? "cancelled" : isClosedCategory(category) ? "finished" : undefined;
+  return { outcome, to: status.name, closed };
 }
 
 /**
@@ -125,7 +163,7 @@ export async function applyWork(ctx: MutationCtx, auth: AuthContext, taskId: Id<
   const status = (await ctx.db.get(task.statusId))!;
   const category = task.statusCategory ?? categoryOfStatus(status);
   if (task.archivedAt !== undefined || category === "canceled") {
-    throw new ConvexError(`${key} is ${task.archivedAt !== undefined ? "archived" : "cancelled"}, so it cannot take new work. Make a new task for this email (title instead of ref), use effect "note", or ask a person to bring it back.`);
+    throw new ConvexError(`${key} is ${task.archivedAt !== undefined ? "archived" : "cancelled"}, so it cannot take new work. Make a new task for this email (title instead of ref, and "besides": ["${key}"]), use effect "note", or ask a person to bring it back.`);
   }
 
   await logActivity(ctx, { taskId, orgId: auth.orgId, userId: auth.userId, via: auth.via, type: "email_added", metadata: { effect: "work" }, at: now });

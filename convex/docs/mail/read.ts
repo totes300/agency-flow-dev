@@ -2,6 +2,7 @@ import type { QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { AuthContext } from "../../lib/auth";
 import { externalRefDoc } from "../../lib/mcpExternalRefs";
+import { loadTaskForReadOrNull } from "../../tasks/access";
 import { getOrgSettings } from "../../lib/orgHelpers";
 import { ORG_TIMEZONE_FALLBACK } from "../../lib/timer";
 import { EXTERNAL_REFS_PER_TASK_MAX } from "../../tasks/model";
@@ -31,6 +32,9 @@ import { headOf, type Head } from "./thread";
 
 /** Threads shown on one task. */
 const THREADS_MAX = 20;
+/** Task links of a thread looked through, and tasks shown on its emails. */
+const LINKS_MAX = 500;
+const TASKS_MAX = 200;
 /** Emails looked through for a quote when a task does not name its email, and the letters read for it. */
 const QUOTE_SEARCH_MAX = 100;
 const QUOTE_SEARCH_CHARS = 3_000_000;
@@ -62,28 +66,101 @@ async function mailTitles(ctx: QueryCtx, orgId: string): Promise<(mail: Head) =>
   const date = new Intl.DateTimeFormat("en-US", day);
   const moment = new Intl.DateTimeFormat("en-US", { ...day, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   return ({ from, at, ours, externalId }) =>
-    `**${[oneLine(mailName(from)), (isDateOnly(at) ? date : moment).format(at), ours ? "ours" : "client", externalId && `id ${oneLine(externalId)}`].filter(Boolean).join(" · ")}**\n\n`;
+    `**${[oneLine(mailName(from)), (isDateOnly(at) ? date : moment).format(at), ours ? "ours" : "client", externalId && `id ${oneLine(externalId)}`].filter(Boolean).join(" · ")}${TITLE_END}`;
 }
 
+/** `about`: the task shows this email; else it was made from it and is about a newer one since. */
+export type TaskOnEmail = { taskId: Id<"tasks">; key: string; title: string; status: string; archived: boolean; about: boolean };
+
+export type TasksOnEmails = {
+  byEmail: Map<Id<"docMessages">, TaskOnEmail[]>;
+  /** Emails with a task the caller may not open. */
+  hidden: Set<Id<"docMessages">>;
+  /** There are more than `max`. */
+  more: boolean;
+};
+
+/** The tasks these links put on each email: those about it, and those made from it. */
+export async function tasksOnEmails(ctx: QueryCtx, auth: AuthContext, links: readonly Doc<"docTasks">[], max = TASKS_MAX): Promise<TasksOnEmails> {
+  const found: TasksOnEmails = { byEmail: new Map(), hidden: new Set(), more: false };
+  const statuses = new Map<Id<"statuses">, string>();
+  let count = 0;
+  for (const { messageId, made, taskId } of links) {
+    const emails = new Set([messageId, made?.messageId].filter((id) => id !== undefined));
+    if (emails.size === 0) continue;
+    const access = await loadTaskForReadOrNull(ctx, taskId, auth);
+    if (!access) {
+      // The links of a deleted task go a moment after it.
+      if (await ctx.db.get(taskId)) for (const id of emails) found.hidden.add(id);
+      continue;
+    }
+    if (count === max) return { ...found, more: true };
+    count += 1;
+    const { identifier, title, statusId, archivedAt } = access.task;
+    if (!statuses.has(statusId)) statuses.set(statusId, (await ctx.db.get(statusId))?.name ?? "unknown");
+    for (const id of emails) {
+      const task = { taskId, key: identifier ?? taskId, title, status: statuses.get(statusId)!, archived: archivedAt !== undefined, about: id === messageId };
+      found.byEmail.set(id, [...(found.byEmail.get(id) ?? []), task]);
+    }
+  }
+  return found;
+}
+
+/** The first links of a thread to tasks. */
+export const linksOf = (ctx: QueryCtx, docId: Id<"docs">) => ctx.db.query("docTasks").withIndex("by_docId", (q) => q.eq("docId", docId)).take(LINKS_MAX);
+
+/** Those of the links that are about one of these emails, or whose task was made from it. */
+export const linksTo = (links: readonly Doc<"docTasks">[], emails: ReadonlySet<Id<"docMessages">>) =>
+  links.filter(({ messageId, made }) => (messageId && emails.has(messageId)) || (made && emails.has(made.messageId)));
+
+const TITLE_END = "**\n\n";
 const PIECE_END = "\n\n---\n\n";
 
 /**
  * The thread as agents read it: every email as it was sent in, oldest first,
  * `max` characters from `offset`. Only the texts of the part it gives are read.
+ * With `tasksFor` the title of an email also says which tasks it is on, those
+ * that caller may open. Those words are not counted: a task that changes while
+ * somebody reads on must not move the next part.
  */
-export async function threadPart(ctx: QueryCtx, doc: Doc<"docs">, offset: number, max: number): Promise<{ text: string; offset: number; nextOffset: number | null }> {
+export async function threadPart(ctx: QueryCtx, doc: Doc<"docs">, offset: number, max: number, tasksFor?: AuthContext): Promise<{ text: string; offset: number; nextOffset: number | null }> {
   const title = await mailTitles(ctx, doc.orgId);
   let skipped = 0;
   let text = "";
+  const titleEnds: TitleEnd[] = [];
   for (const mail of await headsOf(ctx, doc._id)) {
     const head = title(mail);
     const length = head.length + mail.chars + PIECE_END.length;
     if (text === "" && skipped + length <= offset) skipped += length;
-    else text += head + (await textOf(ctx, mail._id)) + PIECE_END;
+    else {
+      titleEnds.push({ messageId: mail._id, at: text.length + head.length - TITLE_END.length });
+      text += head + (await textOf(ctx, mail._id)) + PIECE_END;
+    }
     if (skipped + text.length > offset + max) break;
   }
   const part = pageStoredText(text, offset - skipped, max);
-  return { text: part.text, offset: skipped + part.offset, nextOffset: part.nextOffset === null ? null : skipped + part.nextOffset };
+  const shown = titleEnds.map(({ messageId, at }) => ({ messageId, at: at - part.offset })).filter(({ at }) => at >= 0 && at < part.text.length);
+  return {
+    text: tasksFor && shown.length > 0 ? await withTasks(ctx, tasksFor, doc._id, part.text, shown) : part.text,
+    offset: skipped + part.offset,
+    nextOffset: part.nextOffset === null ? null : skipped + part.nextOffset,
+  };
+}
+
+/** Where the title of an email ends in a text. */
+type TitleEnd = { messageId: Id<"docMessages">; at: number };
+
+/** The text with "on ZZ-1 (Done), ZZ-2 (archived)" at the end of the titles. */
+async function withTasks(ctx: QueryCtx, auth: AuthContext, docId: Id<"docs">, text: string, titleEnds: readonly TitleEnd[]): Promise<string> {
+  const links = linksTo(await linksOf(ctx, docId), new Set(titleEnds.map(({ messageId }) => messageId)));
+  const { byEmail } = await tasksOnEmails(ctx, auth, links);
+  let [out, from] = ["", 0];
+  for (const { messageId, at } of titleEnds) {
+    const tasks = (byEmail.get(messageId) ?? []).map(({ key, status, archived }) => `${key} (${archived ? "archived" : oneLine(status)})`);
+    out += text.slice(from, at) + (tasks.length > 0 ? ` · on ${tasks.join(", ")}` : "");
+    from = at;
+  }
+  return out + text.slice(from);
 }
 
 /** Where the words of an email begin in `threadPart`. */
@@ -164,6 +241,25 @@ export async function mailsOfTask(ctx: QueryCtx, auth: AuthContext, task: Doc<"t
   const parent = mails.length === 0 && task.parentTaskId ? await ctx.db.get(task.parentTaskId) : null;
   if (parent && parent.orgId === auth.orgId) mails = await ownMails(ctx, auth, reader, parent);
   return mails.sort((a, b) => sentAt(a) - sentAt(b)).slice(-THREADS_MAX);
+}
+
+/** Whether a task has emails: none, some in a thread the caller cannot open, or only in threads they can. */
+async function emailsOn(ctx: QueryCtx, reader: DocReader, taskId: Id<"tasks">): Promise<"none" | "open" | "closed"> {
+  let found: "none" | "open" = "none";
+  for (const { docId } of await ctx.db.query("docTasks").withIndex("by_taskId", (q) => q.eq("taskId", taskId)).take(50)) {
+    const doc = await ctx.db.get(docId);
+    if (!doc || doc.orgId !== reader.subject.orgId || doc.archivedAt !== undefined || !isMail(doc.call?.source)) continue;
+    if (!(await reader.canRead(doc))) return "closed";
+    found = "open";
+  }
+  return found;
+}
+
+/** Whether an email came for the task that the caller cannot open. As in `mailsOfTask`, a sub-task without one has its parent's. */
+export async function hasClosedEmail(ctx: QueryCtx, reader: DocReader, task: Doc<"tasks">): Promise<boolean> {
+  const own = await emailsOn(ctx, reader, task._id);
+  if (own !== "none" || !task.parentTaskId) return own === "closed";
+  return (await emailsOn(ctx, reader, task.parentTaskId)) === "closed";
 }
 
 /** Whether the client came back to a task that was there: the email that asks now is not the one it came from. */

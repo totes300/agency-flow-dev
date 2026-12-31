@@ -198,6 +198,8 @@ export const saveEmailsResultValidator = v.object({
     placeFromTasks: v.optional(v.boolean()),
     /** It is not where the call says, and stays where it is. */
     elsewhere: v.optional(v.boolean()),
+    /** When its newest email was sent before this call, if the call brought a later one. */
+    newestBefore: v.optional(v.number()),
   }),
   emails: v.array(
     v.object({
@@ -225,7 +227,10 @@ export const saveEmailsResultValidator = v.object({
         outcome: v.union(v.literal("reopened"), v.literal("set"), v.literal("kept"), v.literal("already")),
         from: v.optional(v.string()),
         to: v.string(),
+        closed: v.optional(v.union(v.literal("finished"), v.literal("cancelled"), v.literal("archived"))),
       }),
+      /** The names of its assignees who cannot open the thread. */
+      cannotOpen: v.optional(v.array(v.string())),
       /** Whether the quoted words are in that email, else the email of the thread that says them. */
       quote: v.optional(
         v.object({
@@ -234,6 +239,13 @@ export const saveEmailsResultValidator = v.object({
         }),
       ),
       notWoken,
+    }),
+  ),
+  /** Tasks these emails were on already that the call does not name; only those the caller may open. */
+  alreadyOn: v.optional(
+    v.object({
+      tasks: v.array(v.object({ messageId: v.id("docMessages"), key: v.string(), title: v.string(), status: v.string(), archived: v.boolean() })),
+      more: v.boolean(),
     }),
   ),
   /** The client's emails of this call that no task names. */

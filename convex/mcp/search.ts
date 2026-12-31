@@ -174,6 +174,7 @@ export const docs = query({
     query: v.optional(v.string()),
     client: v.optional(v.string()),
     project: v.optional(v.string()),
+    externalRefs: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args) => {
     const auth = await getMcpAuthContext(ctx);

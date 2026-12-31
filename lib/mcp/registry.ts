@@ -423,7 +423,7 @@ const searchInput = z.object({
     .union([externalRef, z.array(externalRef).min(1).max(MCP_BATCH_MAX)])
     .optional()
     .describe(
-      "Tasks with one or more external refs (OR), exact, any status. Not needed before save_tasks.",
+      "One or more external refs (OR), any status: tasks, or a thread's page and its tasks.",
     ),
   next_assignee: ref
     .optional()
@@ -467,7 +467,7 @@ export const SEARCH_FILTERS: Record<SearchType, readonly SearchFilter[]> = {
   comment: ["query", "assignee", "mine", "task", "client", "project", "updated_from", "updated_to", "updated_since"],
   invoice: ["query", "status", "client", "project", "due_from", "due_to"],
   daily_note: ["query", "assignee", "mine", "date_from", "date_to", "updated_from", "updated_to", "updated_since"],
-  doc: ["query", "client", "project"],
+  doc: ["query", "client", "project", "external_ref"],
 };
 
 const SEARCH_TYPE_PLURAL: Record<SearchType, string> = {
@@ -590,6 +590,7 @@ const searchRuns: Record<SearchType, SearchRun> = {
   })),
   doc: searchRunner(searchOperations.doc, (i, c) => ({
     offset: c.offset, limit: c.limit, query: i.query, client: i.client, project: i.project,
+    externalRefs: i.external_ref === undefined ? undefined : [i.external_ref].flat(),
   })),
 };
 
@@ -984,6 +985,9 @@ const idempotencyKey = z
 /** A client's words a task is about; Convex keeps as many (docs/write.ts). */
 const QUOTE_MAX = 1000;
 
+/** Tasks one email can have, as a new one names them. */
+const BESIDES_MAX = 100;
+
 /** Runs a write tool's mutation, rendering its result or the model-actionable error. */
 async function runWrite<Mutation extends FunctionReference<"mutation">>(
   operation: McpMutationOperation<Mutation>,
@@ -1001,7 +1005,7 @@ async function runWrite<Mutation extends FunctionReference<"mutation">>(
 const saveEmailsInput = z.object({
   thread: ref.optional().describe('gmail:<id>, by its id in the mailbox, or the ref of an earlier answer. "new": a new conversation.'),
   subject: z.string().optional(),
-  project: ref.optional().describe("Of a new thread; client if it has none."),
+  project: ref.optional().describe("Of a new thread; else client."),
   client: ref.optional(),
   emails: z
     .array(
@@ -1009,7 +1013,7 @@ const saveEmailsInput = z.object({
         id: z.string().optional().describe("The mailbox's own; never make one up."),
         from: z.string().describe("Nora <nora@arlow.test>"),
         to: z.string().optional(),
-        at: z.string().describe("ISO, with the time."),
+        at: z.string().describe("ISO with the time, as in the mailbox."),
         text: z.string().describe("Word for word. Earlier emails quoted below it may be left out."),
       }),
     )
@@ -1024,10 +1028,12 @@ const saveEmailsInput = z.object({
         quote: z.string().max(QUOTE_MAX).optional().describe("The client's exact words for this task."),
         effect: z.enum(["work", "note"]),
         status: z.string().min(1).max(100).optional().describe("With work: an open one."),
+        besides: z.array(ref).max(BESIDES_MAX).optional().describe("Only when an answer asks for it."),
       }),
     )
     .optional(),
-  idempotencyKey,
+  // A repeated call saves nothing twice without a key.
+  idempotencyKey: idempotencyKey.meta(UNADVERTISED),
 });
 
 const saveEmailsOperations = { save: mutationOperation(api.mcp.write.saveEmails, renderSaveEmails) };
@@ -1043,7 +1049,7 @@ const saveEmailsTool: McpTool = {
     "A thank you or our own answer needs no tasks. Repeating a call is safe: nothing is saved twice. Description, dates: save_tasks. Sends no email.",
     DATA_TAIL,
     'Example: {"thread": "gmail:18c2f0a1", "subject": "Menu", "project": "ARLO", "emails": [{"id": "18c2f0a1", "from": "Nora <nora@arlow.test>",',
-    '"at": "2026-12-30T09:12:00+01:00", "text": "Hi, please make the menu bigger."}], "tasks": [{"title": "Make the menu bigger", "email": "#1", "quote": "make the menu bigger", "effect": "work"}]}',
+    '"at": "2026-12-30T09:12:00Z", "text": "Hi, please make the menu bigger."}], "tasks": [{"title": "Make the menu bigger", "email": "#1", "quote": "make the menu bigger", "effect": "work"}]}',
   ].join(" "),
   inputSchema: saveEmailsInput,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -1055,7 +1061,7 @@ const saveEmailsTool: McpTool = {
         ["thread", linkOnly(input.thread)],
         ["project", input.project],
         ["client", input.client],
-        ...(input.tasks ?? []).flatMap((task, i) => [[`tasks ${i + 1} ref`, task.ref] as const, ...(task.assignees ?? []).map((a) => [`tasks ${i + 1} assignees`, a] as const)]),
+        ...(input.tasks ?? []).flatMap((task, i) => [[`tasks ${i + 1} ref`, task.ref] as const, ...(task.assignees ?? []).map((a) => [`tasks ${i + 1} assignees`, a] as const), ...(task.besides ?? []).map((b) => [`tasks ${i + 1} besides`, b] as const)]),
       ],
       ctx.appOrigin,
     );
@@ -1094,6 +1100,7 @@ const taskItem = z.object({
     .optional()
     .describe("Source refs to add (granola:<noteId>, gmail:<threadId>); add-only, one task each."),
   source: z.object({ ref, email: z.string().max(MAIL_ID_MAX).optional().meta(UNADVERTISED), quote: z.string().max(QUOTE_MAX).optional() }).optional().describe("Page it came from."),
+  besides: z.array(ref).max(BESIDES_MAX).optional(),
   playbook: ref.optional().describe("Create: its text becomes the description; title defaults to its."),
   archived: z.boolean().optional().describe("true: with sub-tasks. false: restore."),
 });
@@ -1135,6 +1142,7 @@ const saveTasksTool: McpTool = {
           ["source", item.source?.ref],
           ["playbook", item.playbook],
           ...(item.assignees ?? []).map((a) => ["assignees", a] as const),
+          ...(item.besides ?? []).map((b) => ["besides", b] as const),
         ].map(([name, value]) => [`Item ${i + 1} ${name}`, value] as const),
       ),
       ctx.appOrigin,

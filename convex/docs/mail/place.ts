@@ -33,6 +33,12 @@ export const subjectOf = (doc: Doc<"docs">): string => cutText(plainLine(mailSub
 /** How a refusal names a thread. Its subject is written outside: between quotes it cannot close. */
 export const named = (doc: Doc<"docs">) => `${JSON.stringify(subjectOf(doc))} (thread ${doc._id})`;
 
+async function clientNamed(resolver: RefResolver, ref: string): Promise<Doc<"clients">> {
+  const resolved = await resolver.require(ref, "client");
+  if (resolved.type !== "client") throw new Error(`Expected a client, resolved a ${resolved.type}`);
+  return resolved.client;
+}
+
 export type CallPlace = {
   /** Where a new thread goes; null when the call does not say it. */
   place: DocPlace | null;
@@ -41,20 +47,19 @@ export type CallPlace = {
   fromTasks: boolean;
 };
 
-/** Where the call says its thread belongs: its project or client, else the one project of the tasks it names. */
+/** Where the call says its thread belongs: its project, else its client, else the one project of the tasks it names. A client beside a project only says it again. */
 export async function placeOfCall(ctx: QueryCtx, resolver: RefResolver, call: { project?: string; client?: string }, tasks: readonly Doc<"tasks">[]): Promise<CallPlace> {
+  const client = call.client === undefined ? null : await clientNamed(resolver, call.client);
   if (call.project !== undefined) {
     const resolved = await resolver.require(call.project, "project");
     if (resolved.type !== "project") throw new Error(`Expected a project, resolved a ${resolved.type}`);
-    const { _id: projectId, clientId } = resolved.project;
+    const { _id: projectId, clientId, code, name } = resolved.project;
+    if (client && client._id !== clientId) {
+      throw new ConvexError(`The project ${code} ${JSON.stringify(plainLine(name))} is not one of the client ${JSON.stringify(plainLine(client.name))}. Give the project these emails are about, and leave client out.`);
+    }
     return { place: { kind: "project", projectId }, clientId, fromTasks: false };
   }
-  if (call.client !== undefined) {
-    const resolved = await resolver.require(call.client, "client");
-    if (resolved.type !== "client") throw new Error(`Expected a client, resolved a ${resolved.type}`);
-    const clientId = resolved.client._id;
-    return { place: { kind: "client", clientId }, clientId, fromTasks: false };
-  }
+  if (client) return { place: { kind: "client", clientId: client._id }, clientId: client._id, fromTasks: false };
   const projects = await Promise.all([...new Set(tasks.map((task) => task.projectId))].map((id) => (id ? ctx.db.get(id) : null)));
   const clients = new Set(projects.flatMap((project) => project?.clientId ?? []));
   return {

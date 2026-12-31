@@ -42,7 +42,17 @@ describe("a new thread", () => {
   it("without a project or client is refused, never put in Private", async () => {
     const w = await world();
     expect(await refused(w, w.admin, first({ project: undefined }))).toMatch(/needs its project \(e\.g\. "ARLO"\) or its client.*Nothing was saved\.$/);
-    expect(await refused(w, w.admin, first({ client: "client:ACME" }))).toMatch(/project or client, not both/);
+  });
+
+  it("takes a client beside its project, and refuses another one by the names given", async () => {
+    const w = await world();
+    const [saved] = await twice(w, w.admin, first({ client: "client:ACME" }));
+    expect(saved.thread).toMatchObject({ created: true, place: ["Acme", "Shop", "Calls and emails"] });
+    expect(await refused(w, w.admin, first({ thread: "gmail:t2", client: "client:BETA" }))).toBe(
+      'The project SHOP "Shop" is not one of the client "Beta". Give the project these emails are about, and leave client out. Nothing was saved.',
+    );
+    // Another workspace learns nothing, not even that they are there.
+    expect(await refused(w, w.stranger, first({ client: "client:BETA" }))).toMatch(/^client:BETA not found/);
   });
 
   it("takes the one project its tasks are in, and says so", async () => {
@@ -147,8 +157,11 @@ describe("naming a thread", () => {
   it("that is stored elsewhere adds to it there, and says so", async () => {
     const w = await world();
     const saved = await saveEmails(w.admin, first());
+    // The project is one of that client's: it is where the call says.
     const [there] = await twice(w, w.admin, { thread: "gmail:t1", client: "client:ACME", emails: [reply()] });
-    expect(there.thread).toMatchObject({ docId: saved.thread.docId, elsewhere: true, place: ["Acme", "Shop", "Calls and emails"], total: 2 });
+    expect(there.thread).toMatchObject({ docId: saved.thread.docId, place: ["Acme", "Shop", "Calls and emails"], total: 2 });
+    expect(there.thread).not.toHaveProperty("elsewhere");
+    expect((await saveEmails(w.admin, { thread: "gmail:t1", client: "client:BETA", emails: [reply()] })).thread.elsewhere).toBe(true);
     // Somebody moved it to Company: it goes on there.
     await asAdmin(w).mutation(api.docs.pages.move, { docId: saved.thread.docId, place: { kind: "company" }, confirmWider: true });
     const [moved] = await twice(w, w.admin, { thread: "gmail:t1", project: "SHOP", emails: [reply({ id: "m3", at: "2026-12-03T08:00:00Z", text: "One more thing about the opening hours." })] });
@@ -194,7 +207,7 @@ describe("naming a thread", () => {
 describe("what is sent", () => {
   it("needs a readable time, and an id for a date alone", async () => {
     const w = await world();
-    for (const at of ["yesterday", "12/30/2026", "email 1", ""]) expect(await refused(w, w.admin, first({ emails: [email({ at })] }))).toMatch(/emails 1 at: ".*" is not a date and time\. Write it like "2026-12-30T09:12:00\+01:00"/);
+    for (const at of ["yesterday", "12/30/2026", "email 1", ""]) expect(await refused(w, w.admin, first({ emails: [email({ at })] }))).toMatch(/emails 1 at: ".*" is not a date and time\. Write it like "2026-12-30T09:12:00Z"/);
     expect(await refused(w, w.admin, first({ emails: [email({ id: undefined, at: "2026-12-01" })] }))).toMatch(/date without a time and no id/);
     const [saved] = await twice(w, w.admin, first({ emails: [email({ at: "Tue, 1 Dec 2026 10:00:00 +0100" }), reply({ at: "2026-12-02" })] }));
     expect(saved.emails).toHaveLength(2);

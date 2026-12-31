@@ -10,14 +10,11 @@ import { isMail, mailName } from "../../../lib/docs/mail";
 import { phraseOf } from "../../../lib/docs/phrase";
 import { mailParts, type MailPartContent } from "./content";
 import { callRow, findInCalls, findInThreads, NOTHING_FOUND, type CallRow, type FoundCalls, type FoundEmails } from "./find";
-import { headsOf, mailsOfTask, sentAt, textOf } from "./read";
+import { headsOf, linksOf, mailsOfTask, sentAt, tasksOnEmails, textOf } from "./read";
 import { headOf, threadRow } from "./thread";
 
 /** What the screens show of the client's emails. Without access an email is the same as missing: null, or an empty list. */
 
-/** Task links of a thread looked through, and tasks named on it. */
-const LINKS_MAX = 500;
-const TASKS_MAX = 200;
 /** Emails, and letters of them, one step of "Read all" brings. */
 const TEXTS_PAGE = 20;
 const TEXTS_CHARS = 500_000;
@@ -56,20 +53,6 @@ export const ofTask = query({
   },
 });
 
-/** The tasks each email of a thread was linked to, those the caller may open. */
-async function tasksByEmail(ctx: QueryCtx, auth: AuthContext, docId: Id<"docs">) {
-  const byEmail = new Map<Id<"docMessages">, { taskId: Id<"tasks">; key: string }[]>();
-  let count = 0;
-  for (const { messageId, taskId } of await ctx.db.query("docTasks").withIndex("by_docId", (q) => q.eq("docId", docId)).take(LINKS_MAX)) {
-    if (!messageId || count === TASKS_MAX) continue;
-    const access = await loadTaskForReadOrNull(ctx, taskId, auth);
-    if (!access || access.task.archivedAt !== undefined) continue;
-    count += 1;
-    byEmail.set(messageId, [...(byEmail.get(messageId) ?? []), { taskId, key: access.task.identifier }]);
-  }
-  return byEmail;
-}
-
 /** All emails of a thread, oldest first, without their texts. */
 export const thread = query({
   args: { docId: v.id("docs") },
@@ -77,7 +60,7 @@ export const thread = query({
     const auth = await getAuthContext(ctx);
     const doc = await mailPage(ctx, auth, docId);
     if (!doc) return null;
-    const tasks = await tasksByEmail(ctx, auth, docId);
+    const { byEmail } = await tasksOnEmails(ctx, auth, await linksOf(ctx, docId));
     const { count, firstAt, lastAt, writers } = threadRow(doc);
     return {
       docId,
@@ -93,7 +76,7 @@ export const thread = query({
         at,
         snippet,
         ours,
-        tasks: tasks.get(_id) ?? [],
+        tasks: (byEmail.get(_id) ?? []).filter(({ about, archived }) => about && !archived).map(({ taskId, key }) => ({ taskId, key })),
       })),
     };
   },

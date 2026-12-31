@@ -83,7 +83,7 @@ describe("effect work", () => {
   it("is refused on a cancelled or archived task, where a note is only a link", async () => {
     const w = await world();
     await set(w, w.menu, "Cancelled");
-    expect(await refused(w, w.admin, first({ tasks: [work()] }))).toMatch(/SHOP-1 is cancelled, so it cannot take new work\. Make a new task for this email \(title instead of ref\), use effect "note", or ask a person/);
+    expect(await refused(w, w.admin, first({ tasks: [work()] }))).toMatch(/SHOP-1 is cancelled, so it cannot take new work\. Make a new task for this email \(title instead of ref, and "besides": \["SHOP-1"\]\), use effect "note", or ask a person/);
     await asAdmin(w).mutation(api.tasks.archive, { id: w.menu });
     expect(await refused(w, w.admin, first({ tasks: [work()] }))).toMatch(/SHOP-1 is archived/);
     const before = await task(w, w.menu);
@@ -335,7 +335,7 @@ describe("the older inputs", () => {
     await saveEmails(w.admin, first());
     expect(await everything(w)).toEqual(before);
     expect(await saveDocs(w.admin, { title: "Other", project: undefined, client: "client:ACME", emails: [{ ...email({ text: "Not what she wrote at all." }), id: "m1" }, { ...reply(), id: "m2" }] })).toMatchObject({
-      action: "updated", kept: ["title", "place"], emails: { saved: 1, total: 2, kept: ["m1"] },
+      action: "updated", kept: ["title"], emails: { saved: 1, total: 2, kept: ["m1"] },
     });
   });
 

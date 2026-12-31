@@ -7,8 +7,8 @@ import { INVOICE_STATUS_COPY } from "@/convex/lib/billing/periodState";
 import { formatFileSize } from "@/lib/attachment";
 import { formatDuration } from "@/lib/duration";
 import { formatCurrencyPrecise } from "@/lib/format";
-import { MAIL_SOURCE, isMail } from "@/lib/docs/mail";
-import { clientLink, dailyNoteLink, docLink, invoiceLink, memberLink, plannerLink, projectLink, taskLink } from "./links";
+import { MAIL_SOURCE, isDateOnly, isMail } from "@/lib/docs/mail";
+import { clientLink, dailyNoteLink, docLink, emailLink, invoiceLink, memberLink, plannerLink, projectLink, taskLink } from "./links";
 import { DOC_SUMMARY_SHOWN, NEXT_STEP_SHOWN_CAP } from "./limits";
 import { oneLine } from "./markdown-text";
 import { barAmount, dateSpan, hoursAfter, planChangeText, statedKind, timeOffKind } from "./plan-render";
@@ -2044,9 +2044,10 @@ export function renderAttachFile(data: AttachFileData, ctx: RenderContext): stri
 
 export function renderDocSection(page: DocPage, ctx: RenderContext): string {
   const rows = page.rows.map((r) => {
-    const passage = r.passage ? `${r.passageIn ? `${r.passageIn}: ` : ""}"${oneLine(r.passage)}"` : null;
+    const by = r.email && ` from ${oneLine(r.email.from)}, ${isDateOnly(r.email.at) ? new Date(r.email.at).toISOString().slice(0, 10) : formatTimestamp(r.email.at, ctx.timezone)}${r.email.id && `, id ${oneLine(r.email.id)}`}`;
+    const passage = r.passage ? `${r.passageIn ? `${r.passageIn}${by ?? ""}: ` : ""}"${oneLine(r.passage)}"` : null;
     return `- ${fields(
-      `[${linkText(r.title)}](${docLink(ctx.appOrigin, r.id)})`,
+      `[${linkText(r.title)}](${r.email ? emailLink(ctx.appOrigin, r.id, r.email.messageId) : docLink(ctx.appOrigin, r.id)})`,
       r.path.map(oneLine).join(" › "),
       r.call && `${oneLine(r.call.source)} ${formatTimestamp(r.call.at, ctx.timezone)}`,
       `updated ${formatTimestamp(r.updatedAt, ctx.timezone)}`,

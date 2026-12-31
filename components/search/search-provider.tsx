@@ -5,8 +5,8 @@ import { usePathname } from "next/navigation"
 import { SearchDialog } from "@/components/search/search-dialog"
 import { docHref } from "@/lib/docs/places"
 
-/** Where a page opens: at the sentence that was found. `at` makes a second visit count. */
-export type SearchTarget = { docId: string; words: string[]; part: "page" | "synced" | "transcript"; line: number | null; at: number }
+/** Where a page opens: at the sentence that was found, in the email the address names when it is in one. `at` makes a second visit count. */
+export type SearchTarget = { docId: string; words: string[]; part: "page" | "synced" | "transcript" | "email"; line: number | null; at: number }
 
 type SearchValue = { open: () => void; target: SearchTarget | null }
 

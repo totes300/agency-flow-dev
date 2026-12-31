@@ -97,7 +97,8 @@ export const mailSubject = (title: string): string => title.replace(/^\s*e-?mail
 /** Shorter than this, a line of the quote would be found by chance. */
 const LINE_MIN = 4
 
-const SAME: Record<string, string> = { "‘": "'", "’": "'", "“": '"', "”": '"', "„": '"', "–": "-", "—": "-" }
+/** Signs that mail programs write in more than one way, and the plain one. */
+export const SAME: Record<string, string> = { "‘": "'", "’": "'", "“": '"', "”": '"', "„": '"', "–": "-", "—": "-" }
 
 /** The text in small letters with single spaces, and where each of its letters stood. */
 export function flatten(text: string): { flat: string; at: number[] } {
@@ -121,9 +122,12 @@ export function quoteLines(quote: string | null): string[] {
     .filter((line) => line.length >= LINE_MIN)
 }
 
+/** The words of an email as they are read, without the addresses behind links and the marks of bold text. */
+export const shownText = (text: string): string => withLinks(text).replace(/\[([^[\]]*)\]\([^)\s]{0,2000}\)/g, "$1").replace(/\*+/g, "")
+
 /** How many passages of the quote stand in an email. */
 export function passagesIn(text: string, lines: readonly string[]): number {
-  const shown = flatten(withLinks(text).replace(/\[([^[\]]*)\]\([^)\s]{0,2000}\)/g, "$1").replace(/\*+/g, "")).flat
+  const shown = flatten(shownText(text)).flat
   const sent = flatten(text).flat
   return lines.filter((line) => shown.includes(line) || sent.includes(line)).length
 }

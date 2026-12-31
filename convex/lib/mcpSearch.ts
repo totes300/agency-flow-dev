@@ -16,10 +16,11 @@ import { isClosedCategory, isTaskCategory, type TaskCategory } from "../tasks/mo
 import { loadAssignedTo, type Loaded } from "../tasks/read";
 import { visibleTimeEntries } from "../timeEntries";
 import { REF_CAP } from "../workspaceRefs";
-import { docReader } from "../docs/access";
+import { docReader, rootKeyOf } from "../docs/access";
 import { searchPages, type DocHit } from "../docs/search";
 import { placeOf } from "../docs/write";
 import { docPlace, docTitle } from "./mcpDocs";
+import { mailName } from "../../lib/docs/mail";
 import { extractPlainText } from "../../lib/tiptap-utils";
 import { capText, tiptapToMarkdown } from "../../lib/mcp/tiptap-markdown";
 import { safeParseDoc } from "./notificationEvents";
@@ -1071,10 +1072,12 @@ function dailyNoteText(content: string | undefined): string {
 // ─── Pages ───────────────────────────────────────────────────────────────────
 
 const DOC_HITS = 40;
+/** Projects of a client asked for; a search looks into fewer places. */
+const CLIENT_PROJECTS_MAX = 200;
 /** Pages read, latest first, when there is no query. */
 const DOC_SCAN_CAP = 500;
 
-const PASSAGE_IN = { page: null, synced: "summary", transcript: "transcript", people: "written by" } as const;
+const PASSAGE_IN = { page: null, synced: "summary", transcript: "transcript", people: "written by", email: "email" } as const;
 
 /** Pages, checked one by one with docs/access.ts; the full-text part is docs/search.ts, shared with the app. */
 export async function searchDocs(ctx: QueryCtx, auth: AuthContext, args: PageArgs & { query?: string; client?: string; project?: string }) {
@@ -1092,9 +1095,14 @@ export async function searchDocs(ctx: QueryCtx, auth: AuthContext, args: PageArg
     if (place.kind === "client") return place.clientId === client._id;
     return place.kind === "project" && (await ctx.db.get(place.projectId))?.clientId === client._id;
   };
+  const rootKeysOf = async (clientId: Id<"clients">) => {
+    const projects = await ctx.db.query("projects").withIndex("by_clientId", (q) => q.eq("clientId", clientId)).take(CLIENT_PROJECTS_MAX);
+    return [rootKeyOf({ kind: "client", clientId }), ...projects.map((p) => rootKeyOf({ kind: "project", projectId: p._id }))];
+  };
+  const within = project ? [rootKeyOf({ kind: "project", projectId: project._id })] : client ? await rootKeysOf(client._id) : undefined;
   let matched: DocHit[] = [];
   let incomplete = false;
-  if (search) ({ hits: matched, incomplete } = await searchPages(ctx, auth, reader, { search, limit: DOC_HITS, keep: inPlace }));
+  if (search) ({ hits: matched, incomplete } = await searchPages(ctx, auth, reader, { search, limit: DOC_HITS, within, keep: inPlace }));
   else {
     const latest = await ctx.db
       .query("docs")
@@ -1103,12 +1111,13 @@ export async function searchDocs(ctx: QueryCtx, auth: AuthContext, args: PageArg
       .take(DOC_SCAN_CAP + 1);
     incomplete = latest.length > DOC_SCAN_CAP;
     for (const doc of latest.slice(0, DOC_SCAN_CAP)) {
-      if ((await reader.canRead(doc)) && (await inPlace(doc))) matched.push({ doc, passage: null, part: null, line: null, hasAll: true });
+      if ((await reader.canRead(doc)) && (await inPlace(doc))) matched.push({ doc, passage: null, part: null, messageId: null, line: null, hasAll: true });
     }
   }
 
   const rows = [];
-  for (const { doc, passage, part } of page(matched, args)) {
+  for (const { doc, passage, part, messageId } of page(matched, args)) {
+    const mail = messageId && (await ctx.db.get(messageId));
     rows.push({
       id: doc._id,
       kind: doc.kind,
@@ -1118,6 +1127,8 @@ export async function searchDocs(ctx: QueryCtx, auth: AuthContext, args: PageArg
       updatedAt: doc.updatedAt,
       passage,
       passageIn: part ? PASSAGE_IN[part] : null,
+      /** The email the passage is from; `id` is the one of its mailbox, "" when nobody gave it. */
+      email: mail ? { messageId: mail._id, from: mailName(mail.from), at: mail.at, id: mail.externalId } : null,
     });
   }
   const result: SearchPage<(typeof rows)[number]> = { rows, total: matched.length, offset: args.offset, incomplete, notes: [] };

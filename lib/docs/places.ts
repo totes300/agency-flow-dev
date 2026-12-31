@@ -21,6 +21,8 @@ export const placeHref = (place: PlaceInput) => `/docs/in/${placeKey(place)}`
 export const docHref = (docId: string) => `/docs/${docId}`
 /** Opens the page at the thread of this comment. */
 export const commentHref = (docId: string, commentId: string) => `${docHref(docId)}?comment=${commentId}`
+/** Opens a thread at this email. */
+export const emailHref = (docId: string, messageId: string) => `${docHref(docId)}?email=${messageId}`
 
 export const samePlace = (a: PlaceInput, b: PlaceInput) => placeKey(a) === placeKey(b)
 

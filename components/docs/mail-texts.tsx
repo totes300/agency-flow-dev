@@ -54,7 +54,7 @@ export function MailTexts({ docId, tasks }: { docId: Id<"docs">; tasks: PageTask
 
 function Mail({ mail }: { mail: MailText }) {
   return (
-    <article>
+    <article data-email={mail.id ?? undefined}>
       <p className="flex min-w-0 items-baseline gap-2 pb-1 text-ui">
         {mail.name ? <span className="shrink-0 font-medium">{mail.name}</span> : null}
         {mail.to ? <span className="min-w-0 truncate text-xs text-muted-foreground">To {mail.to}</span> : null}

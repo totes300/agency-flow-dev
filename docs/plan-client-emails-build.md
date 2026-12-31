@@ -75,8 +75,8 @@ convex/docs/mail/
   - `ofTask({ taskId })`: threads `{ docId, subject, count, writers, lastAt, snippet, focus: { messageId, at, snippet, named } , quote }`, at most 20.
   - `thread({ docId })`: `{ docId, subject, count, firstAt, lastAt, writers, emails: [{ id, name, to, at, snippet, ours, tasks: [{ taskId, key }] }] }`; only tasks the reader may open.
   - `text({ messageId })`: parts `[{ quoted, content }]` (Tiptap JSON). `texts({ docId, paginationOpts })`: the same per email, for Read all, paged by bytes.
-  - `find({ taskId } | { docId }, text)`: `{ total, incomplete, threads: [{ docId, subject, hits: [{ messageId, name, at, line }] }] }`.
-  - `calls({ docId, paginationOpts })`: rows of "Calls and emails", newest first, calls too. `searchCalls({ docId, text })`: hits by thread, then subjects, people and calls.
+  - `find({ where: { taskId } | { docId }, text })`: `{ total, incomplete, threads: [{ docId, subject, hits: [{ messageId, name, at, line, start, end }] }] }`.
+  - `calls({ docId, paginationOpts })`: rows of "Calls and emails", newest first, calls too. `searchCalls({ docId, text })`: hits by thread, then subjects, people and calls (`others`).
 - `DocHit` (docs/search.ts) gets `messageId | null`, so ⌘K and MCP search can point to the email.
 
 **Find** works as in the mockup: from 2 characters, the whole phrase from the start of a word, case ignored, counted in emails. The index gives the candidates, the phrase is
@@ -156,7 +156,6 @@ Deploy → backfill dry run → backfill → look at one old thread. Grok must b
 Phase 0: plan reviewed by an independent Fable agent. 1 blocker and 7 real findings, all checked and built in above: the third table, scheduled search place, matching only inside one client,
 two ids for one email, bounded reads, old text readable before the backfill, notices that keep no words, the PRD rows that were not written out.
 
-(filled phase by phase)
 
 **Phase 1, done.** 4,864 tests pass. Parallel saves: 0 failed of 80 / 80 / 40 with 4, 12 and 24 workers. A thread of 742,400 bytes, saved out of order in 3 parts, reads back whole over MCP.
 - More files than planned: `mail/thread.ts` (the thread's row from its emails, one pure function), `mail/content.ts` (text to foldable parts). Every access rule is also in docs/security/tenancy.md.
@@ -164,3 +163,10 @@ two ids for one email, bounded reads, old text readable before the backfill, not
 - `texts` gives 20 emails or 500,000 characters a step; an email beyond that comes with `parts: null` and is read with `text`.
 - For phase 3: call `markOnTask` on every link; page finding is still in mcpSaveDocs; a call with an email's source is still accepted and read as a page with one text.
 - For phase 5: `MailTexts` and `MailParts` (components/docs) are ready for Read all and for one open email.
+
+**Phase 2, done.** 4,895 tests pass. On the real backend with 1,250 emails in 151 threads: the oldest email by its one word in 18 ms in the app, 0.12 s over MCP; a word in all of them 0.11 s (82 pages, said to be incomplete); under "Calls and emails" at most 0.26 s.
+- `lib/docs/phrase.ts` is the one rule of what a hit is; screens mark with `start`/`end` of a hit's line, and in an open email with `phraseOf(typed).pattern`. The index is asked for the longest word only: it finds every email with the phrase.
+- The index leaves out words of 32 bytes and more. In one task or thread such a word is found by reading the emails; under "Calls and emails" the answer is empty and `incomplete`. The first letters alone of such a word are not found.
+- `searchCalls` gives 50 threads with 20 hits each and 50 others; `count`, `threadCount` and `otherCount` are of all. `incomplete` only means that the counts are "at least".
+- One thread with more than 1,000 matching emails can hide other pages from a search of everything: it is said. A search in a project or client asks only there.
+- `?email=<id>` opens a thread at an email when it is among the loaded ones; phase 6 must load up to it.

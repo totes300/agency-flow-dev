@@ -636,6 +636,15 @@ describe("the client's email of a task", () => {
     expect(context).toMatch(/Other pages[\s\S]*Search bots/);
   });
 
+  it("is found by the words of one email, and the answer says which", async () => {
+    const w = await world();
+    const page = await mail(w, { emails: [{ ...FIRST, text: "The walrus\n[picture](https://x.test) is gone." }, { ...FIRST, id: "m2", from: "Bo | Lind <bo@bakery.test>", at: "2025-12-02", text: "No zebra, please." }] });
+    const first = renderDocSection(await search(w.admin, "walrus picture"), { appOrigin: ORIGIN });
+    expect(first).toContain('email from Nora Field, 2025-11-30 09:00, id m1: "The walrus picture is gone."');
+    expect(first).toMatch(new RegExp(`${ORIGIN}/docs/${page.docId}\\?email=\\w+\\)`));
+    expect(renderDocSection(await search(w.admin, "zebra"), { appOrigin: ORIGIN })).toContain('email from Bo | Lind, 2025-12-02, id m2: "No zebra, please."');
+  });
+
   it("a task with many threads shows an agent the newest, and names the others", async () => {
     const w = await world();
     for (let i = 1; i <= 7; i += 1) {

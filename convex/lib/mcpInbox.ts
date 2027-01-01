@@ -12,6 +12,7 @@ import {
   MARK_ALL_READ_CAP,
   markAllNotificationsReadForAuth,
   markNotificationsReadForAuth,
+  notifiedEmails,
   notifiedPages,
   ownAgentOf,
   type NotificationType,
@@ -176,6 +177,7 @@ export async function listInbox(ctx: QueryCtx, auth: McpAuthContext, args: Inbox
     return tasks.get(taskId)!;
   };
   const pageOf = notifiedPages(ctx, auth);
+  const emailOf = notifiedEmails(ctx, auth);
   // What the app's badge leaves out too: rows of a page the caller lost.
   let unreadCount = 0;
   for (const row of unreadSlice) if (row.taskId || row.about ? await shows(row) : await pageOf(row)) unreadCount += 1;
@@ -206,6 +208,9 @@ export async function listInbox(ctx: QueryCtx, auth: McpAuthContext, args: Inbox
     if (row.type === "agent_failed" || row.workflowId || (row.runId && !said)) {
       // About a run or from a workflow, and not a comment: what the app wrote then.
       text = row.previewText ? { text: row.previewText, truncated: false, snapshot: true, deleted: false } : null;
+    } else if (row.type === "client_email") {
+      const email = await emailOf(row);
+      text = email === null ? null : { text: email.text, truncated: false, snapshot: false, deleted: false };
     } else if (page?.comment) {
       const capped = capText(await markdown.content(JSON.parse(page.comment.content)), CHANGE_COMMENT_TEXT_MAX);
       text = { text: capped.text, truncated: capped.truncated, snapshot: false, deleted: false };
@@ -286,13 +291,13 @@ async function viewTask(
   auth: McpAuthContext,
   access: TaskAccess,
   now: number,
-): Promise<{ label: string; action: MarkRow["action"] }> {
+): Promise<Pick<MarkRow, "label" | "taskId" | "action">> {
   const { task } = access;
   const me = asPerson(auth);
   const unread = await taskHasUnread(ctx, me, task);
   const isAssignee = auth.agent ? task.assigneeIds.includes(me.userId) : access.isAssignee;
   await markViewedForAuth(ctx, { ...access, auth: me, isAssignee }, now);
-  return { label: `${task.identifier ?? task._id} · ${task.title}`, action: unread ? "marked_read" : "already_read" };
+  return { label: `${task.identifier ?? task._id} · ${task.title}`, taskId: task._id, action: unread ? "marked_read" : "already_read" };
 }
 
 /** "Mark all as read" for a coworker agent: only what it may see, the rest stays unread for its person. */
@@ -342,9 +347,10 @@ async function markOne(ctx: MutationCtx, auth: McpAuthContext, resolver: ReturnT
     }
     const page = row.taskId ? null : await notifiedPages(ctx, auth)(row);
     const label = row.taskId ? await taskLabel(ctx, row.taskId) : row.about ? row.about.title : page ? docTitle(page.doc) : "a page you cannot open";
-    if (row.inboxState === "read") return { input, type: "notification", label, action: "already_read" };
+    const about = row.taskId ? { taskId: row.taskId } : page ? { docId: page.doc._id } : {};
+    if (row.inboxState === "read") return { input, type: "notification", label, ...about, action: "already_read" };
     await markNotificationsReadForAuth(ctx, me, [notificationId]);
-    return { input, type: "notification", label, action: "marked_read" };
+    return { input, type: "notification", label, ...about, action: "marked_read" };
   }
   const resolution = await resolver.resolve(input);
   if (!resolution.ok) throw new ConvexError(resolution.message);
@@ -354,7 +360,7 @@ async function markOne(ctx: MutationCtx, auth: McpAuthContext, resolver: ReturnT
   if (resolved.type === "comment") return { input, type: "comment", ...(await viewTask(ctx, auth, resolved.access, now)) };
   if (resolved.type === "doc_comment") {
     const unread = await markThreadRead(ctx, me, resolved.thread);
-    return { input, type: "thread", label: docTitle(resolved.doc), action: unread ? "marked_read" : "already_read" };
+    return { input, type: "thread", label: docTitle(resolved.doc), docId: resolved.doc._id, action: unread ? "marked_read" : "already_read" };
   }
   throw new ConvexError(
     `mark_read takes inbox items (from fetch("inbox")), tasks, comments or "inbox"; "${input.trim()}" is a ${resolved.type.replace("_", " ")}.`,

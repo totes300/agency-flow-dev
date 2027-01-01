@@ -28,6 +28,8 @@ describe("taskNews", () => {
   it("one person: the same kind is counted, mixed is a number of updates", () => {
     expect(headline(comment("Dana"), comment("Dana"))).toBe("Dana left 2 comments")
     expect(headline(comment("Dana"), step("Dana", "Footer"))).toBe("Dana made 2 updates")
+    expect(headline(event("Dana", "email_added", { effect: "work" }))).toBe("Dana added a client email")
+    expect(headline(event("Dana", "email_added", { effect: "work" }), event("Dana", "email_added", { effect: "work" }))).toBe("Dana added 2 client emails")
     // What only has a latest value tells that one.
     expect(headline(moved("Dana", "In progress"), moved("Dana", "Review"))).toBe("Dana moved it to Review")
   })

@@ -5,7 +5,9 @@ import {
   buildTaskUrl,
   isTaskDetailOpen,
   parseDetailParam,
+  parseMailParam,
   parseTaskRef,
+  placeSuffix,
   taskPagePath,
   getAdjacentTaskId,
   mergeActivityFeed,
@@ -93,7 +95,7 @@ describe("buildTaskUrl", () => {
   it("drops the comment deep-link unless asked to keep it", () => {
     const params = new URLSearchParams("detail=abc&comment=c1")
     expect(buildTaskUrl(params, { id: "abc", identifier: "KON-2" })).toBe("?task=KON-2")
-    expect(buildTaskUrl(params, { id: "abc", identifier: "KON-2" }, { keepComment: true })).toBe("?comment=c1&task=KON-2")
+    expect(buildTaskUrl(params, { id: "abc", identifier: "KON-2" }, { keepPlace: true })).toBe("?comment=c1&task=KON-2")
   })
 })
 
@@ -109,6 +111,24 @@ describe("taskPagePath / buildTaskDeepLink", () => {
 })
 
 // ─── parseDetailParam ───────────────────────────────────────────────────────────
+
+describe("a link to an email of a task", () => {
+  const mail = { docId: "d1", messageId: "m1" }
+  it("goes with the task's id, survives the rewrite and leads to the page too", () => {
+    const params = new URLSearchParams(buildTaskDeepLink("t1", null, mail).split("?")[1])
+    expect(parseMailParam(params)).toEqual(mail)
+    const kept = new URLSearchParams(buildTaskUrl(params, { id: "t1", identifier: "ARLO-1" }, { keepPlace: true }))
+    expect(parseMailParam(kept)).toEqual(mail)
+    expect(parseMailParam(new URLSearchParams(placeSuffix(kept)))).toEqual(mail)
+  })
+
+  it("is gone with the next task, and nothing else is read as one", () => {
+    const params = new URLSearchParams({ mail: "d1.m1", view: "all" })
+    expect(buildTaskUrl(params, { id: "t2", identifier: "ARLO-2" })).toBe("?view=all&task=ARLO-2")
+    expect(placeSuffix(new URLSearchParams({ view: "all" }))).toBe("")
+    for (const value of ["", "d1", "d1.", ".m1", "d1.m1.x"]) expect(parseMailParam(new URLSearchParams({ mail: value }))).toBeNull()
+  })
+})
 
 describe("parseDetailParam", () => {
   it("extracts detail param", () => {

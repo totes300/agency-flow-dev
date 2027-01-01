@@ -12,6 +12,7 @@ export const MCP_WRITE_TOOLS = [
   "save_tasks",
   "save_comments",
   "save_docs",
+  "save_emails",
   "save_sitemap",
   "save_workflow",
   "control_workflow",
@@ -113,6 +114,8 @@ export const saveTasksResultValidator = v.object({
       matchedRef: v.optional(v.string()),
       /** With `matchedRef`: the fields the item changed (`title`, `description`, `assignees`, `externalRefs`, …). */
       changed: v.optional(v.array(v.string())),
+      /** The quote of its source is not in the email, so it was not kept. */
+      quoteNotFound: v.optional(v.boolean()),
       timer: closedTaskTimer,
       notWoken,
     }),
@@ -169,10 +172,88 @@ export const saveDocsResultValidator = v.object({
       matchedRef: v.optional(v.string()),
       /** What the item sent and a page found by its external ref kept as it was. */
       kept: v.optional(v.array(v.string())),
-      /** With `emails`: how many were new or changed, and how many the page has now. */
-      emails: v.optional(v.object({ saved: v.number(), total: v.number() })),
+      /**
+       * With `emails`: how many were new or came whole now, and how many the
+       * page has. `kept`: ids (or places in the call) of those stored before
+       * with other words, which stayed.
+       */
+      emails: v.optional(v.object({ saved: v.number(), total: v.number(), kept: v.optional(v.array(v.string())) })),
     }),
   ),
+});
+
+/** docs/plan-client-emails-build.md §4, rule 9: everything that happened, and no email's words. `index`: the place in the call, from 0. */
+export const saveEmailsResultValidator = v.object({
+  tool: v.literal("save_emails"),
+  thread: v.object({
+    docId: v.id("docs"),
+    subject: v.string(),
+    /** Nobody gave it yet. */
+    subjectMissing: v.boolean(),
+    place: v.array(v.string()),
+    created: v.boolean(),
+    /** The emails it has now. */
+    total: v.number(),
+    /** Not found by the id the call gave: an email of it was here already. */
+    foundBy: v.optional(v.literal("email")),
+    /** A new thread whose project nobody named: the one its tasks are in. */
+    placeFromTasks: v.optional(v.boolean()),
+    /** It is not where the call says, and stays where it is. */
+    elsewhere: v.optional(v.boolean()),
+  }),
+  emails: v.array(
+    v.object({
+      index: v.number(),
+      id: v.optional(v.string()),
+      messageId: v.id("docMessages"),
+      /** "kept": it is here with other words, which stay. */
+      outcome: v.union(v.literal("new"), v.literal("same"), v.literal("longer"), v.literal("kept")),
+      matchedBy: v.optional(v.union(v.literal("id"), v.literal("minute"))),
+      ours: v.boolean(),
+    }),
+  ),
+  tasks: v.array(
+    v.object({
+      id: v.id("tasks"),
+      key: v.string(),
+      title: v.string(),
+      created: v.boolean(),
+      messageId: v.id("docMessages"),
+      /** "older": the task is about a newer email of the thread, and stays so. */
+      link: v.union(v.literal("new"), v.literal("moved"), v.literal("known"), v.literal("older")),
+      effect: v.union(v.literal("work"), v.literal("note")),
+      /** "already": this email or a newer one asked before, so nothing was done now. `to`: its status now. */
+      status: v.object({
+        outcome: v.union(v.literal("reopened"), v.literal("set"), v.literal("kept"), v.literal("already")),
+        from: v.optional(v.string()),
+        to: v.string(),
+        closed: v.optional(v.union(v.literal("finished"), v.literal("cancelled"), v.literal("archived"))),
+      }),
+      /** The names of its assignees who cannot open the thread. */
+      cannotOpen: v.optional(v.array(v.string())),
+      /** Whether the quoted words are in that email, else the email of the thread that says them. */
+      quote: v.optional(
+        v.object({
+          found: v.boolean(),
+          /** The task had other words of this email, which stay. */
+          kept: v.optional(v.boolean()),
+          /** Not all emails of the thread were looked into. */
+          notAll: v.optional(v.boolean()),
+          said: v.optional(v.object({ messageId: v.id("docMessages"), id: v.optional(v.string()), index: v.optional(v.number()), newer: v.boolean() })),
+        }),
+      ),
+      notWoken,
+    }),
+  ),
+  /** Tasks these emails were on already that the call does not name; only those the caller may open. */
+  alreadyOn: v.optional(
+    v.object({
+      tasks: v.array(v.object({ messageId: v.id("docMessages"), key: v.string(), title: v.string(), status: v.string(), archived: v.boolean() })),
+      more: v.boolean(),
+    }),
+  ),
+  /** The client's emails of this call that no task names. */
+  onNoTask: v.array(v.number()),
 });
 
 export const saveSitemapResultValidator = v.object({
@@ -247,6 +328,9 @@ export const deleteResultValidator = v.object({
        * `file "brief.pdf" on ARLO-21` (snapshot: the record is gone).
        */
       label: v.string(),
+      /** What the label names and is still there: an archived page, or what a comment, file, time entry or bar was on (mcpReplay.ts). */
+      taskId: v.optional(v.id("tasks")),
+      docId: v.optional(v.id("docs")),
       /** Pages are archived, with the pages inside them; a person can restore them. */
       action: v.union(v.literal("deleted"), v.literal("already_deleted"), v.literal("archived"), v.literal("already_archived")),
     }),
@@ -435,6 +519,9 @@ export const markReadResultValidator = v.object({
       type: v.union(v.literal("notification"), v.literal("task"), v.literal("comment"), v.literal("thread"), v.literal("inbox")),
       /** `ARLO-21 · Title` (task, comment — its task —, notification), a page's title or `inbox`. */
       label: v.string(),
+      /** The task or page of the label. */
+      taskId: v.optional(v.id("tasks")),
+      docId: v.optional(v.id("docs")),
       action: v.union(v.literal("marked_read"), v.literal("already_read")),
       /** inbox: how many unread notifications were marked. */
       count: v.optional(v.number()),
@@ -515,6 +602,7 @@ export const mcpWriteResultValidator = v.union(
   saveTasksResultValidator,
   saveCommentsResultValidator,
   saveDocsResultValidator,
+  saveEmailsResultValidator,
   saveSitemapResultValidator,
   saveWorkflowResultValidator,
   controlWorkflowResultValidator,
@@ -537,6 +625,7 @@ export const mcpWriteResultValidator = v.union(
 export type SaveTasksResult = Infer<typeof saveTasksResultValidator>;
 export type SaveCommentsResult = Infer<typeof saveCommentsResultValidator>;
 export type SaveDocsResult = Infer<typeof saveDocsResultValidator>;
+export type SaveEmailsResult = Infer<typeof saveEmailsResultValidator>;
 export type SaveSitemapResult = Infer<typeof saveSitemapResultValidator>;
 export type SaveWorkflowResult = Infer<typeof saveWorkflowResultValidator>;
 export type DeleteResult = Infer<typeof deleteResultValidator>;

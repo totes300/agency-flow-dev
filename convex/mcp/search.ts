@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { query } from "../_generated/server";
+import { peopleNamed } from "../docs/mail/people";
 import { getMcpAuthContext } from "../lib/mcpAuth";
 import {
   searchClients,
@@ -174,9 +175,19 @@ export const docs = query({
     query: v.optional(v.string()),
     client: v.optional(v.string()),
     project: v.optional(v.string()),
+    externalRefs: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args) => {
     const auth = await getMcpAuthContext(ctx);
     return await searchDocs(ctx, auth, args);
+  },
+});
+
+/** Clients' people with this name, from the emails they wrote that the caller may open; asked beside every search with a query. */
+export const people = query({
+  args: { query: v.string() },
+  handler: async (ctx, args) => {
+    const auth = await getMcpAuthContext(ctx);
+    return await peopleNamed(ctx, auth, args.query);
   },
 });

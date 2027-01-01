@@ -23,12 +23,15 @@ import {
   ProjectsNavIcon,
   SearchNavIcon,
 } from "@/components/icons/nav-icons"
+import { RecentCalls } from "@/components/mails/calls-list"
 import { useStartPlaybooks } from "@/components/playbooks/use-start-playbooks"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useChildren } from "@/components/docs/use-children"
 import { shortDate } from "@/lib/docs/dates"
+import { MAIL_SOURCE } from "@/lib/docs/mail"
 import { docHref, docLabel, placeHref, placeKey, readersText, type DocWhere } from "@/lib/docs/places"
+import { useLastDefined } from "@/lib/hooks/use-last-defined"
 import { cn } from "@/lib/utils"
 
 type Drop = "in" | "before" | "after"
@@ -45,6 +48,7 @@ function TreeRow({
   open,
   onToggle,
   current,
+  isAround = false,
   trailing,
   drop,
   className,
@@ -60,6 +64,8 @@ function TreeRow({
   open?: boolean
   onToggle?: () => void
   current: boolean
+  /** The open page is one of those behind this row, which the tree does not list. */
+  isAround?: boolean
   trailing?: ReactNode
   drop?: Drop | null
   className?: string
@@ -78,7 +84,7 @@ function TreeRow({
       style={{ paddingLeft: level * INDENT }}
       className={cn(
         "group/tree relative flex h-9 items-center rounded-md pr-1 text-ui hover:bg-muted md:h-8",
-        current && "bg-accent font-medium hover:bg-accent",
+        (current || isAround) && "bg-accent font-medium hover:bg-accent",
         drop === "in" && "bg-primary/10 hover:bg-primary/10",
         className,
       )}
@@ -94,7 +100,7 @@ function TreeRow({
         <span className="w-6 shrink-0" />
       )}
       {href ? (
-        <Link href={href} title={label} draggable={false} aria-current={current ? "page" : undefined} className={target}>
+        <Link href={href} title={label} draggable={false} aria-current={current ? "page" : isAround ? "true" : undefined} className={target}>
           {inner}
         </Link>
       ) : (
@@ -126,7 +132,10 @@ function DocNode({ doc, level, where, showDate }: { doc: DocRow; level: number; 
   const pathname = usePathname()
   const [drop, setDrop] = useState<Drop | null>(null)
   const { dragged } = library
-  const open = library.isOpen(doc._id) && doc.hasChildren
+  // Hundreds of calls and emails are no part of the tree: they have a page to look through and to search.
+  const isLine = doc.isCalls && !showDate
+  const open = library.isOpen(doc._id) && doc.hasChildren && !isLine
+  const isAround = useIsAround(isLine ? doc._id : null)
   const label = docLabel(doc)
   const canDrop = dragged !== null && dragged._id !== doc._id
 
@@ -143,9 +152,10 @@ function DocNode({ doc, level, where, showDate }: { doc: DocRow; level: number; 
         level={level}
         href={docHref(doc._id)}
         label={label}
-        icon={<DocIcon source={doc.callSource} />}
+        icon={<DocIcon source={doc.isCalls ? MAIL_SOURCE : doc.callSource} />}
         open={open}
-        onToggle={doc.hasChildren ? () => library.toggle(doc._id) : undefined}
+        isAround={isAround}
+        onToggle={doc.hasChildren && !isLine ? () => library.toggle(doc._id) : undefined}
         current={pathname === docHref(doc._id)}
         drop={drop}
         draggable
@@ -175,15 +185,31 @@ function DocNode({ doc, level, where, showDate }: { doc: DocRow; level: number; 
             {doc.locked ? <LockNavIcon className="mr-1 shrink-0 text-muted-foreground" aria-label="Admins only" aria-hidden={false} role="img" /> : null}
             {showDate && !doc.isCalls ? <DocDate at={doc.callAt ?? doc.updatedAt} className="group-hover/tree:hidden" /> : null}
             <TreeDocMenu doc={doc} />
-            <RowButton label="Add a page inside" onClick={() => void library.createPage(doc.place, doc._id)}>
-              <PlusNavIcon />
-            </RowButton>
+            {isLine ? null : (
+              <RowButton label="Add a page inside" onClick={() => void library.createPage(doc.place, doc._id)}>
+                <PlusNavIcon />
+              </RowButton>
+            )}
           </>
         }
       />
-      {open ? <Branch place={doc.place} parentId={doc._id} level={level + 1} where={where} showDate={showDate} /> : null}
+      {!open ? null : doc.isCalls ? (
+        <div style={{ paddingLeft: (level + 1) * INDENT }}>
+          <RecentCalls docId={doc._id} />
+        </div>
+      ) : (
+        <Branch place={doc.place} parentId={doc._id} level={level + 1} where={where} showDate={showDate} />
+      )}
     </li>
   )
+}
+
+/** Whether the open page is under this one. The page asks for the same, so nothing more is read. */
+function useIsAround(docId: Id<"docs"> | null): boolean {
+  const { currentDocId } = useLibrary()
+  // The last answer stays until the next page is here, so the row does not blink on the way.
+  const page = useLastDefined(useQuery(api.docs.pages.get, docId && currentDocId ? { docId: currentDocId } : "skip"))
+  return !!docId && !!currentDocId && (page?.above.some(({ _id }) => _id === docId) ?? false)
 }
 
 function TreeDocMenu({ doc }: { doc: DocRow }) {

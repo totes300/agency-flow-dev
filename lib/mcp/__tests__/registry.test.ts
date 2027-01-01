@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { ConvexError } from "convex/values";
 import { getFunctionName } from "convex/server";
 import { z } from "zod";
@@ -97,6 +97,8 @@ function fakeConvex(
       }
       case "mcp/search:tasks":
         return taskPage(options.taskTotal ?? 3, a);
+      case "mcp/search:people":
+        return [];
       case "mcp/search:members":
         return { rows: [], total: 0, offset: a.offset, incomplete: false, notes: [] };
       default:
@@ -140,10 +142,10 @@ describe("MCP registry", () => {
     expect(Object.keys(fetchTool.operations).sort()).toEqual([...SPECIAL_REFS, "records", "workflow", "seen"].sort());
   });
 
-  it("search is read-only, one operation per type, each type with its filters", () => {
+  it("search is read-only, one operation per type and one for clients people, each type with its filters", () => {
     const searchTool = tool("search");
     expect(searchTool.annotations.readOnlyHint).toBe(true);
-    expect(Object.keys(searchTool.operations).sort()).toEqual([...SEARCH_TYPES].sort());
+    expect(Object.keys(searchTool.operations).sort()).toEqual([...SEARCH_TYPES, "people"].sort());
     for (const type of SEARCH_TYPES) expect(SEARCH_FILTERS[type]).toContain("query");
   });
 });
@@ -176,7 +178,9 @@ describe("search tool", () => {
     expect(decodeCursor(match![1], SEARCH_TYPES)?.offsets).toEqual({ task: 20 });
 
     const second = await search.execute({ query: "logo", limit: 20, cursor: match![1] }, ctx);
-    expect(calls[1].args).toMatchObject({ offset: 20, limit: 20, query: "logo" });
+    // The clients' people are asked for once, with the first page.
+    expect(calls.map(({ name }) => name)).toEqual(["mcp/search:tasks", "mcp/search:people", "mcp/search:tasks"]);
+    expect(calls[2].args).toMatchObject({ offset: 20, limit: 20, query: "logo" });
     expect(second.text).toContain("### Tasks · 21–30 of 30");
     expect(second.text).not.toContain("More results");
   });
@@ -275,6 +279,7 @@ describe("search tool", () => {
       const name = getFunctionName(query);
       events.push(`${name} start`);
       const a = args as { offset: number; limit: number };
+      if (name === "mcp/search:people") return [];
       if (name === "mcp/search:tasks") {
         await new Promise((resolve) => setTimeout(resolve, 20));
         events.push(`${name} done`);
@@ -284,7 +289,7 @@ describe("search tool", () => {
     }) as McpQueryRunner;
     const result = await search.execute({ types: ["task", "member"], query: "x" }, { runQuery, appOrigin: ORIGIN, now: () => NOW, ...noWrites });
     // The second query started before the slow first one answered; the output still lists tasks first.
-    expect(events).toEqual(["mcp/search:tasks start", "mcp/search:members start", "mcp/search:tasks done"]);
+    expect(events).toEqual(["mcp/search:tasks start", "mcp/search:members start", "mcp/search:people start", "mcp/search:tasks done"]);
     expect(result.text.indexOf("### Tasks")).toBeLessThan(result.text.indexOf("### Members"));
   });
 });
@@ -528,6 +533,132 @@ function fakeWrites(result: (name: string, args: Record<string, unknown>) => unk
   const ctx: McpToolContext = { runQuery, runMutation, runAction, appOrigin: ORIGIN, now: () => NOW, clientName: async () => "Claude" };
   return { ctx, calls };
 }
+
+describe("a write that lost against another one", () => {
+  /** What the Convex client throws for it, word for word. */
+  const conflict = () =>
+    new Error(JSON.stringify({ code: "OptimisticConcurrencyControlFailure", message: 'Documents read from or written to the "docs" table changed while this mutation was being run and on every subsequent retry.' }));
+  const ITEMS = { items: [{ title: "Search bots", project: "ARLO", externalRefs: ["gmail:t1"], emails: [{ id: "m1", from: "nora@bakery.test", at: "2025-12-01T09:00:00Z", text: "Hi" }] }] };
+  const saved = { tool: "save_docs", items: [], replayed: false };
+  /** Fails with each error in turn, then answers. */
+  const failing = (errors: Error[]) =>
+    fakeWrites(() => {
+      const error = errors.shift();
+      if (error) throw error;
+      return saved;
+    });
+  const run = async (ctx: McpToolContext) => {
+    const done = tool("save_docs").execute(ITEMS, ctx);
+    await vi.runAllTimersAsync();
+    return await done;
+  };
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("is sent again, the very same call, after a wait that grows", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const { ctx, calls } = failing([conflict(), conflict(), conflict()]);
+    const done = tool("save_docs").execute(ITEMS, ctx);
+    const sentAfter = [];
+    for (const ms of [0, 99, 1, 199, 1, 399, 1]) {
+      await vi.advanceTimersByTimeAsync(ms);
+      sentAfter.push(calls.length);
+    }
+    expect(sentAfter).toEqual([1, 1, 2, 2, 3, 3, 4]);
+    expect(await done).toMatchObject({ text: expect.stringContaining("Saved 0 pages") });
+    for (const call of calls) expect(call).toEqual(calls[0]);
+  });
+
+  it("holds for save_emails as well", async () => {
+    const thread = { docId: "d1", subject: "Menu", subjectMissing: false, place: ["Shop"], created: true, total: 1 };
+    const errors = [conflict(), conflict()];
+    const { ctx, calls } = fakeWrites(() => {
+      const error = errors.shift();
+      if (error) throw error;
+      return { tool: "save_emails", replayed: false, thread, emails: [], tasks: [], onNoTask: [] };
+    });
+    const done = tool("save_emails").execute({ thread: "gmail:t1", project: "ARLO", emails: [{ id: "m1", from: "nora@bakery.test", at: "2025-12-01T09:00:00Z", text: "Hi" }] }, ctx);
+    await vi.runAllTimersAsync();
+    expect(await done).toMatchObject({ text: expect.stringContaining('Thread "Menu" · new') });
+    expect(calls.map((call) => call.name)).toEqual(Array(3).fill("mcp/write:saveEmails"));
+    for (const call of calls) expect(call).toEqual(calls[0]);
+  });
+
+  it("is given up after the fifth time, in words", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { ctx, calls } = failing(Array.from({ length: 9 }, conflict));
+    expect(await run(ctx)).toEqual({ text: expect.stringMatching(/nothing was saved\. Send the same call again\./), isError: true });
+    expect(calls).toHaveLength(5);
+    expect(log).toHaveBeenCalledTimes(1);
+  });
+
+  it("so is one that was too much for this second, with longer waits, then in words of its own", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    // As a local backend answers it, and as the Convex client also knows it.
+    for (const code of ["TooManyWrites", "TooManyWritesInTimePeriod"]) {
+      const full = () => new Error(JSON.stringify({ code, message: "Too many writes per second. Your deployment is limited to 4 MiB bytes written per second. Reduce your write rate or upgrade to a larger deployment." }));
+      const { ctx, calls } = failing([full(), full()]);
+      const done = tool("save_docs").execute(ITEMS, ctx);
+      const sentAfter = [];
+      for (const ms of [0, 999, 1, 1_999, 1]) {
+        await vi.advanceTimersByTimeAsync(ms);
+        sentAfter.push(calls.length);
+      }
+      expect(sentAfter).toEqual([1, 1, 2, 2, 3]);
+      expect(await done).toMatchObject({ isError: false });
+      const always = failing(Array.from({ length: 9 }, full));
+      expect(await run(always.ctx)).toEqual({ text: expect.stringMatching(/nothing of this call was saved\. Wait a minute, then send the same call again\./), isError: true });
+      expect(always.calls).toHaveLength(5);
+    }
+  });
+
+  it("no other error is ever sent again: something may have been saved", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const others = [
+      new Error("fetch failed"),
+      new Error("Server Error"),
+      new Error("null"),
+      new Error(JSON.stringify({ code: "InternalServerError", message: "OptimisticConcurrencyControlFailure" })),
+      new Error("Uncaught Error: OptimisticConcurrencyControlFailure"),
+      new ConvexError(conflict().message),
+    ];
+    for (const error of others) {
+      const { ctx, calls } = failing([error]);
+      expect(await run(ctx)).toMatchObject({ isError: true });
+      expect(calls).toHaveLength(1);
+    }
+  });
+});
+
+describe("save_emails takes", () => {
+  const { inputSchema } = tool("save_emails");
+  const mail = { id: "18c2f0a1", from: "Nora <nora@bakery.test>", to: "adam@agency.test", at: "2026-12-30T09:12:00+01:00", text: "Hi, please make the menu bigger." };
+
+  it("its own example, and every kind of call the PRD names", () => {
+    const { description } = tool("save_emails");
+    const calls = [
+      JSON.parse(description.slice(description.indexOf("Example: ") + 9)),
+      { thread: "gmail:18c2f0a1", subject: "Menu", client: "client:ARLO", emails: [mail] },
+      { thread: "gmail:18c2f0a1", emails: [mail], tasks: [{ ref: "ARLO-21", email: "18c2f0a1", quote: "the menu", effect: "work", status: "Next up" }] },
+      { thread: "new", project: "ARLO", emails: [mail], tasks: [{ title: "Menu", assignees: [], email: "#1", effect: "work" }] },
+      { tasks: [{ ref: "ARLO-21", email: "18c2f0a1", effect: "note" }], idempotencyKey: "0b7e5a52-8a55-4a5e-9a6b-1f7e4b7f7f11" },
+    ];
+    for (const call of calls) expect(inputSchema.parse(call)).toEqual(call);
+  });
+
+  it("what the other tools forgive too: fields it does not know, and an id that is empty or not there", () => {
+    expect(inputSchema.parse({ thread: "gmail:1", cc: "x", emails: [{ ...mail, id: "", cc: "bo@bakery.test", subject: "Menu" }] })).toEqual({ thread: "gmail:1", emails: [{ ...mail, id: "" }] });
+    expect(inputSchema.safeParse({ emails: [{ ...mail, id: undefined }] }).success).toBe(true);
+  });
+
+  it("no task that does not say what the email means for it", () => {
+    for (const task of [{ ref: "ARLO-21", email: "#1" }, { ref: "ARLO-21", email: "#1", effect: "reopen" }, { ref: "ARLO-21", effect: "work" }]) expect(inputSchema.safeParse({ emails: [mail], tasks: [task] }).success).toBe(false);
+  });
+});
 
 describe("write tools", () => {
   it("are write tools with honest hints; only delete is destructive", () => {

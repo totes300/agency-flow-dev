@@ -328,6 +328,13 @@ Every production command needs the owner's yes.
 
 The old app keeps working against the new Convex (`planner.createSegment`, `updateSegment` and `removeSegment`, and `tasks.today.addToToday`, `bulkAddToToday` and `removeFromToday` stay for one release), so a Vercel Instant Rollback is safe. Convex itself only goes forward: the old schema refuses bars with hours.
 
+## Release of client emails (`save_emails`)
+
+Every production command needs the owner's yes. The steps are in `docs/plan-client-emails-build.md` §7. For the agents:
+
+1. Connect Grok Bot again so it sees `save_emails`, and give it the new text of `docs/grok-bot-prompt.md`. Other agents see the tool at their next session.
+2. Until then an agent with the old tool list or prompt goes on working: `emails` in `save_docs` and `source.email` in `save_tasks` are accepted, only no longer listed.
+
 ## Rollback
 
 - **Global stop (preferred):** `npx convex env set --prod MCP_DISABLED true` (owner's

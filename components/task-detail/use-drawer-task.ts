@@ -9,7 +9,7 @@ import { useToday } from "@/lib/hooks/use-today"
 import {
   buildTaskUrl,
   getAdjacentTaskId,
-  parseCommentParam,
+  placeSuffix,
   parseTaskRef,
   taskPagePath,
   type TaskRef,
@@ -39,7 +39,7 @@ export function useKeptTask(live: TaskDetailDTO | null | undefined, ref: TaskRef
  * The drawer's URL state (docs/prd-tasks-refactor.md §6.1): `?task=<identifier>`
  * on any route, plus old `?detail=<taskId>` links. Resolves the task through
  * `getByIdentifier` (aliases too) or `getDetail`, then rewrites the URL to the
- * canonical `?task=<current identifier>` (keeping a comment deep-link).
+ * canonical `?task=<current identifier>` (keeping a comment or email deep-link).
  *
  * With the per-user mode set to "page", a task opened by an old `?detail=`
  * link (Planner, Workday, inbox, project pages…) goes to its full page
@@ -114,11 +114,11 @@ export function useDrawerTask({
           identifier: listRef.current.identifierOf?.(id) ?? null,
         })),
       })
-      router.replace(taskPagePath(liveIdentifier, parseCommentParam(current)), { scroll: false })
+      router.replace(`${taskPagePath(liveIdentifier)}${placeSuffix(current)}`, { scroll: false })
       return
     }
     if (currentRef.kind === "identifier" && currentRef.identifier === liveIdentifier) return
-    router.replace(`${pathname}${buildTaskUrl(current, { id: liveId, identifier: liveIdentifier }, { keepComment: true })}`, {
+    router.replace(`${pathname}${buildTaskUrl(current, { id: liveId, identifier: liveIdentifier }, { keepPlace: true })}`, {
       scroll: false,
     })
   }, [liveId, liveIdentifier, modeReady, pathname, refKey, router, toPage])

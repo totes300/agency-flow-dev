@@ -10,6 +10,7 @@ import { DocListRow } from "@/components/docs/doc-list-row"
 import { useChildren } from "@/components/docs/use-children"
 import { useLibrary } from "@/components/docs/library-provider"
 import { shortDate } from "@/lib/docs/dates"
+import { MAIL_SOURCE } from "@/lib/docs/mail"
 import { EmptyState } from "@/components/empty-state"
 import { PlusNavIcon, ProjectsNavIcon } from "@/components/icons/nav-icons"
 import { useStartPlaybooks } from "@/components/playbooks/use-start-playbooks"
@@ -90,10 +91,11 @@ export function FolderPage({ place }: { place: PlaceInput }) {
           <DocListRow
             key={doc._id}
             href={docHref(doc._id)}
-            icon={<DocIcon source={doc.callSource} playbooks={doc.isPlaybooks} />}
+            icon={<DocIcon source={doc.isCalls ? MAIL_SOURCE : doc.callSource} playbooks={doc.isPlaybooks} />}
             name={docLabel(doc)}
-            detail={doc.updatedBy.via ?? doc.updatedBy.name}
-            date={shortDate(doc.callAt ?? doc.updatedAt)}
+            // When the page for them was made, and by whom, says nothing of the calls and emails.
+            detail={doc.isCalls ? undefined : (doc.updatedBy.via ?? doc.updatedBy.name)}
+            date={doc.isCalls ? undefined : shortDate(doc.callAt ?? doc.updatedAt)}
           />
         ))
       )}

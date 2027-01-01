@@ -12,13 +12,13 @@ import { Command, CommandDialog, CommandInput, CommandItem, CommandList } from "
 import { Skeleton } from "@/components/ui/skeleton"
 import { shortDate } from "@/lib/docs/dates"
 import { cutAround, markWords, searchWords } from "@/lib/docs/passage"
-import { docHref, docLabel, placeHref, whereText } from "@/lib/docs/places"
+import { docHref, docLabel, emailHref, placeHref, whereText } from "@/lib/docs/places"
 import { pluralize } from "@/lib/format"
 import { useIsAdmin } from "@/lib/hooks/use-is-admin"
 import { taskPagePath } from "@/lib/task-detail"
 
 type Results = FunctionReturnType<typeof api.searchEverything.results>
-type Row = { key: string; href: string; icon: ReactNode; title: string; passage?: string | null; meta: string; target?: Omit<SearchTarget, "at"> }
+type Row = { key: string; href: string; icon: ReactNode; title: string; writer?: string; passage?: string | null; meta: string; target?: Omit<SearchTarget, "at"> }
 
 const PAUSE_MS = 180
 const PASSAGE_CHARS = 130
@@ -127,6 +127,7 @@ function Results({ onDone, onTarget }: { onDone: () => void; onTarget: (target: 
               <span className="block truncate font-medium">{row.title}</span>
               {row.passage ? (
                 <span className="block text-ui text-muted-foreground">
+                  {row.writer ? `${row.writer}: ` : null}
                   {markWords(cutAround(row.passage, words, PASSAGE_CHARS), words).map((piece, i) =>
                     piece.hit ? (
                       <mark key={i} className="rounded-xs bg-warning/25 text-foreground">
@@ -152,12 +153,14 @@ function Results({ onDone, onTarget }: { onDone: () => void; onTarget: (target: 
 function rowsOf({ places, pages, tasks }: Results, words: string[], isAdmin: boolean): Row[] {
   const page = (doc: Results["pages"][number]): Row => ({
     key: doc._id,
-    href: docHref(doc._id),
+    href: doc.email ? emailHref(doc._id, doc.email.id) : docHref(doc._id),
     icon: <DocIcon source={doc.source} />,
-    title: docLabel(doc),
+    title: docLabel({ ...doc, callSource: doc.source }),
+    writer: doc.email?.name,
     passage: doc.passage,
-    meta: `${whereText(doc)} · ${shortDate(doc.at)}`,
-    target: doc.passage ? { docId: doc._id, words, part: doc.part ?? "page", line: doc.line } : undefined,
+    meta: `${whereText(doc)} · ${shortDate(doc.email?.at ?? doc.at)}`,
+    // Who wrote in a thread is no sentence of it.
+    target: doc.passage && doc.part !== "people" ? { docId: doc._id, words, part: doc.part ?? "page", line: doc.line } : undefined,
   })
   const best = pages.filter((p) => p.hasAll)
   return [

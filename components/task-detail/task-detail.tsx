@@ -17,7 +17,10 @@ import { toastError } from "@/lib/toast-helpers"
 import { cn } from "@/lib/utils"
 import { SubtaskOf } from "@/components/task-detail/task-breadcrumb"
 import { useComposing } from "@/components/task-detail/subtask-drafts"
-import { TaskMails } from "@/components/task-detail/task-mails"
+import { TaskEmailRows } from "@/components/task-detail/task-email-rows"
+import { TaskEmailsTab } from "@/components/task-detail/task-emails-tab"
+import { useMailLink } from "@/components/task-detail/use-mail-link"
+import { useTaskThreads } from "@/components/task-detail/use-task-threads"
 import { TaskSubtasks } from "@/components/task-detail/task-subtasks"
 import { ActiveRunsProvider } from "@/components/task-view/task-run-labels"
 import type { TaskDetailController, TaskDetailDTO } from "@/components/task-detail/use-task-detail"
@@ -49,8 +52,8 @@ export type TaskDetailBodyHandle = {
 
 /**
  * The shared task detail body (docs/prd-tasks-refactor.md §6.2): title,
- * a sub-task's parent under it, tabs (Overview with the unread badge, Time,
- * Files), the client's email it came from, description, the sub-task section
+ * a sub-task's parent under it, tabs (Overview with the unread badge, Emails when
+ * the reader may open some, Time, Files), the client's emails it came from, description, the sub-task section
  * (not on a sub-task: one level only), the activity feed with
  * the "N new since your last visit" divider, and the one comment input. The
  * drawer and the full page render the same body; the page centres it in a
@@ -103,7 +106,12 @@ export function TaskDetailBody({
   }, [task.description])
 
   const page = variant === "page"
-  const [tab, setTab] = useState("overview")
+  const [chosenTab, setTab] = useState("overview")
+  const threads = useTaskThreads(task._id, task.emailThreads > 0)
+  const hasEmails = threads ? threads.length > 0 : task.emailThreads > 0
+  // Stepping from a task with emails to one without.
+  const tab = chosenTab === "emails" && !hasEmails ? "overview" : chosenTab
+  const linkedMail = useMailLink(task._id, () => setTab("emails"))
   const composerRef = useRef<HTMLDivElement>(null)
   const [composing, setComposing] = useComposing(task._id)
   useImperativeHandle(ref, () => ({
@@ -161,25 +169,20 @@ export function TaskDetailBody({
             <div className="px-(--detail-gutter,3rem) pb-5">
               <TabsScroller value={tab}>
                 <TabsList variant="pill" aria-label="Task sections">
-                  {(
-                    [
-                      { value: "overview", label: "Overview", badge: commentCounts.unread },
-                      { value: "time", label: "Time" },
-                      { value: "files", label: "Files" },
-                    ] as const
-                  ).map((tab) => (
-                    <TabsTrigger key={tab.value} value={tab.value}>
-                      {tab.label}
-                      {"badge" in tab ? <CountBadge count={tab.badge} aria-label={`${tab.badge} unread`} /> : null}
-                    </TabsTrigger>
-                  ))}
+                  <TabsTrigger value="overview">
+                    Overview
+                    <CountBadge count={commentCounts.unread} aria-label={`${commentCounts.unread} unread`} />
+                  </TabsTrigger>
+                  {hasEmails ? <TabsTrigger value="emails">Emails</TabsTrigger> : null}
+                  <TabsTrigger value="time">Time</TabsTrigger>
+                  <TabsTrigger value="files">Files</TabsTrigger>
                 </TabsList>
               </TabsScroller>
             </div>
 
             <TabsContent value="overview" className="flex flex-col">
               <div className="px-(--detail-gutter,3rem)">
-                <TaskMails key={`mails-${task._id}`} taskId={task._id} />
+                <TaskEmailRows key={`mails-${task._id}`} taskId={task._id} projectId={task.projectId} threads={threads} count={task.emailThreads} onOpenTask={page ? undefined : onOpenTask} />
                 {/* A fresh editor per task: a reused one keeps the last task's text when this one has none. */}
                 <TiptapEditor
                   key={task._id}
@@ -231,6 +234,12 @@ export function TaskDetailBody({
 
               {page ? <div className="px-[calc(var(--detail-gutter,3rem)-0.75rem)] pt-6 pb-24">{composer}</div> : <div className="h-8" />}
             </TabsContent>
+
+            {hasEmails ? (
+              <TabsContent value="emails" className="px-(--detail-gutter,3rem) pb-20">
+                <TaskEmailsTab key={task._id} taskId={task._id} projectId={task.projectId} threads={threads} count={task.emailThreads} linked={linkedMail} onOpenTask={page ? undefined : onOpenTask} />
+              </TabsContent>
+            ) : null}
 
             <TabsContent value="time" className="px-(--detail-gutter,3rem) pb-5">
               <TaskDetailTime taskId={task._id} isBillable={task.billable} subtaskMinutes={controller.subtaskMinutes} />

@@ -23,6 +23,7 @@ import {
   type TaskPriority,
 } from "./model";
 import { loadUserStates } from "./userState";
+import { mailsOfTask } from "../docs/mail/read";
 import { matchesFilters, resolveFilterValue, type ListFilter } from "./filters";
 import { getProjectEntries } from "../lib/projectEntries";
 
@@ -425,6 +426,8 @@ export const DEFAULT_PER_USER: PerUserRowState = {
 export type TaskDetailDTO = TaskRowDTO & {
   description: string | null;
   parent: ParentRef | null;
+  /** Threads of the client's emails the caller may open on it: whether there is an Emails tab. */
+  emailThreads: number;
   /** What the caller may change (§5.3) — the UI's affordances, not the guard. */
   permissions: {
     isAssignee: boolean;
@@ -472,6 +475,7 @@ export async function toDetailDTO(
   const canEdit = (field: TaskField) => canEditField(access, field) && (field !== "parent" || canLeaveParent);
   return {
     ...toRowDTO(task),
+    emailThreads: (await mailsOfTask(ctx, auth, task)).length,
     description: task.description ?? null,
     parent: parentDoc && parentDoc.orgId === task.orgId ? toParentRef(parentDoc, parentAccess !== null) : null,
     permissions: {

@@ -4,6 +4,7 @@ import { signsOfWrite } from "../agents/runs";
 import type { WakeResult } from "../agents/wake";
 import type { McpAuthContext } from "./mcpAuth";
 import type { RefResolver } from "./mcpRefs";
+import { assertStillOpen, namesOf } from "./mcpReplay";
 import type { McpWriteResult, McpWriteTool } from "./mcpWriteResults";
 import { sanitizeClientName } from "../../lib/mcp/client-name";
 import { stableJson } from "../../lib/mcp/cursor";
@@ -79,7 +80,8 @@ async function findKey(ctx: MutationCtx, auth: McpAuthContext, key: string) {
  * mutation, so two concurrent calls with one key serialize: the loser
  * retries, sees the winner's row and replays it. The key is bound to its
  * request: the same key with another tool or other arguments is an error,
- * never the old result for a new write.
+ * never the old result for a new write. What the result names must still be
+ * open to the caller (mcpReplay.ts).
  */
 export async function replayIdempotent<Tool extends McpWriteTool>(
   ctx: MutationCtx,
@@ -98,6 +100,7 @@ export async function replayIdempotent<Tool extends McpWriteTool>(
       "This idempotencyKey was already used for a different request; use a new key for a new write.",
     );
   }
+  await assertStillOpen(ctx, auth, row.names);
   // Checked just above: the stored result is this tool's.
   return row.result as Extract<McpWriteResult, { tool: Tool }>;
 }
@@ -127,6 +130,7 @@ export async function recordWrite(
     tool,
     fingerprint,
     result,
+    names: await namesOf(ctx, auth, result),
     createdAt: now,
   });
 }
@@ -137,20 +141,22 @@ export function assertBatch(count: number, noun: string): void {
   if (count > MCP_BATCH_MAX) throw new ConvexError(`Pass at most ${MCP_BATCH_MAX} ${noun}s per call.`);
 }
 
-/**
- * Runs one batch item; a user error is re-thrown naming the item, which
- * aborts the whole mutation (I5: one bad item writes nothing).
- */
-export async function runItem<T>(index: number, label: string | null, run: () => Promise<T>): Promise<T> {
+/** Runs a call that saves all or nothing, so that every refusal says that nothing was saved. `label` goes before what it says. */
+export async function runCall<T>(run: () => Promise<T>, label = ""): Promise<T> {
   try {
     return await run();
   } catch (error) {
     if (error instanceof ConvexError && typeof error.data === "string") {
       const message = /[.!?]$/.test(error.data) ? error.data : `${error.data}.`;
-      throw new ConvexError(`Item ${index + 1}${label ? ` (${label})` : ""}: ${message} Nothing was saved.`);
+      throw new ConvexError(`${label}${message} Nothing was saved.`);
     }
     throw error;
   }
+}
+
+/** Runs one batch item; a user error names the item and aborts the whole mutation (I5: one bad item writes nothing). */
+export async function runItem<T>(index: number, label: string | null, run: () => Promise<T>): Promise<T> {
+  return await runCall(run, `Item ${index + 1}${label ? ` (${label})` : ""}: `);
 }
 
 /** The `notWoken` of a result item. Nobody asked for an agent that only wrote in the thread before. */

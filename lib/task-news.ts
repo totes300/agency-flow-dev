@@ -86,6 +86,8 @@ function did({ event, aboutMe }: NewsSource): string {
       return event.metadata.to ? `moved it to the project ${event.metadata.to}` : "removed it from its project"
     case "parent_changed":
       return event.metadata.to ? `made it a sub-task of ${event.metadata.to}` : "turned it into its own task"
+    case "email_added":
+      return "added a client email"
     case "task_created":
       return "created the task"
     default:
@@ -101,6 +103,7 @@ const DID_MANY: Partial<Record<ActivityEvent["type"], (n: number) => string>> = 
   subtask_moved: (n) => `moved ${n} sub-tasks`,
   assignee_added: (n) => `assigned ${n} people`,
   assignee_removed: (n) => `unassigned ${n} people`,
+  email_added: (n) => `added ${n} client emails`,
   label_added: (n) => `added ${n} labels`,
   label_removed: (n) => `removed ${n} labels`,
 }

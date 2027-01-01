@@ -27,11 +27,17 @@ import {
   type TaskPatch,
 } from "../tasks/write";
 import { REF_CAP } from "../workspaceRefs";
-import { messageOfSource } from "../docs/mail";
-import { linkTask } from "../docs/write";
+import { linkTask } from "../docs/links";
+import { messageBy } from "../docs/mail/read";
+import { assertNotFromEmail, assertSourceNoTask } from "../docs/mail/newTask";
+import { quoteSearch, type QuoteSearch } from "../docs/mail/quotes";
+import { takeTaskRefs } from "../docs/mail/refs";
+import { linkEmail, type KnownTasks } from "../docs/mail/tasks";
 import { descriptionOf, playbookBlocks, usablePlaybook } from "../docs/playbooks";
 import { lineBecomesTask } from "../docs/taskLines";
+import { isMail } from "../../lib/docs/mail";
 import type { PriorityName } from "../../lib/mcp/limits";
+import { inQuotes } from "../../lib/plain-line";
 import { unrepresentableFormatting } from "../../lib/mcp/tiptap-markdown";
 import { safeParseDoc as descriptionDoc } from "./notificationEvents";
 
@@ -52,9 +58,9 @@ import { safeParseDoc as descriptionDoc } from "./notificationEvents";
  *   assignee, no notification — D27).
  * - `parent` creates a sub-task or moves the task (`null` = its own task).
  *   `#n` names item n of the same call, there only. Only an explicit `ref`
- *   moves or reorders: an item matched by its external refs keeps the parent
- *   (with the parent's project) and the order a person may have changed
- *   since, and the result says so. A nightly re-run must not undo a move,
+ *   moves or reorders: an item matched by its external refs keeps the
+ *   project, the parent and the order a person may have changed since, and
+ *   the result says so. A nightly re-run must not undo a move,
  *   nor fail on it.
  * - `done: true` = the org's default completed status (D24); `after` /
  *   `before` order a sub-task among its siblings (fractional sort keys). A
@@ -64,8 +70,12 @@ import { safeParseDoc as descriptionDoc } from "./notificationEvents";
  *   `after` / `before`): items run in order, so a later item can point at a
  *   task an earlier item of the same call created. A ref that finds an
  *   archived task is refused unless the item restores it.
- * - `source` names the page the task came from (docs/write.ts `linkTask`),
- *   which the caller must be able to read; it is only added.
+ * - `source` names the page the task came from (docs/links.ts),
+ *   which the caller must be able to read; it is only added. On a thread of
+ *   emails it says which email the task is about (docs/mail/tasks.ts
+ *   `linkEmail`); the task's status is this call's own.
+ * - A new task from an email is made by save_emails: `source` or
+ *   `externalRefs` that name one are refused here (docs/mail/newTask.ts).
  * - `playbook` (new tasks only) copies that playbook's text into the
  *   description, boxes open, and names it as a page the task came from. The
  *   title defaults to the playbook's.
@@ -105,8 +115,10 @@ export type SaveTaskItem = {
   estimateMinutes?: number | null;
   category?: string | null;
   externalRefs?: string[];
-  /** The page the task was made from, and the words. */
+  /** The page the task was made from, and the words; with `email`, the one of that thread. */
   source?: { ref: string; email?: string; quote?: string };
+  /** Of a new task from an email: every task that email has already (docs/mail/tasks.ts). */
+  besides?: string[];
   /** The playbook a new task gets its description from. */
   playbook?: string;
   archived?: boolean;
@@ -189,11 +201,11 @@ export async function requireMember(resolver: RefResolver, ref: string): Promise
 }
 
 /** A page to point a task at: readable and not archived. */
-async function requireLiveDoc(resolver: RefResolver, ref: string): Promise<Id<"docs">> {
+async function requireLiveDoc(resolver: RefResolver, ref: string): Promise<Doc<"docs">> {
   const resolved = await resolver.require(ref, "doc");
   if (resolved.type !== "doc") throw new Error(`Expected a page, resolved a ${resolved.type}`);
   if (resolved.doc.archivedAt !== undefined) throw new ConvexError(`source: the page ${ref} is archived.`);
-  return resolved.doc._id;
+  return resolved.doc;
 }
 
 /** The playbook a new task is made from. */
@@ -204,12 +216,20 @@ async function requirePlaybook(ctx: MutationCtx, auth: McpAuthContext, resolver:
   return playbook;
 }
 
-/** The task names its page, and the checkbox it was made from becomes the task. False when it named the page already. */
-async function linkSource(ctx: MutationCtx, auth: McpAuthContext, docId: Id<"docs">, taskId: Id<"tasks">, item: SaveTaskItem): Promise<boolean> {
-  const messageId = await messageOfSource(ctx, docId, item.source ?? {});
-  const linked = await linkTask(ctx, auth, docId, taskId, item.source?.quote, messageId, item.source?.email !== undefined);
-  if (linked === "new") await lineBecomesTask(ctx, auth, docId, taskId, item.source?.quote ?? item.title ?? "");
-  return linked !== "known";
+/** The task names its page or the email of a thread, and the checkbox of a page it was made from becomes the task. Not `changed` when it named that already. `known`: the task was just made. */
+async function linkSource(ctx: MutationCtx, auth: McpAuthContext, { search }: SaveCall, doc: Doc<"docs">, taskId: Id<"tasks">, item: SaveTaskItem, known?: KnownTasks): Promise<{ changed: boolean; quoteNotFound?: boolean }> {
+  const { email, quote } = item.source ?? {};
+  if (email !== undefined || isMail(doc.call?.source)) {
+    const named = email === undefined ? null : await messageBy(ctx, doc._id, email);
+    if (email !== undefined && !named) throw new ConvexError(`source: the page has no email ${inQuotes(email, 60)}. Save it with save_emails first`);
+    const task = (await ctx.db.get(taskId))!;
+    const { changed, words } = await linkEmail(ctx, auth, doc, task, search, { messageId: named?._id, quote, ...(known ? { title: task.title, known } : {}) });
+    const isFound = !words || (words.messageId !== null && (!named || words.messageId === named._id));
+    return { changed, ...(isFound ? {} : { quoteNotFound: true }) };
+  }
+  if (!(await linkTask(ctx, auth, doc._id, taskId, { quote }))) return { changed: false };
+  await lineBecomesTask(ctx, auth, doc._id, taskId, quote ?? item.title ?? "");
+  return { changed: true };
 }
 
 /** The item's property values resolved to ids (`undefined` = not given, `null` = clear). `stored`: the description it replaces. */
@@ -290,6 +310,7 @@ type SaveCall = {
   parents: Set<Id<"tasks">>;
   /** Whose days change when a task with bars is archived or restored. */
   hours: PlanHoursAfter;
+  search: QuoteSearch;
 };
 
 /** `#n`: item n of the same call, valid in `parent` only. */
@@ -392,7 +413,6 @@ async function saveItem(
   if (item.playbook !== undefined && item.description !== undefined) {
     throw new ConvexError("Use playbook or description, not both: the playbook's text becomes the description.");
   }
-  const sourceDocId = item.source ? await requireLiveDoc(resolver, item.source.ref) : null;
   const externalRefs = normalizeExternalRefs(item.externalRefs ?? []);
 
   let targetId: Id<"tasks"> | null = null;
@@ -421,8 +441,13 @@ async function saveItem(
         : "playbook is for new tasks. Leave it out to update a task.",
     );
   }
-  const props = await resolveProperties(names, resolver, item, targetId ? (await ctx.db.get(targetId))?.description : undefined);
   const parent = typeof item.parent === "string" ? await requireParent(ctx, call, item.parent) : item.parent;
+  if (targetId === null) {
+    if (item.source) await assertSourceNoTask(ctx, auth, item.source.ref);
+    await assertNotFromEmail(ctx, auth, item, externalRefs, parent ?? null);
+  }
+  const sourceDoc = item.source ? await requireLiveDoc(resolver, item.source.ref) : null;
+  const props = await resolveProperties(names, resolver, item, targetId ? (await ctx.db.get(targetId))?.description : undefined);
 
   if (targetId !== null) {
     let access = await loadTaskForWrite(ctx, targetId, auth);
@@ -433,12 +458,7 @@ async function saveItem(
     const move = otherParent && !parentKept;
     if (move && parent) await assertParentFits(ctx, auth, parent, task);
     const currentParent = otherParent && task.parentTaskId ? await ctx.db.get(task.parentTaskId) : null;
-    // A sub-task's project is its parent's: with the parent kept, the project is too.
-    const projectKept =
-      matchedRef !== undefined &&
-      task.parentTaskId !== undefined &&
-      props.project !== undefined &&
-      props.project?._id !== task.projectId;
+    const projectKept = matchedRef !== undefined && props.project !== undefined && props.project?._id !== task.projectId;
     const keptProject = projectKept && task.projectId ? await ctx.db.get(task.projectId) : null;
 
     const restored = item.archived === false && task.archivedAt !== undefined;
@@ -472,7 +492,8 @@ async function saveItem(
     if (restored && move) await restoreTask(ctx, await loadTaskForWrite(ctx, targetId, auth));
     let updated = (await ctx.db.get(targetId))!;
     const added = await addExternalRefs(ctx, auth, updated, externalRefs, now);
-    const linked = sourceDocId !== null && (await linkSource(ctx, auth, sourceDocId, targetId, item));
+    const linked = sourceDoc && (await linkSource(ctx, auth, call, sourceDoc, targetId, item));
+    await takeTaskRefs(ctx, auth, updated, externalRefs, added);
     const order = matchedRef !== undefined ? "same" : await position(ctx, auth, resolver, updated, item, false);
     const orderKept = matchedRef !== undefined && !parentKept && (item.after ?? item.before) !== undefined;
     if (restored) await call.hours.task(updated);
@@ -491,8 +512,8 @@ async function saveItem(
     const changedFields = [
       ...changed,
       assigneesChanged && "assignees",
-      added > 0 && "externalRefs",
-      linked && "source",
+      added.length > 0 && "externalRefs",
+      linked?.changed && "source",
       order === "moved" && "position",
       restored && "restored",
       archived && "archived",
@@ -507,6 +528,7 @@ async function saveItem(
       title: updated.title,
       action: changedFields.length > 0 ? "updated" : "unchanged",
       ...(formattingRemoved.length > 0 ? { formattingRemoved } : {}),
+      ...(linked?.quoteNotFound ? { quoteNotFound: true } : {}),
       // Matched through an external ref (no `ref`): say which, and what changed.
       ...(matchedRef !== undefined ? { matchedRef, changed: changedFields } : {}),
       ...(move
@@ -558,8 +580,15 @@ async function saveItem(
   // As in the app: the project's default assignee only when no assignees were given.
   const { taskId, wakes } = await postTask(ctx, auth, input, { defaultAssignee: item.assignees === undefined });
   const created = (await ctx.db.get(taskId))!;
-  await addExternalRefs(ctx, auth, created, externalRefs, now);
-  if (sourceDocId) await linkSource(ctx, auth, sourceDocId, taskId, item);
+  const added = await addExternalRefs(ctx, auth, created, externalRefs, now);
+  let quoteNotFound: boolean | undefined;
+  if (sourceDoc) {
+    const besides = await Promise.all((item.besides ?? []).map((ref) => requireTask(resolver, ref)));
+    const inCall = new Set([...call.saved, ...(parent ? [parent._id] : [])]);
+    ({ quoteNotFound } = await linkSource(ctx, auth, call, sourceDoc, taskId, item, { besides: new Set(besides.map(({ _id }) => _id)), inCall }));
+  }
+  // After the source, which may say which email of the thread it is.
+  await takeTaskRefs(ctx, auth, created, externalRefs, added);
   if (playbook) await linkTask(ctx, auth, playbook._id, taskId);
   const order = await position(ctx, auth, resolver, created, item, true);
   if (parent) call.parents.add(parent._id);
@@ -570,6 +599,7 @@ async function saveItem(
       title: created.title,
       action: "created",
       ...(order === "kept" ? { orderKept: true } : {}),
+      ...(quoteNotFound ? { quoteNotFound } : {}),
       ...notWoken(wakes),
     },
   };
@@ -641,6 +671,7 @@ export async function saveTasks(
     saved: [],
     parents: new Set(),
     hours: planHoursAfter(ctx, auth.orgId),
+    search: quoteSearch(ctx),
   };
   const results: SavedItem[] = [];
   for (const [index, item] of items.entries()) {

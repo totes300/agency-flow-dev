@@ -52,6 +52,22 @@ describe("before the sign-in is known", () => {
   })
 })
 
+describe("a page found by an email in it", () => {
+  it("says who wrote it, and opens at that email", async () => {
+    const onTarget = vi.fn()
+    const thread = { ...page("t1", "The menu"), source: "Email", part: "email", passage: "The oven photos arrive in March.", email: { id: "m7", name: "Nora Field", at: 0 } }
+    answers = { ...answers, oven: found(thread, { ...page("p1"), passage: "An oven.", part: "page", email: null }) }
+    render(<SearchDialog open onOpenChange={() => {}} onTarget={onTarget} />)
+    type("oven")
+    await wait()
+    expect(screen.getByRole("option", { name: /The menu/ }).textContent).toContain("Nora Field: The oven photos arrive in March.")
+    expect(document.querySelector("mark")?.textContent).toBe("oven")
+    press("Enter")
+    expect(push.mock.calls).toEqual([["/docs/t1?email=m7"]])
+    expect(onTarget).toHaveBeenCalledWith(expect.objectContaining({ docId: "t1", part: "email", words: ["oven"] }))
+  })
+})
+
 describe("Enter in the search", () => {
   it("waits for the answer to what was typed, and never opens an older one", async () => {
     const { rerender } = render(dialog())

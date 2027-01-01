@@ -72,8 +72,9 @@
   margin: 0.125rem 0;
 }
 
-/* Empty paragraphs (Enter+Enter) — collapse to ~half a line like Notion */
-.tiptap-content p:has(> br:only-child) {
+/* Empty paragraphs (Enter+Enter) — collapse to ~half a line like Notion. By the editor's own class:
+   :only-child does not see text, so a bare br also matches "one line<br>another". */
+.tiptap-content p:has(> br.ProseMirror-trailingBreak:only-child) {
   margin: 0;
   line-height: 0.75em;
 }

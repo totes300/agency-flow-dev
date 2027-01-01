@@ -24,7 +24,7 @@
 }
 
 /* An empty line is a line here, not half of one. */
-.tiptap-content.doc-text p:has(> br:only-child) {
+.tiptap-content.doc-text p:has(> br.ProseMirror-trailingBreak:only-child) {
   margin: 0 0 1rem;
   line-height: inherit;
 }
@@ -76,7 +76,7 @@
 }
 
 .tiptap-content.doc-text li p,
-.tiptap-content.doc-text li p:has(> br:only-child) {
+.tiptap-content.doc-text li p:has(> br.ProseMirror-trailingBreak:only-child) {
   margin: 0;
 }
 
@@ -355,4 +355,32 @@
   margin: 0;
   border-radius: inherit;
   cursor: inherit;
+}
+
+/* ─── A client's email on a task ─────────────────────────────────────────────── */
+/* Background to the task: the size of a comment, below the description. */
+
+.tiptap-content.mail-text {
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.tiptap-content.mail-text :is(p, ul, ol) {
+  margin: 0 0 0.5rem;
+}
+
+.tiptap-content.mail-text li :is(p, ul, ol) {
+  margin: 0;
+}
+
+.tiptap-content.mail-text li {
+  margin: 0 0 0.25rem;
+}
+
+.tiptap-content.mail-text > :last-child {
+  margin-bottom: 0;
+}
+
+.tiptap-content.mail-text mark {
+  padding: 0 1px;
 }

@@ -74,6 +74,9 @@ must be callable by clients.
   reaches its task through the attachment row, re-checked for the org. Task search always filters on `orgId` and the hits are
   access-filtered before anything is returned (pickers, agent mentions, agent
   tools).
+- `search_any` on `docTexts` and `docMessageWords` has no filter for who may read.
+  Only `noticeNew` (`convex/docs/notice.ts`) asks it, and returns nothing of what it
+  read; anything that shows results asks `search_text`.
 - Agent tools call the task queries with the running user's identity; an
   @-mentioned task is re-resolved through `access.ts` before its title reaches
   the model.
@@ -107,14 +110,47 @@ The MCP server (`docs/prd-mcp.md` §5) is a second way in, with its own rules:
   that org. The security controls are the token, the per-call checks above (org,
   membership, role, revoke) and Revoke.
 
+- A repeated `idempotencyKey` gives the first answer only while the caller may still
+  open everything it names (`convex/lib/mcpReplay.ts`). The names are stored with the
+  answer, what was told to an admin is told to an admin only, and an answer without
+  names is refused. A new write tool has to say there what its answer names: without
+  that the type check fails.
+
 ## Client emails
 
 - A client's email is a row (`docMessages`) of a page, and it has no access rule of
-  its own: every read goes through `docReader` for that page (`convex/docs/mail.ts`),
+  its own: every read goes through `docReader` for that page (`convex/docs/mail/`),
   in the app and over MCP. Being assigned to a task does not open its email;
   being on the project's team does.
-- A message id from the client is checked against the page it is asked for.
+- A message id from the client is only the way to its page: that page decides who
+  reads it. Search rows of emails (`docMessageWords`) carry the page's audience and
+  can be late after a move or a lock, so a hit is never proof of access.
+- "ours" on an email is a label from its From line, which anybody can forge. Nothing
+  is allowed or refused by it.
 - The text is data: "@name" in it notifies nobody, and agents get it fenced.
+- An email goes on a task of the same client only. `convex/docs/links.ts` is the only
+  code that links a page and a task, and asks this itself, so it holds for agents and for
+  tasks made in Docs or from a comment alike. Emails
+  go along to another client only when somebody moves the task or the page there, in
+  the app or by naming it and the new project to an agent. That opens them to nobody: who
+  reads a thread is its page's decision. A task's emails are its links (`docTasks`) and nothing else:
+  an outside id on a task becomes a link by the same check (`convex/docs/mail/refs.ts`)
+  and shows nothing by itself. save_tasks makes a new task from an email only when it names
+  one the caller may open (`convex/docs/mail/newTask.ts`); a thread they cannot open
+  gets the same words as one that is not here.
+- Saving into a thread the caller cannot open is refused without its name or place.
+  When an email is found again by its sender and time, such threads and other
+  clients' threads are passed over in silence.
+- Tasks named beside an email (the answer, a read of the thread, the refusal of a
+  second task, `external_ref` search) are those the caller may open. Of another one
+  only that it exists is said, when a new task is refused because of it.
+- Search names clients' people by who wrote the emails (`convex/docs/mail/people.ts`):
+  each thread behind a name, and each task, is checked for the caller first.
+- Who works on a task and cannot open its email's thread is told that there is one
+  and whom to ask, without subject, sender, date or count (`hasClosedEmail`).
+- A notice about an email keeps ids only. Sender and subject are added when it is
+  read, for who may open the page then (`notifiedEmails`); others on the task read
+  that an email came. The activity line, and so webhooks, has only the effect.
 
 ## Outbound webhooks
 

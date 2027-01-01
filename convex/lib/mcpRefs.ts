@@ -8,7 +8,7 @@ import { resolveTaskRef } from "../tasks/lookup";
 import { parseIdentifier } from "../tasks/model";
 import { visibleTimeEntries } from "../timeEntries";
 import { REF_CAP } from "../workspaceRefs";
-import { externalRefDoc, externalRefOwner } from "./mcpExternalRefs";
+import { externalRefDoc, externalRefOwner, isMailRef } from "./mcpExternalRefs";
 import { loadDocOrNull } from "../docs/access";
 import { loadCommentOrNull } from "../docs/comments";
 import { resolveInvoiceByIdentifier } from "./invoiceIdentifier";
@@ -478,7 +478,10 @@ export function createRefResolver(ctx: QueryCtx, auth: AuthContext) {
           return { ok: false, message: ambiguousMessage(parsed.input, candidates), candidates };
         }
         if (doc) return { ok: true, resolved: { type: "doc", doc } };
-        return access ? { ok: true, resolved: { type: "task", access } } : notFound(expected ?? "task");
+        if (access) return { ok: true, resolved: { type: "task", access } };
+        if (!isMailRef(ref.ref)) return notFound(expected ?? "task");
+        const thread = JSON.stringify(ref.ref.split("#", 1)[0]);
+        return { ok: false, message: `${parsed.input} not found. search {"external_ref": ${thread}, "types": ["task", "doc"]} shows the thread and its tasks; when it shows nothing, save the emails with save_emails.` };
       }
 
       case "email": {

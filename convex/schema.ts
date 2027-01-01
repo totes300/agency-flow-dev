@@ -321,15 +321,19 @@ export default defineSchema({
     summary: v.optional(v.string()),
     authorId: v.id("users"),
     sourceDocId: v.optional(v.id("docs")),
-    // A call or an email this page is about.
+    // A call this page is about, or the thread of emails it keeps.
     call: v.optional(v.object({
       source: v.string(),
+      // Of a thread: its newest email.
       at: v.number(),
-      // Who wrote the email.
-      from: v.optional(v.string()),
       people: v.optional(v.string()),
-      // How many emails the page keeps (docMessages); none on a page with one text.
+      // What a list shows of a thread, made from its rows (docs/mail/thread.ts).
       emails: v.optional(v.number()),
+      firstAt: v.optional(v.number()),
+      // Clients first, then ours.
+      writers: v.optional(v.array(v.object({ name: v.string(), ours: v.boolean() }))),
+      // How the newest email begins.
+      snippet: v.optional(v.string()),
     })),
     updatedBy: v.id("users"),
     via: v.optional(activityViaValidator),
@@ -359,8 +363,8 @@ export default defineSchema({
     .searchIndex("search_title", { searchField: "title", filterFields: ["orgId", "archivedAt"] }),
 
   // The text, apart from the page's row: it changes with every pause in typing.
-  // "page" is what people write; "synced" is a call summary or an email, which
-  // nobody edits by hand.
+  // "page" is what people write; "synced" is a call summary, which nobody
+  // edits by hand.
   docBodies: defineTable({
     orgId: v.string(),
     docId: v.id("docs"),
@@ -429,20 +433,68 @@ export default defineSchema({
     text: v.string(), // one line per sentence: "[00:12] Name: words"
   }).index("by_docId", ["docId"]),
 
-  // The emails of a thread kept as a page, one row each, exactly as they were
-  // sent in. The rows are the truth: the page's "synced" text is only a view of
-  // them that docs/mail.ts writes again after each save.
+  // The emails of a thread kept as a page. Written only by docs/mail/store.ts.
+  // One light row for each: a thread's list is read without a single text.
   docMessages: defineTable({
     orgId: v.string(),
     docId: v.id("docs"),
-    externalId: v.string(), // the message's own id in its mailbox: by it a mailbox connected later finds the row again
+    externalId: v.string(), // the email's own id in its mailbox; "" when nobody gave it, and never looked up then
     from: v.string(), // "Nora Field <nora@…>"
     to: v.optional(v.string()),
-    at: v.number(),
-    text: v.string(),
+    at: v.number(), // a date without a time is noon UTC
+    // The sender was a member when it was saved. A label: a From line can be forged.
+    ours: v.boolean(),
+    // How it begins, without greeting and history.
+    snippet: v.string(),
+    // The length of its text, so a place in the thread is found without reading texts.
+    chars: v.number(),
+    // Of its words without spacing and quote marks: two copies of one email have the same.
+    hash: v.string(),
+    // Tasks that named this email and are about a newer one of the thread. Those
+    // that are about it now, or were made from it, are in docTasks.
+    pastTasks: v.optional(v.array(v.id("tasks"))),
   })
     .index("by_docId_at", ["docId", "at"])
-    .index("by_docId_externalId", ["docId", "externalId"]),
+    .index("by_docId_externalId", ["docId", "externalId"])
+    .index("by_docId_hash_at", ["docId", "hash", "at"])
+    .index("by_orgId_externalId", ["orgId", "externalId"])
+    .index("by_orgId_at", ["orgId", "at"])
+    .index("by_orgId_hash_at", ["orgId", "hash", "at"]),
+
+  // The ids an email has in other mailboxes than the one `docMessages` names:
+  // everybody it was sent to has it under an id of their own.
+  docMessageIds: defineTable({
+    orgId: v.string(),
+    docId: v.id("docs"),
+    messageId: v.id("docMessages"),
+    externalId: v.string(),
+  })
+    .index("by_docId_externalId", ["docId", "externalId"])
+    .index("by_orgId_externalId", ["orgId", "externalId"]),
+
+  // An email's text exactly as it was sent in, with the history it repeats.
+  docMessageTexts: defineTable({
+    orgId: v.string(),
+    docId: v.id("docs"),
+    messageId: v.id("docMessages"),
+    text: v.string(),
+  }).index("by_messageId", ["messageId"]),
+
+  // What search reads of an email: its own words. Only the oldest of a thread
+  // keeps its history, because no other email here says it. `audience` and
+  // `scope` as in docTexts; none while the thread is archived.
+  docMessageWords: defineTable({
+    orgId: v.string(),
+    docId: v.id("docs"),
+    messageId: v.id("docMessages"),
+    audience: v.optional(v.string()),
+    scope: v.optional(v.string()),
+    text: v.string(),
+  })
+    .index("by_messageId", ["messageId"])
+    .index("by_docId", ["docId"])
+    .searchIndex("search_text", { searchField: "text", filterFields: ["orgId", "docId", "audience", "scope"] })
+    .searchIndex("search_any", { searchField: "text", filterFields: ["orgId"] }), // docs/notice.ts
 
   // An outside id (granola:<id>, gmail:<threadId>) names at most one page.
   docExternalRefs: defineTable({
@@ -461,11 +513,18 @@ export default defineSchema({
     quote: v.optional(v.string()),
     // On a page that keeps emails: the one the task was made from.
     messageId: v.optional(v.id("docMessages")),
+    // Whether that email asks for work or only belongs to the task. Missing: work.
+    effect: v.optional(v.union(v.literal("work"), v.literal("note"))),
+    // The email it was made from, and under what title: the same call again finds it, whatever people changed since.
+    made: v.optional(v.object({ messageId: v.id("docMessages"), title: v.string() })),
     createdBy: v.id("users"),
     createdAt: v.number(),
   })
     .index("by_docId", ["docId"])
-    .index("by_taskId", ["taskId"]),
+    .index("by_taskId", ["taskId"]) // in the order they were made
+    .index("by_taskId_docId", ["taskId", "docId"]) // one of the two
+    .index("by_messageId", ["messageId"])
+    .index("by_made", ["made.messageId", "made.title"]),
 
   // Page mentions, for "Linked from".
   docLinks: defineTable({
@@ -601,13 +660,15 @@ export default defineSchema({
   docTexts: defineTable({
     orgId: v.string(),
     docId: v.id("docs"),
-    part: v.union(v.literal("page"), v.literal("synced"), v.literal("transcript")),
+    // "people": subject and writers of a thread, whose words are in docMessageWords.
+    part: v.union(v.literal("page"), v.literal("synced"), v.literal("transcript"), v.literal("people")),
     audience: v.string(), // "shared", "admins" or "private:<userId>"
     scope: v.string(), // the page's own: a member's search asks only the places they are in
     text: v.string(),
   })
     .index("by_docId_part", ["docId", "part"])
-    .searchIndex("search_text", { searchField: "text", filterFields: ["orgId", "audience", "scope"] }),
+    .searchIndex("search_text", { searchField: "text", filterFields: ["orgId", "audience", "scope"] })
+    .searchIndex("search_any", { searchField: "text", filterFields: ["orgId"] }), // docs/notice.ts
 
   // ─── Clients ──────────────────────────────────────────────────────────────────
   clients: defineTable({
@@ -1155,6 +1216,8 @@ export default defineSchema({
       v.literal("workflow_failed"),
       // An email of a workflow waits for an OK.
       v.literal("workflow_ask"),
+      // An email of the client came for a task (docs/mail/tasks.ts).
+      v.literal("client_email"),
     ),
     runId: v.optional(v.id("coworkerRuns")),
     // Set when a workflow wrote the row; the name as it was then.
@@ -1168,6 +1231,8 @@ export default defineSchema({
     docId: v.optional(v.id("docs")),
     docThreadId: v.optional(v.id("docThreads")),
     docCommentId: v.optional(v.id("docComments")),
+    // Of a client's email on a task, with its docId. Its words are read when the row is, by who may.
+    docMessageId: v.optional(v.id("docMessages")),
     // Plain-text snapshot at fan-out time (survives comment edits/deletes)
     previewText: v.string(),
     inboxState: v.union(
@@ -1302,6 +1367,16 @@ export default defineSchema({
     // The request the key was first used for (tool + canonical arguments).
     fingerprint: v.string(),
     result: mcpWriteResultValidator,
+    // What the result names, asked for again before it is told again (lib/mcpReplay.ts).
+    names: v.optional(
+      v.object({
+        // Told to an admin, so only to an admin again. `tasks` is empty then.
+        asAdmin: v.boolean(),
+        tasks: v.array(v.id("tasks")),
+        docs: v.array(v.id("docs")),
+        project: v.optional(v.id("projects")),
+      }),
+    ),
     createdAt: v.number(),
   })
     .index("by_orgId_userId_key", ["orgId", "userId", "key"])

@@ -6,6 +6,7 @@ import { docReader } from "./docs/access";
 import { whereOf } from "./docs/pages";
 import { searchPages } from "./docs/search";
 import { findTaskDocsForAuth } from "./tasks/lookup";
+import { mailName } from "../lib/docs/mail";
 import { bestLine, cutAround, searchWords, small, wordsIn } from "../lib/docs/passage";
 
 /** "Search everything" (docs/prd-docs.md §3): one list, each kind with its own access rule. */
@@ -48,7 +49,8 @@ export const results = query({
 
     const pages = [];
     const { hits, incomplete } = await searchPages(ctx, auth, reader, { search, limit: PAGES_SHOWN });
-    for (const { doc, passage, part, line, hasAll } of hits.slice(0, PAGES_SHOWN)) {
+    for (const { doc, passage, part, messageId, line, hasAll } of hits.slice(0, PAGES_SHOWN)) {
+      const mail = messageId && (await ctx.db.get(messageId));
       pages.push({
         _id: doc._id,
         kind: doc.kind,
@@ -58,6 +60,8 @@ export const results = query({
         ...(await whereOf(ctx, doc, reader)),
         passage,
         part,
+        /** The email the passage is from. */
+        email: mail ? { id: mail._id, name: mailName(mail.from), at: mail.at } : null,
         line,
         hasAll,
       });

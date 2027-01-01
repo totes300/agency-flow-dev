@@ -15,7 +15,7 @@ import { PropertyMenu } from "@/components/task-view/property-menus"
 import type { RefIndex, TaskRowModel } from "@/components/task-view/row-model"
 import type { TaskActions } from "@/components/task-view/use-task-actions"
 import { useLayoutPreferences } from "@/lib/hooks/use-layout-preferences"
-import { taskPagePath } from "@/lib/task-detail"
+import { buildTaskUrl, taskPagePath } from "@/lib/task-detail"
 import { cn } from "@/lib/utils"
 import { TaskDetailBody, type TaskDetailBodyHandle } from "@/components/task-detail/task-detail"
 import { TaskBreadcrumb } from "@/components/task-detail/task-breadcrumb"
@@ -168,13 +168,9 @@ export function TaskDetailDrawer({
 
   const openFullPage = () => {
     if (!task?.identifier) return
-    const params = new URLSearchParams(window.location.search)
-    params.delete("task")
-    params.delete("detail")
-    params.delete("comment")
-    const query = params.toString()
+    const query = buildTaskUrl(new URLSearchParams(window.location.search), null)
     setDetailNavList({
-      from: { label: navLabelFor(window.location.pathname), href: `${window.location.pathname}${query ? `?${query}` : ""}` },
+      from: { label: navLabelFor(window.location.pathname), href: `${window.location.pathname}${query}` },
       entries: taskIds.map((id) => ({ id: id as Id<"tasks">, identifier: identifierOf?.(id) ?? null })),
     })
     router.push(taskPagePath(task.identifier))
@@ -263,7 +259,7 @@ export function TaskDetailDrawer({
                     controller={controller}
                     isAdmin={isAdmin}
                     variant="drawer"
-                    onOpenTask={(id) => route.navigateTo(id)}
+                    onOpenTask={route.navigateTo}
                     ref={bodyRef}
                     properties={
                       inlineProperties ? (

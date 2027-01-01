@@ -1,3 +1,5 @@
+import { wholeSigns } from "../plain-line"
+
 /** Which sentence of a page answers a search. Shared by the search and by the page that opens at it. */
 
 /** Small letters, one for each: "é" typed as one sign or as two is the same, and "İ" is an "i". A place in it is that place in `whole(text)`. */
@@ -38,7 +40,7 @@ export function cutAround(line: string, words: readonly string[], max: number): 
   // From the start of a word, unless the word found is inside a long one, such as an address.
   const space = flat.indexOf(" ", near)
   const start = near === 0 ? 0 : space >= 0 && space < at ? space + 1 : near
-  const cut = flat.slice(start, start + max).trim()
+  const cut = wholeSigns(flat.slice(start, start + max).trim())
   return `${start > 0 ? "…" : ""}${cut}${start + max < flat.length ? "…" : ""}`
 }
 

@@ -25,6 +25,7 @@ export type ActivityEventType =
   | "comment_added"
   | "comment_resolved"
   | "comment_reopened"
+  | "email_added"
 
 /**
  * Format an activity event into a human-readable description.
@@ -139,6 +140,9 @@ export function formatActivityText(
 
     case "comment_reopened":
       return { text: `${userName} re-opened a comment` }
+
+    case "email_added":
+      return { text: `${userName} added a client email` }
 
     default:
       return { text: `${userName} updated the task` }

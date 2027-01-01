@@ -13,28 +13,27 @@ import { WAIT_MS } from "@/components/docs/use-open-at"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Skeleton } from "@/components/ui/skeleton"
-import { isMail } from "@/lib/docs/mail"
+import { useSelectedWords } from "@/lib/hooks/use-selected-words"
 import { cn } from "@/lib/utils"
 
 /** The transcript line a source number points to; `at` makes a second click on it count. */
 export type CitedLine = { line: number; at: number }
 
 /**
- * Under the page's own text: the summary of the call or the email, as it came,
- * and the transcript. Nobody edits it here; a task can be made from it.
+ * Under the page's own text: the summary of the call, as it came, and the
+ * transcript. Nobody edits it here; a task can be made from it.
  */
 export function OutsideText({ docId, tasks, cited }: { docId: Id<"docs">; tasks: PageTasks; cited: CitedLine | null }) {
   const outside = useQuery(api.docs.sync.synced, { docId })
   const textRef = useRef<HTMLDivElement>(null)
   const selected = useSelectedWords(textRef)
   if (!outside) return null
-  const mail = isMail(outside.source)
   return (
-    <section aria-label={mail ? "Email" : "Call summary"} className="mt-9 border-t border-border-subtle pt-5">
+    <section aria-label="Call summary" className="mt-9 border-t border-border-subtle pt-5">
       <header className="flex min-h-7 flex-wrap items-center gap-1.5 text-ui text-muted-foreground">
         <DocIcon source={outside.source ?? "call"} />
-        <span className="font-medium text-foreground">{mail ? "Email" : "Call summary"}</span>
-        {outside.source && !mail ? <span>from {outside.source}</span> : null}
+        <span className="font-medium text-foreground">Call summary</span>
+        {outside.source ? <span>from {outside.source}</span> : null}
         <span className="flex-1" />
         {selected ? (
           // Pressing it must not take the selection away first.
@@ -125,19 +124,4 @@ export function lineOf(line: string, speakers: ReadonlySet<string>) {
   const [, time, who, words] = LINE.exec(line) ?? []
   if (who && !speakers.has(who)) return { time, who: undefined, words: `${who}: ${words}` }
   return { time, who, words: words ?? line }
-}
-
-/** The words selected inside `ref`, "" when there are none. */
-function useSelectedWords(ref: React.RefObject<HTMLElement | null>): string {
-  const [words, setWords] = useState("")
-  useEffect(() => {
-    const onChange = () => {
-      const selection = document.getSelection()
-      const inside = selection && !selection.isCollapsed && ref.current?.contains(selection.anchorNode) && ref.current.contains(selection.focusNode)
-      setWords(inside ? selection.toString().replace(/\s+/g, " ").trim() : "")
-    }
-    document.addEventListener("selectionchange", onChange)
-    return () => document.removeEventListener("selectionchange", onChange)
-  }, [ref])
-  return words
 }

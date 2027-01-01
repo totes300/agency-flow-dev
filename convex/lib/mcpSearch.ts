@@ -9,17 +9,20 @@ import { addDaysToDateString } from "./todayPlan";
 import { createRefResolver, daysPastDue, INVOICES_ADMIN_ONLY, invoiceKey, type RefResolver } from "./mcpRefs";
 import { categoryNames, commentPreview, isOverdue, nextStepOf, orgClock, timeEntryRow, userNames, type OrgClock } from "./mcpRecords";
 import { TASK_COMMENT_CAP } from "../comments";
-import { externalRefOwner, normalizeExternalRef } from "./mcpExternalRefs";
+import { externalRefDoc, externalRefOwner, normalizeExternalRef } from "./mcpExternalRefs";
 import { agentTaskCheck, filterReadableTasks, isRestrictedAgent } from "../tasks/access";
 import { findTaskDocsForAuth, toAgentTaskRows, type FindTasksInput } from "../tasks/lookup";
 import { isClosedCategory, isTaskCategory, type TaskCategory } from "../tasks/model";
 import { loadAssignedTo, type Loaded } from "../tasks/read";
 import { visibleTimeEntries } from "../timeEntries";
 import { REF_CAP } from "../workspaceRefs";
-import { docReader } from "../docs/access";
+import { docReader, rootKeyOf, type DocReader } from "../docs/access";
+import { linksOf } from "../docs/mail/read";
+import { nameTask } from "../docs/mail/tasks";
 import { searchPages, type DocHit } from "../docs/search";
 import { placeOf } from "../docs/write";
 import { docPlace, docTitle } from "./mcpDocs";
+import { mailName } from "../../lib/docs/mail";
 import { extractPlainText } from "../../lib/tiptap-utils";
 import { capText, tiptapToMarkdown } from "../../lib/mcp/tiptap-markdown";
 import { safeParseDoc } from "./notificationEvents";
@@ -41,7 +44,8 @@ import { periodRangeLabel } from "./billing/projectPeriods";
  * - tasks: the shared task core (findTaskDocsForAuth) — a few ranges for
  *   admins; for members one range per assigned task (edge cap 2,000) plus
  *   their access checks — then up to ~6 per row on the page. Each
- *   `external_ref` (≤ 25) is one range plus one task read; `next_assignee` reads the member's
+ *   `external_ref` (≤ 25) is one range plus one task read, and for a page
+ *   its links and their tasks (≤ REF_TASKS_MAX in all); `next_assignee` reads the member's
  *   assigned tasks (≤ 1,000) and the sub-tasks of at most 100 parents
  *   (≤ 201 each): ~1,200 ranges and ~21,000 documents at most. The next
  *   step of the page's first 25 parents adds one range each (≤ 201
@@ -250,6 +254,43 @@ async function labelFilter(ctx: QueryCtx, orgId: string, label: string | undefin
   return named[0]._id;
 }
 
+/** Tasks of pages that `external_ref` names. */
+const REF_TASKS_MAX = 200;
+
+/** The external refs to look for, or an error the caller can act on. */
+function refsAsked(refs: readonly string[]): Set<string> {
+  if (refs.length === 0 || refs.length > EXTERNAL_REF_FILTER_MAX) throw new ConvexError(`external_ref takes 1 to ${EXTERNAL_REF_FILTER_MAX} refs.`);
+  return new Set(refs.map(normalizeExternalRef));
+}
+
+/** The page with this ref, if the caller may open it. */
+async function pageWithRef(ctx: QueryCtx, reader: DocReader, ref: string): Promise<Doc<"docs"> | null> {
+  const docId = await externalRefDoc(ctx, reader.subject.orgId, ref);
+  const doc = docId && (await ctx.db.get(docId));
+  return doc && doc.archivedAt === undefined && (await reader.canRead(doc)) ? doc : null;
+}
+
+/** The tasks that carry one of the refs, and those made from or shown on a page that does. One `by_orgId_ref` read per ref; one nobody carries matches nothing. */
+async function tasksWithRefs(ctx: QueryCtx, auth: AuthContext, refs: readonly string[]): Promise<Loaded & { pages: string[] }> {
+  const reader = docReader(ctx, auth);
+  const ids = new Set<Id<"tasks">>();
+  const pages: string[] = [];
+  let truncated = false;
+  for (const ref of refsAsked(refs)) {
+    const owner = await externalRefOwner(ctx, auth.orgId, ref);
+    if (owner) ids.add(owner);
+    const doc = await pageWithRef(ctx, reader, ref);
+    if (!doc) continue;
+    pages.push(`${ref} is also a page: fetch ${doc._id}`);
+    for (const { taskId } of await linksOf(ctx, doc._id)) {
+      if (ids.size < REF_TASKS_MAX) ids.add(taskId);
+      else truncated ||= !ids.has(taskId);
+    }
+  }
+  const tasks = await Promise.all([...ids].map((id) => ctx.db.get(id)));
+  return { tasks: tasks.filter((task) => task !== null), truncated, pages };
+}
+
 /** Assigned tasks read for a `next_assignee` filter. */
 export const NEXT_STEP_EDGE_CAP = 1000;
 /** Parents whose sub-tasks a `next_assignee` filter reads. */
@@ -297,25 +338,18 @@ export async function searchTasks(ctx: QueryCtx, auth: AuthContext, args: TaskSe
 
   // Candidate sets from the D21 / D24 lookups; access and the other filters still apply.
   let candidates: Loaded | undefined;
+  const notes: string[] = [];
   if (args.externalRefs !== undefined) {
-    if (args.externalRefs.length === 0 || args.externalRefs.length > EXTERNAL_REF_FILTER_MAX) {
-      throw new ConvexError(`external_ref takes 1 to ${EXTERNAL_REF_FILTER_MAX} refs.`);
-    }
-    // One `by_orgId_ref` read per ref (OR); a ref nobody carries matches nothing.
-    const tasks: Doc<"tasks">[] = [];
-    for (const ref of new Set(args.externalRefs.map(normalizeExternalRef))) {
-      const owner = await externalRefOwner(ctx, auth.orgId, ref);
-      const task = owner ? await ctx.db.get(owner) : null;
-      if (task && !tasks.some((t) => t._id === task._id)) tasks.push(task);
-    }
-    candidates = { tasks, truncated: false };
+    const { pages, ...found } = await tasksWithRefs(ctx, auth, args.externalRefs);
+    candidates = found;
+    notes.push(...pages);
   }
   if (args.nextAssignee !== undefined) {
     const member = await resolver.require(args.nextAssignee, "member");
     if (member.type !== "member") throw new Error(`Expected a member, resolved a ${member.type}`);
     const parents = await nextStepParents(ctx, auth.orgId, member.user._id);
     candidates = candidates
-      ? { tasks: candidates.tasks.filter((t) => parents.tasks.some((p) => p._id === t._id)), truncated: parents.truncated }
+      ? { tasks: candidates.tasks.filter((t) => parents.tasks.some((p) => p._id === t._id)), truncated: candidates.truncated || parents.truncated }
       : parents;
   }
 
@@ -329,7 +363,10 @@ export async function searchTasks(ctx: QueryCtx, auth: AuthContext, args: TaskSe
   }
 
   const filterUpdated = args.updatedSince !== undefined || args.updated.from !== undefined || args.updated.to !== undefined;
-  const { matched, loadTruncated } = await findTaskDocsForAuth(ctx, auth, {
+  // Nobody asked for open tasks only: what that leaves out is said.
+  const closedToo = args.status === undefined && !status.includeClosed && !args.overdue;
+  const { matched, loadTruncated, leftOut } = await findTaskDocsForAuth(ctx, auth, {
+    closedToo,
     statusId: status.statusId,
     category: status.category,
     includeClosed: status.includeClosed,
@@ -347,6 +384,7 @@ export async function searchTasks(ctx: QueryCtx, auth: AuthContext, args: TaskSe
   // Attachment text (S2): tasks whose files match, through the same filters
   // and access rules, after the text hits; a task already matched is not repeated.
   let incomplete = loadTruncated;
+  const closed = new Map(leftOut.tasks.map((t) => [t._id, t] as const));
   const matchedIn = new Map<Id<"tasks">, string>();
   const query = args.query?.trim();
   if (query) {
@@ -358,6 +396,7 @@ export async function searchTasks(ctx: QueryCtx, auth: AuthContext, args: TaskSe
       .filter((t) => !matched.some((m) => m._id === t._id) && (inCandidates === undefined || inCandidates.has(t._id)));
     if (fileTasks.length > 0) {
       const viaFiles = await findTaskDocsForAuth(ctx, auth, {
+        closedToo,
         statusId: status.statusId,
         category: status.category,
         includeClosed: status.includeClosed,
@@ -370,6 +409,7 @@ export async function searchTasks(ctx: QueryCtx, auth: AuthContext, args: TaskSe
         where: filterUpdated ? (t) => updatedMatch(t.lastActivityAt ?? t.updatedAt, args, clock) : undefined,
         candidates: { tasks: fileTasks, truncated: false },
       });
+      for (const task of viaFiles.leftOut.tasks) closed.set(task._id, task);
       // Keep the files' relevance order.
       const order = new Map(fileTasks.map((t, i) => [t._id, i] as const));
       for (const task of viaFiles.matched.sort((a, b) => order.get(a._id)! - order.get(b._id)!)) {
@@ -378,6 +418,8 @@ export async function searchTasks(ctx: QueryCtx, auth: AuthContext, args: TaskSe
       }
     }
   }
+
+  if (closed.size > 0) notes.push(await closedNote(ctx, auth.orgId, [...closed.values()], leftOut.truncated, query !== undefined && query !== ""));
 
   const shown = page(matched, args);
   // Next steps of the page's open parents: capped, and the rest is said (`nextStepsCut`).
@@ -420,11 +462,23 @@ export async function searchTasks(ctx: QueryCtx, auth: AuthContext, args: TaskSe
     total: matched.length,
     offset: args.offset,
     incomplete,
-    notes: [],
+    notes,
     today: clock.today,
     nextStepsCut: openParents.length > NEXT_STEP_SHOWN_CAP,
   };
   return result;
+}
+
+/** Finished tasks a search names although it lists open ones. */
+const CLOSED_NAMED = 5;
+
+/** What the list of open tasks leaves out. Asked for words, it names them: what somebody wants made may be done already. */
+async function closedNote(ctx: QueryCtx, orgId: string, tasks: readonly Doc<"tasks">[], truncated: boolean, byWords: boolean): Promise<string> {
+  const count = `${truncated ? "At least " : ""}${tasks.length} finished or cancelled ${tasks.length === 1 ? "one is" : "ones are"} not in this list`;
+  if (!byWords) return `${count}: status "any" shows them.`;
+  const named = await toAgentTaskRows(ctx, orgId, tasks.slice(0, CLOSED_NAMED));
+  const names = named.map(({ id, identifier, title, status }) => nameTask({ key: identifier ?? id, title, status: status ?? "unknown", archived: false }));
+  return `${count}: ${names.join(", ")}.${tasks.length > CLOSED_NAMED ? ' status "any" shows the rest.' : ""}`;
 }
 
 /**
@@ -1071,44 +1125,54 @@ function dailyNoteText(content: string | undefined): string {
 // ─── Pages ───────────────────────────────────────────────────────────────────
 
 const DOC_HITS = 40;
+/** Projects of a client asked for; a search looks into fewer places. */
+const CLIENT_PROJECTS_MAX = 200;
 /** Pages read, latest first, when there is no query. */
 const DOC_SCAN_CAP = 500;
 
-const PASSAGE_IN = { page: null, synced: "summary", transcript: "transcript" } as const;
+const PASSAGE_IN = { page: null, synced: "summary", transcript: "transcript", people: "written by", email: "email" } as const;
 
 /** Pages, checked one by one with docs/access.ts; the full-text part is docs/search.ts, shared with the app. */
-export async function searchDocs(ctx: QueryCtx, auth: AuthContext, args: PageArgs & { query?: string; client?: string; project?: string }) {
+export async function searchDocs(ctx: QueryCtx, auth: AuthContext, args: PageArgs & { query?: string; client?: string; project?: string; externalRefs?: string[] }) {
   assertPage(args);
   const resolver = createRefResolver(ctx, auth);
   const client = await clientFilter(resolver, args.client);
   const project = await projectFilter(resolver, args.project);
   const reader = docReader(ctx, auth);
+  const named = args.externalRefs && (await Promise.all([...refsAsked(args.externalRefs)].map((ref) => pageWithRef(ctx, reader, ref)))).filter((doc) => doc !== null);
   const search = args.query?.trim();
 
   const inPlace = async (doc: Doc<"docs">) => {
+    if (named && !named.some(({ _id }) => _id === doc._id)) return false;
     const place = placeOf(doc);
     if (project && !(place.kind === "project" && place.projectId === project._id)) return false;
     if (!client) return true;
     if (place.kind === "client") return place.clientId === client._id;
     return place.kind === "project" && (await ctx.db.get(place.projectId))?.clientId === client._id;
   };
+  const rootKeysOf = async (clientId: Id<"clients">) => {
+    const projects = await ctx.db.query("projects").withIndex("by_clientId", (q) => q.eq("clientId", clientId)).take(CLIENT_PROJECTS_MAX);
+    return [rootKeyOf({ kind: "client", clientId }), ...projects.map((p) => rootKeyOf({ kind: "project", projectId: p._id }))];
+  };
+  const within = project ? [rootKeyOf({ kind: "project", projectId: project._id })] : client ? await rootKeysOf(client._id) : undefined;
   let matched: DocHit[] = [];
   let incomplete = false;
-  if (search) ({ hits: matched, incomplete } = await searchPages(ctx, auth, reader, { search, limit: DOC_HITS, keep: inPlace }));
+  if (search) ({ hits: matched, incomplete } = await searchPages(ctx, auth, reader, { search, limit: DOC_HITS, within, keep: inPlace }));
   else {
-    const latest = await ctx.db
+    const latest = named ?? await ctx.db
       .query("docs")
       .withIndex("by_orgId_archivedAt_updatedAt", (q) => q.eq("orgId", auth.orgId).eq("archivedAt", undefined))
       .order("desc")
       .take(DOC_SCAN_CAP + 1);
     incomplete = latest.length > DOC_SCAN_CAP;
     for (const doc of latest.slice(0, DOC_SCAN_CAP)) {
-      if ((await reader.canRead(doc)) && (await inPlace(doc))) matched.push({ doc, passage: null, part: null, line: null, hasAll: true });
+      if ((await reader.canRead(doc)) && (await inPlace(doc))) matched.push({ doc, passage: null, part: null, messageId: null, line: null, hasAll: true });
     }
   }
 
   const rows = [];
-  for (const { doc, passage, part } of page(matched, args)) {
+  for (const { doc, passage, part, messageId } of page(matched, args)) {
+    const mail = messageId && (await ctx.db.get(messageId));
     rows.push({
       id: doc._id,
       kind: doc.kind,
@@ -1118,6 +1182,8 @@ export async function searchDocs(ctx: QueryCtx, auth: AuthContext, args: PageArg
       updatedAt: doc.updatedAt,
       passage,
       passageIn: part ? PASSAGE_IN[part] : null,
+      /** The email the passage is from; `id` is the one of its mailbox, "" when nobody gave it. */
+      email: mail ? { messageId: mail._id, from: mailName(mail.from), at: mail.at, id: mail.externalId } : null,
     });
   }
   const result: SearchPage<(typeof rows)[number]> = { rows, total: matched.length, offset: args.offset, incomplete, notes: [] };

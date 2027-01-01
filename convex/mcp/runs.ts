@@ -30,7 +30,7 @@ export const update = mutation({
     const now = Date.now();
     const fingerprint = requestFingerprint("update_run", input);
     const replay = await replayIdempotent(ctx, auth, "update_run", idempotencyKey, fingerprint, now);
-    if (replay) return { ...(await replayed(ctx, replay)), replayed: true };
+    if (replay) return { ...(await replayed(ctx, auth, replay)), replayed: true };
     const result = await updateRun(ctx, auth, input);
     await recordWrite(ctx, auth, "update_run", idempotencyKey, fingerprint, result, now);
     return { ...result, replayed: false };

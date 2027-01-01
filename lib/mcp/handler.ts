@@ -99,6 +99,13 @@ export function registerMcpTools(server: McpServer, access: McpConvexAccess, app
   server.server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: MCP_TOOLS.map(advertisedTool) }));
 }
 
+/** The SDK takes calls of 4 MiB and answers a larger one before any tool sees it. */
+async function inPlainWords(answer: Response): Promise<Response> {
+  if (answer.status !== 413) return answer;
+  const message = "This call is larger than 4 MB, so nothing was saved. Send it in parts: fewer emails, or fewer items, in each call.";
+  return Response.json({ jsonrpc: "2.0", error: { code: -32000, message }, id: null }, { status: 413 });
+}
+
 export function createAgencyFlowMcpHandler(options: McpHandlerOptions): (req: Request) => Promise<Response> {
   const resource = new URL(options.resourceUrl);
   const handler = createMcpHandler(
@@ -111,7 +118,7 @@ export function createAgencyFlowMcpHandler(options: McpHandlerOptions): (req: Re
   );
   // Unauthenticated or invalid tokens get 401 + WWW-Authenticate pointing at
   // the protected resource metadata, never a sign-in redirect.
-  return withMcpAuth(handler, options.verifyToken, {
+  return withMcpAuth(async (req) => await inPlainWords(await handler(req)), options.verifyToken, {
     required: true,
     resourceUrl: resource.origin,
     resourceMetadataPath: protectedResourceMetadataPath(options.resourceUrl),

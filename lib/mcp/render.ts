@@ -7,12 +7,13 @@ import { INVOICE_STATUS_COPY } from "@/convex/lib/billing/periodState";
 import { formatFileSize } from "@/lib/attachment";
 import { formatDuration } from "@/lib/duration";
 import { formatCurrencyPrecise } from "@/lib/format";
-import { MAIL_SOURCE, isMail } from "@/lib/docs/mail";
-import { clientLink, dailyNoteLink, docLink, invoiceLink, memberLink, plannerLink, projectLink, taskLink } from "./links";
-import { DOC_SUMMARY_SHOWN, NEXT_STEP_SHOWN_CAP } from "./limits";
+import { MAIL_SOURCE, isDateOnly, isMail } from "@/lib/docs/mail";
+import { clientLink, dailyNoteLink, docLink, emailLink, invoiceLink, memberLink, plannerLink, projectLink, taskLink } from "./links";
+import { DOC_SUMMARY_SHOWN, MAIL_ID_MAX, NEXT_STEP_SHOWN_CAP } from "./limits";
 import { oneLine } from "./markdown-text";
 import { barAmount, dateSpan, hoursAfter, planChangeText, statedKind, timeOffKind } from "./plan-render";
 import { hueLabel } from "@/lib/hues";
+import { inQuotes } from "@/lib/plain-line";
 
 /**
  * Compact markdown renderers for MCP tool results (docs/prd-mcp.md §7, D10).
@@ -130,10 +131,6 @@ export function renderMe(data: MeData, ctx: RenderContext): string {
 export function renderWorkspace(data: WorkspaceData): string {
   const parts: string[] = ["## Workspace"];
 
-  if (data.orgTaskKey) {
-    parts.push(`Task key for tasks without a project: ${data.orgTaskKey}`);
-  }
-
   // Category order (TASK_CATEGORIES), then the workspace's status order.
   const statusLines: string[] = [];
   for (const category of TASK_CATEGORIES) {
@@ -153,16 +150,21 @@ export function renderWorkspace(data: WorkspaceData): string {
   parts.push(
     section(
       "Members (name · email · role)",
-      data.members.map((m) => `- ${oneLine(m.name)} · ${m.agentId ? `agent, ref ${m.agentId}` : (m.email ?? "no email")} · ${m.role}`),
+      [
+        ...data.members.map((m) => `- ${oneLine(m.name)} · ${m.agentId ? `agent, ref ${m.agentId}` : (m.email ?? "no email")} · ${m.role}`),
+        // Without it, weak agents looked for the person before making a task in 16 of 24 runs, with it in 46 of 48.
+        'Anybody else, such as a client\'s person: search {"query": "<name>"} says which client they are of and what they asked for.',
+      ],
     ),
   );
 
   parts.push(
     section(
       "Projects (code · name · client)",
-      data.projects
-        .filter((p) => !p.archived)
-        .map((p) => `- ${p.code} · ${oneLine(p.name)} · ${p.client ? oneLine(p.client) : "no client"}`),
+      [
+        ...data.projects.filter((p) => !p.archived).map((p) => `- ${p.code} · ${oneLine(p.name)} · ${p.client ? oneLine(p.client) : "no client"}`),
+        ...(data.orgTaskKey ? [`A task without a project is of no client; its key starts with ${data.orgTaskKey}.`] : []),
+      ],
       archivedNote(data.projects),
     ),
   );
@@ -260,7 +262,7 @@ function due(date: string | null, overdue: boolean): string | null {
 }
 
 /** " · "-joined non-empty fields. */
-function fields(...values: Array<string | null | undefined | false>): string {
+export function fields(...values: Array<string | null | undefined | false>): string {
   return values.filter((v): v is string => typeof v === "string" && v.length > 0).join(" · ");
 }
 
@@ -428,6 +430,7 @@ const ACTIVITY_TEXT: Record<string, (m: Record<string, unknown>) => string> = {
   comment_added: () => "commented",
   comment_resolved: () => "resolved a comment",
   comment_reopened: () => "re-opened a comment",
+  email_added: () => "added a client's email that asks for work",
   time_entry_logged: (m) => `logged ${m.duration}`,
   time_entry_edited: (m) => `edited a time entry ${m.oldDuration} → ${m.newDuration}`,
   time_entry_deleted: (m) => `deleted a time entry (${m.duration})`,
@@ -770,10 +773,13 @@ export function renderRecord(record: FetchedRecord, ctx: RenderContext): string 
 /** What an agent should know first (include "context"); Convex keeps it within its token limit. */
 function renderContext(context: PageContext, ctx: RenderContext): string {
   const parts = context.parts.map(
-    (p) => `#### ${p.docId ? `[${linkText(p.title)}](${docLink(ctx.appOrigin, p.docId)})` : oneLine(p.title)}\n${userContent(p.text)}`,
+    (p) => `#### ${p.docId ? `[${linkText(p.title)}](${docLink(ctx.appOrigin, p.docId)})` : oneLine(p.title)}\n${p.note ? `${p.note}\n` : ""}${userContent(p.text)}`,
   );
   const leftOut = context.leftOut.length > 0 ? [`Left out to keep this short: ${context.leftOut.map(oneLine).join("; ")}.`] : [];
-  return ["### Context", ...(parts.length > 0 ? parts : ["Nothing is written about this yet."]), ...leftOut].join("\n\n");
+  const closed = context.closedEmail
+    ? ["A client's email came for this task, in a thread you cannot open. Tell the person you work for, and ask who gave you the task or an admin of the workspace for access. Do not start or close the task before you know what the email asks."]
+    : [];
+  return ["### Context", ...closed, ...(parts.length > 0 ? parts : ["Nothing is written about this yet."]), ...leftOut].join("\n\n");
 }
 
 /** A project's sitemap (include "sitemap"). The Markdown is always whole: what is missing from it is deleted when it is saved back. */
@@ -1314,6 +1320,7 @@ const INBOX_TEXT: Record<InboxData["items"][number]["type"], string> = {
   workflow: "has a message",
   workflow_failed: "got stuck",
   workflow_ask: "has an email that waits for an OK",
+  client_email: "added a client's email",
 };
 
 /**
@@ -1460,7 +1467,7 @@ export function renderChanges(data: ChangesData, ctx: RenderContext): string {
 const REPLAYED =
   "Replayed: this idempotencyKey was already used, so nothing was written again. The first call's result:";
 
-function writeHeader(title: string, replayed: boolean): string {
+export function writeHeader(title: string, replayed: boolean): string {
   return replayed ? `## ${title}\n${REPLAYED}` : `## ${title}`;
 }
 
@@ -1477,7 +1484,7 @@ const NOT_WOKEN: Record<NonNullable<SaveCommentsData["items"][number]["notWoken"
 };
 
 /** Mentioned or assigned agents that were not started, and why. */
-function notWokenNote(agents: SaveCommentsData["items"][number]["notWoken"]): string | null {
+export function notWokenNote(agents: SaveCommentsData["items"][number]["notWoken"]): string | null {
   return agents && agents.length > 0 ? `agent not woken: ${agents.map((a) => `${oneLine(a.name)} (${NOT_WOKEN[a.why]})`).join(", ")}` : null;
 }
 
@@ -1516,7 +1523,7 @@ function saveTaskAction(item: SaveTasksData["items"][number]): string {
     item.matchedRef && `matched ${item.matchedRef}`,
     item.matchedRef && item.changed && item.changed.length > 0 && `changed ${item.changed.join(", ")}`,
     parentKept !== undefined && (parentKept ? `kept under ${parentKept}` : "kept as its own task"),
-    projectKept !== undefined && (projectKept ? `kept in ${projectKept}, its parent's project` : "kept without a project, like its parent"),
+    projectKept !== undefined && (projectKept ? `kept in ${projectKept}` : "kept without a project"),
     item.orderKept &&
       (item.action === "created" ? "placed last, the sibling it names is not an active sub-task here" : "order kept"),
     parentChange &&
@@ -1556,6 +1563,7 @@ export function renderSaveTasks(data: SaveTasksData, ctx: RenderContext): string
         i.status ? oneLine(i.status) : null,
         i.assignees ? (i.assignees.length > 0 ? list(i.assignees) : "unassigned") : null,
         i.archived ? "archived" : null,
+        i.quoteNotFound ? "the quote was not found in the email, so it was left out: send it again with the client's exact words" : null,
         closedTimerNote(i.timer),
         formattingNote(i.formattingRemoved),
         notWokenNote(i.notWoken),
@@ -1637,6 +1645,7 @@ export function renderSaveDocs(data: SaveDocsData, ctx: RenderContext): string {
         `ref ${i.docId}`,
         i.matchedRef && `found by ${i.matchedRef}`,
         i.emails && `${i.emails.saved} new or changed of ${i.emails.total} emails`,
+        i.emails?.kept && `stored before with other words, which stay: ${i.emails.kept.map((id) => inQuotes(id, MAIL_ID_MAX)).join(", ")} (fetch the page and compare; if one is another email, send it with its own id and time)`,
         i.kept && `kept its ${i.kept.join(" and ")} (pass ref to change it)`,
       )}`,
   );
@@ -2043,9 +2052,10 @@ export function renderAttachFile(data: AttachFileData, ctx: RenderContext): stri
 
 export function renderDocSection(page: DocPage, ctx: RenderContext): string {
   const rows = page.rows.map((r) => {
-    const passage = r.passage ? `${r.passageIn ? `${r.passageIn}: ` : ""}"${oneLine(r.passage)}"` : null;
+    const by = r.email && ` from ${inQuotes(r.email.from)}, ${isDateOnly(r.email.at) ? new Date(r.email.at).toISOString().slice(0, 10) : formatTimestamp(r.email.at, ctx.timezone)}${r.email.id && `, id ${inQuotes(r.email.id, MAIL_ID_MAX)}`}`;
+    const passage = r.passage ? `${r.passageIn ? `${r.passageIn}${by ?? ""}: ` : ""}${inQuotes(r.passage, 2_000)}` : null;
     return `- ${fields(
-      `[${linkText(r.title)}](${docLink(ctx.appOrigin, r.id)})`,
+      `[${linkText(r.title)}](${r.email ? emailLink(ctx.appOrigin, r.id, r.email.messageId) : docLink(ctx.appOrigin, r.id)})`,
       r.path.map(oneLine).join(" › "),
       r.call && `${oneLine(r.call.source)} ${formatTimestamp(r.call.at, ctx.timezone)}`,
       `updated ${formatTimestamp(r.updatedAt, ctx.timezone)}`,

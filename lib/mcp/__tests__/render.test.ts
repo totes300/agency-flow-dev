@@ -127,12 +127,12 @@ describe("renderWorkspace", () => {
     expect(renderWorkspace(WORKSPACE)).toBe(
       [
         "## Workspace",
-        "Task key for tasks without a project: KON",
         "### Statuses (name · category) (+1 archived)\n- Backlog · backlog · default\n- Todo · unstarted · default\n- In progress · started\n- Done · completed · default",
         "### Labels\n- Bug\n- Feature, request",
         "### Work categories\n- Design",
-        "### Members (name · email · role)\n- Ada Admin · ada@x.test · admin\n- Mel Member · no email · member",
-        "### Projects (code · name · client) (+1 archived)\n- ARLO · Arlo website · Arlo",
+        "### Members (name · email · role)\n- Ada Admin · ada@x.test · admin\n- Mel Member · no email · member\n" +
+          'Anybody else, such as a client\'s person: search {"query": "<name>"} says which client they are of and what they asked for.',
+        "### Projects (code · name · client) (+1 archived)\n- ARLO · Arlo website · Arlo\nA task without a project is of no client; its key starts with KON.",
         "### Clients (client:prefix or id · name)\n- client:ARL · Arlo\n- k2 · No Prefix Ltd",
         '### Pages under "For agents" (title · ref): how people here want agents to work\n- How we write · d1',
       ].join("\n\n"),
@@ -676,6 +676,11 @@ describe("renderChanges (DESIGN-1)", () => {
 });
 
 describe("renderSaveTasks (DOG-8)", () => {
+  it("says in one line that a quote was left out", () => {
+    const text = renderSaveTasks({ tool: "save_tasks", replayed: false, items: [{ identifier: "ARLO-21", title: "Reply", action: "created", quoteNotFound: true }] }, CTX);
+    expect(text).toMatch(/ARLO-21.*created.*the quote was not found in the email, so it was left out: send it again with the client's exact words$/);
+  });
+
   it("names the external ref that matched an item without ref, and what changed", () => {
     const text = renderSaveTasks(
       {
@@ -746,7 +751,7 @@ describe("renderSaveTasks (DOG-8)", () => {
       `- ${at("ARLO-33")} · Step · unchanged (matched gmail:T#1; kept under ARLO-30)`,
       `- ${at("ARLO-34")} · Step · updated (matched gmail:T#2; changed title; kept as its own task)`,
       `- ${at("ARLO-35")} · Step · unchanged (matched gmail:T#3; order kept)`,
-      `- ${at("BETA-2")} · Step · updated (matched gmail:M; changed title; kept in BETA, its parent's project)`,
+      `- ${at("BETA-2")} · Step · updated (matched gmail:M; changed title; kept in BETA)`,
       `- ${at("ARLO-36")} · Step · created (placed last, the sibling it names is not an active sub-task here) · Next up · unassigned`,
       `- ${at("ARLO-37")} · Step · updated (moved under ARLO-21) · archived`,
       `- ${at("ARLO-38")} · Step · updated (6 sub-tasks archived with it, 5 still open) · archived`,

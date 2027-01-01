@@ -24,7 +24,8 @@ import { parseContent } from "./text";
 import { Transform } from "@tiptap/pm/transform";
 import { historyFrom, loadDoc, loadDocForWrite, loadDocOrNull } from "./access";
 import { isAboutPage, threadRule } from "./threads";
-import { bodyOf, linkTask, saveSteps } from "./write";
+import { linkTask } from "./links";
+import { bodyOf, saveSteps } from "./write";
 
 /**
  * Comments on pages (docs/prd-docs.md §5), and the only writer of their tables.
@@ -607,7 +608,7 @@ export const createTask = mutation({
       if (made && made.task.archivedAt === undefined) return comment.taskId;
     }
     const taskId = await createTaskForAuth(ctx, auth, { ...task, projectId: doc.projectId });
-    await linkTask(ctx, auth, doc._id, taskId, wordsOf(docSchema().nodeFromJSON(JSON.parse(comment.content))));
+    await linkTask(ctx, auth, doc._id, taskId, { quote: wordsOf(docSchema().nodeFromJSON(JSON.parse(comment.content))) });
     await ctx.db.patch(commentId, { taskId });
     return taskId;
   },

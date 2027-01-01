@@ -308,8 +308,11 @@ describe("the client's email of a task", () => {
     expect(page.docId).toBe(row.docId);
     expect(await text(asMember(w))).toContain("Thanks, Nora");
     expect(await read(w.member, "FERN-17", ["context"])).toContain("Thanks, Nora");
-    // Still on the task, but no longer on the project's team.
+    // Off the project's team, the task alone still opens it. Off the task too, nothing does.
     await w.t.run((ctx) => ctx.db.patch(w.team, { teamMembers: [] }));
+    expect(await text(asMember(w))).toContain("Thanks, Nora");
+    expect(await read(w.member, "FERN-17", ["context"])).toContain("Thanks, Nora");
+    await asAdmin(w).mutation(api.tasks.update, { id: w.taskId, assigneeIds: [] });
     expect(await mails(asMember(w), w.taskId)).toEqual([]);
     expect(await text(asMember(w))).toBe("null");
     expect(await read(w.member, "FERN-17", ["context"])).not.toContain("Nora");

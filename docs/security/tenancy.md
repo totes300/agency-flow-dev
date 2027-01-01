@@ -120,8 +120,15 @@ The MCP server (`docs/prd-mcp.md` §5) is a second way in, with its own rules:
 
 - A client's email is a row (`docMessages`) of a page, and it has no access rule of
   its own: every read goes through `docReader` for that page (`convex/docs/mail/`),
-  in the app and over MCP. Being assigned to a task does not open its email;
-  being on the project's team does.
+  in the app and over MCP. Besides the people of the page's place, who works on a
+  task reads the threads on it, for as long as they do (`worksOnThread` in
+  `convex/docs/access.ts`): on the task, its parent or one of its sub-tasks. They may
+  write in the thread, not move, archive or restore it. A locked or private one stays closed.
+- So a link between a task and a thread gives access, and only who may open the
+  thread makes one: to take the emails from somebody, take them off every task of the
+  thread, or lock it. An outside id of a thread that is here is refused on a task when
+  the caller cannot open it. One put there before the thread was saved is linked when
+  it is: nobody could have known it from here.
 - A message id from the client is only the way to its page: that page decides who
   reads it. Search rows of emails (`docMessageWords`) carry the page's audience and
   can be late after a move or a lock, so a hit is never proof of access.
@@ -132,8 +139,7 @@ The MCP server (`docs/prd-mcp.md` §5) is a second way in, with its own rules:
   code that links a page and a task, and asks this itself, so it holds for agents and for
   tasks made in Docs or from a comment alike. Emails
   go along to another client only when somebody moves the task or the page there, in
-  the app or by naming it and the new project to an agent. That opens them to nobody: who
-  reads a thread is its page's decision. A task's emails are its links (`docTasks`) and nothing else:
+  the app or by naming it and the new project to an agent. A task's emails are its links (`docTasks`) and nothing else:
   an outside id on a task becomes a link by the same check (`convex/docs/mail/refs.ts`)
   and shows nothing by itself. save_tasks makes a new task from an email only when it names
   one the caller may open (`convex/docs/mail/newTask.ts`); a thread they cannot open

@@ -17,6 +17,10 @@ const GONE = /saved before, but its answer is not repeated.*no longer open to yo
 const KEY = { idempotencyKey: "key-1" };
 
 const offProject = (w: MailWorld) => w.t.run((ctx) => ctx.db.patch(w.shop, { teamMembers: [] }));
+const lockPages = (w: MailWorld) =>
+  w.t.run(async (ctx) => {
+    for (const doc of await ctx.db.query("docs").collect()) await ctx.db.patch(doc._id, { adminsOnly: true, scope: "admins" });
+  });
 const offTask = (w: MailWorld) => asAdmin(w).mutation(api.tasks.update, { id: w.menu, assigneeIds: [w.userId] });
 const noAdmin = (w: MailWorld) =>
   w.t.run(async (ctx) => {
@@ -25,7 +29,7 @@ const noAdmin = (w: MailWorld) =>
 
 type Case = { name: string; call: (w: MailWorld) => Promise<unknown>; lose: (w: MailWorld) => Promise<unknown> };
 const cases: Case[] = [
-  { name: "save_emails, its thread", call: (w) => saveEmails(w.mia, first({ subject: "Sensitive", tasks: [work()], ...KEY })), lose: offProject },
+  { name: "save_emails, its thread", call: (w) => saveEmails(w.mia, first({ subject: "Sensitive", tasks: [work()], ...KEY })), lose: lockPages },
   { name: "save_emails, its task", call: (w) => saveEmails(w.mia, first({ tasks: [work()], ...KEY })), lose: offTask },
   { name: "save_tasks", call: (w) => w.mia.mutation(api.mcp.write.saveTasks, { items: [{ ref: "SHOP-1", priority: "high" }], ...KEY }), lose: offTask },
   { name: "save_comments", call: (w) => w.mia.mutation(api.mcp.write.saveComments, { items: [{ task: "SHOP-1", body: "Hello" }], ...KEY }), lose: offTask },

@@ -30,6 +30,11 @@ async function read(as: Caller, ref: string, include: FetchInclude[] = [], offse
 }
 const find = async (as: Caller, more: { query?: string; status?: string; project?: string; externalRefs?: string[]; overdue?: boolean; mine?: boolean }) =>
   renderTaskSection(await as.query(api.mcp.search.tasks, { offset: 0, limit: 25, due: {}, updated: {}, now: Date.now(), ...more }), ctx);
+/** Only admins open the thread. */
+const lock = (w: MailWorld) =>
+  w.t.run(async (c) => {
+    for (const doc of await c.db.query("docs").collect()) if (doc.call) await c.db.patch(doc._id, { adminsOnly: true, scope: "admins" });
+  });
 /** Oscar gets the task, and is not on the project's team. */
 const giveOscar = (w: MailWorld) => asAdmin(w).mutation(api.tasks.update, { id: w.menu, assigneeIds: [w.memberId, w.oscar] });
 
@@ -73,6 +78,9 @@ describe("the answer to save_emails", () => {
     const w = await world();
     expect(await answer(w.admin, first({ tasks: [work()] }))).not.toContain("cannot open");
     await giveOscar(w);
+    expect(await answer(w.admin, { thread: "gmail:t1", tasks: [work({ email: "m1" })] })).not.toContain("cannot open");
+    await asAdmin(w).mutation(api.tasks.update, { id: w.menu, assigneeIds: [w.oscar] });
+    await lock(w);
     expect(await answer(w.admin, { thread: "gmail:t1", emails: [reply()], tasks: [work()] })).toContain("· Oscar cannot open this thread: tell the person you work for; an admin can give access");
     // Nobody has to do anything about a finished one.
     await finish(w, w.menu);
@@ -142,16 +150,16 @@ describe("a task whose email the reader cannot open", () => {
     const w = await world();
     await saveEmails(w.admin, first({ subject: "Bakery menu", emails: [email(), reply()], tasks: [work({ quote: "change the menu" })] }));
     await giveOscar(w);
+    for (const as of [w.admin, w.mia, w.oscarsAgent]) expect(await read(as, "SHOP-1", ["context"])).toContain(MENU.split("\n")[2]);
+    await lock(w);
     const text = await read(w.oscarsAgent, "SHOP-1", ["context"]);
     expect(text).toMatch(SAID);
     expect(text).not.toMatch(/Bakery|Nora|bakery\.test|2026-12-0|Dec 1|start page|change the menu|2 emails|t1/);
     expect(text).not.toContain("Nothing is written about this yet.\n\nA client");
     // Who can open it reads it instead, and another workspace not even the task.
-    for (const as of [w.admin, w.mia]) {
-      const theirs = await read(as, "SHOP-1", ["context"]);
-      expect(theirs).toContain(MENU.split("\n")[2]);
-      expect(theirs).not.toMatch(SAID);
-    }
+    const theirs = await read(w.admin, "SHOP-1", ["context"]);
+    expect(theirs).toContain(MENU.split("\n")[2]);
+    expect(theirs).not.toMatch(SAID);
     expect(await read(w.stranger, "SHOP-1", ["context"])).toMatch(/^Error: .*not found/);
   });
 
@@ -161,6 +169,8 @@ describe("a task whose email the reader cannot open", () => {
     expect(await read(w.oscarsAgent, "SHOP-1", ["context"])).not.toMatch(SAID);
     const { thread } = await saveEmails(w.admin, first({ tasks: [work()] }));
     const { items } = await w.admin.mutation(api.mcp.write.saveTasks, { items: [{ title: "Draw it", parent: "SHOP-1", assignees: ["oscar@agency.test"] }] });
+    expect(await read(w.oscarsAgent, items[0].identifier, ["context"])).toContain(MENU.split("\n")[2]);
+    await lock(w);
     expect(await read(w.oscarsAgent, items[0].identifier, ["context"])).toMatch(SAID);
     await asAdmin(w).mutation(api.docs.pages.archive, { docId: thread.docId });
     expect(await read(w.oscarsAgent, "SHOP-1", ["context"])).not.toMatch(SAID);
@@ -204,7 +214,8 @@ describe("search", () => {
     expect(hers).toContain("The menu");
     expect(hers).not.toContain("Secret plan");
     await giveOscar(w);
-    // He works on the task, but the page is not his to know of.
+    await lock(w);
+    // He works on the task, but the locked page is not his to know of.
     const his = await find(w.oscarsAgent, { externalRefs: ["gmail:t1"] });
     expect(his).toContain("no matches");
     expect(his).not.toContain(thread.docId);

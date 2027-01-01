@@ -87,6 +87,36 @@ export async function userCanReadTask(
 }
 
 /**
+ * Whether somebody works on a task: they are on it, on its parent or on one of
+ * its sub-tasks. Wider than who may open it: whoever has a part of a request
+ * works on that request.
+ */
+export async function worksOnTask(ctx: QueryCtx | MutationCtx, task: Doc<"tasks">, userId: Id<"users">): Promise<boolean> {
+  if (await userCanReadTask(ctx, task, { userId, isAdmin: false })) return true;
+  if (!task.subtaskCount) return false;
+  const parts = ctx.db.query("tasks").withIndex("by_orgId_parentTaskId", (q) => q.eq("orgId", task.orgId).eq("parentTaskId", task._id));
+  for await (const part of parts) if (await hasAssigneeEdge(ctx, task.orgId, part._id, userId)) return true;
+  return false;
+}
+
+/** The tasks somebody works on, by the same rule, from the `max` last given to them. `reads`: what it took. */
+export async function tasksWorkedOn(ctx: QueryCtx | MutationCtx, orgId: string, userId: Id<"users">, max: number): Promise<{ taskIds: Id<"tasks">[]; isAll: boolean; reads: number }> {
+  const edges = await ctx.db.query("taskAssignees").withIndex("by_orgId_userId", (q) => q.eq("orgId", orgId).eq("userId", userId)).order("desc").take(max + 1);
+  const taskIds = new Set<Id<"tasks">>();
+  let reads = edges.length * 2;
+  for (const task of await Promise.all(edges.slice(0, max).map((edge) => ctx.db.get(edge.taskId)))) {
+    if (!task || task.orgId !== orgId) continue;
+    taskIds.add(task._id);
+    if (task.parentTaskId) taskIds.add(task.parentTaskId);
+    if (!task.subtaskCount) continue;
+    const parts = await ctx.db.query("tasks").withIndex("by_orgId_parentTaskId", (q) => q.eq("orgId", orgId).eq("parentTaskId", task._id)).collect();
+    reads += parts.length;
+    for (const part of parts) taskIds.add(part._id);
+  }
+  return { taskIds: [...taskIds], isAll: edges.length <= max, reads };
+}
+
+/**
  * What a coworker agent may see of its person's rows (Inbox, timer, time,
  * plan): it reads them for its person, but a task it cannot open itself stays
  * unnamed. One check per task and call. Always true for everyone else.

@@ -293,6 +293,15 @@ describe("an email is one email", () => {
     expect((await saveEmails(w.mia, { project: "SHOP", tasks: [work({ email: "hers-1" })] })).thread.docId).toBe(saved.thread.docId);
   });
 
+  it.each(["", " ", "#1"])("%j names no email, also when some have no id", async (id) => {
+    const w = await world();
+    const { thread } = await saveEmails(w.admin, first({ emails: [email({ id: undefined }), reply({ id: undefined })] }));
+    const source = { ref: thread.docId, email: id, quote: FOOTER };
+    await expect(saveTask(w, { ref: "SHOP-1", source })).rejects.toThrow(/has no email/);
+    await expect(saveTask(w, { title: "Footer", project: "SHOP", source })).rejects.toThrow(/is made by save_emails/);
+    expect(await rows(w, "docTasks")).toEqual([]);
+  });
+
   it("an id that was not taken over is not named in the answer", async () => {
     const w = await world();
     const footer = reply({ text: "The footer needs our new opening hours." });

@@ -220,7 +220,7 @@ async function requirePlaybook(ctx: MutationCtx, auth: McpAuthContext, resolver:
 async function linkSource(ctx: MutationCtx, auth: McpAuthContext, { search }: SaveCall, doc: Doc<"docs">, taskId: Id<"tasks">, item: SaveTaskItem, known?: KnownTasks): Promise<{ changed: boolean; quoteNotFound?: boolean }> {
   const { email, quote } = item.source ?? {};
   if (email !== undefined || isMail(doc.call?.source)) {
-    const named = email === undefined ? null : await messageBy(ctx, doc._id, email.trim());
+    const named = email === undefined ? null : await messageBy(ctx, doc._id, email);
     if (email !== undefined && !named) throw new ConvexError(`source: the page has no email ${inQuotes(email, 60)}. Save it with save_emails first`);
     const task = (await ctx.db.get(taskId))!;
     const { changed, words } = await linkEmail(ctx, auth, doc, task, search, { messageId: named?._id, quote, ...(known ? { title: task.title, known } : {}) });

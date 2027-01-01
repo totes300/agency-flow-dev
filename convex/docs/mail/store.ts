@@ -9,8 +9,8 @@ import { isDateOnly, isMail, mailAddress, mailId, snippetOf, wordsHash } from ".
 import { ownWords } from "../../../lib/docs/quoted";
 import { MAIL_TEXT_MAX, MAILS_BYTES_MAX, MAILS_PER_CALL, THREAD_MAILS_MAX } from "../../../lib/mcp/limits";
 import { tiptapToMarkdown, type TiptapMarkdownOptions } from "../../../lib/mcp/tiptap-markdown";
-import { cutText, inQuotes, plainLine } from "../../../lib/plain-line";
-import { emailIn, FROM_MAX, ID_SHOWN, mailCompare, sentMail, toLine, type MailInput } from "./identity";
+import { inQuotes, plainLine } from "../../../lib/plain-line";
+import { emailIn, ID_SHOWN, mailCompare, sentMail, toLine, type MailInput } from "./identity";
 import { headsOf, textOf } from "./read";
 import { threadCall } from "./thread";
 
@@ -135,10 +135,10 @@ export async function takeOldText(ctx: MutationCtx, doc: Doc<"docs">, isMember: 
   const { call } = doc;
   const text = content && call && !call.emails ? tiptapToMarkdown(JSON.parse(content), await namesIn(ctx, doc, content, isMember)).trim() : "";
   if (!text) return false;
-  // Beside a sender, `people` was who the email went to; alone, everybody in it.
+  // Beside a sender, `people` was who the email went to; alone, everybody in it, and nobody is cut off.
   const from = call!.from ?? call!.people ?? "Earlier emails";
   const to = call!.from === undefined ? undefined : toLine(call!.people);
-  const fields = { orgId: doc.orgId, docId: doc._id, externalId: "", from: cutText(plainLine(from), FROM_MAX), to, at: call!.at, ours: await isMember(from), ...lightFields(text) };
+  const fields = { orgId: doc.orgId, docId: doc._id, externalId: "", from: plainLine(from), to, at: call!.at, ours: await isMember(from), ...lightFields(text) };
   const row = (await ctx.db.get(await ctx.db.insert("docMessages", fields)))!;
   await writeText(ctx, row, text);
   await writeWords(ctx, doc, row._id, text, true);

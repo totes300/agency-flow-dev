@@ -534,6 +534,14 @@ describe("the emails saved before", () => {
     expect(await asMember(w).query(api.docs.pages.markdown, { docId: w.ids.oneText })).toContain("The very first request.");
   });
 
+  it("keep everybody who was in them, however many", async () => {
+    const w = await oldWorld();
+    const people = Array.from({ length: 9 }, (_, i) => `Team Member ${i} <member${i}@agency.test>`).join(", ");
+    await w.t.run((ctx) => ctx.db.patch(w.ids.oneText, { call: { source: "gmail", at: AT, people } }));
+    await run(w, { dryRun: false });
+    expect(await kept(w, w.ids.oneText)).toMatchObject([{ from: people }]);
+  });
+
   it("are only counted until told otherwise, then converted once", async () => {
     const w = await oldWorld();
     const before = await dump(w);

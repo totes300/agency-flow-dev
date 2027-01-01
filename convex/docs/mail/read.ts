@@ -7,7 +7,7 @@ import { ORG_TIMEZONE_FALLBACK } from "../../lib/timer";
 import { docReader, loadDocOrNull, sourceQuote, type DocReader } from "../access";
 import { linksOfTask } from "../links";
 import { pageStoredText } from "../../../lib/attachments/contents";
-import { isDateOnly, isMail, mailName } from "../../../lib/docs/mail";
+import { isDateOnly, isMail, mailId, mailName } from "../../../lib/docs/mail";
 import { THREAD_MAILS_MAX } from "../../../lib/mcp/limits";
 import { oneLine } from "../../../lib/mcp/markdown-text";
 import { headOf, type Head } from "./thread";
@@ -51,8 +51,10 @@ export async function textOf(ctx: QueryCtx, messageId: Id<"docMessages">): Promi
   return row?.text ?? (await ctx.db.get(messageId))?.text ?? "";
 }
 
-/** The email of a thread that has this id in somebody's mailbox. */
-export async function messageBy(ctx: QueryCtx, docId: Id<"docs">, externalId: string): Promise<Doc<"docMessages"> | null> {
+/** The email of a thread that has this id in somebody's mailbox. An empty id is none: the emails without one are stored with it. */
+export async function messageBy(ctx: QueryCtx, docId: Id<"docs">, id: string): Promise<Doc<"docMessages"> | null> {
+  const externalId = mailId(id);
+  if (!externalId) return null;
   const row = await ctx.db.query("docMessages").withIndex("by_docId_externalId", (q) => q.eq("docId", docId).eq("externalId", externalId)).first();
   if (row) return row;
   const other = await ctx.db.query("docMessageIds").withIndex("by_docId_externalId", (q) => q.eq("docId", docId).eq("externalId", externalId)).first();

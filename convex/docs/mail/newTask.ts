@@ -74,7 +74,7 @@ async function refusal(ctx: MutationCtx, auth: AuthContext, item: NewTaskItem, {
 export async function assertNotFromEmail(ctx: MutationCtx, auth: AuthContext, item: NewTaskItem, externalRefs: readonly string[], parent: Doc<"tasks"> | null): Promise<void> {
   const source = item.source ? await namedBySource(ctx, auth, item.source.ref) : null;
   const named = [...(source ? [source] : []), ...(await Promise.all(externalRefs.map((ref) => threadNamed(ctx, auth, ref)))).filter((one) => one !== null)];
-  const exact = source?.doc && item.source?.email !== undefined && (await messageBy(ctx, source.doc._id, item.source.email.trim())) ? source.doc._id : null;
+  const exact = source?.doc && item.source?.email !== undefined && (await messageBy(ctx, source.doc._id, item.source.email)) ? source.doc._id : null;
   for (const one of named) {
     if (exact && one.doc?._id === exact) continue;
     if (parent && (await isAbout(ctx, auth, parent, one))) continue;

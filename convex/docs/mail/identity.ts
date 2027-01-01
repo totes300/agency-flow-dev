@@ -31,7 +31,7 @@ export type SentMail = MailInput & { hash: string; words: () => MailWords };
 
 type Row = Doc<"docMessages">;
 
-export const FROM_MAX = 200;
+const FROM_MAX = 200;
 const TO_MAX = 1000;
 /** Of an id, how much a refusal repeats. */
 export const ID_SHOWN = 60;

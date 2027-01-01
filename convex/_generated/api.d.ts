@@ -53,7 +53,6 @@ import type * as docs_access from "../docs/access.js";
 import type * as docs_comments from "../docs/comments.js";
 import type * as docs_history from "../docs/history.js";
 import type * as docs_links from "../docs/links.js";
-import type * as docs_mail_backfill from "../docs/mail/backfill.js";
 import type * as docs_mail_content from "../docs/mail/content.js";
 import type * as docs_mail_find from "../docs/mail/find.js";
 import type * as docs_mail_identity from "../docs/mail/identity.js";
@@ -321,7 +320,6 @@ declare const fullApi: ApiFromModules<{
   "docs/comments": typeof docs_comments;
   "docs/history": typeof docs_history;
   "docs/links": typeof docs_links;
-  "docs/mail/backfill": typeof docs_mail_backfill;
   "docs/mail/content": typeof docs_mail_content;
   "docs/mail/find": typeof docs_mail_find;
   "docs/mail/identity": typeof docs_mail_identity;

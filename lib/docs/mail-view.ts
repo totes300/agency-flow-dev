@@ -67,8 +67,7 @@ export function threadLine({ count, writers, firstAt, lastAt }: { count: number;
   const clients = writers.filter(({ ours }) => !ours).map(({ name }) => name)
   const named = clients.length > PEOPLE_MAX ? [...clients.slice(0, PEOPLE_MAX - 1), `${clients.length - PEOPLE_MAX + 1} others`] : clients
   const people = named.length > 1 ? `${named.slice(0, -1).join(", ")} and ${named.at(-1)}` : named[0]
-  // A page kept as one text: nobody knows how many it has.
-  const emails = count === 0 ? "Emails" : count === 1 ? "1 email" : `${count} emails`
+  const emails = count === 1 ? "1 email" : `${count} emails`
   return `${emails}${people ? ` with ${people}` : ""}, ${daysOf(new Date(firstAt), new Date(lastAt), now)}`
 }
 

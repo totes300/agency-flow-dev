@@ -194,8 +194,7 @@ export async function docRecord(ctx: QueryCtx, auth: AuthContext, doc: Doc<"docs
     : null;
   const paging = offset > 0;
   // An email's page is the emails: the offset reads on in them, not in the few words of notes.
-  const thread = doc.call?.emails !== undefined && !withTranscript;
-  const mail = thread || (isMail(doc.call?.source) && summary !== "" && !withTranscript);
+  const thread = isMail(doc.call?.source) && !withTranscript;
   const open = paging ? null : await threadsOf(ctx, auth, doc, "open", THREADS_SHOWN);
   const by = await ctx.db.get(doc.updatedBy);
   return {
@@ -210,14 +209,14 @@ export async function docRecord(ctx: QueryCtx, auth: AuthContext, doc: Doc<"docs
     updatedBy: doc.via ? `${doc.via.clientName} for ${by?.name ?? "someone"}` : (by?.name ?? "someone"),
     call: doc.call ? { source: doc.call.source, at: doc.call.at, from: isMail(doc.call.source) ? threadRow(doc).writers.map((writer) => writer.name).join(", ") || null : null, people: doc.call.people ?? null } : null,
     externalRefs: await listDocExternalRefs(ctx, doc._id),
-    text: paging && (withTranscript || mail) ? null : { ...pageStoredText(text, withTranscript ? 0 : offset, DOC_TEXT_PAGE), total: text.length },
+    text: paging && (withTranscript || thread) ? null : { ...pageStoredText(text, withTranscript ? 0 : offset, DOC_TEXT_PAGE), total: text.length },
     /** `total`: null for a thread kept as emails, which is read no further than shown. */
     summary:
       thread
         ? { ...(await threadPart(ctx, doc, offset, DOC_SUMMARY_SHOWN, auth)), total: null }
-        : (paging && !mail) || !summary || doc.call?.emails
+        : paging || !summary
           ? null
-          : { ...pageStoredText(summary, mail ? offset : 0, DOC_SUMMARY_SHOWN), total: summary.length },
+          : { ...pageStoredText(summary, 0, DOC_SUMMARY_SHOWN), total: summary.length },
     /** null: not asked for; "none": the page has none. */
     transcript: !withTranscript
       ? null

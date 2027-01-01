@@ -7,7 +7,7 @@ import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { PageMenu, type OpenDoc } from "@/components/docs/page-parts"
 import { SourceExtras, SourceHead, SourcePage } from "@/components/docs/source-page"
-import { useDocTasks, type PageTasks } from "@/components/docs/tasks/doc-tasks"
+import { useDocTasks } from "@/components/docs/tasks/doc-tasks"
 import { useOpenAt } from "@/components/docs/use-open-at"
 import { FindBar, ReadAllButton } from "@/components/mails/find-bar"
 import { useListMemory } from "@/components/mails/list-memory"
@@ -37,7 +37,7 @@ export function ThreadPage({ doc }: { doc: OpenDoc }) {
           <PageMenu doc={doc} tasks={tasks} />
           <SourceHead doc={doc} line={thread ? <span dir="auto">{threadLine(thread)}</span> : error ? undefined : <Skeleton className="h-4 w-64" />} />
           <div className="@container text-ui" data-outside>
-            {thread && thread.emails.length === 0 ? <OneText doc={doc} createFrom={tasks.createFrom} /> : <Emails doc={doc} thread={thread} />}
+            <Emails doc={doc} thread={thread} />
           </div>
           <SourceExtras doc={doc} notes={notes} />
         </article>
@@ -47,17 +47,6 @@ export function ThreadPage({ doc }: { doc: OpenDoc }) {
 }
 
 const NOT_QUOTED: Quoted = { messageId: null, quote: null }
-
-/** A page from before emails were kept one by one: its text, as it was saved. */
-function OneText({ doc, createFrom }: { doc: OpenDoc; createFrom: PageTasks["createFrom"] }) {
-  return (
-    <div className="-mx-3 pt-3">
-      <TaskFromWords projectId={null} createFrom={doc.archived ? undefined : createFrom}>
-        <ThreadEmails docId={doc._id} count={0} aim={null} quoted={NOT_QUOTED} />
-      </TaskFromWords>
-    </div>
-  )
-}
 
 /** The email the address leads to. The same one looked for again counts as new. */
 function useLinked(docId: Id<"docs">): PickedHit | null {

@@ -81,7 +81,7 @@ async function world(projects = 2) {
       const docId = await ctx.db.insert("docs", { orgId: ORG_ID, title: more.title ?? "x", kind: "page", rootKey: scope, scope, projectId, parentDocId: more.parentDocId, sortKey: "a", authorId: w.userId, createdAt: now, updatedAt: now, updatedBy: w.userId, happenedAt: now });
       if (more.text) await ctx.db.insert("docTexts", { orgId: ORG_ID, docId, part: "page", audience: "shared", scope, text: `x\n${more.text}` });
       for (const text of more.emails ?? []) {
-        const messageId = await ctx.db.insert("docMessages", { orgId: ORG_ID, docId, externalId: "", from: "Nora <nora@bakery.test>", at: now });
+        const messageId = await ctx.db.insert("docMessages", { orgId: ORG_ID, docId, externalId: "", from: "Nora <nora@bakery.test>", at: now, ours: false, snippet: text, chars: text.length, hash: text });
         await ctx.db.insert("docMessageWords", { orgId: ORG_ID, docId, messageId, audience: "shared", scope, text });
       }
       return docId;

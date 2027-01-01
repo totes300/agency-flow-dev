@@ -7,7 +7,7 @@
 
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
-import { api, internal } from "../_generated/api";
+import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { ORG_ID, asAdmin } from "./helpers/billingWorld";
@@ -67,9 +67,6 @@ describe("a task and a thread have one link", () => {
     await expect(asAdmin(w).mutation(api.docs.tasks.create, { docId, known: [], lines: [{ title: "Other client", parent: w.barn, assigneeIds: [] }] })).rejects.toThrow(other);
     await expect(saveTask(w, { ref: "FARM-1", source: { ref: docId } })).rejects.toThrow(other);
     expect(await everything(w)).toEqual(before);
-    // From before the conversion, when the page does not know how many emails it has.
-    await w.t.run(async (ctx) => await ctx.db.patch(docId, { call: { source: "gmail", at: 1, from: email().from } }));
-    await expect(saveTask(w, { ref: "FARM-1", source: { ref: docId } })).rejects.toThrow(other);
     // In the client's own project all of them are as before.
     await asAdmin(w).mutation(api.docs.comments.createTask, { commentId, title: "From a comment", assigneeIds: [] });
     await asAdmin(w).mutation(api.docs.tasks.create, { docId, known: [], lines: [{ title: "Same client", parent: w.menu, assigneeIds: [] }] });
@@ -121,20 +118,6 @@ describe("a task and a thread have one link", () => {
       }
       expect(await rows(w, "docTasks")).toMatchObject([{ docId: thread.docId, taskId: w.barn }]);
     }
-  });
-
-  it("the conversion links what only an id held together, a dry run only counts it", async () => {
-    const w = await world();
-    const { thread } = await saveEmails(w.admin, first());
-    await w.t.run(async (ctx) => {
-      for (const [taskId, ref] of [[w.menu, "gmail:t1#2"], [w.barn, "gmail:t1"]] as const) await ctx.db.insert("taskExternalRefs", { orgId: (await ctx.db.get(taskId))!.orgId, taskId, ref, createdAt: 0 });
-    });
-    const run = (dryRun: boolean) => w.t.action(internal.docs.mail.backfill.run, { dryRun });
-    expect(await run(true)).toMatchObject({ pages: 1, emails: 0, broken: [] });
-    expect(await rows(w, "docTasks")).toEqual([]);
-    expect(await run(false)).toMatchObject({ pages: 1, broken: [] });
-    expect(await rows(w, "docTasks")).toMatchObject([{ docId: thread.docId, taskId: w.menu }]);
-    expect(await run(true)).toMatchObject({ pages: 0 });
   });
 
   it("holds however many threads a task has", async () => {
@@ -207,18 +190,6 @@ describe("an email is one email", () => {
     const [again] = await twice(w, w.admin, first({ emails: [email({ text: "Thanks!", at: "2026-12-01T10:00:00Z" })] }));
     expect(again).toMatchObject({ thread: { total: 1 }, emails: [{ outcome: "same", matchedBy: "id" }] });
     expect(await refused(w, w.admin, first({ emails: [email({ text: "Thanks!", at: "2026-12-09T09:00:00Z" })], tasks: [made()] }))).toMatch(/is already on another email of this thread/);
-  });
-
-  it("before the conversion too, a day without a time finds the one of that day", async () => {
-    const w = await world();
-    const { thread } = await saveEmails(w.admin, first({ emails: [email({ id: undefined })] }));
-    await w.t.run(async (ctx) => {
-      const row = (await ctx.db.query("docMessages").first())!;
-      await ctx.db.patch(row._id, { externalId: "#1", text: email().text, hash: undefined, snippet: undefined, chars: undefined, ours: undefined });
-      for (const table of ["docMessageTexts", "docMessageWords"] as const) for (const { _id } of await ctx.db.query(table).collect()) await ctx.db.delete(_id);
-    });
-    const again = await saveEmails(w.admin, first({ thread: thread.docId, emails: [email({ at: "2026-12-01" })] }));
-    expect(again).toMatchObject({ thread: { total: 1 }, emails: [{ outcome: "same" }] });
   });
 
   it("a call whose task a person moved to another client since still saves what is new in it", async () => {

@@ -23,9 +23,9 @@ export function useInOrder(threads: readonly TaskThread[]): TaskThread[] {
 }
 
 /** What a closed thread says: the words the task is about, else the start of its email; and when that came, if not last. */
-export function lineOf({ quote, focus, snippet, lastAt }: TaskThread): { line: string; lineAt: number | null } {
+export function lineOf({ quote, focus, lastAt }: TaskThread): { line: string; lineAt: number | null } {
   return {
-    line: quote?.split("\n").find((line) => quoteLines(line).length > 0)?.trim() ?? focus?.snippet ?? snippet,
-    lineAt: focus && focus.at !== lastAt ? focus.at : null,
+    line: quote?.split("\n").find((line) => quoteLines(line).length > 0)?.trim() ?? focus.snippet,
+    lineAt: focus.at !== lastAt ? focus.at : null,
   }
 }

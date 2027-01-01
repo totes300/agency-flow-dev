@@ -62,7 +62,4 @@ describe("the line over a thread", () => {
     expect(line(2, [], day(2025, 3, 1), day(2025, 9, 2))).toBe("2 emails, March 1 to September 2, 2025")
     expect(line(2, ["Nora"], day(2025, 12, 1), day(2026, 1, 2))).toBe("2 emails with Nora, December 1, 2025 to January 2, 2026")
   })
-  it("does not count what was kept as one text", () => {
-    expect(line(0, ["Nora"], day(2026, 6, 12), day(2026, 6, 12))).toBe("Emails with Nora, June 12")
-  })
 })

@@ -10,7 +10,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import schema from "@/convex/schema";
 import { asAdmin } from "@/convex/__tests__/helpers/billingWorld";
-import { ADAM, MENU, email, first, mailWorld, reply, saveEmails, work, type Call, type MailWorld } from "@/convex/__tests__/helpers/mailWorld";
+import { MENU, email, first, mailWorld, reply, saveEmails, work, type Call, type MailWorld } from "@/convex/__tests__/helpers/mailWorld";
 import { renderSaveEmails } from "../email-render";
 import type { FetchInclude } from "../limits";
 import { MCP_TOOLS, type McpQueryRunner } from "../registry";
@@ -77,23 +77,6 @@ describe("the answer to save_emails", () => {
     // Nobody has to do anything about a finished one.
     await finish(w, w.menu);
     expect(await answer(w.admin, { thread: "gmail:t1", emails: [reply()], tasks: [work()] })).not.toContain("Oscar");
-  });
-
-  it("ends with the days between which an email may be missing, only when this call brought a later one", async () => {
-    const w = await world();
-    const last = async (call: Call) => (await answer(w.admin, call)).split("\n").at(-1)!;
-    const words = "Is an email missing?";
-    expect(await answer(w.admin, first())).not.toContain(words);
-    expect(await answer(w.admin, first())).not.toContain(words);
-    const { thread } = await saveEmails(w.admin, first());
-    // Two new ones, and one of the client's on no task: the gap is up to the first, and stands last.
-    expect(await last(first({ emails: [reply({ id: "m3", at: "2026-12-03T08:00:00Z", text: "And the blog." }), reply(), email()] }))).toBe(
-      `- ${words} Before this call the newest here was of 1 Dec 2026, 09:00 (UTC); the next one you sent is of 2 Dec 2026, 10:30 (UTC). If the mailbox has any in between, ours too: save_emails {"thread": "${thread.docId}", "emails": [<those>]}.`,
-    );
-    // One that was missing in between.
-    expect(await answer(w.admin, first({ emails: [email({ id: "m1b", at: "2026-12-01T15:00:00Z", from: ADAM, text: "Which page?" })] }))).not.toContain(words);
-    await saveEmails(w.admin, first({ emails: [reply({ id: "m5", at: "2026-12-05", text: "And the shop." })] }));
-    expect(await last(first({ emails: [reply({ id: "m6", at: "2026-12-07T08:00:00Z", text: "Any news?" })] }))).toContain("was of 5 Dec 2026; the next one you sent is of 7 Dec 2026, 08:00 (UTC)");
   });
 
   it("the same email again keeps the words the task has, and says so", async () => {

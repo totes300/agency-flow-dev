@@ -4,13 +4,12 @@ import { internalMutation, type MutationCtx, type QueryCtx } from "../../_genera
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { AuthContext } from "../../lib/auth";
 import { audienceOf, loadDocForWrite } from "../access";
-import { bodyOf, setThread, takeSynced } from "../write";
-import { isDateOnly, isMail, mailAddress, mailId, snippetOf, wordsHash } from "../../../lib/docs/mail";
+import { bodyOf, setThread } from "../write";
+import { isDateOnly, isMail, mailAddress, snippetOf, wordsHash } from "../../../lib/docs/mail";
 import { ownWords } from "../../../lib/docs/quoted";
 import { MAIL_TEXT_MAX, MAILS_BYTES_MAX, MAILS_PER_CALL, THREAD_MAILS_MAX } from "../../../lib/mcp/limits";
-import { tiptapToMarkdown, type TiptapMarkdownOptions } from "../../../lib/mcp/tiptap-markdown";
-import { inQuotes, plainLine } from "../../../lib/plain-line";
-import { emailIn, ID_SHOWN, mailCompare, sentMail, toLine, type MailInput } from "./identity";
+import { inQuotes } from "../../../lib/plain-line";
+import { emailIn, ID_SHOWN, mailCompare, sentMail, type MailInput } from "./identity";
 import { headsOf, textOf } from "./read";
 import { threadCall } from "./thread";
 
@@ -57,10 +56,8 @@ export function checkMailSizes(emails: readonly Pick<MailInput, "externalId" | "
   }
 }
 
-export type MemberTest = (from: string) => Promise<boolean>;
-
 /** Tells the members' addresses from the others'; the members are read once, when first asked. */
-export function memberTest(ctx: QueryCtx, orgId: string): MemberTest {
+function memberTest(ctx: QueryCtx, orgId: string): (from: string) => Promise<boolean> {
   let addresses: Promise<Set<string>> | undefined;
   const load = async () => {
     const members = await ctx.db.query("orgMembers").withIndex("by_orgId", (q) => q.eq("orgId", orgId)).take(MEMBERS_MAX);
@@ -95,65 +92,6 @@ async function writeWords(ctx: MutationCtx, doc: Doc<"docs">, messageId: Id<"doc
 
 const oldestOf = async (ctx: MutationCtx, docId: Id<"docs">) => (await ctx.db.query("docMessages").withIndex("by_docId_at", (q) => q.eq("docId", docId)).first())?._id;
 
-/**
- * How the old text wrote the tasks, pages and people it names. It becomes one
- * text for all readers: a task is its key, and a page has its title only when
- * everybody who may open the thread may open that page too.
- */
-async function namesIn(ctx: MutationCtx, doc: Doc<"docs">, content: string, isMember: MemberTest): Promise<TiptapMarkdownOptions> {
-  const ids = (key: string) => new Set([...content.matchAll(new RegExp(`"${key}":"([^"]+)"`, "g"))].map((match) => match[1]));
-  const [tasks, pages, people] = [new Map<string, string>(), new Map<string, string>(), new Map<string, string>()];
-  for (const raw of ids("taskId")) {
-    const id = ctx.db.normalizeId("tasks", raw);
-    const task = id && (await ctx.db.get(id));
-    if (task && task.orgId === doc.orgId && task.identifier) tasks.set(raw, task.identifier);
-  }
-  for (const raw of ids("docId")) {
-    const id = ctx.db.normalizeId("docs", raw);
-    const page = id && (await ctx.db.get(id));
-    if (page && page.orgId === doc.orgId && page.scope === doc.scope && page.archivedAt === undefined) pages.set(raw, page.title || "Untitled");
-  }
-  for (const raw of ids("id")) {
-    const id = ctx.db.normalizeId("users", raw);
-    const email = id && (await ctx.db.get(id))?.email;
-    if (email && (await isMember(email))) people.set(raw, email);
-  }
-  return {
-    mentionHandle: (id) => people.get(id),
-    taskLine: (id) => (tasks.has(id) ? { key: tasks.get(id)!, title: "", done: false } : undefined),
-    pageTitle: (id) => pages.get(id),
-  };
-}
-
-/**
- * A page that kept its emails as one text: that text becomes the first email
- * of the thread. One that was only a view of the emails goes. Answers whether
- * there was an email in it.
- */
-export async function takeOldText(ctx: MutationCtx, doc: Doc<"docs">, isMember: MemberTest): Promise<boolean> {
-  const content = await takeSynced(ctx, doc._id);
-  const { call } = doc;
-  const text = content && call && !call.emails ? tiptapToMarkdown(JSON.parse(content), await namesIn(ctx, doc, content, isMember)).trim() : "";
-  if (!text) return false;
-  // Beside a sender, `people` was who the email went to; alone, everybody in it, and nobody is cut off.
-  const from = call!.from ?? call!.people ?? "Earlier emails";
-  const to = call!.from === undefined ? undefined : toLine(call!.people);
-  const fields = { orgId: doc.orgId, docId: doc._id, externalId: "", from: plainLine(from), to, at: call!.at, ours: await isMember(from), ...lightFields(text) };
-  const row = (await ctx.db.get(await ctx.db.insert("docMessages", fields)))!;
-  await writeText(ctx, row, text);
-  await writeWords(ctx, doc, row._id, text, true);
-  return true;
-}
-
-/** An email saved before the texts had a table of their own gets the rows and fields of today. Answers with its row as it is then. */
-export async function convertEmail(ctx: MutationCtx, doc: Doc<"docs">, row: Doc<"docMessages">, isMember: MemberTest): Promise<Doc<"docMessages">> {
-  if (row.text === undefined) return row;
-  await writeText(ctx, row, row.text);
-  await writeWords(ctx, doc, row._id, row.text, (await oldestOf(ctx, doc._id)) === row._id);
-  await ctx.db.patch(row._id, { ...lightFields(row.text), externalId: mailId(row.externalId) ?? "", ours: await isMember(row.from), text: undefined });
-  return (await ctx.db.get(row._id))!;
-}
-
 /** Writes the thread's row on its page anew from its emails. `by`: whoever saved them. */
 async function settleThread(ctx: MutationCtx, docId: Id<"docs">, by: AuthContext): Promise<void> {
   const heads = await headsOf(ctx, docId);
@@ -180,8 +118,8 @@ export async function storeEmails(ctx: MutationCtx, auth: AuthContext, thread: D
   const doc = await loadDocForWrite(ctx, auth, thread._id);
   await assertThread(ctx, doc);
   const isMember = memberTest(ctx, doc.orgId);
-  let changed = await takeOldText(ctx, doc, isMember);
-  let total = (doc.call?.emails ?? 0) + (changed ? 1 : 0);
+  let changed = false;
+  let total = doc.call?.emails ?? 0;
   const oldest = await oldestOf(ctx, doc._id);
 
   // Those with an id first: what they teach of a stored email (its time) decides which one the others are.
@@ -197,8 +135,7 @@ export async function storeEmails(ctx: MutationCtx, auth: AuthContext, thread: D
     const known = await emailIn(ctx, compare, doc._id, sent);
     let messageId: Id<"docMessages">;
     if (known) {
-      const { outcome, matchedBy, idTaken } = known;
-      const row = await convertEmail(ctx, doc, known.row, isMember);
+      const { row, outcome, matchedBy, idTaken } = known;
       messageId = row._id;
       const newId = matchedBy === "minute" && !idTaken ? sent.externalId : undefined;
       const learned = {

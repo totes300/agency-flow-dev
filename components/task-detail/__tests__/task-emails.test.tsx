@@ -59,7 +59,7 @@ function thread(docId: string, count: number, target: number, more: Partial<Task
   backend.texts[docId] = emails.map(({ id, name, to, at }) => ({ id, name, to, at, ours: false, parts: [words(`Words of ${id}`)] }))
   for (const { id } of emails) backend.text[id] = [words(`Words of ${id}`)]
   const { id: messageId, name, to, snippet, at: focusAt } = emails[target - 1]
-  return { docId: docId as Id<"docs">, subject: `Subject ${docId}`, count, writers: [{ name: "Nora Field", ours: false }, { name: "Adam Toth", ours: true }], lastAt: at(count), snippet: "", focus: { messageId: messageId as Id<"docMessages">, name, to, at: focusAt, snippet, named: true }, at: focusAt, quote: null, ...more }
+  return { docId: docId as Id<"docs">, subject: `Subject ${docId}`, count, writers: [{ name: "Nora Field", ours: false }, { name: "Adam Toth", ours: true }], lastAt: at(count), snippet: "", focus: { messageId: messageId as Id<"docMessages">, name, to, at: focusAt, snippet, named: true }, quote: null, ...more }
 }
 const arrive = (docId: string) => {
   const { emails } = backend.thread[docId] as { emails: unknown[] }
@@ -182,15 +182,6 @@ describe("a thread in the Emails tab", () => {
     expect(screen.queryByText("BAKE-24")).toBeNull()
     fireEvent.click(screen.getByRole("link", { name: "Open task BAKE-9" }))
     expect(onOpenTask).toHaveBeenCalledWith("x")
-  })
-
-  it("shows the one text of a page that keeps no emails", () => {
-    const old = thread("a", 1, 1, { count: 0, focus: null })
-    backend.thread.a = { docId: "a", emails: [] }
-    backend.texts.a = [{ id: null, name: null, to: "Nora and Adam", at: at(1), ours: false, parts: [words("The old text.")] }]
-    render(tab([old]))
-    expect(screen.getByText("The old text.")).toBeTruthy()
-    expect(screen.getByText("Nora and Adam")).toBeTruthy()
   })
 
   it("opens at the email a link leads to", () => {

@@ -1,7 +1,7 @@
 import { ConvexError } from "convex/values";
 import type { MutationCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
-import { holds, isDateOnly, isLongerCopy, isSameReceivers, isSameSender, mailId, mailName, mailWords, wordsHash, type MailWords } from "../../../lib/docs/mail";
+import { holds, isDateOnly, isLongerCopy, isSameReceivers, isSameSender, mailName, mailWords, wordsHash, type MailWords } from "../../../lib/docs/mail";
 import { cutText, inQuotes, plainLine } from "../../../lib/plain-line";
 import { messageBy, messagesWithId, textOf } from "./read";
 
@@ -47,7 +47,7 @@ const READ_RESERVE = 3_000_000;
 /** Emails with one id. Each mailbox has its own, but agents make some up ("1"). */
 const SAME_ID_MAX = 500;
 
-export const toLine = (to: string | undefined) => cutText(plainLine(to ?? ""), TO_MAX) || undefined;
+const toLine = (to: string | undefined) => cutText(plainLine(to ?? ""), TO_MAX) || undefined;
 
 export function sentMail(mail: MailInput): SentMail {
   let words: MailWords | undefined;
@@ -83,7 +83,7 @@ export function mailCompare(ctx: MutationCtx): MailCompare {
   return async (row, sent) => {
     const words = sent.words();
     if (row.hash === sent.hash) return { alike: ALIKE.whole, telling: isTelling(words.all), outcome: "same" };
-    left -= (row.chars ?? row.text?.length ?? 0) + sent.text.length;
+    left -= row.chars + sent.text.length;
     if (left < 0 || (await ctx.meta.getTransactionMetrics()).bytesRead.remaining < READ_RESERVE) {
       throw new ConvexError("These are too many long emails to compare with the stored ones in one call. Send the emails in parts, with to whom each went, and the ref of their thread if they have one.");
     }
@@ -124,9 +124,8 @@ async function judge(compare: MailCompare, row: Row, sent: SentMail, sameId = fa
   const near = nearness(row, sent);
   if (near === NEAR.no || !isSameSender(row.from, sent.from)) return null;
   const isVague = near === NEAR.day && !sameId;
-  const rowId = mailId(row.externalId);
-  const twoIds = !sameId && !!sent.externalId && !!rowId && rowId !== sent.externalId;
-  if (isVague && (twoIds || (row.hash !== undefined && row.hash !== sent.hash))) return null;
+  const twoIds = !sameId && !!sent.externalId && !!row.externalId && row.externalId !== sent.externalId;
+  if (isVague && (twoIds || row.hash !== sent.hash)) return null;
   const compared = await compare(row, sent);
   if (compared.alike === ALIKE.no || (isVague && compared.alike !== ALIKE.whole)) return null;
   return compared.telling || !(isVague || twoIds) ? { ...compared, near } : null;
@@ -181,12 +180,8 @@ export async function emailIn(ctx: MutationCtx, compare: MailCompare, docId: Id<
   return null;
 }
 
-/** With those the backfill has not reached: they have no hash. */
-async function sameWordsIn(ctx: MutationCtx, docId: Id<"docs">, { at, hash }: SentMail): Promise<Row[]> {
-  const ofHash = async (value: string | undefined) =>
-    await ctx.db.query("docMessages").withIndex("by_docId_hash_at", (q) => q.eq("docId", docId).eq("hash", value).gte("at", at - DAY_MS).lte("at", at + DAY_MS)).collect();
-  return [...(await ofHash(hash)), ...(await ofHash(undefined))];
-}
+const sameWordsIn = async (ctx: MutationCtx, docId: Id<"docs">, { at, hash }: SentMail): Promise<Row[]> =>
+  await ctx.db.query("docMessages").withIndex("by_docId_hash_at", (q) => q.eq("docId", docId).eq("hash", hash).gte("at", at - DAY_MS).lte("at", at + DAY_MS)).collect();
 
 const sameMinuteIn = async (ctx: MutationCtx, docId: Id<"docs">, { at }: SentMail): Promise<Row[]> =>
   await ctx.db.query("docMessages").withIndex("by_docId_at", (q) => q.eq("docId", docId).gte("at", at - MINUTE_MS).lte("at", at + MINUTE_MS)).collect();

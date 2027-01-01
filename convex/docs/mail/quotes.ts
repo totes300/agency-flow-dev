@@ -47,12 +47,11 @@ export function quoteSearch(ctx: MutationCtx): QuoteSearch {
   };
 
   /** The email's own words, ready to compare; null when the call has read or done enough. */
-  const wordsOf = async ({ _id, text }: Doc<"docMessages">, kept: number): Promise<readonly string[] | null> => {
+  const wordsOf = async ({ _id }: Doc<"docMessages">, kept: number): Promise<readonly string[] | null> => {
     const known = own.get(_id);
     if (known) return known;
     if (own.size >= EMAILS_MAX || (await ctx.meta.getTransactionMetrics()).bytesRead.remaining < READ_RESERVE) return null;
-    // Until the backfill has reached it, the email still carries its text itself.
-    const words = text ?? (await ctx.db.query("docMessageWords").withIndex("by_messageId", (q) => q.eq("messageId", _id)).unique())?.text ?? "";
+    const words = (await ctx.db.query("docMessageWords").withIndex("by_messageId", (q) => q.eq("messageId", _id)).unique())?.text ?? "";
     if (!spend(words.length, READ_LINES, kept)) return null;
     const forms = quotable(words);
     own.set(_id, forms);

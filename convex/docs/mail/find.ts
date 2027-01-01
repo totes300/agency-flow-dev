@@ -101,7 +101,6 @@ export async function findInThreads(ctx: QueryCtx, threads: readonly Doc<"docs">
 type RowBase = { docId: Id<"docs">; title: string; at: number; source: string | null };
 export type CallRow =
   | (RowBase & { kind: "call" })
-  /** `count` is 0 on a page that keeps its emails as one text. */
   | (RowBase & { kind: "thread"; count: number; writers: Writer[]; snippet: string });
 
 export function callRow(doc: Doc<"docs">): CallRow {

@@ -963,16 +963,6 @@ export async function setThread(ctx: MutationCtx, docId: Id<"docs">, call: NonNu
   await refreshDerived(ctx, docId);
 }
 
-/** Takes the synced text off a page, with its search row. Null when it has none. */
-export async function takeSynced(ctx: MutationCtx, docId: Id<"docs">): Promise<string | null> {
-  const body = await bodyOf(ctx, docId, "synced");
-  if (!body) return null;
-  await ctx.db.delete(body._id);
-  const row = await ctx.db.query("docTexts").withIndex("by_docId_part", (q) => q.eq("docId", docId).eq("part", "synced")).unique();
-  if (row) await ctx.db.delete(row._id);
-  return body.content;
-}
-
 export type OutsideInput = {
   call?: { source: string; at: number; people?: string };
   /** The summary of the call. */

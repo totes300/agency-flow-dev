@@ -20,7 +20,7 @@ const ROWS_AT_FIRST = 5
 
 type ThreadProps = {
   docId: Id<"docs">
-  /** Emails it has; 0 when it is kept as one text. */
+  /** Emails it has. */
   count: number
   aim: Aim | null
   quoted: Quoted
@@ -40,13 +40,12 @@ export function ThreadEmails({ docId, count, aim, quoted: { messageId, quote }, 
   if (thread === undefined) {
     return (
       <div className="flex flex-col gap-2 px-2 py-1.5" aria-label="Loading emails" role="status">
-        {Array.from({ length: Math.min(Math.max(count, 1), ROWS_AT_FIRST) }, (_, i) => <Skeleton key={i} className="h-7" />)}
+        {Array.from({ length: Math.min(count, ROWS_AT_FIRST) }, (_, i) => <Skeleton key={i} className="h-7" />)}
       </div>
     )
   }
   if (thread === null) return null
-  // A page that keeps no emails has one text, shown the way Read all shows them.
-  if (isFlat || thread.emails.length === 0) return <ThreadTexts docId={docId} emails={thread.emails} dates={dates} aim={aim} quoted={quoted} />
+  if (isFlat) return <ThreadTexts docId={docId} emails={thread.emails} dates={dates} aim={aim} quoted={quoted} />
   return <FoldedEmails emails={thread.emails} dates={dates} aim={aim} quoted={quoted} />
 }
 

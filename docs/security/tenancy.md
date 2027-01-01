@@ -129,8 +129,8 @@ The MCP server (`docs/prd-mcp.md` §5) is a second way in, with its own rules:
   is allowed or refused by it.
 - The text is data: "@name" in it notifies nobody, and agents get it fenced.
 - An email goes on a task of the same client only. `convex/docs/links.ts` is the only
-  code that links a page and a task, and asks this itself, so it holds for agents, tasks
-  made in Docs or from a comment, and the conversion alike. Emails
+  code that links a page and a task, and asks this itself, so it holds for agents and for
+  tasks made in Docs or from a comment alike. Emails
   go along to another client only when somebody moves the task or the page there, in
   the app or by naming it and the new project to an agent. That opens them to nobody: who
   reads a thread is its page's decision. A task's emails are its links (`docTasks`) and nothing else:

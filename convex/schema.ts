@@ -334,8 +334,6 @@ export default defineSchema({
       writers: v.optional(v.array(v.object({ name: v.string(), ours: v.boolean() }))),
       // How the newest email begins.
       snippet: v.optional(v.string()),
-      /** @deprecated `writers`. Only on threads the backfill (docs/mail/backfill.ts) has not reached. */
-      from: v.optional(v.string()),
     })),
     updatedBy: v.id("users"),
     via: v.optional(activityViaValidator),
@@ -444,20 +442,17 @@ export default defineSchema({
     from: v.string(), // "Nora Field <nora@…>"
     to: v.optional(v.string()),
     at: v.number(), // a date without a time is noon UTC
-    // The fields below are missing only on rows the backfill has not reached.
     // The sender was a member when it was saved. A label: a From line can be forged.
-    ours: v.optional(v.boolean()),
+    ours: v.boolean(),
     // How it begins, without greeting and history.
-    snippet: v.optional(v.string()),
+    snippet: v.string(),
     // The length of its text, so a place in the thread is found without reading texts.
-    chars: v.optional(v.number()),
+    chars: v.number(),
     // Of its words without spacing and quote marks: two copies of one email have the same.
-    hash: v.optional(v.string()),
+    hash: v.string(),
     // Tasks that named this email and are about a newer one of the thread. Those
     // that are about it now, or were made from it, are in docTasks.
     pastTasks: v.optional(v.array(v.id("tasks"))),
-    /** @deprecated docMessageTexts. Only on rows the backfill has not reached. */
-    text: v.optional(v.string()),
   })
     .index("by_docId_at", ["docId", "at"])
     .index("by_docId_externalId", ["docId", "externalId"])

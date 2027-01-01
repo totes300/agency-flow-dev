@@ -52,12 +52,7 @@ writes in a second (waits from 1 s). If all fail, the answer says so in words.
 
 **Limits.** One email 200,000 characters (today 50,000, which refuses late replies with their history); one call 50 emails and 2,000,000 bytes of text (Japanese has three bytes a letter); beyond that: refused with "send in parts". Each text is written twice, so the largest call just fits the 4 MiB a second of the smallest plan. The MCP server takes calls of 4 MiB: what is larger is refused in plain words before any tool sees it. Reads inside the save are bounded: same or not by `hash`, texts only for the longer-copy check and at most 6 million letters of them (when that ends, the call is refused with "send in parts": an email that was not compared is never called new), and one measure of work for all quotes of a call (`quotes.ts`: letters times lines, 20 million, at most 500 emails; one second is all a mutation has). The email a task names is always looked into, or the call is refused ("Send fewer tasks in one call, or shorter quotes"). The others are looked into with up to half of what is left; when that ends the answer says that not all emails were looked into. More than 100 tasks on one email: a second task from it is refused with words.
 
-**Existing rows.** `convex/docs/mail/backfill.ts`, internal: walks the pages; per thread, 15 emails a step: moves texts to the new tables, fills the new fields, turns a page
-with a generated or single old text (a synced body on a page with an email source) into rows and removes that text. The last step writes the thread's row from its emails when it says something else.
-What is left to do is read from the data, so a run that broke off anywhere is simply run again, also beside new saves. `dryRun` (the default) does the same steps and takes each one back, so it finds what the real run will find.
-Too many writes in a second: it waits (1, 2, 4, 8 s) and goes on. A page that cannot be converted is passed over, stays as it was and is named with its id and the place of the error, never its words. After 8 minutes it stops with `finished: false`.
-One old text becomes one email for all its readers: a task in it is its key without the title, a linked page has its title only when all readers of the thread may open it, and the link no longer counts among "linked from" of that page.
-All new fields, and `docMessages.text`, are optional in the schema. Between the deploy and the backfill `textOf` reads the old field when there is no text row, so nobody sees an empty email. After it, `docMessages.text` and `docs.call.from` are empty and leave the schema in a later release.
+**Existing rows.** None: production held only made-up data, so the release starts from an empty database (section 7) and nothing converts old emails. Every field an email always has is required in the schema.
 
 ## 3. Modules and interfaces
 
@@ -77,7 +72,6 @@ convex/docs/mail/
   tasks.ts    linkEmail, applyWork
   save.ts     saveEmails: the one core, used by save_emails, save_docs `emails`, save_tasks `source.email`
   queries.ts  what the screens call
-  backfill.ts
 ```
 
 - `storeEmails(ctx, auth, thread: Doc<"docs">, emails: MailInput[]): Promise<StoredEmail[]>`
@@ -120,7 +114,7 @@ Order in the one mutation: resolve the named tasks â†’ find or make the thread â
    All tasks linked to that email count, whoever made them, and those made from it that are about a newer one since. Finished, cancelled and archived ones too: somebody decided about that request. One the caller cannot open: refused without its key or title, "make no task before an admin says whether it is this request". Tasks named or made in the same call never block each other. save_tasks with an email as `source` has the same rule (`assertKnowsTasks`, called by `linkEmail`), a parent named there counts as known.
    *A new task from an email in save_tasks* (`newTask.ts`): a `source` or `externalRefs` entry that names mail is refused, with the save_emails call to send and the tasks that thread has. Let through: a `source` that names a saved email exactly (`source.email`), and a sub-task of a task that is about the same thread. Updates are not touched. The app's own dialog does not: a person sees the tasks on the email.
 5. **Link.** `docTasks` is the only answer to "which emails does this task have": one row per page and task, found directly, however many a task has. An outside id on a task (`externalRefs`) is no second answer: as soon as the thread is here too, whichever came first, the pair becomes a link (`mail/refs.ts`), and another client's is refused or passed over there. All ids of a task are looked at each time it gets one or moves to another project, so one that was passed over is linked when it fits. Who made the link, and what they may open, does not count: each reader sees only the threads they may open.
-   The client is checked where a link is made, in `docs/links.ts`, for every way in: save_emails, save_tasks, save_docs, tasks made in Docs or from a comment, the conversion. An agent's save_tasks that finds a task by an outside id leaves it in its project: only who names the task itself moves it. A person who then moves the task to another client takes its emails along, as before this release: they decided it, and the emails still open only for who may open their thread.
+   The client is checked where a link is made, in `docs/links.ts`, for every way in: save_emails, save_tasks, save_docs, tasks made in Docs or from a comment. An agent's save_tasks that finds a task by an outside id leaves it in its project: only who names the task itself moves it. A person who then moves the task to another client takes its emails along, as before this release: they decided it, and the emails still open only for who may open their thread.
    A link moves only to a newer email. The same email again keeps the quote the task has, and says so. An older one than the link's changes nothing and is said, also in save_tasks: a task cannot be put back to an earlier email.
 6. **"work" acts once per task and email.** The same email again, with or without idempotencyKey, never reopens a task finished since. `status` must be an open one. `status` with a note on an existing task is refused: a note changes nothing. A link made by save_tasks counts as work already asked for, so save_emails does not reopen for that email.
    An email that was a note may become work once; work never goes back to note. Cancelled or archived + work: refused. A note on them is a link and nothing else. New tasks get no extra line or notice (they have "created" and "assigned").
@@ -174,27 +168,17 @@ Tests: one per row of the PRD table and per rule above, each also from another o
 Not provable locally: that production names a lost write conflict the same way (same backend code; platform errors are not redacted). First parallel save there shows it in the log.
 `convex/_generated/ai/guidelines.md` targets Convex 1.44, installed is 1.52: version-specific APIs are read in `node_modules/convex/docs`.
 
-**The steps, in this order.** All commands run in the main checkout, on the released `main`. "Stop" means: do nothing more and ask; nobody loses anything by waiting, because old emails can be read before the backfill too. Until step 5 is done, a task that was tied to a thread only by an outside id does not show it, an old thread that got a new email is not found by the words of its old emails, and a search for a client's person by name does not say whose they are.
+**The steps, in this order.** The new schema refuses emails of the old shape, so the database is emptied before the deploy. People and who belongs to which workspace stay: the app gets memberships only from Clerk's webhooks, which are not sent again, so without them colleagues would be missing from the member list and refused over MCP.
 
-1. **Backup**, just before the release:
-   `npx convex export --prod --include-file-storage --path ~/Desktop/agency-flow-before-emails.zip`
-   Good: the file is there and is not empty (`ls -lh ~/Desktop/agency-flow-before-emails.zip`). Stop: no file, no release. It holds all data of all clients: keep it private, and delete it when step 8 is done.
-2. **Release:** merge the pull request. Vercel builds the site, then pushes the Convex functions, then switches the site.
-   Good: the deployment of `main` is "Ready" in Vercel, and its build log lists under "Added table indexes" `docMessageWords.search_text`, `docMessageWords.search_any`, `docTexts.search_any`, `docMessages.by_orgId_hash_at` and `docTasks.by_taskId_docId`. Convex builds them from the old rows first and switches the functions only when they are ready (a year of email: under 4 seconds for the whole push on a local backend; the cloud can take longer). Until then the old functions answer, and searches find what they found before. Stop: it failed. Convex takes a push whole or not at all, and refuses it when the data does not fit: then nothing has changed for anybody. Only if the build log says "Deployed Convex functions" and it failed after that, the old site runs with the new functions: redeploy at once.
-   Reload every open tab of the app: in a tab from before, a task with emails can show an error.
-3. **Count**, a few minutes later at most. This changes nothing:
-   `npx convex run --prod docs/mail/backfill:run '{}'`
-   Good: `"finished": true` and `"broken": []`. Note `pages` and `emails` (a page counts also when only a link to a task is missing). Stop: something stands in `broken`. Those pages stay readable; send the ids and errors to whoever fixes them. With `"finished": false` and nothing broken there is more than one run can do: go on, and repeat step 4 until it says `true`.
-4. **Convert:**
-   `npx convex run --prod docs/mail/backfill:run '{"dryRun": false}'`
-   Good: `"finished": true`, `"broken": []`, and the numbers of step 3 (a few less when somebody saved emails meanwhile). It takes seconds for a thousand emails. When the command breaks off, the network fails or it says `"finished": false`: run the same command again, it goes on with what is left. Never start it a second time while one runs (it does no harm, only takes longer). Stop: `broken` names a page, or three runs in a row do not finish.
-5. **Count again**, the command of step 3.
-   Good: `"pages": 0, "emails": 0, "broken": []`. This is the proof that all is converted. Stop: anything else after a second run of step 4.
-6. **Look:** open one old thread under "Calls and emails" and one task with an email; search a word of an old email that is not the newest. Good: all emails with their words, the right number, and the search finds it.
-7. **Agents:** reconnect Grok, so that it sees `save_emails`, and give it the shorter prompt. Let it save one real thread. Good: the answer says "saved", and the same call again says "No new email".
-8. **Later, a release of its own:** delete `backfill.ts`, `takeOldText`, `namesIn` and `convertEmail`, and the fields `docMessages.text` and `docs.call.from`. Only after step 5 was good.
+1. **Backup.** `npx convex export --prod --include-file-storage --path ~/Desktop/agency-flow-before-emails.zip`. Stop: no file, or an empty one. It holds everything: keep it private.
+2. **What stays.** Make a small ZIP of the backup with only `users` (without agents and running timers) and `orgMembers` (without the default category, which is gone). An empty `_storage/documents.jsonl` in it takes the uploaded files away too; without it they stay. Numbers must stay as they are written: 123.0 as 123 is refused.
+3. **Empty the database.** `npx convex import --prod --replace-all <that ZIP>`. This cannot be undone except from the backup. Good: only those two tables have rows.
+4. **Release:** merge the pull request. Good: the deployment of `main` is "Ready" in Vercel. Stop: it failed; Convex takes a push whole or not at all.
+5. **Set up:** an admin signs in and answers the questions of a new workspace.
+6. **Agents:** reconnect Grok, so that it sees `save_emails`, and give it the shorter prompt. Agents with a name of their own, Slack, email sending and webhooks are set up again in Settings.
+7. **Look:** one real email through Grok. Good: it is saved, its task is made, and the same request again says "No new email".
 
-**After step 2 a fault is repaired forward.** Vercel's "Instant Rollback" brings back the site alone, and the old site cannot show emails with the new functions. The one way back is docs/runbooks/client-emails-way-back.md, rehearsed from end to end: with the app paused, the data of that moment is put into the shape the old code reads, so nobody's work is lost. The backup of step 1 is only for broken data. Merge nothing else before step 6 was good: GitHub can then take the release back by itself.
+Rehearsed on a local backend on 2027-01-01: the push on old data was refused, and steps 1 to 5 and 7 worked after each other.
 
 ## 8. Results
 
@@ -206,7 +190,7 @@ two ids for one email, bounded reads, old text readable before the backfill, not
 - More files than planned: `mail/thread.ts` (the thread's row from its emails, one pure function), `mail/content.ts` (text to foldable parts). Every access rule is also in docs/security/tenancy.md.
 - Same words prove one email only from 20 characters up ("Yes" stands in many). A date-only email without an id on one side matches only on equal words of that day.
 - `texts` gives 20 emails or 500,000 characters a step; an email beyond that comes with `parts: null` and is read with `text`.
-- For phase 3: call `markOnTask` on every link; page finding is still in mcpSaveDocs; a call with an email's source is still accepted and read as a page with one text.
+- For phase 3: call `markOnTask` on every link; page finding is still in mcpSaveDocs; a call with an email's source was still accepted and read as a page with one text.
 - For phase 5: `MailTexts` and `MailParts` (components/docs) are ready for Read all and for one open email.
 
 **Phase 2, done.** 4,895 tests pass. On the real backend with 1,250 emails in 151 threads: the oldest email by its one word in 18 ms in the app, 0.12 s over MCP; a word in all of them 0.11 s (82 pages, said to be incomplete); under "Calls and emails" at most 0.26 s.
@@ -330,4 +314,6 @@ Besides: screens say "Nothing found so far" when a search could not look through
 
 A fresh reviewer then compared all this with 1730137 and found six points, all real, two of them new faults in which email it is: a call sent again later could make a second task when its id stood on other words, and a short email with its own id was refused at another time. Both had one cause, words were asked before the id, and asking the id first made the code shorter. Left as it is: an agent that names a task and another client's project moves it, with its emails, as a person does in the app.
 
-What is known and left: a few words without an id ("Ok"), whose email later came again with more words, are a new email when the first call is sent once more. And until the conversion is done, an email sent with only a day and no thread does not find an old thread: so the conversion follows the release at once.
+What is known and left: a few words without an id ("Ok"), whose email later came again with more words, are a new email when the first call is sent once more.
+
+**Nothing old to keep (2027-01-01).** A reviewer (Claude Fable 5.2) did 17 everyday jobs over MCP and would release; it found the code heavier than the job needs. The owner then decided to start from an empty database. Deleted: the conversion, the way back, pages that keep their emails as one text, and the line "Is an email missing?", which stood under almost every reply. What sections above and below say of the backfill and the way back is history. The next round only shortens: first `emails` in save_docs, once Grok's own prompt is known to use save_emails.

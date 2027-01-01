@@ -3,7 +3,6 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { AuthContext } from "./auth";
 import { docReader, loadDocOrNull, rootKeyOf, sourceQuote, type DocPlace, type DocReader } from "../docs/access";
 import { hasClosedEmail, isLaterRound, laterEmails, mailsOfTask, placeInThread, textOf, type TaskMail } from "../docs/mail/read";
-import { threadRow } from "../docs/mail/thread";
 import { linksOfTask } from "../docs/links";
 import { findBrief } from "../docs/write";
 import { findTaskDocsForAuth, toAgentTaskRows } from "../tasks/lookup";
@@ -183,13 +182,7 @@ async function addMail(ctx: QueryCtx, auth: AuthContext, out: Budget, found: Tas
   const { doc, quote, mail, named, note: onlyNote } = found;
   const subject = mailSubject(docTitle(doc));
   const about = quote && `This task is about: ${quote.split("\n").filter((line) => line.trim()).map((line) => `"${oneLine(line)}"`).join(" … ")}`;
-  const head = (from?: string, to?: string, at?: number) =>
-    [from && `From: ${oneLine(from)}`, to && `To: ${oneLine(to)}`, at !== undefined && `Date: ${out.day(at)}`].filter(Boolean).join("\n");
-  if (!mail) {
-    const { text, summary } = await docMarkdown(ctx, auth, doc._id);
-    out.add(`The client's email: ${inQuotes(subject, 120)}`, [head(threadRow(doc).writers[0]?.name, doc.call?.people, doc.call?.at), about, summary || text].filter(Boolean).join("\n\n"), MAIL_MAX, doc._id);
-    return;
-  }
+  const head = [`From: ${oneLine(mail.from)}`, mail.to && `To: ${oneLine(mail.to)}`, `Date: ${out.day(mail.at)}`].filter(Boolean).join("\n");
   const count = doc.call?.emails ?? 1;
   const note = [
     !named && count > 1 && "The task does not say which email of the thread it is from; this is the last one before it was made.",
@@ -203,7 +196,7 @@ async function addMail(ctx: QueryCtx, auth: AuthContext, out: Budget, found: Tas
     const offset = (await placeInThread(ctx, doc, mail._id)) + shown.text.length;
     out.leftOut.push(`the rest of the client's email (read it before work: fetch {"refs": ["${doc._id}"], "file": {"offset": ${offset}}})`);
   }
-  out.add(`The client's email: ${inQuotes(subject, 120)}`, [head(mail.from, mail.to, mail.at), about, `${shown.text}${shown.truncated ? "\n(cut)" : ""}`].filter(Boolean).join("\n\n"), MAIL_MAX, doc._id, note.filter(Boolean).join(" "));
+  out.add(`The client's email: ${inQuotes(subject, 120)}`, [head, about, `${shown.text}${shown.truncated ? "\n(cut)" : ""}`].filter(Boolean).join("\n\n"), MAIL_MAX, doc._id, note.filter(Boolean).join(" "));
   const rest: string[] = [];
   let left = REST_MAILS_MAX;
   for (const [i, next] of (await laterEmails(ctx, found, REST_MAILS_READ)).entries()) {

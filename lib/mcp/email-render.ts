@@ -1,6 +1,5 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "@/convex/_generated/api";
-import { isDateOnly } from "@/lib/docs/mail";
 import { inQuotes } from "@/lib/plain-line";
 import { MAIL_ID_MAX } from "./limits";
 import { docLink, emailLink, taskLink } from "./links";
@@ -37,12 +36,6 @@ function headline({ emails, tasks }: SaveEmailsData): string {
   const parts = did.flatMap(([count, noun, verb]) => (count > 0 ? `${counted(count, noun)} ${verb}` : []));
   return parts.length > 0 ? parts.join(", ") : "No new email and no new work";
 }
-
-const DAY = { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" } as const;
-const dayOf = new Intl.DateTimeFormat("en-GB", DAY);
-const momentOf = new Intl.DateTimeFormat("en-GB", { ...DAY, hour: "2-digit", minute: "2-digit" });
-/** "23 Dec 2026, 10:20 (UTC)"; the day alone when nobody gave a time. */
-const sentOn = (at: number): string => (isDateOnly(at) ? dayOf.format(at) : `${momentOf.format(at)} (UTC)`);
 
 function threadLines({ thread }: SaveEmailsData, ctx: RenderContext): string[] {
   const { docId } = thread;
@@ -145,14 +138,8 @@ function noTaskLines({ thread, emails, onNoTask }: SaveEmailsData): string[] {
   return [`- From the client and on no task: ${open.map(withId).join(", ")}. Fine for a thank you. If one asks for something: ${how}; "title" instead of "ref" makes a new task.`];
 }
 
-/** Last, so that it is read: nobody but the agent can see what the mailbox has in between. */
-function gapLines({ thread: { docId, gap } }: SaveEmailsData): string[] {
-  if (!gap) return [];
-  return [`- Is an email missing? Before this call the newest here was of ${sentOn(gap.from)}; the next one you sent is of ${sentOn(gap.to)}. If the mailbox has any in between, ours too: save_emails {"thread": "${docId}", "emails": [<those>]}.`];
-}
-
 export function renderSaveEmails(data: SaveEmailsData, ctx: RenderContext): string {
-  return [writeHeader(headline(data), data.replayed), ...threadLines(data, ctx), ...emailLines(data), ...data.tasks.map((task) => taskLine(data, task, ctx)), ...alreadyLines(data), ...noTaskLines(data), ...gapLines(data)].join("\n");
+  return [writeHeader(headline(data), data.replayed), ...threadLines(data, ctx), ...emailLines(data), ...data.tasks.map((task) => taskLine(data, task, ctx)), ...alreadyLines(data), ...noTaskLines(data)].join("\n");
 }
 
 export type ClientPeopleData = FunctionReturnType<typeof api.mcp.search.people>;

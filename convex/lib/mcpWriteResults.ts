@@ -200,8 +200,6 @@ export const saveEmailsResultValidator = v.object({
     placeFromTasks: v.optional(v.boolean()),
     /** It is not where the call says, and stays where it is. */
     elsewhere: v.optional(v.boolean()),
-    /** When its newest email before this call was sent, and the first later one of the call: others may be missing in between. */
-    gap: v.optional(v.object({ from: v.number(), to: v.number() })),
   }),
   emails: v.array(
     v.object({

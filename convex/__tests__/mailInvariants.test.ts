@@ -3,14 +3,13 @@
 
 // What holds of the clients' emails whatever happens, in any order and through
 // every way in: agents (save_emails, save_tasks, save_docs), people in Docs and
-// in comments, moves, lost access, and threads of the old shape with their
-// conversion. Each sequence comes from its number: MAIL_SEED=17 runs only that
+// in comments, moves, lost access. Each sequence comes from its number: MAIL_SEED=17 runs only that
 // one, MAIL_SEQUENCES=2000 that many, from MAIL_SEED on.
 
 import { convexTest } from "convex-test";
 import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
-import { api, internal } from "../_generated/api";
+import { api } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { docReader } from "../docs/access";
 import { clientOf } from "../docs/links";
@@ -222,37 +221,6 @@ async function sequence(seed: number) {
       if (chance(0.5)) await w.t.run((ctx) => ctx.db.patch(w.shop, { teamMembers: chance(0.5) ? [w.memberId] : [] }));
       else await attempt("assign", "admin", {}, async () => void (await asAdmin(w).mutation(api.tasks.update, { id: (await anyTask())._id, assigneeIds: chance(0.5) ? [w.userId, w.memberId] : [w.userId] })));
     },
-    /** Back to how emails were kept before this release: the text on the row, or only on the page. */
-    makeOld: async () => {
-      const isOld = new Set((await rows(w, "docBodies")).filter(({ part }) => part === "synced").map(({ docId }) => docId));
-      const page = pick((await threads()).filter(({ _id }) => !isOld.has(_id)));
-      if (!page) return;
-      const isOneText = chance(0.4);
-      // The ids of other mailboxes are forgotten here, as nothing real forgets them.
-      sent = [];
-      log.push(`old ${page._id} ${isOneText}`);
-      await w.t.run(async (ctx) => {
-        const mails = (await ctx.db.query("docMessages").collect()).filter(({ docId }) => docId === page._id);
-        for (const table of ["docMessageTexts", "docMessageWords", "docMessageIds"] as const) {
-          for (const row of (await ctx.db.query(table).collect()) as (Doc<typeof table> & { text?: string })[]) {
-            if (row.docId !== page._id) continue;
-            if (table === "docMessageTexts" && !isOneText) await ctx.db.patch(row.messageId!, { text: row.text, hash: undefined, snippet: undefined, chars: undefined, ours: undefined });
-            await ctx.db.delete(row._id);
-          }
-        }
-        if (isOneText) {
-          for (const { _id } of mails) await ctx.db.delete(_id);
-          for (const link of await ctx.db.query("docTasks").collect()) if (link.docId === page._id) await ctx.db.patch(link._id, { messageId: undefined, effect: undefined, made: undefined });
-          const content = JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Please change the menu." }] }] });
-          await ctx.db.insert("docBodies", { orgId: ORG_ID, docId: page._id, part: "synced", content, version: 1, editedBy: w.userId, editedAt: 1, keptAt: 1 });
-        }
-        await ctx.db.patch(page._id, { call: { source: "Email", at: page.call!.at, from: NORA, people: ADAM, ...(isOneText ? {} : { emails: mails.length }) } });
-      });
-    },
-    convert: async () => {
-      log.push("convert");
-      expect((await w.t.action(internal.docs.mail.backfill.run, { dryRun: false })).broken).toEqual([]);
-    },
     repeat: async () => {
       if (kept.length === 0) return;
       const { by, name, call } = pick(kept);
@@ -293,8 +261,6 @@ async function sequence(seed: number) {
       await steps[pick(often)]();
       await check();
     }
-    await steps.convert();
-    await check();
   } catch (error) {
     throw new Error(`Sequence ${seed}, after:\n${log.slice(-14).join("\n")}`, { cause: error });
   }

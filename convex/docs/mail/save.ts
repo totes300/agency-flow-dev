@@ -189,7 +189,6 @@ export async function saveEmails(ctx: MutationCtx, auth: McpAuthContext, input: 
     if (outsideRef) await addExternalRefs(ctx, auth, docId, [outsideRef]);
     if (call.subject && (title === NO_SUBJECT || title === "")) await renameDoc(ctx, auth, docId, cutText(call.subject, DOC_TITLE_MAX));
   }
-  const newestBefore = found.doc?.call?.emails ? found.doc.call.at : undefined;
   const thread = found.doc ?? (await makeThread(ctx, auth, place, call.subject, outsideRef));
   const stored = call.emails.length > 0 ? await storeEmails(ctx, auth, thread, call.emails) : [];
   if (outsideRef) await linkThreadRefs(ctx, auth, thread._id);
@@ -219,7 +218,6 @@ export async function saveEmails(ctx: MutationCtx, auth: McpAuthContext, input: 
   const taken = await withTask(ctx, new Set(stored.map(({ messageId }) => messageId)));
   const doc = (await ctx.db.get(thread._id))!;
   const hadTasks = new Set([...stored.filter(({ outcome }) => outcome !== "new").map(({ messageId }) => messageId), ...asked.map(({ mail }) => mail._id)]);
-  const later = newestBefore === undefined ? [] : stored.flatMap(({ outcome }, index) => (outcome === "new" && call.emails[index].at > newestBefore ? call.emails[index].at : []));
   return {
     tool: "save_emails",
     thread: {
@@ -232,7 +230,6 @@ export async function saveEmails(ctx: MutationCtx, auth: McpAuthContext, input: 
       ...(found.byEmail ? { foundBy: "email" as const } : {}),
       ...(!found.doc && fromTasks ? { placeFromTasks: true } : {}),
       ...(found.doc && place && !fromTasks && (await isElsewhere(ctx, doc, place)) ? { elsewhere: true } : {}),
-      ...(newestBefore !== undefined && later.length > 0 ? { gap: { from: newestBefore, to: Math.min(...later) } } : {}),
     },
     emails: stored.map((email, index) => ({ index, ...email, ours: rows[index]?.ours ?? false })),
     tasks,

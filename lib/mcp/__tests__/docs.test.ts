@@ -247,12 +247,6 @@ describe("the client's email of a task", () => {
   const mails = (as: World["admin"], taskId: Id<"tasks">) => as.query(api.docs.mail.queries.ofTask, { taskId });
   const mail = (w: World, more: Partial<SaveDocItem> = {}) =>
     saveOne(w.admin, { title: "Search bots", project: w.team, externalRefs: ["gmail:t1"], emails: [FIRST], ...more });
-  /** A page from before each email was kept apart: one text, with an email service as its source. */
-  const oldMail = async (w: World, title: string, summary: string) => {
-    const page = await saveOne(w.admin, { title, project: w.team, externalRefs: ["gmail:t1"], call: { source: "Granola", at: "2025-11-20T09:00:00Z", people: NORA }, summary });
-    await w.t.run(async (ctx) => ctx.db.patch(page.docId, { call: { ...(await ctx.db.get(page.docId))!.call!, source: "gmail" } }));
-    return page;
-  };
   const link = (w: World, quote?: string) =>
     w.admin.mutation(api.mcp.write.saveTasks, { items: [{ ref: "FERN-17", externalRefs: ["gmail:t1#1"], ...(quote ? { source: { ref: "gmail:t1", quote } } : {}) }] });
 
@@ -453,17 +447,6 @@ describe("the client's email of a task", () => {
     expect(row.focus).toMatchObject({ named: true, at: Date.parse(FIRST.at) });
   });
 
-  it("a page saved as one text keeps that text when emails come", async () => {
-    const w = await world();
-    const old = await oldMail(w, "Search bots", "The very first request.");
-    const later = { ...FIRST, id: "m2", text: "And one more thing." };
-    expect(await mail(w, { emails: [later] })).toMatchObject({ docId: old.docId, emails: { saved: 1, total: 2 } });
-    const page = await read(w.admin, old.docId);
-    expect(page).toContain("The very first request.");
-    expect(page).toContain("And one more thing.");
-    expect(await mail(w, { emails: [later] })).toMatchObject({ action: "unchanged", emails: { saved: 0, total: 2 } });
-  });
-
   it("the same id twice in one call is one email, and the words that came first stay and are told", async () => {
     const w = await world();
     const saved = await mail(w, { emails: [FIRST, { ...FIRST, text: "Corrected." }] });
@@ -520,11 +503,8 @@ describe("the client's email of a task", () => {
     expect(await mail(w, { emails: [{ ...FIRST, id: "only-file", text: "" }] })).toMatchObject({ emails: { saved: 1, total: 3 } });
   });
 
-  it("an email called earlier does not replace the text a page had, and other pages take no emails", async () => {
+  it("other pages take no emails", async () => {
     const w = await world();
-    await oldMail(w, "Search bots", "The very first request.");
-    expect(await mail(w, { emails: [{ ...FIRST, id: "earlier", text: "A new one." }] })).toMatchObject({ emails: { saved: 1, total: 2 } });
-    expect(await read(w.admin, "gmail:t1")).toMatch(/The very first request\.[\s\S]*A new one\./);
     const report = await saveOne(w.admin, { title: "Report", project: w.team, summary: "Numbers from outside." });
     await expect(saveOne(w.admin, { ref: report.docId, emails: [FIRST] })).rejects.toThrow(/not a thread of emails/);
     const brief = await saveOne(w.admin, { kind: "brief", project: w.team, markdown: "Goal" });
@@ -571,7 +551,7 @@ describe("the client's email of a task", () => {
     expect(await saveOne(w.admin, { project: w.team, externalRefs: ["gmail:t1"], emails: [FIRST, ours, fix] })).toMatchObject({ docId: page.docId, emails: { saved: 2, total: 3 } });
     await link1(w, { email: "m3", quote: "The careers page should stay out of it." });
 
-    expect(await mails(asAdmin(w), w.taskId)).toMatchObject([{ docId: page.docId, at: Date.parse(fix.at), quote: "The careers page should stay out of it.", count: 3 }]);
+    expect(await mails(asAdmin(w), w.taskId)).toMatchObject([{ docId: page.docId, focus: { at: Date.parse(fix.at) }, quote: "The careers page should stay out of it.", count: 3 }]);
     const context = await read(w.admin, w.taskId, ["context"]);
     expect(context).toMatch(/The task is about this email now; older ones in the thread are history\.[^\n]*tick what is done, add what this email asks for[^\n]*3 emails in this thread: fetch \w+\.\n[\s\S]*This task is about: "The careers page should stay out of it\."/);
     const whole = await read(w.admin, page.docId);
@@ -580,7 +560,7 @@ describe("the client's email of a task", () => {
     // A client who starts a new thread for it: the task shows both.
     await mail(w, { title: "One more thing", externalRefs: ["gmail:t2"], emails: [{ ...fix, id: "k1", at: "2025-12-05T09:00:00Z", text: "And the news page." }] });
     await w.admin.mutation(api.mcp.write.saveTasks, { items: [{ ref: "FERN-17", source: { ref: "gmail:t2", email: "k1" } }] });
-    expect((await mails(asAdmin(w), w.taskId)).map((row) => row.at)).toEqual([Date.parse(fix.at), Date.parse("2025-12-05T09:00:00Z")]);
+    expect((await mails(asAdmin(w), w.taskId)).map((row) => row.focus.at)).toEqual([Date.parse(fix.at), Date.parse("2025-12-05T09:00:00Z")]);
   });
 
   it("the task's id, as the prompt gives it, finds it here and nowhere else", async () => {
@@ -721,17 +701,6 @@ describe("the client's email of a task", () => {
     const w = await world();
     const call = await saveOne(w.admin, { title: "Kickoff", project: w.team, externalRefs: ["granola:k"], call: CALL, summary: "- Launch" });
     await expect(saveOne(w.admin, { ref: call.docId, emails: [FIRST] })).rejects.toThrow(/"Kickoff", which is not a thread of emails/);
-  });
-
-  it("a page saved as one text, the older way, still shows it", async () => {
-    const w = await world();
-    const page = await oldMail(w, "Old", "The old text");
-    await link(w);
-    expect(await mails(asAdmin(w), w.taskId)).toMatchObject([{ docId: page.docId, focus: null, writers: [], count: 0 }]);
-    const shown = await asAdmin(w).query(api.docs.mail.queries.texts, { docId: page.docId, paginationOpts: { numItems: 1, cursor: null } });
-    expect(shown.page).toMatchObject([{ id: null, to: NORA, parts: [{ quoted: false }] }]);
-    expect(shown.page[0].parts![0].content).toContain("The old text");
-    expect(await read(w.admin, "FERN-17", ["context"])).toContain("The old text");
   });
 });
 

@@ -42,8 +42,8 @@ function Emails({ taskId, projectId, threads: found, linked, onOpenTask }: Omit<
   const [closedFlat, setClosedFlat] = useState<ReadonlySet<string>>(new Set())
   // Where each thread was opened: at the email of the task, a hit or a link. News of the task do not move it.
   const [aims, setAims] = useState<ReadonlyMap<string, Aim>>(new Map())
-  const unaimed = threads.filter(({ docId, focus }) => focus && !aims.has(docId))
-  if (unaimed.length > 0) setAims(new Map([...aims, ...unaimed.map(({ docId, focus }) => [docId, { messageId: focus!.messageId }] as const)]))
+  const unaimed = threads.filter(({ docId }) => !aims.has(docId))
+  if (unaimed.length > 0) setAims(new Map([...aims, ...unaimed.map(({ docId, focus }) => [docId, { messageId: focus.messageId }] as const)]))
 
   // A hit or a link opens its thread there, and only that one. Clearing the field changes nothing.
   const [shown, setShown] = useState<{ picked: PickedHit | null; linked: PickedHit | null }>({ picked: null, linked: null })
@@ -102,7 +102,7 @@ function Emails({ taskId, projectId, threads: found, linked, onOpenTask }: Omit<
                     isOpen={isFlat ? !closedFlat.has(docId) : open.has(docId)}
                     onOpenChange={(isOpen) => toggle(docId, isOpen)}
                   >
-                    <ThreadEmails docId={docId} count={count} aim={aim ?? null} quoted={{ messageId: focus?.messageId ?? null, quote }} isFlat={isFlat} />
+                    <ThreadEmails docId={docId} count={count} aim={aim ?? null} quoted={{ messageId: focus.messageId, quote }} isFlat={isFlat} />
                   </ThreadRow>
                 )
               })}

@@ -10,7 +10,7 @@ import { pageStoredText } from "../../../lib/attachments/contents";
 import { isDateOnly, isMail, mailId, mailName } from "../../../lib/docs/mail";
 import { THREAD_MAILS_MAX } from "../../../lib/mcp/limits";
 import { oneLine } from "../../../lib/mcp/markdown-text";
-import { headOf, type Head } from "./thread";
+import type { Head } from "./thread";
 
 /**
  * Reading the client's emails. A thread is a page under "Calls and emails"
@@ -34,21 +34,19 @@ const LINKS_MAX = 500;
 /** Links about one email, and links of tasks made from it. */
 export const EMAIL_LINKS_MAX = 100;
 
-/** `mail`: null on a page that keeps one text. `named`: the task says it is this one. `made`: the task was made from this one. `note`: it asks for nothing. */
-export type TaskMail = { doc: Doc<"docs">; quote: string | null; mail: Head | null; named: boolean; made?: boolean; note?: boolean };
+/** `mail`: the email the task is about. `named`: the task says it is this one. `made`: the task was made from this one. `note`: it asks for nothing. */
+export type TaskMail = { doc: Doc<"docs">; quote: string | null; mail: Head; named: boolean; made?: boolean; note?: boolean };
 
 export const oldestFirst = (ctx: QueryCtx, docId: Id<"docs">) => ctx.db.query("docMessages").withIndex("by_docId_at", (q) => q.eq("docId", docId));
 
 /** The emails of a thread without their texts, oldest first. */
 export async function headsOf(ctx: QueryCtx, docId: Id<"docs">): Promise<Head[]> {
-  return (await oldestFirst(ctx, docId).take(THREAD_MAILS_MAX)).map(headOf);
+  return await oldestFirst(ctx, docId).take(THREAD_MAILS_MAX);
 }
 
 /** An email exactly as it was sent in. */
 export async function textOf(ctx: QueryCtx, messageId: Id<"docMessages">): Promise<string> {
-  const row = await ctx.db.query("docMessageTexts").withIndex("by_messageId", (q) => q.eq("messageId", messageId)).unique();
-  // Until the backfill has reached it, the email still carries its text itself.
-  return row?.text ?? (await ctx.db.get(messageId))?.text ?? "";
+  return (await ctx.db.query("docMessageTexts").withIndex("by_messageId", (q) => q.eq("messageId", messageId)).unique())?.text ?? "";
 }
 
 /** The email of a thread that has this id in somebody's mailbox. An empty id is none: the emails without one are stored with it. */
@@ -235,15 +233,13 @@ export async function placeInThread(ctx: QueryCtx, doc: Doc<"docs">, messageId: 
 
 async function taskMail(ctx: QueryCtx, task: Doc<"tasks">, doc: Doc<"docs">, quote: string | null, link: Doc<"docTasks">): Promise<TaskMail> {
   const named = link.messageId ? await ctx.db.get(link.messageId) : null;
-  if (named?.docId === doc._id) return { doc, quote, mail: headOf(named), named: true, made: link.made?.messageId === named._id, note: link.effect === "note" };
-  if (!doc.call?.emails) return { doc, quote, mail: null, named: false };
+  if (named?.docId === doc._id) return { doc, quote, mail: named, named: true, made: link.made?.messageId === named._id, note: link.effect === "note" };
   const before = await ctx.db
     .query("docMessages")
     .withIndex("by_docId_at", (q) => q.eq("docId", doc._id).lte("at", task.createdAt))
     .order("desc")
     .first();
-  const mail = before ?? (await oldestFirst(ctx, doc._id).first());
-  return { doc, quote, mail: mail && headOf(mail), named: false };
+  return { doc, quote, mail: before ?? (await oldestFirst(ctx, doc._id).first())!, named: false };
 }
 
 async function ownMails(ctx: QueryCtx, auth: AuthContext, reader: DocReader, task: Doc<"tasks">): Promise<TaskMail[]> {
@@ -255,15 +251,12 @@ async function ownMails(ctx: QueryCtx, auth: AuthContext, reader: DocReader, tas
   return mails;
 }
 
-/** When the email a task is about came. */
-export const sentAt = ({ doc, mail }: TaskMail): number => mail?.at ?? doc.call?.at ?? doc.createdAt;
-
 /** The threads of a task the caller may read, by the email it is about, oldest first. The caller's access to the task is checked by who asks. */
 export async function mailsOfTask(ctx: QueryCtx, auth: AuthContext, task: Doc<"tasks">, reader = docReader(ctx, auth)): Promise<TaskMail[]> {
   let mails = await ownMails(ctx, auth, reader, task);
   const parent = mails.length === 0 && task.parentTaskId ? await ctx.db.get(task.parentTaskId) : null;
   if (parent && parent.orgId === auth.orgId) mails = await ownMails(ctx, auth, reader, parent);
-  return mails.sort((a, b) => sentAt(a) - sentAt(b)).slice(-THREADS_MAX);
+  return mails.sort((a, b) => a.mail.at - b.mail.at).slice(-THREADS_MAX);
 }
 
 /** Whether a task has emails: none, some in a thread the caller cannot open, or only in threads they can. */
@@ -287,12 +280,11 @@ export async function hasClosedEmail(ctx: QueryCtx, reader: DocReader, task: Doc
 
 /** Whether the client came back to a task that was there: the email that asks now is not the one it came from. */
 export async function isLaterRound(ctx: QueryCtx, { doc, mail, named, made, note }: TaskMail): Promise<boolean> {
-  return mail !== null && named && !made && !note && (await oldestFirst(ctx, doc._id).first())?._id !== mail._id;
+  return named && !made && !note && (await oldestFirst(ctx, doc._id).first())?._id !== mail._id;
 }
 
 /** The rest of the thread, newest first: what came after `mail`, or everything when nobody said the task is about it. */
 export async function laterEmails(ctx: QueryCtx, { mail, named }: TaskMail, take: number): Promise<Head[]> {
-  if (!mail) return [];
   const rows = await ctx.db
     .query("docMessages")
     .withIndex("by_docId_at", (q) => (named ? q.eq("docId", mail.docId).gte("at", mail.at) : q.eq("docId", mail.docId)))
@@ -300,5 +292,5 @@ export async function laterEmails(ctx: QueryCtx, { mail, named }: TaskMail, take
     .take(take + 1);
   // Emails of one moment (a date alone is noon) keep the order they have in the thread.
   const after = (row: Doc<"docMessages">) => row.at > mail.at || row._creationTime > mail._creationTime;
-  return rows.filter((row) => row._id !== mail._id && (!named || after(row))).slice(0, take).map(headOf);
+  return rows.filter((row) => row._id !== mail._id && (!named || after(row))).slice(0, take);
 }

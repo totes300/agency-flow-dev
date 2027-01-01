@@ -150,13 +150,3 @@ describe("what people add to a thread", () => {
     expect(screen.queryByTestId("to-task")).toBeNull()
   })
 })
-
-it("a page from before reads as the one text it is", () => {
-  page.answers = { thread: { d1: { docId: D, subject: "Email: Hours", count: 0, firstAt: FIRST, lastAt: FIRST, writers: [{ name: "Nora Field", ours: false }], emails: [] } } }
-  page.texts = [{ id: null, name: "Nora Field", to: null, at: FIRST, ours: false, parts: words("We close at two.") }]
-  render(<ThreadPage doc={doc({ title: "Email: Hours" })} />)
-  expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Title" }).value).toBe("Hours")
-  expect(screen.getByText("Emails with Nora Field, September 2")).toBeTruthy()
-  expect(screen.getByText("We close at two.")).toBeTruthy()
-  expect(screen.queryByRole("textbox", { name: "Find in these emails" })).toBeNull()
-})

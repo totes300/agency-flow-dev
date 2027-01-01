@@ -67,10 +67,10 @@ function Row({ thread }: { thread: TaskThread }) {
       isOpen={isOpen}
       onOpenChange={(open) => {
         setIsOpen(open)
-        setAim(open && focus ? { messageId: focus.messageId } : null)
+        setAim(open ? { messageId: focus.messageId } : null)
       }}
     >
-      <ThreadEmails docId={docId} count={count} aim={aim} quoted={{ messageId: focus?.messageId ?? null, quote }} />
+      <ThreadEmails docId={docId} count={count} aim={aim} quoted={{ messageId: focus.messageId, quote }} />
     </ThreadRow>
   )
 }

@@ -60,8 +60,8 @@ function listening(ctx: QueryCtx): { ctx: QueryCtx; asked: Asked[] } {
 
 /** Searches of one index with more than one set of filters, without the read beside them that notices new rows. */
 function deaf(asked: readonly Asked[]): string[] {
-  const groups = Map.groupBy(asked, ({ table, index }) => `${table}.${index}`);
-  return [...groups].flatMap(([name, all]) => {
+  return [...new Set(asked.map(({ table, index }) => `${table}.${index}`))].flatMap((name) => {
+    const all = asked.filter(({ table, index }) => `${table}.${index}` === name);
     if (new Set(all.map(({ filters }) => filters)).size < 2) return [];
     const isHeard = ({ table, words }: Asked) => asked.some((other) => other.table === table && other.index === "search_any" && other.words === words && other.filters === ` orgId=${ORG_ID}`);
     return all.filter((one) => !isHeard(one)).map(({ words }) => `${name} "${words}"`);

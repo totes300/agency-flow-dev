@@ -77,15 +77,17 @@ export const attach = mutation({
   args: {
     ref: v.string(),
     uploadId: v.string(),
+    email: v.optional(v.string()),
+    inText: v.optional(v.number()),
     idempotencyKey: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const auth = await getMcpAuthContext(ctx);
     const now = Date.now();
-    const fingerprint = requestFingerprint("attach_file", { ref: args.ref, uploadId: args.uploadId });
+    const fingerprint = requestFingerprint("attach_file", { ref: args.ref, uploadId: args.uploadId, email: args.email, inText: args.inText });
     const replay = await replayIdempotent(ctx, auth, "attach_file", args.idempotencyKey, fingerprint, now);
     if (replay) return { ...replay, replayed: true };
-    const result = await attachFile(ctx, auth, args.ref, { kind: "upload", uploadId: args.uploadId }, now);
+    const result = await attachFile(ctx, auth, args.ref, { kind: "upload", uploadId: args.uploadId }, now, args.email === undefined ? undefined : { email: args.email, inText: args.inText });
     await recordWrite(ctx, auth, "attach_file", args.idempotencyKey, fingerprint, result, now);
     return { ...result, replayed: false };
   },

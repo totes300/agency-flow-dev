@@ -1069,8 +1069,12 @@ export default defineSchema({
     fileSize: v.number(),
     mimeType: v.string(),
     createdAt: v.number(),
+    // A picture of this email of the task, and where in its words (docs/mail/pictures.ts).
+    messageId: v.optional(v.id("docMessages")),
+    inText: v.optional(v.number()),
   })
     .index("by_task", ["taskId", "createdAt"])
+    .index("by_messageId", ["messageId"])
     .index("by_fileId", ["fileId"]), // one attachment per blob (assertBlobUnattached)
 
   // ─── App file uploads (task + comment attachments) ─────────────────────────

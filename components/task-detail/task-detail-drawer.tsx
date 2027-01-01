@@ -16,6 +16,7 @@ import type { RefIndex, TaskRowModel } from "@/components/task-view/row-model"
 import type { TaskActions } from "@/components/task-view/use-task-actions"
 import { useLayoutPreferences } from "@/lib/hooks/use-layout-preferences"
 import { buildTaskUrl, taskPagePath } from "@/lib/task-detail"
+import { overlayOpen } from "@/lib/overlay-open"
 import { cn } from "@/lib/utils"
 import { TaskDetailBody, type TaskDetailBodyHandle } from "@/components/task-detail/task-detail"
 import { TaskBreadcrumb } from "@/components/task-detail/task-breadcrumb"
@@ -135,8 +136,8 @@ export function TaskDetailDrawer({
   useEffect(() => {
     if (!isOpen) return
     function handleKeyDown(e: KeyboardEvent) {
-      // A menu or popover inside the drawer handled it (Radix prevents default).
-      if (e.key === "Escape" && !e.defaultPrevented) {
+      // A menu or popover inside the drawer handled it (Radix prevents default), or a picture is shown large above it.
+      if (e.key === "Escape" && !e.defaultPrevented && !overlayOpen()) {
         if (docked) {
           if (hasSelection) return
           // Leaving a text field first; only the next Escape closes the panel.

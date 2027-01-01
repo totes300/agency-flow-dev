@@ -48,7 +48,7 @@ vi.mock("@/components/mails/task-from-words", () => ({ TaskFromWords: ({ childre
 const D = "d1" as Id<"docs">
 const DAY = 86_400_000
 const FIRST = new Date(2026, 8, 2, 9).getTime()
-const words = (text: string) => [{ quoted: false, content: JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] }) }]
+const words = (text: string) => [{ type: "words", quoted: false, content: JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] }) }]
 const doc = (more: object = {}) => ({ _id: D, title: "Homepage redesign", callSource: "Email", archived: false, locked: false, hasNotes: false, place: { kind: "project", projectId: "p" }, linkedFrom: [], ...more }) as unknown as OpenDoc
 
 function emails(count: number) {

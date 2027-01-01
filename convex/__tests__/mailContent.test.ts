@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { mailParts } from "../docs/mail/content";
+import { mailParts, pictureNames, type MailPicture } from "../docs/mail/content";
 
 type Node = { text?: string; marks?: { type: string; attrs?: { href?: string } }[]; content?: Node[] };
 
+/** What the parts with words hold. */
+const contents = (text: string) => mailParts(text).flatMap((part) => (part.type === "words" ? [part.content] : []));
 const textsOf = (node: Node): Node[] => (node.content ? node.content.flatMap(textsOf) : [node]);
 /** The links of an email, as [words, address]. */
 const links = (text: string) =>
-  mailParts(text).flatMap(({ content }) => textsOf(JSON.parse(content) as Node)).flatMap(({ text: words, marks }) => (marks ?? []).filter(({ type }) => type === "link").map(({ attrs }) => [words, attrs?.href]));
-const words = (text: string) => mailParts(text).flatMap(({ content }) => textsOf(JSON.parse(content) as Node)).map((node) => node.text ?? "\n").join("");
+  contents(text).flatMap((content) => textsOf(JSON.parse(content) as Node)).flatMap(({ text: words, marks }) => (marks ?? []).filter(({ type }) => type === "link").map(({ attrs }) => [words, attrs?.href]));
+const words = (text: string) => contents(text).flatMap((content) => textsOf(JSON.parse(content) as Node)).map((node) => node.text ?? "\n").join("");
 
 describe("web addresses in an email", () => {
   it.each([
@@ -43,5 +45,27 @@ describe("web addresses in an email", () => {
       mailParts(text);
       expect(performance.now() - started).toBeLessThan(1_000);
     }
+  });
+});
+
+describe("pictures in an email", () => {
+  const TEXT = "Hi Adam,\n\nPlease change this:\n\n[image: image.png]\n\nand this:\n\n[image: image.png]\n\nNora [image: logo]\n\nOn Mon, Dec 1, 2025 at 9:00 AM Adam <adam@agency.test> wrote:\n> [image: old.png]";
+  /** The parts in short: words, pictures and what is missing. */
+  const shown = (pictures: MailPicture[], text = TEXT) =>
+    mailParts(text, pictures).map((part) =>
+      part.type === "words" ? `${part.quoted ? "> " : ""}${textsOf(JSON.parse(part.content) as Node).map((node) => node.text ?? " ").join(" ").trim()}` : part.type === "missing" ? `missing ${part.name}` : `${part.below ? "below" : "picture"} ${part.url}`,
+    );
+
+  it("stand where they stood, a missing one is named, and the others come under the words", () => {
+    const got = shown([{ url: "u2", name: "b.png", inText: 2 }, { url: "u9", name: "menu.jpg" }]);
+    expect(got.slice(0, 5)).toEqual(["Hi Adam, Please change this:", "missing image.png", "and this:", "picture u2", "Nora [image: logo]"]);
+    expect(got[5]).toMatch(/^> On Mon.*old\.png/);
+    expect(got[6]).toBe("below u9");
+  });
+
+  it("are counted in the email's own words only", () => {
+    expect(pictureNames(TEXT)).toEqual(["image.png", "image.png", "logo"]);
+    expect(pictureNames("See\n[cid:image001.png@01DB1234.ABC]")).toEqual(["image001.png"]);
+    expect(pictureNames("No picture [1] here")).toEqual([]);
   });
 });

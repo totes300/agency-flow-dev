@@ -59,6 +59,7 @@ import type * as docs_mail_identity from "../docs/mail/identity.js";
 import type * as docs_mail_input from "../docs/mail/input.js";
 import type * as docs_mail_newTask from "../docs/mail/newTask.js";
 import type * as docs_mail_people from "../docs/mail/people.js";
+import type * as docs_mail_pictures from "../docs/mail/pictures.js";
 import type * as docs_mail_place from "../docs/mail/place.js";
 import type * as docs_mail_queries from "../docs/mail/queries.js";
 import type * as docs_mail_quotes from "../docs/mail/quotes.js";
@@ -326,6 +327,7 @@ declare const fullApi: ApiFromModules<{
   "docs/mail/input": typeof docs_mail_input;
   "docs/mail/newTask": typeof docs_mail_newTask;
   "docs/mail/people": typeof docs_mail_people;
+  "docs/mail/pictures": typeof docs_mail_pictures;
   "docs/mail/place": typeof docs_mail_place;
   "docs/mail/queries": typeof docs_mail_queries;
   "docs/mail/quotes": typeof docs_mail_quotes;

@@ -425,7 +425,9 @@ Report rules:
 - **`attach_file(ref, { uploadId } | { inlineText, filename })`** attaches to a task or
   your own comment through the existing attachment write path, within 24 h of
   `create_upload`; the `uploadId` must be the caller's own, in this org. `inlineText` is
-  capped at 200 KiB of UTF-8, matching Notion.
+  capped at 200 KiB of UTF-8, matching Notion. With `email` (an email's mailbox id) and
+  `inText` (which `[image: …]` of its words, 0 = none) an uploaded picture also shows in
+  that email of the task (`convex/docs/mail/pictures.ts`, 2027-01-01).
 - **Read:** `fetch(ref, include: ["files", "attachment_text"])`. The PDF/DOCX/text
   extraction (`attachmentContents`) existed only on the closed email-triage branch
   (c3972ab). It is ported in slice 7 (owner, 2026-10-24); until then the include says

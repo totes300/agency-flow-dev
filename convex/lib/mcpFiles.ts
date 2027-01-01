@@ -8,6 +8,8 @@ import { loadTaskForWrite } from "../tasks/access";
 import { MAX_FILE_NAME_LENGTH, saveTaskAttachmentForAuth, type AttachmentFileInput } from "../attachments";
 import { COMMENT_ATTACH_AUTHOR_ONLY, saveCommentAttachmentForAuth } from "../commentAttachments";
 import { loadContent } from "../attachmentContents";
+import { keepOneCopy, pictureOf } from "../docs/mail/pictures";
+import { mailName } from "../../lib/docs/mail";
 import type { AttachFileResult, CreateUploadResult } from "./mcpWriteResults";
 import { MAX_FILE_SIZE } from "../../lib/attachment";
 import { INLINE_TEXT_MAX_BYTES, UPLOAD_ATTACH_WINDOW_MS, UPLOAD_URL_TTL_MS } from "../../lib/mcp/limits";
@@ -195,6 +197,8 @@ export async function attachFile(
   ref: string,
   source: AttachSource,
   now: number,
+  /** The email of the task it is a picture of, and its place in the words. */
+  picture?: { email: string; inText?: number },
 ): Promise<AttachFileResult> {
   const resolver = createRefResolver(ctx, auth);
   const parsed = parseRef(ref);
@@ -211,17 +215,21 @@ export async function attachFile(
     return { fileId: source.storageId, fileName: source.fileName, fileSize: meta.size, mimeType: source.mimeType };
   }
 
-  let saved: { attachmentId: string; target: AttachFileResult["target"]; file: AttachmentFileInput };
+  let saved: { attachmentId: string; target: AttachFileResult["target"]; file: AttachmentFileInput; email?: AttachFileResult["email"] };
   if (target.type === "task") {
     const access = await loadTaskForWrite(ctx, target.access.task._id, auth);
     const input = await file();
-    const attachmentId = await saveTaskAttachmentForAuth(ctx, access, input);
+    const found = picture && (await pictureOf(ctx, auth, access.task, input.mimeType, picture));
+    const same = found && (await keepOneCopy(ctx, access.task._id, input.fileId, found.of));
+    const attachmentId = same ? same._id : await saveTaskAttachmentForAuth(ctx, access, input, found?.of);
     saved = {
       attachmentId,
       target: { type: "task", task: access.task.identifier ?? access.task._id, title: access.task.title },
-      file: input,
+      file: same ?? input,
+      ...(found ? { email: { from: mailName(found.mail.from), at: found.mail.at, inText: found.of.inText !== undefined } } : {}),
     };
   } else if (target.type === "comment") {
+    if (picture) throw new ConvexError("email goes with a task: pass the task as ref.");
     // The core refuses someone else's comment (D-COMMENTATTACH); checked
     // first here so a refused attach never touches the upload.
     if (!isOwnWriting(auth, target.comment, auth.clientId)) throw new ConvexError(COMMENT_ATTACH_AUTHOR_ONLY);
@@ -245,6 +253,7 @@ export async function attachFile(
   return {
     tool: "attach_file",
     target: saved.target,
+    ...(saved.email ? { email: saved.email } : {}),
     file: { name: saved.file.fileName, sizeBytes: saved.file.fileSize, mimeType: saved.file.mimeType },
     attachmentId: saved.attachmentId,
     textStatus: content?.status ?? "pending",

@@ -20,7 +20,7 @@ export function PlaybooksPage({ docId }: { docId: Id<"docs"> }) {
   const playbooks = useQuery(api.playbooks.list, {})?.playbooks
   const add = () => void library.createPage({ kind: "company" }, docId)
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 pt-6 pb-20 md:px-6 md:pt-12">
+    <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 pt-6 pb-20 md:px-6 md:pt-12">
       <h1 className="px-2 text-2xl font-semibold tracking-tight">Playbooks</h1>
       <div className="mt-1.5 mb-5 flex flex-wrap items-center gap-1 px-2 text-ui text-muted-foreground">
         <span className="mr-1">How we do the jobs that repeat.</span>
@@ -37,7 +37,8 @@ export function PlaybooksPage({ docId }: { docId: Id<"docs"> }) {
         </div>
       ) : playbooks.length === 0 ? (
         <EmptyState
-          className="min-h-64"
+          className="py-10"
+          art="playbook"
           title="No playbooks yet"
           description="Write down the steps of a job once, then start tasks from it."
           action={

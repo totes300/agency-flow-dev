@@ -1,4 +1,3 @@
-import { CalendarDaysIcon } from "lucide-react"
 import { EmptyState } from "@/components/empty-state"
 
 export function WorkdayEmptyState({
@@ -10,7 +9,7 @@ export function WorkdayEmptyState({
 } = {}) {
   return (
     <div className="flex min-h-70 items-center justify-center px-4 py-10">
-      <EmptyState icon={CalendarDaysIcon} title={title} description={description} />
+      <EmptyState art="badges" title={title} description={description} />
     </div>
   )
 }

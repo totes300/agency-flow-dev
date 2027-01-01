@@ -61,10 +61,11 @@ export function PeriodReview({ data }: { data: CloseWorkspaceData }) {
   if (!data.periodRow) {
     return (
       <BillingEmptyPage
+        art="clock"
         title="Nothing to review"
         description={`${data.project.name} has no billable time in ${data.period.label}.`}
         action={
-          <Button variant="outline" size="sm" asChild>
+          <Button variant="outline" asChild>
             <Link href={BACK}>Back to Billing</Link>
           </Button>
         }
@@ -380,7 +381,7 @@ function Entries({ data }: { data: CloseWorkspaceData }) {
           />
         ))}
         {rows.length === 0 ? (
-          <EmptyState className="min-h-64" title="No time in this period" />
+          <EmptyState art="clock" size="sm" title="No time in this period" />
         ) : null}
       </div>
 

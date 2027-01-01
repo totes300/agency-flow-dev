@@ -195,13 +195,11 @@ export function InboxPanel({
       <div className="flex flex-1 flex-col overflow-y-auto">
         {showsNeeds ? (
           needs.error ? (
-            <EmptyState title="Couldn't load what needs you" description={extractErrorMessage(needs.error, "Reload the page to try again.")} />
+            <EmptyState art="unplugged" size="sm" title="Couldn't load what needs you" description={extractErrorMessage(needs.error, "Reload the page to try again.")} />
           ) : needs.data === undefined ? (
             <InboxSkeleton />
           ) : needs.data.length === 0 ? (
-            <div className="flex flex-1 flex-col py-10">
-              <InboxEmptyState view="needs" />
-            </div>
+            <InboxEmptyState view="needs" />
           ) : (
             <div className="flex flex-col p-2">
               {needs.data.map((run) => (
@@ -212,9 +210,7 @@ export function InboxPanel({
         ) : visibleSections === undefined ? (
           <InboxSkeleton />
         ) : visibleSections.length === 0 ? (
-          <div className="flex flex-1 flex-col py-10">
-            <InboxEmptyState view={view} onShowAll={view === "inbox" && unreadOnly ? () => setUnreadOnly(false) : undefined} />
-          </div>
+          <InboxEmptyState view={view} onShowAll={view === "inbox" && unreadOnly ? () => setUnreadOnly(false) : undefined} />
         ) : (
           <div className="flex flex-col p-2">
             {visibleSections.map((section) => (

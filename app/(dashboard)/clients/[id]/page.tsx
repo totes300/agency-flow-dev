@@ -45,7 +45,7 @@ export default function ClientDetailPage() {
   return (
     <div
       data-full-bleed
-      className="flex min-w-0 flex-col border-t border-border-subtle"
+      className="flex min-w-0 flex-1 flex-col border-t border-border-subtle"
     >
       <ClientDetailHeader client={client} onEdit={() => setEditOpen(true)} />
 

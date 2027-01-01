@@ -92,6 +92,8 @@ export function AgentDetail({
         {back}
         <div className="rounded-xl border bg-card">
           <EmptyState
+            art={error ? "unplugged" : "tornPage"}
+            size="sm"
             title={error ? "Couldn't load this agent" : "This agent was removed"}
             description={error ? extractErrorMessage(error, "Reload the page to try again.") : "What it wrote stays under its name."}
           />

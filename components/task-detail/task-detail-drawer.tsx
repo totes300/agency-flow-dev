@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type HTMLAttr
 import { flushSync } from "react-dom"
 import { useRouter } from "next/navigation"
 import { FocusScope } from "@radix-ui/react-focus-scope"
-import { FileQuestionIcon, ChevronsDownIcon, ChevronsRightIcon, FullscreenIcon, PanelRightCloseIcon, PanelRightOpenIcon } from "lucide-react"
+import { ChevronsDownIcon, ChevronsRightIcon, FullscreenIcon, PanelRightCloseIcon, PanelRightOpenIcon } from "lucide-react"
 import type { Id } from "@/convex/_generated/dataModel"
 import { ErrorBoundary } from "@/components/error-boundary"
 import { Button } from "@/components/ui/button"
@@ -223,12 +223,13 @@ export function TaskDetailDrawer({
           {finished ? (
             <EmptyState
               className="h-full"
+              art="checklistDone"
               title="That was the last one"
               description="There is nothing left below that you haven't decided on."
               action={
                 <div className="flex gap-2">
-                  {onRestart ? <Button variant="outline" size="sm" onClick={onRestart}>Back to the top</Button> : null}
-                  <Button variant="ghost" size="sm" onClick={close}>Close</Button>
+                  {onRestart ? <Button variant="outline" onClick={onRestart}>Back to the top</Button> : null}
+                  <Button variant="ghost" onClick={close}>Close</Button>
                 </div>
               }
             />
@@ -281,7 +282,7 @@ export function TaskDetailDrawer({
                 </div>
               ) : route.notFound ? (
                 <EmptyState
-                  icon={FileQuestionIcon}
+                  art="tornPage"
                   title="Task not found"
                   description="This task doesn't exist, was deleted, or you don't have access to it."
                 />

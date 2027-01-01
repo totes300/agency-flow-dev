@@ -2,7 +2,6 @@
 
 import { useUser } from "@clerk/nextjs"
 import { formatHoursShort } from "@/lib/format"
-import { ClockIcon } from "lucide-react"
 import { EmptyState } from "@/components/empty-state"
 import { UserAvatar } from "@/components/user-avatar"
 
@@ -20,7 +19,8 @@ export function TodayEntries({ entries }: { entries: TodayEntry[] }) {
   if (entries.length === 0) {
     return (
       <EmptyState
-        icon={ClockIcon}
+        className="py-10"
+        art="clock"
         title="No entries yet today"
         description="Start a timer or log time manually to see entries here."
       />

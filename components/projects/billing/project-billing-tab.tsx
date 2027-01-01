@@ -66,7 +66,7 @@ export function ProjectBillingTab({
   const money = (minor: number) => (minor > 0 ? [{ currency, minor }] : [])
 
   return (
-    <div className="@container min-w-0 pb-16">
+    <div className="@container flex min-w-0 flex-1 flex-col pb-16">
       <MoneyFigures
         totals={{
           unbilled: money(totals.unbilledMinor),
@@ -84,7 +84,9 @@ export function ProjectBillingTab({
         <FixedInvoices projectId={projectId} projectName={projectName} model={model} from={from} actions={actions} />
       ) : model.periods.length === 0 ? (
         <EmptyState
-          className="min-h-64"
+          className="py-10"
+          art="calendar"
+          size="sm"
           title="No billing periods yet"
           description={
             model.billingType === "retainer"
@@ -274,7 +276,9 @@ function FixedInvoices({
   if (model.invoices.length === 0) {
     return (
       <EmptyState
-        className="min-h-64"
+        className="py-10"
+        art="invoice"
+        size="sm"
         title="No invoices yet"
         description={fixed ? `${formatMinor(fixed.remainingMinor, currency)} of the fee is left to invoice.` : undefined}
         action={createButton}

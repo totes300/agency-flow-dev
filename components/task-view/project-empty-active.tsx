@@ -1,6 +1,5 @@
 "use client"
 
-import { CircleCheckIcon, ListTodoIcon } from "lucide-react"
 import type { FunctionReturnType } from "convex/server"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
@@ -93,17 +92,17 @@ export function ProjectEmptyActive({
   return (
     <EmptyState
       className="h-full"
-      icon={copy.finished ? CircleCheckIcon : ListTodoIcon}
+      art={copy.finished ? "checklistDone" : action === "backlog" ? "paperPile" : "checklist"}
       title={copy.title}
       description={copy.description}
       action={
         action === "create" ? (
-          <Button variant="outline" size="sm" onClick={onCreate}>
+          <Button variant="outline" onClick={onCreate}>
             <ComposeIcon data-icon="inline-start" />
             New task
           </Button>
         ) : (
-          <Button variant="outline" size="sm" onClick={() => onShowView(action)}>
+          <Button variant="outline" onClick={() => onShowView(action)}>
             {action === "all" ? "Show all tasks" : "Open backlog"}
           </Button>
         )

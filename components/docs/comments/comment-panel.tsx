@@ -76,7 +76,7 @@ function List({ title }: { title: React.ReactNode }) {
       <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-y-contain px-2 pt-1 pb-6 scrollbar-thin">
         {draft && draft.about !== "page" ? <DraftCard place="panel" /> : null}
         {failed ? (
-          <EmptyState className="min-h-40" title="The comments could not be loaded." description="The page itself is fine. Reload to try again." />
+          <EmptyState art="unplugged" size="sm" title="The comments could not be loaded." description="The page itself is fine. Reload to try again." />
         ) : loading ? (
           <div role="status" aria-label="Loading the comments" className="flex flex-col gap-3 px-3 py-2">
             <Skeleton className="h-14" />
@@ -86,7 +86,8 @@ function List({ title }: { title: React.ReactNode }) {
           threads.map((thread) => <ThreadCard key={thread.id} thread={thread} place="panel" />)
         ) : draft ? null : (
           <EmptyState
-            className="min-h-40"
+            art="pageComment"
+            size="sm"
             title={filter.person ? "No comments with this person." : filter.state === "resolved" ? "Nothing resolved yet." : "No comments here."}
             description={
               filter.person || filter.state === "resolved" ? undefined : `Select any text and press ${keyLabel("Mod-Shift-M")}, or comment on the whole page under its title.`

@@ -131,7 +131,7 @@ same rule. A shared overlay that must open at once from a key takes `key-input:`
 | Number on a nav item or tab | `CountBadge` |
 | Person | `UserAvatar` (`2xs` 16 in a hover card, `xs` 20, `sm` 24, default 32), `AvatarGroup`. Without an uploaded picture: white initials on one neutral grey for everybody, never a colour and never an empty silhouette |
 | Callout | `Alert` |
-| Nothing here | `EmptyState`: with an icon for a whole screen or panel, without one (`min-h-64`) in a list |
+| Nothing here | `EmptyState`, always with a drawing (`art`); `size="sm"` in a side panel, a card and for a search that found nothing. `h-full` where it has the page or panel to itself, so it stands in the middle. Drawings: thin pencil, one or two surfaces in quiet grey, things from a desk in true proportions, no colour, nothing cute. A new one goes into `scripts/empty-art/drawings.js` |
 | Loading | `Skeleton` for layout, `Spinner` for an action |
 | Page title | `PageHeader`; full-bleed lists have an `sr-only` h1 instead, the breadcrumb names them |
 

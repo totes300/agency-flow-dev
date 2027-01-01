@@ -118,8 +118,10 @@ export function PlannerSide({
             <TaskListSkeleton />
           ) : listed.length === 0 ? (
             <EmptyState
+              art={isNarrowed ? "magnifier" : tab === "plan" ? "weekPlan" : "checklistDone"}
+              size="sm"
               title={isNarrowed ? "No tasks match." : tab === "plan" ? "Everything is planned." : "No open tasks."}
-              className="min-h-64"
+              className="h-full"
             />
           ) : (
             <TaskList

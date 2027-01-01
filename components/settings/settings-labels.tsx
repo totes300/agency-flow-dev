@@ -10,7 +10,6 @@ import {
   MoreHorizontalIcon,
   PencilIcon,
   PlusIcon,
-  TagIcon,
   Trash2Icon,
 } from "lucide-react"
 import { api } from "@/convex/_generated/api"
@@ -209,7 +208,7 @@ export function SettingsLabels() {
         {sortable ? <SortableSettingsList onReorder={reorder}>{activeRows}</SortableSettingsList> : activeRows}
 
         {active.length === 0 && editing?.kind !== "create" ? (
-          <EmptyState icon={TagIcon} title="No labels yet" description="Add the first one to start tagging tasks." />
+          <EmptyState art="tags" size="sm" title="No labels yet" description="Add the first one to start tagging tasks." />
         ) : null}
       </div>
 

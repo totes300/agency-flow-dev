@@ -51,12 +51,29 @@ export function FolderPage({ place }: { place: PlaceInput }) {
 
   useBreadcrumbTrail(project && client ? [{ label: client.name, href: `/docs/in/client/${client._id}` }] : [{ label: "Docs", href: "/docs" }], ready ? placeName(where) : null)
 
-  if (missing) return <EmptyState className="h-full" title="This place is not here" description="It was deleted or archived, or you are not on this project's team." />
+  if (missing) return <EmptyState className="h-full" art="tornPage" title="This place is not here" description="It was deleted or archived, or you are not on this project's team." />
 
   const projects = place.kind === "client" ? (client?.projects ?? []) : []
+  const empty = docs?.length === 0 && projects.length === 0 && !briefId
+  const starters = (
+    <>
+      {playbooks === null ? (
+        <Button variant="quiet" size="sm" className={empty ? undefined : "mt-3 self-start"} disabled={startPlaybooks.starting} onClick={startPlaybooks.open}>
+          <DocIcon playbooks />
+          Playbooks: how we do the jobs that repeat
+        </Button>
+      ) : null}
+      {place.kind === "company" && isAdmin && forAgents === null ? (
+        <Button variant="quiet" size="sm" className={empty ? undefined : "mt-3 self-start"} onClick={() => void addForAgents()}>
+          <PlusNavIcon />
+          Add a page that tells agents how to work here
+        </Button>
+      ) : null}
+    </>
+  )
   const app = place.kind === "client" ? `/clients/${place.clientId}` : place.kind === "project" ? `/projects/${place.projectId}` : null
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 pt-6 pb-20 md:px-6 md:pt-12">
+    <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 pt-6 pb-20 md:px-6 md:pt-12">
       {ready ? <h1 className="px-2 text-2xl font-semibold tracking-tight">{placeName(where)}</h1> : <Skeleton className="mx-2 h-8 w-56" />}
       <div className="mt-1.5 mb-5 flex flex-wrap items-center gap-1 px-2 text-ui text-muted-foreground">
         <span className="mr-1">{ready ? `${readersText(where)} this` : null}</span>
@@ -82,10 +99,11 @@ export function FolderPage({ place }: { place: PlaceInput }) {
           date=" "
         />
       ))}
-      {docs === undefined ? (
+      {/* Empty only once the brief has answered too. */}
+      {docs === undefined || (empty && inClients && briefId === undefined) ? (
         <Skeleton className="mx-2 h-8" />
-      ) : docs.length === 0 && projects.length === 0 && !briefId ? (
-        <p className="px-2 text-ui text-muted-foreground">Nothing here yet.</p>
+      ) : empty ? (
+        <EmptyState art="pages" title="Nothing here yet" description="Start with New page." action={starters} />
       ) : (
         docs.map((doc) => (
           <DocListRow
@@ -99,20 +117,9 @@ export function FolderPage({ place }: { place: PlaceInput }) {
           />
         ))
       )}
-      {playbooks === null ? (
-        <Button variant="quiet" size="sm" className="mt-3" disabled={startPlaybooks.starting} onClick={startPlaybooks.open}>
-          <DocIcon playbooks />
-          Playbooks: how we do the jobs that repeat
-        </Button>
-      ) : null}
-      {place.kind === "company" && isAdmin && forAgents === null ? (
-        <Button variant="quiet" size="sm" className="mt-3" onClick={() => void addForAgents()}>
-          <PlusNavIcon />
-          Add a page that tells agents how to work here
-        </Button>
-      ) : null}
+      {empty ? null : starters}
       {more ? (
-        <Button variant="quiet" size="sm" className="mt-1" onClick={showMore}>
+        <Button variant="quiet" size="sm" className="mt-1 self-start" onClick={showMore}>
           Show more
         </Button>
       ) : null}

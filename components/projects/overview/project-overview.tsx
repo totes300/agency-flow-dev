@@ -58,6 +58,8 @@ export function ProjectOverviewMain({
             workEmpty={
               <EmptyState
                 className="py-10"
+                art={fixed ? "checklist" : "clock"}
+                size="sm"
                 title={fixed ? "No active tasks" : `No time logged in ${month}`}
                 action={
                   selected.isCurrent && !fixed ? (

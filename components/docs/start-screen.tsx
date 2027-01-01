@@ -17,7 +17,7 @@ export function StartScreen() {
   const openSearch = useSearch().open
   const recent = useQuery(api.docs.pages.recent, {})
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 pt-6 pb-20 md:px-6 md:pt-12">
+    <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 pt-6 pb-20 md:px-6 md:pt-12">
       <h1 className="sr-only">Docs</h1>
       <button
         type="button"
@@ -36,7 +36,7 @@ export function StartScreen() {
           ))}
         </div>
       ) : recent.length === 0 ? (
-        <EmptyState className="min-h-64" title="No pages yet" description="Start one with New page. It is only yours until you move it." />
+        <EmptyState className="py-10" art="pages" title="No pages yet" description="Start one with New page. It is only yours until you move it." />
       ) : (
         recent.map((doc) => (
           <DocListRow

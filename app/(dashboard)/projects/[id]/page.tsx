@@ -256,7 +256,7 @@ export default function ProjectDetailPage() {
         </TabsContent>
 
         {isBillable && (
-          <TabsContent value="time" className="m-0 min-w-0 p-4 md:p-6">
+          <TabsContent value="time" className="m-0 min-w-0 flex-col p-4 data-[state=active]:flex md:p-6">
             {effectiveTab === "time" && (
               <ProjectTime
                 projectId={projectId}
@@ -277,7 +277,7 @@ export default function ProjectDetailPage() {
           <TabsContent value="billing" className="m-0 min-w-0 data-[state=active]:flex">
             {effectiveTab === "billing" && (
               <div className="flex min-w-0 flex-1 max-lg:flex-col">
-                <div className="min-w-0 flex-1">
+                <div className="flex min-w-0 flex-1 flex-col">
                   <ProjectBillingTab projectId={projectId} projectName={project.name} model={billing} onSelectPeriod={selectPeriodKey} />
                 </div>
                 {sidePanelOpen ? (

@@ -37,9 +37,9 @@ export function FoundWords({ found: { line, start, end } }: { found: FoundLine }
 /** No hit. When not everything could be looked through, it does not say that nobody wrote it. */
 export function NoHits({ isPartial, title, description }: { isPartial: boolean; title: string; description?: string }) {
   return isPartial ? (
-    <EmptyState className="min-h-64" title="Nothing found so far" description="Not everything could be searched for this. Try the words next to it." />
+    <EmptyState className="py-10" art="magnifier" size="sm" title="Nothing found so far" description="Not everything could be searched for this. Try the words next to it." />
   ) : (
-    <EmptyState className="min-h-64" title={title} description={description} />
+    <EmptyState className="py-10" art="magnifier" size="sm" title={title} description={description} />
   )
 }
 

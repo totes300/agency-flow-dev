@@ -78,7 +78,8 @@ export function CallsList({ docId, about }: { docId: Id<"docs">; about: "project
           <CallsSkeleton count={ROWS_AT_FIRST} />
         ) : rows.length === 0 && status === "Exhausted" ? (
           <EmptyState
-            className="min-h-64"
+            className="py-10"
+            art="letter"
             title="No calls or emails yet"
             description={`Every call and email of this ${about} lands here once your AI app saves it.`}
             action={

@@ -3,7 +3,7 @@
 import { useMemo, useState, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
 import { usePaginatedQuery, useQuery } from "convex/react"
-import { CircleCheckIcon, PlusIcon, WorkflowIcon } from "lucide-react"
+import { PlusIcon } from "lucide-react"
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs"
 import { api } from "@/convex/_generated/api"
 import { ApprovalsView } from "@/components/workflows/approvals/approvals-view"
@@ -50,9 +50,9 @@ export function WorkflowList() {
     if (!rows || !names) return <WorkflowsTableSkeleton />
     if (rows.length > 0) return <WorkflowsTable rows={rows} names={names} />
     if (workflows?.length === 0) {
-      return <EmptyState className="h-full" icon={WorkflowIcon} title="No workflows yet" description="A workflow does the small things for you: it reminds, moves and hands on tasks." action={create} />
+      return <EmptyState className="h-full" art="flow" title="No workflows yet" description="A workflow does the small things for you: it reminds, moves and hands on tasks." action={create} />
     }
-    return <EmptyState className="min-h-64" title={q ? "No matching workflows" : `No workflow is ${tab}`} description={q ? "Try another search." : undefined} />
+    return <EmptyState className="h-full" art={q ? "magnifier" : "flow"} size="sm" title={q ? "No matching workflows" : `No workflow is ${tab}`} description={q ? "Try another search." : undefined} />
   }
 
   return (
@@ -91,7 +91,7 @@ export function WorkflowList() {
         ) : tab !== "failed" ? (
           list()
         ) : failed.status !== "LoadingFirstPage" && failed.results.length === 0 ? (
-          <EmptyState className="h-full" icon={CircleCheckIcon} title="Nothing has failed" />
+          <EmptyState className="h-full" art="flowDone" title="Nothing has failed" />
         ) : (
           <RunsTable runs={failed} selectedId={null} workflowOf={(run) => run.workflowName} onPick={(run) => router.push(workflowRunsHref(run.workflowId, run._id))} />
         )}

@@ -1,4 +1,3 @@
-import { ListTodoIcon } from "lucide-react"
 import { EmptyState } from "@/components/empty-state"
 import { ComposeIcon } from "@/components/icons/nav-icons"
 import { ButtonLook } from "@/components/onboarding/preview/button-look"
@@ -74,7 +73,7 @@ export function OwnProjectReady({ form, task, viewerName }: { form: OnboardingFo
         </div>
       ) : (
         <EmptyState
-          icon={ListTodoIcon}
+          art="checklist"
           title="No tasks yet"
           description="Create the first task of this project."
           action={
@@ -93,6 +92,7 @@ export function OwnProjectReady({ form, task, viewerName }: { form: OnboardingFo
 export function NoProjects() {
   return (
     <EmptyState
+      art="folder"
       title="No projects yet"
       description="Create your first project to organize work and track budgets."
       action={<ButtonLook size="sm">Create project</ButtonLook>}

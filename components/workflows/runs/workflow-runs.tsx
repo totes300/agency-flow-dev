@@ -1,7 +1,6 @@
 "use client"
 
 import { usePaginatedQuery } from "convex/react"
-import { HistoryIcon } from "lucide-react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { useEditorContext } from "@/components/workflows/editor-context"
@@ -33,7 +32,7 @@ export function WorkflowRuns({
     return (
       <EmptyState
         className="flex-1"
-        icon={HistoryIcon}
+        art="flow"
         title="No runs yet"
         description={trigger ? `What starts it: ${triggerKind(trigger.type).summary(trigger, names)}.` : "Publish it, and every run shows up here."}
       />

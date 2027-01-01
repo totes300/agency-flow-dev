@@ -86,6 +86,25 @@ const everything = async (w: World, docId = w.docId) => {
   return whole;
 };
 
+it("opens in Gmail for whoever has it there", async () => {
+  const w = await world();
+  await w.t.run(async (ctx) => await ctx.db.patch(w.memberId, { email: "csaba@agency.test" }));
+  const [ADAMS, CSABAS] = ["19d890cb70ac9457", "19d890cb70ac9999"];
+  const gmail = async (as: Reader) => (await as.query(api.docs.mail.queries.thread, { docId: w.docId }))!.emails.map((email) => email.gmail?.split("#")[1].replace(/%3A.*/, "") ?? null);
+  const saveAs = (auth: AuthContext, emails: MailInput[]) => w.t.run(async (ctx) => void (await storeEmails(ctx, auth, (await ctx.db.get(w.docId))!, emails)));
+
+  // The second did not come from Gmail.
+  await saveAs(w.auth, [mail({ externalId: ADAMS }), mail({ externalId: "m2", at: AT + 3_600_000, text: "And the footer, please." })]);
+  expect(await gmail(asAdmin(w))).toEqual([`all/${ADAMS}`, null]);
+  expect(await gmail(asMember(w))).toEqual(["search/from", null]);
+
+  // An agent saves the same email out of the mailbox of the person it works for.
+  const member = await w.t.run(async (ctx) => (await ctx.db.get(w.memberId))!);
+  await saveAs({ ...w.auth, agent: { id: "agent" as Id<"coworkers">, person: member } }, [mail({ externalId: CSABAS })]);
+  expect(await gmail(asMember(w))).toEqual([`all/${CSABAS}`, null]);
+  expect(await gmail(asAdmin(w))).toEqual([`all/${ADAMS}`, null]);
+});
+
 describe("which email is which", () => {
   it("is the same by its id, however it is spaced and quoted", async () => {
     const w = await world();
@@ -338,7 +357,7 @@ describe("who may read a thread", () => {
     expect(seen.ofTask).toMatchObject([
       { docId: w.docId, subject: "The menu", count: 1, lastAt: AT, writers: [{ name: "Nora Field", ours: false }], focus: { messageId, name: "Nora Field", to: ADAM, at: AT, snippet: "Please change the menu on the start page.", named: true } },
     ]);
-    const email = { id: messageId, name: "Nora Field", to: ADAM, at: AT, snippet: "Please change the menu on the start page.", ours: false };
+    const email = { id: messageId, name: "Nora Field", to: ADAM, at: AT, snippet: "Please change the menu on the start page.", ours: false, gmail: null };
     expect(seen.thread).toEqual({ docId: w.docId, subject: "The menu", count: 1, firstAt: AT, lastAt: AT, writers: [{ name: "Nora Field", ours: false }], emails: [{ ...email, tasks: [{ taskId: w.taskId, key: "FERN-17" }] }] });
     expect(seen.text).toHaveLength(1);
     expect(seen.texts).toMatchObject([{ id: messageId, parts: seen.text }]);

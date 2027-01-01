@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "../../_generated/api";
 import { internalMutation, type MutationCtx, type QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
-import type { AuthContext } from "../../lib/auth";
+import { personIdOf, type AuthContext } from "../../lib/auth";
 import { audienceOf, loadDocForWrite } from "../access";
 import { bodyOf, setThread } from "../write";
 import { isDateOnly, isMail, mailAddress, snippetOf, wordsHash } from "../../../lib/docs/mail";
@@ -118,6 +118,8 @@ export async function storeEmails(ctx: MutationCtx, auth: AuthContext, thread: D
   const doc = await loadDocForWrite(ctx, auth, thread._id);
   await assertThread(ctx, doc);
   const isMember = memberTest(ctx, doc.orgId);
+  // An agent reads the mailbox of the person it works for.
+  const savedBy = personIdOf(auth);
   let changed = false;
   let total = doc.call?.emails ?? 0;
   const oldest = await oldestOf(ctx, doc._id);
@@ -140,12 +142,12 @@ export async function storeEmails(ctx: MutationCtx, auth: AuthContext, thread: D
       const newId = matchedBy === "minute" && !idTaken ? sent.externalId : undefined;
       const learned = {
         ...(outcome === "longer" ? lightFields(sent.text, sent.hash) : {}),
-        ...(newId && !row.externalId ? { externalId: newId } : {}),
+        ...(newId && !row.externalId ? { externalId: newId, savedBy } : {}),
         ...(sent.to && !row.to ? { to: sent.to } : {}),
         ...(isDateOnly(row.at) && !isDateOnly(sent.at) ? { at: sent.at } : {}),
       };
       // The same email out of another mailbox: whoever has it there finds it by their id too.
-      if (newId && row.externalId && newId !== row.externalId) await ctx.db.insert("docMessageIds", { orgId: doc.orgId, docId: doc._id, messageId, externalId: newId });
+      if (newId && row.externalId && newId !== row.externalId) await ctx.db.insert("docMessageIds", { orgId: doc.orgId, docId: doc._id, messageId, externalId: newId, savedBy });
       stored[i] = { messageId, id: (idTaken ? undefined : sent.externalId) ?? (row.externalId || undefined), outcome, matchedBy };
       if (Object.keys(learned).length > 0) {
         await ctx.db.patch(messageId, learned);
@@ -159,7 +161,7 @@ export async function storeEmails(ctx: MutationCtx, auth: AuthContext, thread: D
       if (total >= THREAD_MAILS_MAX) throw new ConvexError(`${inQuotes(doc.title)} has ${THREAD_MAILS_MAX} emails, the most one page keeps. Save the newer ones as a page of their own.`);
       total += 1;
       const { externalId = "", from, to, at, text } = sent;
-      messageId = await ctx.db.insert("docMessages", { orgId: doc.orgId, docId: doc._id, externalId, from, to, at, ours: await isMember(from), ...lightFields(text, sent.hash) });
+      messageId = await ctx.db.insert("docMessages", { orgId: doc.orgId, docId: doc._id, externalId, ...(externalId ? { savedBy } : {}), from, to, at, ours: await isMember(from), ...lightFields(text, sent.hash) });
       await writeText(ctx, (await ctx.db.get(messageId))!, text);
       fresh.set(messageId, text);
       changed = true;

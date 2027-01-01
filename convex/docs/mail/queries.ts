@@ -10,7 +10,7 @@ import { phraseOf } from "../../../lib/docs/phrase";
 import { mailParts, type MailPartContent } from "./content";
 import { callRow, findInCalls, findInThreads, NOTHING_FOUND, type CallRow, type FoundCalls, type FoundEmails } from "./find";
 import { picturesOf } from "./pictures";
-import { headsOf, linksOf, mailsOfTask, tasksOnEmails, textOf } from "./read";
+import { gmailLinks, headsOf, linksOf, mailsOfTask, tasksOnEmails, textOf } from "./read";
 import { threadRow } from "./thread";
 
 /** What the screens show of the client's emails. Without access an email is the same as missing: null, or an empty list. */
@@ -60,6 +60,7 @@ export const thread = query({
     if (!doc) return null;
     const { byEmail } = await tasksOnEmails(ctx, auth, await linksOf(ctx, docId));
     const { count, firstAt, lastAt, writers } = threadRow(doc);
+    const gmailOf = await gmailLinks(ctx, auth, docId);
     return {
       docId,
       subject: doc.title,
@@ -67,14 +68,15 @@ export const thread = query({
       firstAt,
       lastAt,
       writers,
-      emails: (await headsOf(ctx, docId)).map(({ _id, from, to, at, snippet, ours }) => ({
-        id: _id,
-        name: mailName(from),
-        to: to ?? null,
-        at,
-        snippet,
-        ours,
-        tasks: (byEmail.get(_id) ?? []).filter(({ about, archived }) => about && !archived).map(({ taskId, key }) => ({ taskId, key })),
+      emails: (await headsOf(ctx, docId)).map((mail) => ({
+        id: mail._id,
+        name: mailName(mail.from),
+        to: mail.to ?? null,
+        at: mail.at,
+        snippet: mail.snippet,
+        ours: mail.ours,
+        gmail: gmailOf(mail),
+        tasks: (byEmail.get(mail._id) ?? []).filter(({ about, archived }) => about && !archived).map(({ taskId, key }) => ({ taskId, key })),
       })),
     };
   },

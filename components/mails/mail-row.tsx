@@ -5,6 +5,7 @@ import Link from "next/link"
 import type { FunctionReturnType } from "convex/server"
 import type { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { GmailLink } from "@/components/mails/gmail-link"
 import { useMails } from "@/components/mails/mails-context"
 import { UserAvatar } from "@/components/user-avatar"
 import { taskPagePath } from "@/lib/task-detail"
@@ -73,6 +74,7 @@ export function MailRow({ email, date, isOpen, onToggle, children }: { email: Em
         )}
         <MailTasks tasks={email.tasks} />
         <span className="min-w-11 shrink-0 text-right text-xs text-muted-foreground tabular-nums">{date}</span>
+        {isOpen ? <GmailLink href={email.gmail} /> : null}
       </div>
       {isOpen ? children : null}
     </div>

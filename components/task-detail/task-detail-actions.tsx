@@ -28,7 +28,7 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { DeleteTaskDialog } from "@/components/tasks/delete-task-dialog"
+import { useDeleteTask } from "@/components/trash/use-delete-task"
 import { useLayoutPreferences } from "@/lib/hooks/use-layout-preferences"
 import { useIsMobile } from "@/lib/hooks/use-is-mobile"
 import { LAYOUT_SETTINGS, type Layout } from "@/lib/layout-options"
@@ -149,7 +149,6 @@ export function TaskActionsMenu({
   const archiveTask = useMutation(api.tasks.archive)
   const { mode, setMode } = useTaskDetailMode()
   const isMobile = useIsMobile()
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [pickingParent, setPickingParent] = useState(false)
   const { turnIntoTask } = useMoveTask()
   const { triggerRef, afterClose, onCloseAutoFocus } = useAfterMenuClose()
@@ -161,6 +160,7 @@ export function TaskActionsMenu({
     if (task.parent?.canOpen) onOpenTask(task.parent._id)
     else onClose()
   }
+  const { askDelete, dialog: deleteDialog } = useDeleteTask(isSubtask ? "sub-task" : "task", onGone)
 
   const dock = panel?.dock ?? null
   function changeOpenIn(value: string) {
@@ -240,7 +240,7 @@ export function TaskActionsMenu({
           {isAdmin && task.permissions.canDelete ? (
             <>
               <DropdownMenuSeparator />
-              <DropdownMenuItem variant="destructive" onSelect={() => afterClose(() => setShowDeleteConfirm(true))}>
+              <DropdownMenuItem onSelect={() => afterClose(() => void askDelete(taskId))}>
                 <Trash2Icon />
                 Delete
               </DropdownMenuItem>
@@ -280,14 +280,7 @@ export function TaskActionsMenu({
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <DeleteTaskDialog
-        taskId={taskId}
-        open={showDeleteConfirm}
-        onOpenChange={setShowDeleteConfirm}
-        entityLabel={isSubtask ? "sub-task" : "task"}
-        onDeleted={onGone}
-        onArchived={onGone}
-      />
+      {deleteDialog}
       {index ? (
         <ParentPicker
           task={pickingParent ? task : null}

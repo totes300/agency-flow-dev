@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { internalMutation, mutation, query } from "../_generated/server";
+import { internalMutation, mutation } from "../_generated/server";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { deleteContentForStorage } from "../attachmentContents";
@@ -12,7 +12,7 @@ import { letPicturesGo } from "./mail/pictures";
 import { insideOf, wentWith, whereOf } from "./pages";
 
 /**
- * Trash, and the only way a page is ever gone for good.
+ * Pages in Trash, and the only way a page is ever gone for good.
  *
  * - Deleting a page puts it here with the pages inside it (`trashDoc` in
  *   write.ts), and `restoreDoc` brings them back together. Only the page that
@@ -28,9 +28,6 @@ import { insideOf, wentWith, whereOf } from "./pages";
 
 // ─── What is in it ───────────────────────────────────────────────────────────
 
-const ROWS_MAX = 500;
-/** Pages looked through for the ones the caller may bring back, and for a name. */
-const SCAN_MAX = 5000;
 const TASKS_SHOWN = 3;
 
 async function tasksOn(ctx: QueryCtx, auth: AuthContext, docId: Id<"docs">): Promise<string[]> {
@@ -39,45 +36,39 @@ async function tasksOn(ctx: QueryCtx, auth: AuthContext, docId: Id<"docs">): Pro
   return found.flatMap((access) => access?.task.identifier ?? []);
 }
 
-/** What the caller may bring back, last deleted first. `find`: only with this in the name. */
-export const list = query({
-  args: { find: v.string(), limit: v.number() },
-  handler: async (ctx, { find, limit }) => {
-    const auth = await getAuthContext(ctx);
-    const reader = docReader(ctx, auth);
-    const max = Math.min(Math.max(Math.floor(limit), 1), ROWS_MAX);
-    const words = find.trim().toLowerCase();
-    const rows = [];
-    let scanned = 0;
-    const deleted = ctx.db
-      .query("docs")
-      .withIndex("by_orgId_archivedWith_archivedAt", (q) => q.eq("orgId", auth.orgId).eq("archivedWith", undefined).gt("archivedAt", 0))
-      .order("desc");
-    for await (const doc of deleted) {
-      if ((scanned += 1) > SCAN_MAX) break;
-      if (!doc.title.toLowerCase().includes(words) || !(await reader.canReadScope(doc.scope))) continue;
-      if (rows.length === max) return { rows, more: true };
-      const { place, client, project } = await whereOf(ctx, doc, reader);
-      rows.push({
-        _id: doc._id,
-        title: doc.title,
-        place,
-        client,
-        project,
-        callSource: doc.call?.source ?? null,
-        isCalls: doc.systemKey === "calls",
-        isPlaybooks: doc.systemKey === "playbooks",
-        emails: doc.call?.emails ?? null,
-        tasks: await tasksOn(ctx, auth, doc._id),
-        inside: await insideOf(ctx, doc._id),
-        deletedAt: doc.archivedAt!,
-        deletedBy: (doc.archivedBy && (await ctx.db.get(doc.archivedBy))?.name) || null,
-        mayErase: mayErase(auth, doc),
-      });
-    }
-    return { rows, more: false };
-  },
-});
+/** The newest deleted pages the caller may bring back, for the Trash page, at most `max`. `find`: only with this in the name. */
+export async function trashedPages(ctx: QueryCtx, auth: AuthContext, find: string, max: number, scanMax: number) {
+  const reader = docReader(ctx, auth);
+  const rows = [];
+  let scanned = 0;
+  const deleted = ctx.db
+    .query("docs")
+    .withIndex("by_orgId_archivedWith_archivedAt", (q) => q.eq("orgId", auth.orgId).eq("archivedWith", undefined).gt("archivedAt", 0))
+    .order("desc");
+  for await (const doc of deleted) {
+    if (rows.length === max || (scanned += 1) > scanMax) break;
+    if (!doc.title.toLowerCase().includes(find) || !(await reader.canReadScope(doc.scope))) continue;
+    const { place, client, project } = await whereOf(ctx, doc, reader);
+    rows.push({
+      kind: "page" as const,
+      _id: doc._id,
+      title: doc.title,
+      place,
+      client,
+      project,
+      callSource: doc.call?.source ?? null,
+      isCalls: doc.systemKey === "calls",
+      isPlaybooks: doc.systemKey === "playbooks",
+      emails: doc.call?.emails ?? null,
+      tasks: await tasksOn(ctx, auth, doc._id),
+      inside: await insideOf(ctx, doc._id),
+      deletedAt: doc.archivedAt!,
+      deletedBy: (doc.archivedBy && (await ctx.db.get(doc.archivedBy))?.name) || null,
+      mayErase: mayErase(auth, doc),
+    });
+  }
+  return rows;
+}
 
 // ─── Gone for good ───────────────────────────────────────────────────────────
 

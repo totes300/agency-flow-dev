@@ -1736,7 +1736,7 @@
   {
     "name": "delete",
     "title": "Delete Agency Flow records",
-    "description": "Permanently delete tasks (with sub-tasks, comments, files), comments, time entries, projects, clients (with their projects), planner bars, time off or files (file ids from fetch include [\"files\"]); a page goes to Trash for 30 days. Tasks, projects and clients: admins; the rest: your own, admins any. Logged time blocks a task unless deleteTimeEntries; settled time, closed-period entries and non-empty projects are refused with what to do instead (e.g. archive). All-or-nothing. Example: {\"refs\": [\"ARLO-21\"]}",
+    "description": "Move tasks (with sub-tasks and logged time) and pages to Trash, where a person can restore them for 30 days. Permanently delete comments, time entries, projects, clients (with their projects), planner bars, time off or files (file ids from fetch include [\"files\"]). Tasks, projects and clients: admins; the rest: your own, admins any. Settled time, closed-period entries and non-empty projects are refused with what to do instead (e.g. archive). All-or-nothing. Example: {\"refs\": [\"ARLO-21\"]}",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1745,10 +1745,6 @@
           "items": {
             "type": "string"
           }
-        },
-        "deleteTimeEntries": {
-          "description": "Also delete these tasks' logged time.",
-          "type": "boolean"
         },
         "idempotencyKey": {
           "description": "New UUID; reuse only to retry.",

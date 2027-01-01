@@ -89,7 +89,7 @@ describe("what a line shows", () => {
     expect(JSON.stringify(seen)).not.toContain("price");
     await admin.mutation(api.tasks.archive, { id: old });
     expect((await show(admin, w.docId, [old]))[0]).toMatchObject({ gone: true, words: "Old one" });
-    await admin.mutation(api.tasks.remove, { id: old });
+    await admin.mutation(api.tasks.trash.trash, { taskId: old });
     expect((await show(admin, w.docId, [old]))[0]).toMatchObject({ gone: true, words: "Old one", key: null });
     expect(await show(admin, w.docId, ["nonsense"])).toMatchObject([{ key: null, gone: true, words: null }]);
   });

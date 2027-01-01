@@ -18,7 +18,7 @@ import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { AuthContext } from "../lib/auth";
 import { DEFAULT_STATUS_SEED } from "../tasks/model";
-import { createTask, removeTask, updateTask } from "../tasks/write";
+import { createTask, trashTask, updateTask } from "../tasks/write";
 import { loadTaskForWrite } from "../tasks/access";
 import {
   authKeyHintOf,
@@ -418,7 +418,7 @@ describe("delivery", () => {
     const t = createT();
     const f = await setup(t);
     const { endpointId } = await createEndpoint(t, { eventTypes: ["task_deleted"] });
-    await t.run(async (ctx) => await removeTask(ctx, await loadTaskForWrite(ctx, f.task, f.adminAuth)));
+    await t.run(async (ctx) => await trashTask(ctx, await loadTaskForWrite(ctx, f.task, f.adminAuth)));
     await runAll(t);
     expect(sent).toHaveLength(1);
     const payload = JSON.parse(sent[0].body);

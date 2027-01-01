@@ -124,10 +124,18 @@ The MCP server (`docs/prd-mcp.md` §5) is a second way in, with its own rules:
   task reads the threads on it, for as long as they do (`worksOnThread` in
   `convex/docs/access.ts`): on the task, its parent or one of its sub-tasks. They may
   write in the thread, not move, delete or restore it. A locked or private one stays closed.
-- Trash (`convex/docs/trash.ts`) lists a deleted page to who reads its place, and
+- A deleted task leaves its workspace: it, its sub-tasks and every row of them that is
+  found by `orgId` (time, assignees, labels, planned bars, notifications…) get
+  `trashOf(orgId)` instead (`convex/lib/trashOrg.ts`). So whatever goes by the
+  workspace, as everything has to, cannot see, count or change them, and nothing has to
+  ask "is it deleted?". A read by an id alone goes through `taskIn`
+  (`convex/tasks/access.ts`). Comments, files and history keep their `orgId`: they are
+  only reached through the task. Only admins delete, restore and delete forever
+  (`convex/tasks/trash.ts`); invoiced or settled time keeps a task out of Trash.
+- Trash of pages (`convex/docs/trash.ts`) lists a deleted page to who reads its place, and
   they may bring it back. Only admins delete it forever (`mayErase`), and everybody
-  their own private pages. Agents only put pages into Trash: they also cannot delete
-  a project or client that has pages there.
+  their own private pages. Agents only put pages and tasks into Trash: they also cannot
+  delete a project or client that has some there.
 - So a link between a task and a thread gives access, and only who may open the
   thread makes one: to take the emails from somebody, take them off every task of the
   thread, or lock it. An outside id of a thread that is here is refused on a task when

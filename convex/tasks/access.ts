@@ -38,6 +38,12 @@ export type TaskPolicySubject = {
   viaParent?: boolean;
 };
 
+/** The task while it is in this workspace: null when it is another's, in Trash (lib/trashOrg.ts) or gone. Says nothing about who may open it. */
+export async function taskIn(ctx: QueryCtx | MutationCtx, orgId: string, taskId: Id<"tasks">): Promise<Doc<"tasks"> | null> {
+  const task = await ctx.db.get(taskId);
+  return task?.orgId === orgId ? task : null;
+}
+
 async function hasAssigneeEdge(
   ctx: QueryCtx | MutationCtx,
   orgId: string,
@@ -57,8 +63,8 @@ async function resolveTaskAccess(
   auth: AuthContext | undefined,
 ): Promise<TaskAccess | null> {
   const resolvedAuth = auth ?? (await getAuthContext(ctx));
-  const task = await ctx.db.get(taskId);
-  if (!task || task.orgId !== resolvedAuth.orgId) return null;
+  const task = await taskIn(ctx, resolvedAuth.orgId, taskId);
+  if (!task) return null;
   const isAssignee = await hasAssigneeEdge(ctx, resolvedAuth.orgId, taskId, resolvedAuth.userId);
   const viaParent =
     !isAssignee &&

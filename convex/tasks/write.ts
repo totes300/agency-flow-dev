@@ -1,6 +1,6 @@
 import { ConvexError } from "convex/values";
 import { generateKeyBetween } from "fractional-indexing";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { agentsAmong } from "../agents/model";
 import { endTaskRuns, statusMoved, stopAssignments, taskArchived } from "../agents/runs";
@@ -25,6 +25,7 @@ import {
   safeParseDoc,
   truncatePreview,
 } from "../lib/notificationEvents";
+import { trashOf } from "../lib/trashOrg";
 import { cutText } from "../../lib/plain-line";
 import { extractPlainText } from "../../lib/tiptap-utils";
 import { logActivity } from "../activityLog";
@@ -41,7 +42,7 @@ import {
 } from "./access";
 import { stopTimerOfClosedTask, type ClosedTaskTimer } from "../timer";
 import { linkTaskRefs } from "../docs/mail/refs";
-import { dropPageTask } from "../sitemap/links";
+import { dropPageTask, dropTakenPageTask, movePageTask } from "../sitemap/links";
 import { onSubtaskChange } from "./derived";
 import { taskSearchText } from "../lib/searchText";
 import {
@@ -1526,11 +1527,6 @@ export async function deleteTaskRecord(ctx: MutationCtx, task: Doc<"tasks">): Pr
   await ctx.db.delete(task._id);
 }
 
-/**
- * Admin delete of a task and its sub-tasks (§5.3). Close-locked entries
- * always block; unlocked entries need explicit consent. Timers on the tree
- * are cleared (an entry cannot outlive its task).
- */
 /** How long the person who made tasks from a page can take them back. */
 const UNDO_CREATION_MS = 60 * 60_000;
 /** A task with this much history is in use. */
@@ -1567,94 +1563,162 @@ export async function undoTaskCreation(ctx: MutationCtx, auth: AuthContext, task
   }
   // Sub-tasks first, so a parent goes without them.
   accesses.sort((a, b) => Number(!a.task.parentTaskId) - Number(!b.task.parentTaskId));
-  for (const access of accesses) await removeTask(ctx, access, { undoingCreation: true });
+  for (const { task } of accesses) {
+    await logDeleted(ctx, auth, task, { subtaskCount: 0, deletedTimeEntries: 0 });
+    await eraseTask(ctx, task);
+    await leftParent(ctx, auth, task);
+  }
 }
+
+// ─── Trash (docs/prd-tasks-refactor.md §5.3, lib/trashOrg.ts) ────────────────
 
 /** Longest task title kept in a `task_deleted` row (§7). */
 export const TASK_DELETED_TITLE_MAX = 200;
 
-export async function removeTask(
-  ctx: MutationCtx,
-  access: TaskAccess,
-  options: { deleteEntries?: boolean; undoingCreation?: boolean } = {},
-): Promise<void> {
-  if (!options.undoingCreation) assertCanDelete(access);
-  const { task, auth } = access;
-  const children = await childrenOf(ctx, task);
-
-  let entryCount = 0;
-  for (const t of [task, ...children]) {
-    const entries = await ctx.db
-      .query("timeEntries")
-      .withIndex("by_taskId", (q) => q.eq("taskId", t._id))
-      .collect();
-    for (const e of entries) {
-      if (e.closeId) {
-        throw new ConvexError(
-          "This task has invoiced or settled time entries. Archive it instead to keep billing records intact.",
-        );
-      }
-      entryCount += 1;
-    }
-  }
-  if (entryCount > 0 && !options.deleteEntries) {
-    throw new ConvexError(
-      "This task has logged time. Archive it instead, or confirm deleting the time entries with it.",
-    );
-  }
-
-  // One `by_timerTaskId` range per deleted task (a user runs at most one
-  // timer, so a task's runners are a handful), never a sweep of the org.
-  for (const t of [task, ...children]) {
-    const runners = await ctx.db
-      .query("users")
-      .withIndex("by_timerTaskId", (q) => q.eq("timerTaskId", t._id))
-      .collect();
-    for (const user of runners) {
-      await ctx.db.patch(user._id, {
-        timerTaskId: undefined,
-        timerStartedAt: undefined,
-        timerAccumulatedMs: undefined,
-        timerStatus: undefined,
-      });
-    }
-  }
-
-  const project = task.projectId ? await ctx.db.get(task.projectId) : null;
-  for (const child of children) await deleteTaskRecord(ctx, child);
-  await deleteTaskRecord(ctx, task);
-
-  // The audit row (§7): who deleted what. Written after the cascade, which
-  // deletes the task's own activity rows, so it is the one row that stays.
+/** The audit row (§7): who deleted what. The one row that outlives the task. */
+async function logDeleted(ctx: MutationCtx, auth: AuthContext, task: Doc<"tasks">, counts: { subtaskCount: number; deletedTimeEntries: number }): Promise<void> {
+  const project = await projectOfParent(ctx, task);
   await logActivity(ctx, {
     taskId: task._id,
-    orgId: task.orgId,
+    orgId: auth.orgId,
     userId: auth.userId,
     via: auth.via,
     type: "task_deleted",
-    metadata: {
-      identifier: task.identifier,
-      title: cutText(task.title, TASK_DELETED_TITLE_MAX),
-      projectCode: project && project.orgId === task.orgId ? project.code : undefined,
-      subtaskCount: children.length,
-      deletedTimeEntries: entryCount,
-    },
+    metadata: { identifier: task.identifier, title: cutText(task.title, TASK_DELETED_TITLE_MAX), projectCode: project?.code, ...counts },
   });
+}
 
-  if (task.parentTaskId) {
-    const parent = await ctx.db.get(task.parentTaskId);
-    if (parent) {
-      await logActivity(ctx, {
-        taskId: parent._id,
-        orgId: task.orgId,
-        userId: auth.userId,
-        via: auth.via,
-        type: "subtask_deleted",
-        metadata: { title: task.title },
-      });
-      await onSubtaskChange(ctx, parent._id);
-    }
+export async function entriesOf(ctx: QueryCtx, tasks: readonly Doc<"tasks">[]): Promise<Doc<"timeEntries">[]> {
+  return (await Promise.all(tasks.map(({ _id }) => ctx.db.query("timeEntries").withIndex("by_taskId", (q) => q.eq("taskId", _id)).collect()))).flat();
+}
+
+/** Why a task can only be archived, or null: time on an invoice or in a closed period is part of the books. */
+export async function trashBlocked(ctx: MutationCtx, task: Doc<"tasks">): Promise<string | null> {
+  const entries = await entriesOf(ctx, [task, ...(await childrenOf(ctx, task))]);
+  return entries.some(({ closeId }) => closeId) ? "This task has invoiced or settled time entries. Archive it instead to keep billing records intact." : null;
+}
+
+/** Moves a task, with every row that is found by its workspace, into or out of Trash. What is only found through the task (comments, files, its history) stays as it is. */
+async function moveRows(ctx: MutationCtx, task: Doc<"tasks">, orgId: string): Promise<void> {
+  const ofTask = [
+    await ctx.db.query("taskAssignees").withIndex("by_taskId_userId", (q) => q.eq("taskId", task._id)).collect(),
+    await ctx.db.query("taskLabels").withIndex("by_taskId_labelId", (q) => q.eq("taskId", task._id)).collect(),
+    await ctx.db.query("taskIdentifierAliases").withIndex("by_taskId", (q) => q.eq("taskId", task._id)).collect(),
+    await ctx.db.query("taskExternalRefs").withIndex("by_taskId", (q) => q.eq("taskId", task._id)).collect(),
+    await ctx.db.query("taskUserState").withIndex("by_taskId_userId", (q) => q.eq("taskId", task._id)).collect(),
+    await ctx.db.query("timeEntries").withIndex("by_taskId", (q) => q.eq("taskId", task._id)).collect(),
+    await ctx.db.query("planSegments").withIndex("by_orgId_taskId", (q) => q.eq("orgId", task.orgId).eq("taskId", task._id)).collect(),
+    await ctx.db.query("notifications").withIndex("by_task", (q) => q.eq("taskId", task._id)).collect(),
+  ].flat();
+  for (const { _id } of ofTask) await ctx.db.patch(_id, { orgId });
+  await movePageTask(ctx, task._id, orgId);
+}
+
+/** Time still being measured on what is deleted becomes logged time; where it cannot, nothing is deleted. */
+async function saveTimers(ctx: MutationCtx, auth: AuthContext, tasks: readonly Doc<"tasks">[]): Promise<void> {
+  const timed = await Promise.all(tasks.map(({ _id }) => ctx.db.query("users").withIndex("by_timerTaskId", (q) => q.eq("timerTaskId", _id)).first()));
+  if (!timed.some(Boolean)) return;
+  const { failed } = await autoSaveTimersForTasks(ctx, {
+    orgId: auth.orgId,
+    actorUserId: auth.userId,
+    via: auth.via,
+    taskIds: new Set(tasks.map(({ _id }) => _id.toString())),
+    noteLabel: "Auto-saved when the task was deleted",
+  });
+  if (failed.length > 0) throw new ConvexError(`${failed[0].userName} has a timer running on this task, and its time could not be saved (${failed[0].reason}). Stop that timer first.`);
+}
+
+/**
+ * "Delete" (admins): the task goes into Trash with its sub-tasks and their
+ * logged time, and comes back whole with `untrashTask`. A running timer is
+ * saved first, as on archive.
+ */
+export async function trashTask(ctx: MutationCtx, access: TaskAccess): Promise<void> {
+  assertCanDelete(access);
+  const { task, auth } = access;
+  const blocked = await trashBlocked(ctx, task);
+  if (blocked) throw new ConvexError(blocked);
+  const children = await childrenOf(ctx, task);
+  const tree = [task, ...children];
+  await saveTimers(ctx, auth, tree);
+
+  await logDeleted(ctx, auth, task, { subtaskCount: children.length, deletedTimeEntries: (await entriesOf(ctx, tree)).length });
+  const at = Date.now();
+  for (const { _id } of tree) {
+    await endTaskRuns(ctx, _id);
+    // Read anew: what was just saved and logged is on it.
+    const now = (await ctx.db.get(_id))!;
+    await moveRows(ctx, now, trashOf(auth.orgId));
+    await ctx.db.patch(_id, { orgId: trashOf(auth.orgId), trashed: { at, by: auth.userId, with: _id === task._id ? undefined : task._id } });
   }
+
+  await leftParent(ctx, auth, task);
+}
+
+/** A deleted sub-task is off its parent's list and counts. */
+async function leftParent(ctx: MutationCtx, auth: AuthContext, task: Doc<"tasks">): Promise<void> {
+  if (!task.parentTaskId) return;
+  await logActivity(ctx, { taskId: task.parentTaskId, orgId: auth.orgId, userId: auth.userId, via: auth.via, type: "subtask_deleted", metadata: { title: task.title } });
+  await onSubtaskChange(ctx, task.parentTaskId);
+}
+
+/** Where a sub-task from Trash goes: under its parent, or on its own when that one is a sub-task or in another project by now. */
+async function parentToReturnTo(ctx: MutationCtx, orgId: string, task: Doc<"tasks">): Promise<Id<"tasks"> | undefined> {
+  const parent = task.parentTaskId ? await ctx.db.get(task.parentTaskId) : null;
+  if (!parent) return undefined;
+  if (parent.orgId !== orgId) throw new ConvexError(`The task it belongs to, ${parent.identifier}, is in Trash too. Restore that one first.`);
+  if (parent.parentTaskId || parent.projectId !== task.projectId) return undefined;
+  if (parent.archivedAt) throw new ConvexError(`The task it belongs to, ${parent.identifier}, is archived. Restore that one first.`);
+  return parent._id;
+}
+
+/** Puts back one task of Trash. What others took or removed meanwhile (an outside id, its place in the sitemap, a label, a status) stays theirs. */
+async function putBack(ctx: MutationCtx, orgId: string, task: Doc<"tasks">, parentTaskId: Id<"tasks"> | undefined): Promise<void> {
+  for (const ref of await ctx.db.query("taskExternalRefs").withIndex("by_taskId", (q) => q.eq("taskId", task._id)).collect()) {
+    const taken = await ctx.db.query("taskExternalRefs").withIndex("by_orgId_ref", (q) => q.eq("orgId", orgId).eq("ref", ref.ref)).first();
+    if (taken) await ctx.db.delete(ref._id);
+  }
+  for (const alias of await ctx.db.query("taskIdentifierAliases").withIndex("by_taskId", (q) => q.eq("taskId", task._id)).collect()) {
+    if (await identifierTaken(ctx, orgId, alias.identifier)) await ctx.db.delete(alias._id);
+  }
+  await dropTakenPageTask(ctx, orgId, task._id);
+  await moveRows(ctx, task, orgId);
+
+  const project = task.projectId ? await loadProject(ctx, orgId, task.projectId) : null;
+  // The code of its project may have changed: its number stays, as for the others.
+  const identifier = project && task.number !== undefined && sameNumberScope(task.numberScope, numberScopeFor(project._id)) ? formatIdentifier(project.code, task.number) : task.identifier;
+  const numbered = (await identifierTaken(ctx, orgId, identifier)) ? await allocateNumber(ctx, orgId, numberScopeFor(project?._id)) : { identifier, number: task.number };
+  const isKeyTaken = task.sortKey !== undefined && (await ctx.db.query("tasks").withIndex("by_orgId_sortKey", (q) => q.eq("orgId", orgId).eq("sortKey", task.sortKey)).first()) !== null;
+  const status = await ctx.db.get(task.statusId);
+  await ctx.db.patch(task._id, {
+    orgId,
+    trashed: undefined,
+    parentTaskId,
+    ...numbered,
+    ...(isKeyTaken ? { sortKey: await sortKeyAfter(ctx, { ...task, orgId }) } : {}),
+    ...(status ? {} : { statusId: (await defaultStatusFor(ctx, orgId, [task.statusCategory ?? "backlog"])).status._id }),
+    updatedAt: Date.now(),
+  });
+  if (numbered.identifier !== task.identifier) await addIdentifierAlias(ctx, orgId, task.identifier, task._id);
+  const labels = await Promise.all((task.labelIds ?? []).map((id) => ctx.db.get(id)));
+  await syncLabelEdges(ctx, (await ctx.db.get(task._id))!, labels.flatMap((label) => label?._id ?? []));
+}
+
+/** Brings a task back from Trash with the sub-tasks that went along. */
+export async function untrashTask(ctx: MutationCtx, auth: AuthContext, task: Doc<"tasks">): Promise<void> {
+  const parentTaskId = await parentToReturnTo(ctx, auth.orgId, task);
+  const children = (await childrenOf(ctx, task)).filter((child) => child.trashed?.with === task._id);
+  await putBack(ctx, auth.orgId, task, parentTaskId);
+  for (const child of children) await putBack(ctx, auth.orgId, child, task._id);
+  await logActivity(ctx, { taskId: task._id, orgId: auth.orgId, userId: auth.userId, via: auth.via, type: "task_restored", metadata: {} });
+  if (parentTaskId) await onSubtaskChange(ctx, parentTaskId);
+}
+
+/** Gone for good, with its sub-tasks. One that was deleted before it stays in Trash for its own 30 days. */
+export async function eraseTask(ctx: MutationCtx, task: Doc<"tasks">): Promise<void> {
+  const children = await childrenOf(ctx, task);
+  for (const child of children) if (!child.trashed || child.trashed.with === task._id) await deleteTaskRecord(ctx, child);
+  await deleteTaskRecord(ctx, task);
 }
 
 // ─── Order ───────────────────────────────────────────────────────────────────

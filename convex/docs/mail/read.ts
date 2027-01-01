@@ -1,7 +1,7 @@
 import type { QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { AuthContext } from "../../lib/auth";
-import { loadTaskForReadOrNull } from "../../tasks/access";
+import { loadTaskForReadOrNull, taskIn } from "../../tasks/access";
 import { getOrgSettings } from "../../lib/orgHelpers";
 import { ORG_TIMEZONE_FALLBACK } from "../../lib/timer";
 import { docReader, loadDocOrNull, sourceQuote, type DocReader } from "../access";
@@ -115,7 +115,7 @@ export async function tasksOnEmails(ctx: QueryCtx, auth: AuthContext, links: rea
     const access = await loadTaskForReadOrNull(ctx, taskId, auth);
     if (!access) {
       // The link of a deleted task stays.
-      if (await ctx.db.get(taskId)) for (const id of emails) found.hidden.add(id);
+      if (await taskIn(ctx, auth.orgId, taskId)) for (const id of emails) found.hidden.add(id);
       continue;
     }
     if (count === max) return { ...found, more: true };
@@ -167,11 +167,11 @@ export async function linksEverTo(ctx: QueryCtx, emails: ReadonlySet<Id<"docMess
 }
 
 /** Those of the emails that a task which still exists is about, was made from, or was about before a newer one. Archived and finished tasks count. */
-export async function withTask(ctx: QueryCtx, emails: ReadonlySet<Id<"docMessages">>): Promise<Set<Id<"docMessages">>> {
+export async function withTask(ctx: QueryCtx, orgId: string, emails: ReadonlySet<Id<"docMessages">>): Promise<Set<Id<"docMessages">>> {
   const { links } = await linksEverTo(ctx, emails);
   const known = new Map<Id<"tasks">, Promise<boolean>>();
   const exists = (taskId: Id<"tasks">) => {
-    const answer = known.get(taskId) ?? ctx.db.get(taskId).then((task) => task !== null);
+    const answer = known.get(taskId) ?? taskIn(ctx, orgId, taskId).then((task) => task !== null);
     known.set(taskId, answer);
     return answer;
   };

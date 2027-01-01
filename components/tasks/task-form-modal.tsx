@@ -118,9 +118,12 @@ export function TaskFormModal({
   useEffect(() => {
     if (open) {
       setTimeout(() => {
-        titleRef.current?.focus()
-        // A long prefilled name is read from its beginning.
-        titleRef.current?.setSelectionRange(0, 0)
+        const input = titleRef.current
+        if (!input) return
+        input.focus()
+        // A long prefilled name is read from its beginning. Moving the cursor alone does not scroll there.
+        input.setSelectionRange(0, 0)
+        input.scrollLeft = 0
       }, 100)
     }
   }, [open])

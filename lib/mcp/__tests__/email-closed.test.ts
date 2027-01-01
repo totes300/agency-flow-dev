@@ -35,7 +35,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** Oscar is on the task and not on SHOP's team; the client wrote twice, and the second email opened the task again. */
+/** Oscar is on the task, and the thread is locked for admins; the client wrote twice, and the second email opened the task again. */
 async function world() {
   const w = await mailWorld(convexTest(schema, modules));
   await asAdmin(w).mutation(api.tasks.update, { id: w.menu, assigneeIds: [w.memberId, w.oscar] });
@@ -47,6 +47,7 @@ async function world() {
   const { thread } = await saveEmails(w.admin, call);
   await w.t.run((c) => c.db.patch(w.menu, { statusId: w.status.Done, statusCategory: "completed" }));
   await saveEmails(w.admin, { thread: "gmail:t1", emails: [reply()], tasks: [work({ quote: "make the footer smaller" })] });
+  await asAdmin(w).mutation(api.docs.pages.setAdminsOnly, { docId: thread.docId, adminsOnly: true });
   await w.t.finishAllScheduledFunctions(vi.runAllTimers);
   return { ...w, docId: thread.docId, call, oscarsApp: w.t.withIdentity({ subject: "user_oscar", org_id: ORG_ID, org_role: "org:member" }) };
 }
@@ -88,7 +89,9 @@ describe("who works on a task and cannot open its email's thread", () => {
     expect(JSON.stringify(closed.inbox)).toContain("client_email");
     expect(closed.people[0]).toEqual([[], []]);
     // The same places tell who may open it: so the check above looks for the right things.
-    const open = await places(w, w.mia, w.t.withIdentity({ subject: "user_member", org_id: ORG_ID, org_role: "org:member" }));
+    await asAdmin(w).mutation(api.docs.pages.setAdminsOnly, { docId: w.docId, adminsOnly: false });
+    await w.t.finishAllScheduledFunctions(vi.runAllTimers);
+    const open = await places(w, w.oscarsAgent, w.oscarsApp);
     for (const place of ["task", "inbox", "screens", "people", "search"]) expect([place, revealed(JSON.stringify(open[place]), w.docId)]).not.toEqual([place, []]);
   });
 

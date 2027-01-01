@@ -1,10 +1,10 @@
 import type { QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { personIdOf, type AuthContext } from "../lib/auth";
+import type { AuthContext } from "../lib/auth";
 import { bestLine, cutAround, searchWords, whole, wordsIn } from "../../lib/docs/passage";
 import { shownText } from "../../lib/docs/mail";
 import { findPhrase, phraseOf, type Phrase } from "../../lib/docs/phrase";
-import { memberScopes, type DocReader } from "./access";
+import { searchPlaces, type DocReader, type SearchPlace } from "./access";
 import { bytesOf, CANDIDATES_MAX, mailWords } from "./mail/find";
 import { noticeNew } from "./notice";
 
@@ -27,8 +27,6 @@ const READ_MAX: Reading = { reads: 3_000, bytes: 6_000_000 };
 const MAILS_READ_MAX: Reading = { reads: 2_000, bytes: 3_000_000 };
 /** Search texts read per filter. Emails are many to a page and short, so more of them are. */
 const SCAN_MAX = 120;
-/** Places of a member searched one by one: a search in all of them would spend itself on pages they may not open. */
-const SCOPES_MAX = 60;
 const TITLES_MAX = 50;
 /** Words asked one by one when the whole search finds nothing. */
 const WORDS_ALONE = 3;
@@ -94,17 +92,10 @@ export async function searchPages(
   const known = new Map<Id<"docs">, Found | null>();
   const found = () => [...known.values()].filter((hit) => hit !== null);
   let incomplete = false;
-  const used: Reading = { reads: 0, bytes: 0 };
 
-  // Private and admins' pages first: they are few, and a full budget must not leave them out.
-  const scopes = auth.isAdmin ? [...(within ?? [])] : (await memberScopes(ctx, auth)).filter((scope) => !within || within.includes(scope));
-  if (scopes.length > SCOPES_MAX) incomplete = true;
-  const places = scopes.slice(0, SCOPES_MAX).map((scope) => ({ scope }));
-  const filters: ({ audience: string } | { scope: string })[] = !auth.isAdmin
-    ? places
-    : within
-      ? [{ audience: "admins" }, ...places]
-      : [{ audience: `private:${personIdOf(auth)}` }, { audience: "admins" }, { audience: "shared" }];
+  const { places: filters, isAll, reads } = await searchPlaces(ctx, auth, within);
+  if (!isAll) incomplete = true;
+  const used: Reading = { reads, bytes: 0 };
 
   const load = async (docId: Id<"docs">, row?: Doc<"docs">): Promise<Found | null> => {
     if (!row) used.reads += 1;
@@ -126,7 +117,7 @@ export async function searchPages(
     return { reads: share(max.reads, used.reads), bytes: share(max.bytes, used.bytes) };
   };
   /** Goes through the rows of one filter until enough pages are found, or too much is read. */
-  const each = async <Row extends { docId: Id<"docs">; text: string }>(rows: AsyncIterable<Row>, max: Reading & { rows: number }, take: (hit: Found, row: Row) => void) => {
+  const each = async <Row extends { docId: Id<"docs">; text: string }>({ only }: SearchPlace, rows: AsyncIterable<Row>, max: Reading & { rows: number }, take: (hit: Found, row: Row) => void) => {
     if (isUsed(max)) {
       incomplete = true;
       return;
@@ -143,6 +134,7 @@ export async function searchPages(
         break;
       }
       scanned += 1;
+      if (only && !only.has(row.docId)) continue;
       const hit = await open(row.docId, readable.size);
       if (!hit) continue;
       readable.add(hit.doc._id);
@@ -152,15 +144,16 @@ export async function searchPages(
 
   const look = async (query: string) => {
     if (filters.length > 1) await noticeNew(ctx, auth.orgId, query, ["docMessageWords", "docTexts"]);
-    for (const [i, where] of filters.entries()) {
-      await each(mailWords(ctx, auth.orgId, where, query), { rows: CANDIDATES_MAX, ...shareOf(MAILS_READ_MAX, i) }, (hit, row) => readEmail(hit, row, words, phrase));
+    for (const [i, place] of filters.entries()) {
+      await each(place, mailWords(ctx, auth.orgId, place.where, query), { rows: CANDIDATES_MAX, ...shareOf(MAILS_READ_MAX, i) }, (hit, row) => readEmail(hit, row, words, phrase));
     }
-    for (const [i, where] of filters.entries()) {
+    for (const [i, place] of filters.entries()) {
+      const { where } = place;
       const rows = ctx.db.query("docTexts").withSearchIndex("search_text", (q) => {
         const inOrg = q.search("text", query).eq("orgId", auth.orgId);
         return "scope" in where ? inOrg.eq("scope", where.scope) : inOrg.eq("audience", where.audience);
       });
-      await each(rows, { rows: SCAN_MAX, ...shareOf(READ_MAX, i) }, (hit, row) => readText(hit, row, words));
+      await each(place, rows, { rows: SCAN_MAX, ...shareOf(READ_MAX, i) }, (hit, row) => readText(hit, row, words));
     }
     // Titles of anyone's pages match here, so this never says that there are more.
     const titles = await ctx.db

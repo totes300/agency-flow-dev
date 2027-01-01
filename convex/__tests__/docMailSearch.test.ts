@@ -151,9 +151,9 @@ describe("find in these emails", () => {
     expect((await find(asAdmin(w), { taskId: w.taskId }, "oven")).threads.map((t) => t.docId)).toEqual([one, locked]);
     expect(await find(asMember(w), { taskId: w.taskId }, "oven")).toMatchObject({ total: 1, threads: [{ docId: one }] });
     expect(await find(w.other, { taskId: w.taskId }, "oven")).toEqual(NOTHING);
-    // Assigned, but not on the project's team.
+    // On the task, but not on the project's team: the same.
     await w.t.run((ctx) => ctx.db.patch(w.team, { teamMembers: [] }));
-    expect(await find(asMember(w), { taskId: w.taskId }, "oven")).toEqual(NOTHING);
+    expect(await find(asMember(w), { taskId: w.taskId }, "oven")).toMatchObject({ total: 1, threads: [{ docId: one }] });
   });
 });
 
@@ -321,6 +321,24 @@ describe("nobody finds an email they cannot open", () => {
     await w.t.run((ctx) => restoreDoc(ctx, w.auth, docId));
     await jobs(w);
     expect((await who(w, docId)).admin).toEqual({ ...IN_TEAM, calls: [0, 1] });
+  });
+
+  it("who works on its task finds it in every search, and no other thread of that project", async () => {
+    const w = await world();
+    const place = { kind: "project" as const, projectId: w.foreign };
+    // A workspace full of the same word, in threads that are not theirs, does not hide it.
+    await w.t.run((ctx) => ctx.db.patch(w.team, { teamMembers: [] }));
+    await thread(w, "Many", mails("The marzipan."));
+    await repeatWords(w, 1100);
+    const docId = await thread(w, "Cakes", mails("The marzipan cake."), place);
+    await thread(w, "Pies", mails("The marzipan pie."), place);
+    expect((await who(w, docId)).member).toEqual(NO);
+    await link(w, docId);
+    expect((await who(w, docId)).member).toMatchObject({ find: 1, app: 1, mcp: 1 });
+    for (const project of [undefined, w.foreign]) {
+      const { rows, incomplete } = await agent(w, "member").query(api.mcp.search.docs, { offset: 0, limit: 25, query: "marzipan", project });
+      expect([rows.map((row) => row.id), incomplete]).toEqual([[docId], false]);
+    }
   });
 
   it("a private thread is found by its owner only, not by an admin", async () => {

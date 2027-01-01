@@ -249,6 +249,7 @@ Pages and page comments use the same event once they exist. Steps 1 to 6 need no
 | Deals, proposals, prices | Admins |
 | Project brief and notes, including calls and emails | The project's team and admins |
 | Client brief and notes | Admins and the teams of that client's projects |
+| A client's emails on a task | Also everyone who works on that task (since 2027-01-01) |
 | Company pages | Everyone |
 | Private pages | Their author |
 

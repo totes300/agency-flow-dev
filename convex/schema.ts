@@ -215,6 +215,7 @@ export default defineSchema({
     assignedBy: v.id("users"),
   })
     .index("by_orgId_userId_taskId", ["orgId", "userId", "taskId"])
+    .index("by_orgId_userId", ["orgId", "userId"]) // the last given first
     .index("by_taskId_userId", ["taskId", "userId"]),
 
   taskLabels: defineTable({

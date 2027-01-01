@@ -317,3 +317,7 @@ A fresh reviewer then compared all this with 1730137 and found six points, all r
 What is known and left: a few words without an id ("Ok"), whose email later came again with more words, are a new email when the first call is sent once more.
 
 **Nothing old to keep (2027-01-01).** A reviewer (Claude Fable 5.2) did 17 everyday jobs over MCP and would release; it found the code heavier than the job needs. The owner then decided to start from an empty database. Deleted: the conversion, the way back, pages that keep their emails as one text, and the line "Is an email missing?", which stood under almost every reply. What sections above and below say of the backfill and the way back is history. The next round only shortens: first `emails` in save_docs, once Grok's own prompt is known to use save_emails.
+
+## Who reads a task's emails (2027-01-01)
+
+Until now only the project's team did, so somebody could get a task and not see what the client wrote. Now who works on a task reads the whole thread on it, in the app and through their agent, and no project or team is needed. One rule in `convex/docs/access.ts`, so every read and search follows it. Locked and private threads stay closed, and there the words of section 4, rule 10 still apply. Details: `docs/security/tenancy.md`, "Client emails".

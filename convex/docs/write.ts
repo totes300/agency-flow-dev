@@ -15,6 +15,7 @@ import {
   docReader,
   historyFrom,
   loadDoc,
+  assertMayPlace,
   loadDocForWrite,
   loadDocOrNull,
   readersOf,
@@ -811,6 +812,7 @@ export type MoveResult =
 
 export async function moveDoc(ctx: MutationCtx, auth: AuthContext, docId: Id<"docs">, target: DocTarget, confirmWider: boolean): Promise<MoveResult> {
   const doc = await loadDocForWrite(ctx, auth, docId);
+  await assertMayPlace(ctx, auth, doc);
   if (doc.kind === "brief") throw new ConvexError("A brief stays where it is.");
   const below = await branchBelow(ctx, doc);
   await assertAgentMayEdit(ctx, auth, doc, below);
@@ -882,6 +884,7 @@ export async function setAdminsOnly(ctx: MutationCtx, auth: AuthContext, docId: 
 /** Archives a page with the pages inside it; they come back together. */
 export async function archiveDoc(ctx: MutationCtx, auth: AuthContext, docId: Id<"docs">): Promise<void> {
   const doc = await loadDocForWrite(ctx, auth, docId);
+  await assertMayPlace(ctx, auth, doc);
   if (doc.kind === "brief") throw new ConvexError("A brief cannot be archived.");
   const below = await branchBelow(ctx, doc);
   await assertAgentMayEdit(ctx, auth, doc, below);
@@ -896,6 +899,7 @@ export async function archiveDoc(ctx: MutationCtx, auth: AuthContext, docId: Id<
 export async function restoreDoc(ctx: MutationCtx, auth: AuthContext, docId: Id<"docs">): Promise<void> {
   const doc = await loadDoc(ctx, auth, docId);
   if (doc.archivedAt === undefined) return;
+  await assertMayPlace(ctx, auth, doc);
   await assertAgentMayEdit(ctx, auth, doc);
   const parent = doc.parentDocId ? await ctx.db.get(doc.parentDocId) : null;
   // Its old parent is gone from view: put it at the top of the same place.

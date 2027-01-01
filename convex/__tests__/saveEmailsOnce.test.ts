@@ -83,22 +83,12 @@ describe("a task and a thread have one link", () => {
     expect(await mailsOf(w, w.menu)).toEqual([thread.docId]);
   });
 
-  it("another client's thread: who cannot open it puts its id on a task as before, and hears nothing of it", async () => {
+  it("who cannot open a thread does not get it by putting its id on a task of theirs", async () => {
     const w = await world();
-    const { thread } = await saveEmails(w.admin, first({ project: "FARM" }));
-    const answer = await saveTask(w, { ref: "SHOP-1", externalRefs: ["gmail:t1"] }, w.mia);
-    for (const word of ["Our menu", thread.docId]) expect(JSON.stringify(answer)).not.toContain(word);
-    expect(await rows(w, "docTasks")).toEqual([]);
-  });
-
-  it("whoever puts the id on the task, it is linked, and only those see the emails who may open them", async () => {
-    const w = await world();
-    const { thread } = await saveEmails(w.admin, first());
+    await saveEmails(w.admin, first());
     await w.admin.mutation(api.mcp.write.saveTasks, { items: [{ ref: "SHOP-1", assignees: ["me", "oscar@agency.test"] }] });
-    const answer = await saveTask(w, { ref: "SHOP-1", externalRefs: ["gmail:t1"] }, w.oscarsAgent);
-    for (const word of ["Our menu", thread.docId]) expect(JSON.stringify(answer)).not.toContain(word);
-    expect(await rows(w, "docTasks")).toMatchObject([{ docId: thread.docId, taskId: w.menu }]);
-    expect(await mailsOf(w, w.menu)).toEqual([thread.docId]);
+    await expect(saveTask(w, { ref: "SHOP-1", externalRefs: ["gmail:t1"] }, w.oscarsAgent)).rejects.toThrow(/gmail:t1 is saved on a page you cannot open/);
+    expect(await rows(w, "docTasks")).toEqual([]);
     const oscar = w.t.withIdentity({ subject: "user_oscar", issuer: "https://clerk.test", org_id: ORG_ID });
     expect(await oscar.query(api.docs.mail.queries.ofTask, { taskId: w.menu })).toEqual([]);
   });

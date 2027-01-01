@@ -2,6 +2,8 @@ import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { personIdOf, type AuthContext } from "../lib/auth";
+import { tasksWorkedOn, worksOnTask } from "../tasks/access";
+import { isMail } from "../../lib/docs/mail";
 
 /**
  * The ONLY authorization entry point for pages (docs/prd-docs.md §9). The app,
@@ -12,8 +14,12 @@ import { personIdOf, type AuthContext } from "../lib/auth";
  * - Project pages: the project's team and admins.
  * - Client pages: admins and the teams of that client's projects.
  * - Company pages: everyone in the organization.
+ * - A client's emails in a project or client: also who works on a task they are
+ *   on, for as long as they do. The task is the request, and the emails say it.
+ *   So who may open a thread decides who else does, by putting it on a task.
  *
- * Whoever reads a page may write it; what else an action needs is checked in
+ * Whoever reads a page may write it, and who reads it by its place may also move
+ * it or put it away; what else an action needs is checked in
  * write.ts. Missing, foreign and forbidden pages fail with the same error, so
  * ids cannot be probed.
  */
@@ -52,12 +58,64 @@ export function audienceOf(scope: string): string {
 /** Projects of a workspace looked through for a member's own ones. */
 const PROJECTS_SCAN = 2000;
 
-/** Every scope a member reads, their own private pages first; places in use before archived ones. */
+/** Every scope a member reads by its place, their own private pages first; places in use before archived ones. */
 export async function memberScopes(ctx: Ctx, subject: DocSubject): Promise<string[]> {
   const projects = await ctx.db.query("projects").withIndex("by_orgId", (q) => q.eq("orgId", subject.orgId)).take(PROJECTS_SCAN);
   const mine = projects.filter((p) => (p.teamMembers ?? []).includes(subject.userId)).sort((a, b) => Number(a.archivedAt !== undefined) - Number(b.archivedAt !== undefined));
   const places = mine.flatMap((p) => [rootKeyOf({ kind: "project", projectId: p._id }), rootKeyOf({ kind: "client", clientId: p.clientId })]);
   return [...new Set([rootKeyOf({ kind: "private", userId: personIdOf(subject) }), "company", ...places])];
+}
+
+/** Emails that also open to who works on a task they are on: those in a project or client, not private or locked. */
+const isOpenedByTask = ({ call, scope }: Doc<"docs">) => isMail(call?.source) && (scope.startsWith("project:") || scope.startsWith("client:"));
+
+/** Whether the subject works on a task that these emails are on. */
+async function worksOnThread(ctx: Ctx, doc: Doc<"docs">, { userId }: DocSubject): Promise<boolean> {
+  for await (const { taskId } of ctx.db.query("docTasks").withIndex("by_docId", (q) => q.eq("docId", doc._id))) {
+    const task = await ctx.db.get(taskId);
+    if (task && (await worksOnTask(ctx, task, userId))) return true;
+  }
+  return false;
+}
+
+/** Of how many tasks, the last given first, a search looks through the emails. */
+const SEARCH_TASKS_MAX = 400;
+
+/** The same the other way round, for a search: the live threads on the tasks the subject works on. */
+async function threadsWorkedOn(ctx: Ctx, subject: DocSubject): Promise<{ threads: Doc<"docs">[]; isAll: boolean; reads: number }> {
+  const { taskIds, isAll, reads } = await tasksWorkedOn(ctx, subject.orgId, subject.userId, SEARCH_TASKS_MAX);
+  const links = (await Promise.all(taskIds.map((taskId) => ctx.db.query("docTasks").withIndex("by_taskId", (q) => q.eq("taskId", taskId)).collect()))).flat();
+  const docs = await Promise.all([...new Set(links.map(({ docId }) => docId))].map((docId) => ctx.db.get(docId)));
+  const threads = docs.filter((doc) => doc !== null && doc.archivedAt === undefined && isOpenedByTask(doc)) as Doc<"docs">[];
+  return { threads, isAll, reads: reads + taskIds.length + links.length + docs.length };
+}
+
+/** Places asked one by one in a search. */
+const SEARCH_PLACES_MAX = 60;
+
+/** One filter of the search indexes. `only`: of what it gives, the pages that are for the subject. */
+export type SearchPlace = { where: { scope: string } | { audience: string }; only?: ReadonlySet<Id<"docs">> };
+
+/**
+ * Where a search looks for the pages somebody may read, the few private and
+ * locked ones first, so that a full place does not leave them out. A member is
+ * asked place by place, as a search in all would spend itself on pages that are
+ * not for them: their own places, then those of the emails on their tasks. Every
+ * page found is still checked with `canRead`. `within`: only these rootKeys.
+ */
+export async function searchPlaces(ctx: Ctx, subject: DocSubject, within?: readonly string[]): Promise<{ places: SearchPlace[]; isAll: boolean; reads: number }> {
+  if (subject.isAdmin) {
+    const admins = { where: { audience: "admins" } };
+    if (within) return { places: [admins, ...within.slice(0, SEARCH_PLACES_MAX).map((scope) => ({ where: { scope } }))], isAll: within.length <= SEARCH_PLACES_MAX, reads: 0 };
+    return { places: [{ where: { audience: rootKeyOf({ kind: "private", userId: personIdOf(subject) }) } }, admins, { where: { audience: "shared" } }], isAll: true, reads: 0 };
+  }
+  const own = await memberScopes(ctx, subject);
+  const { threads, isAll, reads } = await threadsWorkedOn(ctx, subject);
+  const byTask = new Map<string, Set<Id<"docs">>>();
+  for (const { _id, scope } of threads) if (!own.includes(scope)) byTask.set(scope, (byTask.get(scope) ?? new Set()).add(_id));
+  const all = [...own.map((scope) => ({ where: { scope } })), ...[...byTask].map(([scope, only]) => ({ where: { scope }, only }))];
+  const asked = within ? all.filter(({ where }) => within.includes(where.scope)) : all;
+  return { places: asked.slice(0, SEARCH_PLACES_MAX), isAll: isAll && asked.length <= SEARCH_PLACES_MAX, reads };
 }
 
 export type DocReader = {
@@ -101,7 +159,11 @@ export function docReader(ctx: Ctx, subject: DocSubject): DocReader {
   return {
     subject,
     canReadScope,
-    canRead: async (doc) => doc.orgId === subject.orgId && (await canReadScope(doc.scope)),
+    canRead: async (doc) => {
+      if (doc.orgId !== subject.orgId) return false;
+      if (await canReadScope(doc.scope)) return true;
+      return isOpenedByTask(doc) && (await worksOnThread(ctx, doc, subject));
+    },
   };
 }
 
@@ -124,6 +186,11 @@ export async function loadDocForWrite(ctx: MutationCtx, auth: DocSubject, docId:
   return doc;
 }
 
+/** Moving a page, putting it away and bringing it back is for who reads it by its place: one person on a task must not take its emails from the rest. */
+export async function assertMayPlace(ctx: Ctx, auth: DocSubject, doc: Doc<"docs">): Promise<void> {
+  if (!(await docReader(ctx, auth).canReadScope(doc.scope))) throw new ConvexError("Only the people of its project or client can move or archive these emails.");
+}
+
 /**
  * From when on the subject may see what a page used to say. A page that was
  * private or locked, or came to people who could not read it in its old
@@ -138,7 +205,7 @@ export function sourceQuote(doc: Doc<"docs">, row: Doc<"docTasks">, subject: Doc
   return row.createdAt >= historyFrom(doc, subject) ? (row.quote ?? null) : null;
 }
 
-/** The people who may read a scope, for "more people could read this" and notifications. */
+/** The people who may read a scope by its place, for "more people could read this" and notifications. */
 export async function readersOf(ctx: Ctx, orgId: string, scope: string): Promise<Set<Id<"users">>> {
   const readers = new Set<Id<"users">>();
   const members = await ctx.db.query("orgMembers").withIndex("by_orgId", (q) => q.eq("orgId", orgId)).take(1000);

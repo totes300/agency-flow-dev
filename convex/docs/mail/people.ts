@@ -4,7 +4,7 @@ import type { AuthContext } from "../../lib/auth";
 import { referenceClientPrefix } from "../../lib/helpers";
 import { small, searchWords, whole } from "../../../lib/docs/passage";
 import { isMail } from "../../../lib/docs/mail";
-import { docReader, memberScopes } from "../access";
+import { docReader, searchPlaces } from "../access";
 import { noticeNew } from "../notice";
 import { bytesOf } from "./find";
 import { clientOf } from "../links";
@@ -18,10 +18,9 @@ import { threadRow } from "./thread";
  * tasks of his latest ones, those the caller may open.
  */
 
-/** Search texts looked through, in rows and bytes, and places of a member asked one by one. */
+/** Search texts looked through, in rows and bytes. */
 const ROWS_MAX = 200;
 const READ_MAX = 1_000_000;
-const SCOPES_MAX = 60;
 /** People in one answer, their latest threads looked at for tasks, and tasks named of each. */
 const PEOPLE_SHOWN = 5;
 const THREADS_READ = 3;
@@ -41,13 +40,11 @@ const newest = ({ threads }: Found) => threadRow(threads[0]).lastAt;
 /** The live threads this person can open whose subject or writers have one of the words. */
 async function threadsNaming(ctx: QueryCtx, auth: AuthContext, name: string): Promise<Doc<"docs">[]> {
   const reader = docReader(ctx, auth);
-  const filters: ({ audience: string } | { scope: string })[] = auth.isAdmin
-    ? [{ audience: "shared" }, { audience: "admins" }]
-    : (await memberScopes(ctx, auth)).slice(0, SCOPES_MAX).map((scope) => ({ scope }));
+  const { places } = await searchPlaces(ctx, auth);
   const found: Doc<"docs">[] = [];
   await noticeNew(ctx, auth.orgId, whole(name), ["docTexts"]);
   let [rows, bytes] = [0, 0];
-  for (const where of filters) {
+  for (const { where, only } of places) {
     const hits = ctx.db.query("docTexts").withSearchIndex("search_text", (q) => {
       const inOrg = q.search("text", whole(name)).eq("orgId", auth.orgId);
       return "scope" in where ? inOrg.eq("scope", where.scope) : inOrg.eq("audience", where.audience);
@@ -55,7 +52,7 @@ async function threadsNaming(ctx: QueryCtx, auth: AuthContext, name: string): Pr
     for await (const { docId, part, text } of hits) {
       rows += 1;
       bytes += bytesOf(text);
-      const doc = part === "people" ? await ctx.db.get(docId) : null;
+      const doc = part === "people" && (!only || only.has(docId)) ? await ctx.db.get(docId) : null;
       if (doc && doc.archivedAt === undefined && isMail(doc.call?.source) && (await reader.canRead(doc))) found.push(doc);
       if (rows >= ROWS_MAX || bytes >= READ_MAX) return found;
     }

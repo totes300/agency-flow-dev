@@ -364,16 +364,32 @@ describe("who may read a thread", () => {
     expect((await ask(w, asAdmin(w))).thread?.emails[0].tasks.map((task) => task.key)).toEqual(["FERN-17", "BETA-1"]);
   });
 
+  it("who works on its task reads it, for as long as they do, whatever team they are on", async () => {
+    const w = await world();
+    await store(w, [mail()]);
+    await link(w, w.taskId);
+    await w.t.run((ctx) => ctx.db.patch(w.team, { teamMembers: [] }));
+    const seen = await ask(w, asMember(w));
+    expect(seen.ofTask).toHaveLength(1);
+    expect(seen.texts).toHaveLength(1);
+    // They write in it, but where it lies is for the people of its place.
+    await asMember(w).mutation(api.docs.comments.start, { docId: w.docId, content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "On it" }] }] } });
+    await expect(asMember(w).mutation(api.docs.pages.archive, { docId: w.docId })).rejects.toThrow(/Only the people of its project or client/);
+    await asAdmin(w).mutation(api.docs.pages.archive, { docId: w.docId });
+    await expect(asMember(w).mutation(api.docs.pages.restore, { docId: w.docId })).rejects.toThrow(/Only the people of its project or client/);
+    await asAdmin(w).mutation(api.docs.pages.restore, { docId: w.docId });
+    // Off the task: nothing any more.
+    await asAdmin(w).mutation(api.tasks.update, { id: w.taskId, assigneeIds: [] });
+    expect(await ask(w, asMember(w))).toEqual({ ofTask: [], thread: null, text: null, texts: [] });
+  });
+
   it("nobody else learns that it is there", async () => {
     const w = await world();
     await store(w, [mail()]);
     await link(w, w.taskId);
     const nothing = { ofTask: [], thread: null, text: null, texts: [] };
     expect(await ask(w, w.other)).toEqual(nothing);
-    // Assigned to the task, but not on the project's team.
-    await w.t.run((ctx) => ctx.db.patch(w.team, { teamMembers: [] }));
-    expect(await ask(w, asMember(w))).toEqual(nothing);
-    // Locked: the team no longer, admins still.
+    // Locked: the team and who works on the task no longer, admins still.
     await w.t.run(async (ctx) => {
       await ctx.db.patch(w.team, { teamMembers: [w.memberId] });
       await setAdminsOnly(ctx, w.auth, w.docId, true);

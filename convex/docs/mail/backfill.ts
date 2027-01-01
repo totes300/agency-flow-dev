@@ -163,7 +163,7 @@ async function convertNext(ctx: MutationCtx, docId: Id<"docs">, cursor: string |
   done.changed ||= done.emails > 0;
   if (!rows.isDone) return { ...done, cursor: rows.continueCursor };
 
-  if (await linkThreadRefs(ctx, { orgId: doc.orgId, userId: doc.updatedBy }, doc)) done.changed = true;
+  if (await linkThreadRefs(ctx, { orgId: doc.orgId, userId: doc.updatedBy }, docId)) done.changed = true;
   // Only in a dry run, whose earlier steps were taken back: enough is known, and all the old texts are too much to read.
   if (await hasOldRow(ctx, docId)) return { ...done, changed: true };
   const call = await callOf(ctx, docId, doc.call!);

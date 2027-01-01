@@ -6,7 +6,7 @@ import { listTaskExternalRefs, threadRef } from "../../lib/mcpExternalRefs";
 import { loadTaskForReadOrNull } from "../../tasks/access";
 import { resolveTaskRef } from "../../tasks/lookup";
 import { parseRef } from "../../../lib/mcp/refs";
-import { linkOf } from "../write";
+import { linkOf } from "../links";
 import { linksOf, messageBy } from "./read";
 import { threadNamed, threadOf, type NamedThread } from "./refs";
 import { nameTask, SAME_REQUEST } from "./tasks";

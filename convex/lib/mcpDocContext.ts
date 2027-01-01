@@ -4,6 +4,7 @@ import type { AuthContext } from "./auth";
 import { docReader, loadDocOrNull, rootKeyOf, sourceQuote, type DocPlace, type DocReader } from "../docs/access";
 import { hasClosedEmail, isLaterRound, laterEmails, mailsOfTask, placeInThread, textOf, type TaskMail } from "../docs/mail/read";
 import { threadRow } from "../docs/mail/thread";
+import { linksOfTask } from "../docs/links";
 import { findBrief } from "../docs/write";
 import { findTaskDocsForAuth, toAgentTaskRows } from "../tasks/lookup";
 import { projectOverviewForAuth } from "../timeEntries";
@@ -153,7 +154,7 @@ async function addTitles(ctx: QueryCtx, reader: DocReader, out: Budget, pages: r
 
 /** The first page the task was made from that the caller may open, with the words; its emails apart. */
 async function sourceOfTask(ctx: QueryCtx, auth: AuthContext, reader: DocReader, taskId: Id<"tasks">, except: ReadonlySet<Id<"docs">>) {
-  for (const row of await ctx.db.query("docTasks").withIndex("by_taskId", (q) => q.eq("taskId", taskId)).take(50)) {
+  for (const row of await linksOfTask(ctx, taskId)) {
     if (except.has(row.docId)) continue;
     const doc = await loadDocOrNull(ctx, auth, row.docId, reader);
     if (doc && doc.archivedAt === undefined) return { doc, quote: sourceQuote(doc, row, auth) };

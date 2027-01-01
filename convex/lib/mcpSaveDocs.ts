@@ -342,8 +342,7 @@ export async function saveDocs(ctx: MutationCtx, auth: McpAuthContext, items: re
   for (const [index, item] of items.entries()) {
     const label = item.ref ?? item.title ?? (item.kind === "brief" ? "brief" : null);
     const saved = await runItem(index, label, () => saveItem(ctx, auth, resolver, item, now));
-    const doc = (await ctx.db.get(saved.docId))!;
-    if (isMail(doc.call?.source)) await linkThreadRefs(ctx, auth, doc);
+    await linkThreadRefs(ctx, auth, saved.docId);
     results.push(saved);
   }
   return { tool: "save_docs", items: results };

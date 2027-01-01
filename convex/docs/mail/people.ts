@@ -7,7 +7,7 @@ import { isMail } from "../../../lib/docs/mail";
 import { docReader, memberScopes } from "../access";
 import { noticeNew } from "../notice";
 import { bytesOf } from "./find";
-import { clientOf } from "./place";
+import { clientOf } from "../links";
 import { linksOf, tasksOnEmails, type TaskOnEmail } from "./read";
 import { threadRow } from "./thread";
 

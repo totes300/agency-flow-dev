@@ -10,6 +10,12 @@ export const MAIL_SOURCE = "Email"
 /** A page of emails. Agents that save an email as one text name their own service. */
 export const isMail = (source: string | null | undefined): boolean => !!source && /^(?:e-?mail|gmail|outlook)$/i.test(source.trim())
 
+/** An email's id in its mailbox. "#2" is none: so a call names its second email. */
+export const mailId = (raw: string | undefined): string | undefined => {
+  const id = raw?.trim()
+  return id && !/^#\d+$/.test(id) ? id : undefined
+}
+
 /** "Nora Field <nora@bakery.test>" is Nora Field; an address alone stays as it is. */
 export function mailName(from: string): string {
   const name = from.replace(/<[^<>]*>\s*$/, "").trim().replace(/^"(.*)"$/, "$1").trim()
@@ -60,7 +66,7 @@ const wordsOf = (text: string): string =>
 export const wordsHash = (text: string): string => sha256Hex(wordsOf(text))
 
 /** Whether `part` stands in `whole`, in time of their lengths also for text made to be slow (`includes` is not). */
-function holds(whole: string, part: string): boolean {
+export function holds(whole: string, part: string): boolean {
   const back = new Int32Array(part.length)
   for (let i = 1, k = 0; i < part.length; i += 1) {
     while (k > 0 && part.charCodeAt(i) !== part.charCodeAt(k)) k = back[k - 1]

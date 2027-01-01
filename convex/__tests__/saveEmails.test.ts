@@ -147,19 +147,19 @@ describe("the same email", () => {
     const w = await world();
     const long = (i: number, more = "") => email({ id: undefined, text: `No ${i}. ${"menu ".repeat(39_000)}${more}` });
     const docIds = [];
-    for (let i = 0; i < 18; i += 1) docIds.push((await saveEmails(w.admin, { thread: `gmail:l${i}`, project: "SHOP", emails: [long(i)] })).thread.docId);
-    expect((await saveEmails(w.admin, { thread: "new", project: "SHOP", emails: [long(17)] })).thread).toMatchObject({ docId: docIds[17], created: false });
-    // A longer copy needs the texts themselves, and only so many are read: the first ones, no error.
-    expect((await saveEmails(w.admin, { thread: "new", project: "SHOP", emails: [long(1, "please")] })).thread).toMatchObject({ docId: docIds[1], created: false });
-    expect((await saveEmails(w.admin, { thread: "new", project: "SHOP", emails: [long(16, "please")] })).thread.created).toBe(true);
+    for (let i = 0; i < 16; i += 1) docIds.push((await saveEmails(w.admin, { thread: `gmail:l${i}`, project: "SHOP", emails: [long(i)] })).thread.docId);
+    expect((await saveEmails(w.admin, { thread: "new", project: "SHOP", emails: [long(15)] })).thread).toMatchObject({ docId: docIds[15], created: false });
+    // A longer copy needs the texts themselves. So many are not read, and none is called new without having been compared.
+    const more = { thread: "new", project: "SHOP", emails: [long(15, "please")] };
+    expect(await refused(w, w.admin, more)).toMatch(/too many long emails to compare.*to whom each went, and the ref of their thread/);
+    expect((await saveEmails(w.admin, { ...more, thread: docIds[15] })).emails).toMatchObject([{ outcome: "longer" }]);
   }, 60_000);
 
-  it("of a mailing of long ones does not keep short ones from being saved", async () => {
+  it("of a mailing of long ones is not compared with what went to somebody else", async () => {
     const w = await mailWorld(convexTest({ schema, modules, transactionLimits: true } as never));
-    const send = (thread: string, texts: string[]) => saveEmails(w.admin, { thread, project: "SHOP", emails: texts.map((text, i) => email({ id: `${thread}-${i}`, text })) });
-    for (let t = 0; t < 10; t += 1) await send(`gmail:j${t}`, [0, 1, 2].map((i) => `No ${t}, ${i}. ${"日本のパン屋。".repeat(28_000)}`));
-    // Looking for their thread reads the long ones; comparing the two with each other must still be possible.
-    expect((await send("gmail:short", ["The menu is wrong.", "And the footer is too."])).emails.map(({ outcome }) => outcome)).toEqual(["new", "new"]);
+    const send = (thread: string, texts: string[], to: string) => saveEmails(w.admin, { thread, project: "SHOP", emails: texts.map((text, i) => email({ id: `${thread}-${i}`, text, to })) });
+    for (let t = 0; t < 10; t += 1) await send(`gmail:j${t}`, [0, 1, 2].map((i) => `No ${t}, ${i}. ${"日本のパン屋。".repeat(28_000)}`), `guest${t}@bakery.test`);
+    expect((await send("gmail:short", ["The menu is wrong.", "And the footer is too."], "bo@bakery.test")).emails.map(({ outcome }) => outcome)).toEqual(["new", "new"]);
   }, 60_000);
 
   it("in a thread the caller cannot open is not spoken of", async () => {

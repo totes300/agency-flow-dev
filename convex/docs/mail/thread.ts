@@ -1,5 +1,9 @@
 import type { Doc } from "../../_generated/dataModel";
-import { MAIL_SOURCE, mailAddress, mailName, snippetOf } from "../../../lib/docs/mail";
+import { MAIL_SOURCE, mailAddress, mailName, mailSubject, snippetOf } from "../../../lib/docs/mail";
+import { inQuotes } from "../../../lib/plain-line";
+
+/** How a refusal names a thread. Its subject is written outside: between quotes it cannot close. */
+export const nameThread = ({ _id, title }: Doc<"docs">): string => `${inQuotes(mailSubject(title))} (thread ${_id})`;
 
 /** What is known of an email without its text. */
 export type Head = Pick<Doc<"docMessages">, "_id" | "_creationTime" | "docId" | "externalId" | "from" | "to" | "at"> & {

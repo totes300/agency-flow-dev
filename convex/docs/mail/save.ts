@@ -13,11 +13,12 @@ import { loadTaskForReadOrNull } from "../../tasks/access";
 import { categoryOfStatus, isClosedCategory } from "../../tasks/model";
 import { postTask } from "../../tasks/write";
 import { docReader, rootKeyOf, type DocPlace } from "../access";
+import { clientOf } from "../links";
 import { addExternalRefs, placeOf, renameDoc, DOC_TITLE_MAX } from "../write";
 import { NO_SUBJECT } from "../../../lib/docs/mail";
 import { cutText, inQuotes, plainLine } from "../../../lib/plain-line";
 import { readEmailsCall, type EmailsCall, type EmailTask, type SaveEmailsInput } from "./input";
-import { assertSameClient, clientOf, findThread, makeThread, placeOfCall, subjectOf } from "./place";
+import { findThread, makeThread, placeOfCall, subjectOf } from "./place";
 import { quoteSearch, type QuoteSearch } from "./quotes";
 import { EMAIL_LINKS_MAX, linksEverTo, messageBy, tasksOnEmails, withTask } from "./read";
 import { linkThreadRefs } from "./refs";
@@ -95,7 +96,6 @@ type NewTask = Extract<EmailTask, { title: string }>;
 /** Makes the task, in the project the call names or the thread's. */
 async function makeTask(ctx: MutationCtx, { auth, resolver, names, thread, projectId = thread.projectId, now }: Save, task: NewTask) {
   if (!projectId) throw new ConvexError(`a new task needs a project, and the thread ${inQuotes(subjectOf(thread))} is not in one. Give project, e.g. "ARLO".`);
-  await assertSameClient(ctx, thread, { projectId }, "The project");
   const assigneeIds = task.assignees && (await Promise.all(task.assignees.map((ref) => requireMember(resolver, ref))));
   return await postTask(ctx, auth, { title: task.title, projectId, assigneeIds, statusId: await openStatus(ctx, names, task.status) }, { defaultAssignee: assigneeIds === undefined, now });
 }
@@ -192,7 +192,7 @@ export async function saveEmails(ctx: MutationCtx, auth: McpAuthContext, input: 
   const newestBefore = found.doc?.call?.emails ? found.doc.call.at : undefined;
   const thread = found.doc ?? (await makeThread(ctx, auth, place, call.subject, outsideRef));
   const stored = call.emails.length > 0 ? await storeEmails(ctx, auth, thread, call.emails) : [];
-  if (outsideRef) await linkThreadRefs(ctx, auth, thread);
+  if (outsideRef) await linkThreadRefs(ctx, auth, thread._id);
 
   const save: Save = { search: quoteSearch(ctx), auth, resolver, names: referenceNames(ctx, auth.orgId), call, thread, stored, projectId: !fromTasks && place?.kind === "project" ? place.projectId : undefined, now };
   const asked: Asked[] = [];

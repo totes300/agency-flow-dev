@@ -5,12 +5,14 @@ import type { McpAuthContext } from "../../lib/mcpAuth";
 import { externalRefDoc, threadRef } from "../../lib/mcpExternalRefs";
 import type { RefResolver } from "../../lib/mcpRefs";
 import { docReader, loadDocOrNull, rootKeyOf, type DocPlace, type DocReader } from "../access";
+import { clientOf } from "../links";
 import { addExternalRefs, createDoc, ensureCallsPage, DOC_TITLE_MAX } from "../write";
-import { isMail, isSameReceivers, isSameSender, mailSubject, NO_SUBJECT } from "../../../lib/docs/mail";
+import { isMail, mailSubject, NO_SUBJECT } from "../../../lib/docs/mail";
 import { parseRef } from "../../../lib/mcp/refs";
 import { cutText, inQuotes, plainLine } from "../../../lib/plain-line";
-import { mailsOfTask, messageBy, messagesWithId } from "./read";
-import { isSameMoment, isSameWords, mailCompare, MINUTE_MS, sentMail, type MailInput, type SentMail } from "./store";
+import { emailsWithId, threadsHolding, type MailInput } from "./identity";
+import { mailsOfTask } from "./read";
+import { nameThread } from "./thread";
 
 /**
  * Which page keeps the emails of a call (docs/plan-client-emails-build.md §4,
@@ -18,36 +20,7 @@ import { isSameMoment, isSameWords, mailCompare, MINUTE_MS, sentMail, type MailI
  * also without any id. What the caller cannot open is never named.
  */
 
-/** Emails of one minute looked through for one that is here already. */
-const NEAR_MAX = 200;
-/** Bytes of reading left to the save of the emails, which must compare them or be refused; finding their thread need not. */
-const SAVE_READS = 9_000_000;
-/** Emails with one id: each mailbox has its own ids, but agents make some up. */
-const SAME_ID_MAX = 50;
-
-/** The client a page belongs to; null in Company and Private. */
-export async function clientOf(ctx: QueryCtx, { projectId, clientId }: Pick<Doc<"docs">, "projectId" | "clientId">): Promise<Id<"clients"> | null> {
-  return projectId ? ((await ctx.db.get(projectId))?.clientId ?? null) : (clientId ?? null);
-}
-
 export const subjectOf = (doc: Doc<"docs">): string => cutText(plainLine(mailSubject(doc.title)), DOC_TITLE_MAX);
-
-/** How a refusal names a thread. Its subject is written outside: between quotes it cannot close. */
-export const named = (doc: Doc<"docs">) => `${inQuotes(subjectOf(doc))} (thread ${doc._id})`;
-
-type Project = Pick<Doc<"docs">, "projectId">;
-
-/** A client's email never goes on another client's task. A thread or task of no client goes with any. */
-export async function isOtherClient(ctx: MutationCtx, thread: Doc<"docs">, { projectId }: Project): Promise<boolean> {
-  const [ofThread, ofTask] = [await clientOf(ctx, thread), await clientOf(ctx, { projectId })];
-  return ofThread !== null && ofTask !== null && ofThread !== ofTask;
-}
-
-/** `label`: how the refusal names the task or project. */
-export async function assertSameClient(ctx: MutationCtx, thread: Doc<"docs">, of: Project, label: string): Promise<void> {
-  if (!(await isOtherClient(ctx, thread, of))) return;
-  throw new ConvexError(`${label} belongs to another client than the thread ${named(thread)}. Name a task or project of this client, or save the email in a thread of the other one.`);
-}
 
 async function clientNamed(resolver: RefResolver, ref: string): Promise<Doc<"clients">> {
   const resolved = await resolver.require(ref, "client");
@@ -87,48 +60,28 @@ export async function placeOfCall(ctx: QueryCtx, resolver: RefResolver, call: { 
 
 /**
  * Threads of the client, or of no client, that the caller may open and that
- * have one of these emails: from the same sender to the same people, with the
- * same words. An id counts for that only in a call that names no thread
- * (`byId`): agents make ids up, and two threads the mailbox tells apart are two.
- * `ids`: of saved emails that a call without a thread names.
+ * have one of these emails (mail/identity.ts). `outsideRef`: the id of a thread
+ * that is not here. `ids`: of saved emails that a call without a thread names.
  */
-async function threadsWith(ctx: MutationCtx, reader: DocReader, clientId: Id<"clients">, emails: readonly MailInput[], byId: boolean, ids: readonly string[]): Promise<Doc<"docs">[]> {
+async function threadsWith(ctx: MutationCtx, reader: DocReader, clientId: Id<"clients">, emails: readonly MailInput[], outsideRef: string | undefined, ids: readonly string[]): Promise<Doc<"docs">[]> {
   const { orgId } = reader.subject;
-  const threads = new Map<Id<"docs">, Doc<"docs"> | null>();
-  const threadOf = async (docId: Id<"docs">) => {
-    let doc = threads.get(docId);
-    if (doc === undefined) {
-      const page = await ctx.db.get(docId);
-      const owner = page && (await reader.canRead(page)) && isMail(page.call?.source) ? await clientOf(ctx, page) : undefined;
-      threads.set(docId, (doc = owner === null || owner === clientId ? page : null));
-    }
-    return doc;
+  const open = new Map<Id<"docs">, Promise<boolean>>();
+  const isOpen = (docId: Id<"docs">) => {
+    const answer = open.get(docId) ?? isThreadOf(ctx, reader, docId, clientId);
+    open.set(docId, answer);
+    return answer;
   };
-  const found = new Set<Doc<"docs">>();
-  const compare = mailCompare(ctx, SAVE_READS);
-  for (const sent of emails.map(sentMail)) {
-    const near = await ctx.db
-      .query("docMessages")
-      .withIndex("by_orgId_at", (q) => q.eq("orgId", orgId).gte("at", sent.at - MINUTE_MS).lte("at", sent.at + MINUTE_MS))
-      .take(NEAR_MAX);
-    for (const row of near) {
-      if (!isSameSender(row.from, sent.from) || !isSameReceivers(row.to, sent.to)) continue;
-      const doc = await threadOf(row.docId);
-      if (doc && !found.has(doc) && ((byId && (await isById(ctx, row, sent))) || (await isSameWords(compare, row, sent)))) found.add(doc);
-    }
-  }
-  for (const id of ids) {
-    for (const row of await messagesWithId(ctx, orgId, id, SAME_ID_MAX)) {
-      const doc = await threadOf(row.docId);
-      if (doc) found.add(doc);
-    }
-  }
-  return [...found];
+  const found = await threadsHolding(ctx, orgId, emails, outsideRef !== undefined, isOpen);
+  for (const id of ids) for (const { docId } of await emailsWithId(ctx, orgId, id)) if (await isOpen(docId)) found.add(docId);
+  return await Promise.all([...found].map(async (docId) => (await ctx.db.get(docId))!));
 }
 
-/** Whether a stored email has the id of the one sent in, and was sent at the very same time: an id that agents make up ("1") is on many. */
-const isById = async (ctx: MutationCtx, row: Doc<"docMessages">, sent: SentMail): Promise<boolean> =>
-  sent.externalId !== undefined && isSameMoment(row, sent) && (await messageBy(ctx, row.docId, sent.externalId))?._id === row._id;
+async function isThreadOf(ctx: MutationCtx, reader: DocReader, docId: Id<"docs">, clientId: Id<"clients">): Promise<boolean> {
+  const page = await ctx.db.get(docId);
+  if (!page || !isMail(page.call?.source) || !(await reader.canRead(page))) return false;
+  const owner = await clientOf(ctx, page);
+  return owner === null || owner === clientId;
+}
 
 const HOW_TO_NAME = 'As thread give the thread\'s id in the mailbox, e.g. "gmail:18c2f0a1b2c3d4e5", the ref an earlier answer gave, or "new".';
 
@@ -138,7 +91,7 @@ function assertTakesEmails(doc: Doc<"docs">, outsideRef?: string): void {
     const page = `the page ${inQuotes(doc.title)}, which is not a thread of emails`;
     throw new ConvexError(outsideRef ? `${outsideRef} is on ${page}. Use thread "new": the emails get a page of their own, and the ref in the answer finds it again.` : `thread names ${page}. ${HOW_TO_NAME}`);
   }
-  if (doc.archivedAt !== undefined) throw new ConvexError(`${named(doc)} is archived. Leave these emails out, or ask a person to restore it.`);
+  if (doc.archivedAt !== undefined) throw new ConvexError(`${nameThread(doc)} is archived. Leave these emails out, or ask a person to restore it.`);
 }
 
 export type FoundThread = {
@@ -181,9 +134,9 @@ export async function findThread(
     if (docId) throw new ConvexError(`${outsideRef} is saved on a page you cannot open. Ask an admin to save these emails, or to give you access.`);
   }
 
-  const same = clientId ? await threadsWith(ctx, reader, clientId, emails, outsideRef === undefined, thread === undefined && emails.length === 0 ? ids : []) : [];
+  const same = clientId ? await threadsWith(ctx, reader, clientId, emails, outsideRef, thread === undefined && emails.length === 0 ? ids : []) : [];
   const live = same.filter((doc) => doc.archivedAt === undefined);
-  if (live.length > 1) throw new ConvexError(`These emails are in ${live.length} threads already: ${live.map(named).join(", ")}. Give the right one as thread.`);
+  if (live.length > 1) throw new ConvexError(`These emails are in ${live.length} threads already: ${live.map(nameThread).join(", ")}. Give the right one as thread.`);
   const doc = live[0] ?? same[0];
   if (doc) {
     assertTakesEmails(doc);
@@ -194,7 +147,7 @@ export async function findThread(
     for (const task of tasks) {
       const known = await mailsOfTask(ctx, auth, task, reader);
       if (known.length === 0) continue;
-      throw new ConvexError(`${task.identifier ?? task._id} has emails already, in ${known.map((mail) => named(mail.doc)).join(", ")}. Give the one these belong to as thread, or thread "new" if they are a new conversation.`);
+      throw new ConvexError(`${task.identifier ?? task._id} has emails already, in ${known.map((mail) => nameThread(mail.doc)).join(", ")}. Give the one these belong to as thread, or thread "new" if they are a new conversation.`);
     }
   }
   if (emails.length === 0) throw new ConvexError(outsideRef ? `${outsideRef} is not saved yet: send its emails in this call.` : `These emails are not saved yet: send them in this call, or say which thread they are in. ${HOW_TO_NAME}`);

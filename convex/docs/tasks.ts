@@ -6,7 +6,7 @@ import { loadTaskForReadOrNull } from "../tasks/access";
 import { toRowDTO, type TaskRowDTO } from "../tasks/read";
 import { createTask, undoTaskCreation } from "../tasks/write";
 import { docReader, loadDocForWrite, loadDocOrNull, sourceQuote } from "./access";
-import { linkOf, linkTask, unlinkTasks } from "./write";
+import { linkOf, linksOfTask, linkTask, unlinkTasks } from "./links";
 
 /**
  * Text to task (docs/prd-docs.md §4). The page stores only the task's id; the
@@ -71,7 +71,7 @@ export const create = mutation({
         dueDate: line.dueDate,
         statusId: line.statusId,
       });
-      await linkTask(ctx, auth, docId, taskId, quote);
+      await linkTask(ctx, auth, docId, taskId, { quote });
       made.push(taskId);
     }
     return made;
@@ -146,7 +146,7 @@ export const sourceOf = query({
     const auth = await getAuthContext(ctx);
     if (!(await loadTaskForReadOrNull(ctx, taskId, auth))) return null;
     const reader = docReader(ctx, auth);
-    for (const row of await ctx.db.query("docTasks").withIndex("by_taskId", (q) => q.eq("taskId", taskId)).take(50)) {
+    for (const row of await linksOfTask(ctx, taskId)) {
       const doc = await loadDocOrNull(ctx, auth, row.docId, reader);
       if (doc && doc.archivedAt === undefined) {
         return { docId: doc._id, title: doc.title, kind: doc.kind, at: doc.call?.at ?? doc.createdAt, callSource: doc.call?.source ?? null, quote: sourceQuote(doc, row, auth) };

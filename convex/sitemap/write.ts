@@ -5,7 +5,8 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { assertAdmin, type AuthContext } from "../lib/auth";
 import { validateAssignees } from "../lib/task_helpers";
 import { descriptionOf, playbookBlocks, sectionBlocks, usablePlaybook } from "../docs/playbooks";
-import { ensurePlaybooks, linkTask } from "../docs/write";
+import { linkTask } from "../docs/links";
+import { ensurePlaybooks } from "../docs/write";
 import { createTask } from "../tasks/write";
 import { OutlineError, readOutline, type OutlinePage } from "../../lib/sitemap/outline";
 import {

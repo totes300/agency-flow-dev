@@ -463,7 +463,8 @@ export default defineSchema({
     .index("by_docId_externalId", ["docId", "externalId"])
     .index("by_docId_hash_at", ["docId", "hash", "at"])
     .index("by_orgId_externalId", ["orgId", "externalId"])
-    .index("by_orgId_at", ["orgId", "at"]),
+    .index("by_orgId_at", ["orgId", "at"])
+    .index("by_orgId_hash_at", ["orgId", "hash", "at"]),
 
   // The ids an email has in other mailboxes than the one `docMessages` names:
   // everybody it was sent to has it under an id of their own.

@@ -21,11 +21,12 @@ import {
   rootKeyOf,
   type DocPlace,
 } from "./access";
-import { cutEnd, keepAnchors } from "../../lib/docs/anchors";
+import { keepAnchors } from "../../lib/docs/anchors";
 import { DocEditError, appendMarkdown, applyMarkdownEdit, parseRewrite, replaceAll, type MarkdownSyntax } from "../../lib/docs/edit";
 import { MarkdownTooDeepError, markdownToTiptap } from "../../lib/mcp/markdown-tiptap";
 import { isMail } from "../../lib/docs/mail";
 import { cutText } from "../../lib/plain-line";
+import { linkThreadRefs } from "./mail/refs";
 import { markdownSyntax } from "./markdown";
 import { STARTER_PLAYBOOKS } from "./starterPlaybooks";
 import { mentionedDocs, parseContent, plainText, searchBody } from "./text";
@@ -33,7 +34,8 @@ import { mentionedDocs, parseContent, plainText, searchBody } from "./text";
 /**
  * THE write path of pages (docs/prd-docs.md §10): the only code that inserts,
  * patches or deletes rows of the `doc*` tables (tasksWriteBoundary.test.ts),
- * comments (comments.ts) and the emails of a thread (mail/store.ts) apart.
+ * comments (comments.ts), the emails of a thread (mail/store.ts) and the links
+ * to tasks (links.ts) apart.
  *
  * Kept true here:
  * - A page and its parent share one root; a move rewrites the root and `scope`
@@ -68,8 +70,6 @@ const EXTERNAL_REFS_MAX = 50;
 const UNDO_STEPS_MAX = 2000;
 /** Search rows hold whole transcripts: this many pages' rows fit one transaction. */
 const AUDIENCE_BATCH = 8;
-
-const QUOTE_MAX = 1000;
 
 const CALLS_TITLE = "Calls and emails";
 
@@ -850,6 +850,8 @@ export async function moveDoc(ctx: MutationCtx, auth: AuthContext, docId: Id<"do
     systemKey: sameRoot ? doc.systemKey : keyAfterMove(doc),
   });
   if (!sameRoot || scope !== doc.scope) await settleBranch(ctx, docId, below, target.place, count);
+  // The client can be another one now: a task passed over for that may belong to these emails.
+  if (!sameRoot) for (const id of [docId, ...below.map((d) => d._id)]) await linkThreadRefs(ctx, auth, id);
   return { status: "moved", from };
 }
 
@@ -1054,37 +1056,6 @@ export function withoutLinks(doc: PMNode, titles: ReadonlyMap<string, string>): 
     return next;
   };
   return doc.type.schema.nodeFromJSON(walk(doc.toJSON() as Json));
-}
-
-/** What a link says of the email a task is about. Only mail/tasks.ts decides it. */
-export type MailLink = Pick<Doc<"docTasks">, "messageId" | "effect" | "made">;
-
-export const quoted = (quote: string | undefined) => cutEnd(quote?.trim().slice(0, QUOTE_MAX) ?? "") || undefined;
-
-/** The link of a task and a page: one per pair. */
-export async function linkOf(ctx: QueryCtx, docId: Id<"docs">, taskId: Id<"tasks">): Promise<Doc<"docTasks"> | null> {
-  return await ctx.db.query("docTasks").withIndex("by_taskId_docId", (q) => q.eq("taskId", taskId).eq("docId", docId)).first();
-}
-
-/** Remembers which page a task was made from, and the words. False when it was known. */
-export async function linkTask(ctx: MutationCtx, by: Pick<AuthContext, "orgId" | "userId">, docId: Id<"docs">, taskId: Id<"tasks">, quote?: string, mail: MailLink = {}): Promise<boolean> {
-  if (await linkOf(ctx, docId, taskId)) return false;
-  await ctx.db.insert("docTasks", { orgId: by.orgId, docId, taskId, quote: quoted(quote), ...mail, createdBy: by.userId, createdAt: Date.now() });
-  return true;
-}
-
-/** Points a link at another email, or at other words of the one it has. False when it says so already. */
-export async function changeMailLink(ctx: MutationCtx, link: Doc<"docTasks">, next: { quote?: string } & Pick<MailLink, "messageId" | "effect">): Promise<boolean> {
-  const quote = quoted(next.quote);
-  if (link.messageId === next.messageId && link.quote === quote && link.effect === next.effect) return false;
-  await ctx.db.patch(link._id, { ...next, quote });
-  return true;
-}
-
-export async function unlinkTasks(ctx: MutationCtx, taskIds: readonly Id<"tasks">[]): Promise<void> {
-  for (const taskId of taskIds) {
-    for (const row of await ctx.db.query("docTasks").withIndex("by_taskId", (q) => q.eq("taskId", taskId)).collect()) await ctx.db.delete(row._id);
-  }
 }
 
 export async function setFavorite(ctx: MutationCtx, auth: AuthContext, docId: Id<"docs">, favorite: boolean): Promise<void> {

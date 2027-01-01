@@ -7,11 +7,10 @@ import { createNotifications } from "../../notifications";
 import { loadTaskForWrite } from "../../tasks/access";
 import { categoryOfStatus, isClosedCategory } from "../../tasks/model";
 import { defaultStatusFor, updateTask } from "../../tasks/write";
-import { changeMailLink, linkOf, linkTask, quoted } from "../write";
 import { isMail } from "../../../lib/docs/mail";
 import { inQuotes, plainLine } from "../../../lib/plain-line";
 import { loadDocOrNull } from "../access";
-import { assertSameClient } from "./place";
+import { assertSameClient, changeMailLink, linkOf, linkTask, quoted } from "../links";
 import { quoteSearch, type QuoteFound, type QuoteSearch } from "./quotes";
 import { EMAIL_LINKS_MAX, linksEverTo, tasksOnEmails, type TaskOnEmail } from "./read";
 import { passOver } from "./store";
@@ -93,7 +92,6 @@ export const isNewer = (a: Doc<"docMessages">, b: Doc<"docMessages">) => a.at > 
  * tasks of a call.
  */
 export async function linkEmail(ctx: MutationCtx, auth: AuthContext, thread: Doc<"docs">, task: Doc<"tasks">, search: QuoteSearch, ask: MailAsk): Promise<MailLinked> {
-  await assertSameClient(ctx, thread, task, task.identifier ?? "The task");
   const asWritten = quoted(ask.quote);
   const words = asWritten ? await search(thread._id, asWritten, ask.messageId) : undefined;
   const messageId = ask.messageId ?? words?.messageId ?? undefined;
@@ -104,7 +102,7 @@ export async function linkEmail(ctx: MutationCtx, auth: AuthContext, thread: Doc
   if (!link) {
     const made = ask.title !== undefined && messageId ? { messageId, title: ask.title } : undefined;
     if (made && ask.known) await assertKnowsTasks(ctx, auth, made.messageId, ask.known);
-    await linkTask(ctx, auth, thread._id, task._id, quote, { messageId, effect, made });
+    await linkTask(ctx, auth, thread._id, task._id, { quote, messageId, effect, made });
     return { link: "new", changed: true, acts: effect === "work", words };
   }
   // Words nobody named an email for do not take a task off the email it has.
@@ -113,6 +111,7 @@ export async function linkEmail(ctx: MutationCtx, auth: AuthContext, thread: Doc
   const before = link.messageId ? await ctx.db.get(link.messageId) : null;
   const same = before?._id === messageId;
   if (before && !same) {
+    await assertSameClient(ctx, thread, task);
     const named = (await ctx.db.get(messageId))!;
     const isOlder = !isNewer(named, before);
     // Of the two emails, the older one has this task only in its past.

@@ -1,5 +1,7 @@
 import { ConvexError } from "convex/values";
-import { checkMailSizes, type MailInput } from "./store";
+import { mailId } from "../../../lib/docs/mail";
+import type { MailInput } from "./identity";
+import { checkMailSizes } from "./store";
 import { MAIL_ID_MAX, MCP_BATCH_MAX } from "../../../lib/mcp/limits";
 import { inQuotes, plainLine } from "../../../lib/plain-line";
 
@@ -55,7 +57,7 @@ export function readTime(raw: string, field: string): { at: number; dateOnly: bo
 }
 
 function readEmail({ id, from, to, at, text }: NonNullable<SaveEmailsInput["emails"]>[number], i: number): MailInput {
-  const externalId = id?.trim() || undefined;
+  const externalId = mailId(id);
   // Never cut: two long ids that begin alike would become one email.
   if (externalId && externalId.length > MAIL_ID_MAX) throw new ConvexError(`The id of emails ${i + 1} is ${externalId.length} characters; at most ${MAIL_ID_MAX} are accepted.`);
   return { externalId, from, to, text, ...readTime(at, `emails ${i + 1} at`) };

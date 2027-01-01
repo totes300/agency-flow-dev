@@ -12,7 +12,8 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { AuthContext } from "../lib/auth";
 import schema from "../schema";
 import { threadPart } from "../docs/mail/read";
-import { storeEmails, type MailInput } from "../docs/mail/store";
+import type { MailInput } from "../docs/mail/identity";
+import { storeEmails } from "../docs/mail/store";
 import { archiveDoc, createDoc, ensureCallsPage, moveDoc, restoreDoc, setAdminsOnly } from "../docs/write";
 import { docSchema } from "../../lib/docs/schema";
 import { markdownToTiptap } from "../../lib/mcp/markdown-tiptap";
@@ -151,9 +152,9 @@ describe("which email is which", () => {
     const both = [mail({ externalId: undefined }), mail({ externalId: undefined, text: "And please the footer too, I forgot." })];
     expect(await store(w, both)).toEqual(["new", "new"]);
     expect(await store(w, both)).toEqual(["same by minute", "same by minute"]);
-    // "Menu" stands in the first one: that does not make it a copy, so it is told.
-    expect(await store(w, [mail({ externalId: undefined, text: "Menu" })])).toEqual(["kept by minute"]);
-    expect(await kept(w)).toHaveLength(2);
+    // "Menu" stands in the first one: that does not make it a copy.
+    expect(await store(w, [mail({ externalId: undefined, text: "Menu" })])).toEqual(["new"]);
+    expect(await kept(w)).toHaveLength(3);
   });
 
   it("a longer copy replaces the text, a shorter one does not", async () => {

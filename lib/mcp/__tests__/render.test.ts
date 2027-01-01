@@ -751,7 +751,7 @@ describe("renderSaveTasks (DOG-8)", () => {
       `- ${at("ARLO-33")} · Step · unchanged (matched gmail:T#1; kept under ARLO-30)`,
       `- ${at("ARLO-34")} · Step · updated (matched gmail:T#2; changed title; kept as its own task)`,
       `- ${at("ARLO-35")} · Step · unchanged (matched gmail:T#3; order kept)`,
-      `- ${at("BETA-2")} · Step · updated (matched gmail:M; changed title; kept in BETA, its parent's project)`,
+      `- ${at("BETA-2")} · Step · updated (matched gmail:M; changed title; kept in BETA)`,
       `- ${at("ARLO-36")} · Step · created (placed last, the sibling it names is not an active sub-task here) · Next up · unassigned`,
       `- ${at("ARLO-37")} · Step · updated (moved under ARLO-21) · archived`,
       `- ${at("ARLO-38")} · Step · updated (6 sub-tasks archived with it, 5 still open) · archived`,

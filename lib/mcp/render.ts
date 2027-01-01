@@ -1523,7 +1523,7 @@ function saveTaskAction(item: SaveTasksData["items"][number]): string {
     item.matchedRef && `matched ${item.matchedRef}`,
     item.matchedRef && item.changed && item.changed.length > 0 && `changed ${item.changed.join(", ")}`,
     parentKept !== undefined && (parentKept ? `kept under ${parentKept}` : "kept as its own task"),
-    projectKept !== undefined && (projectKept ? `kept in ${projectKept}, its parent's project` : "kept without a project, like its parent"),
+    projectKept !== undefined && (projectKept ? `kept in ${projectKept}` : "kept without a project"),
     item.orderKept &&
       (item.action === "created" ? "placed last, the sibling it names is not an active sub-task here" : "order kept"),
     parentChange &&

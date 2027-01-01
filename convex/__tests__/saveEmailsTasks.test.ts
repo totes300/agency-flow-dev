@@ -178,7 +178,7 @@ describe("a new task", () => {
     const w = await world();
     await saveEmails(w.admin, first({ project: undefined, client: "client:ACME" }));
     expect(await refused(w, w.admin, { thread: "gmail:t1", emails: [email()], tasks: [made()] })).toMatch(/a new task needs a project, and the thread "Our menu" is not in one\. Give project/);
-    expect(await refused(w, w.admin, { thread: "gmail:t1", project: "FARM", emails: [email()], tasks: [made()] })).toMatch(/The project belongs to another client than the thread "Our menu"/);
+    expect(await refused(w, w.admin, { thread: "gmail:t1", project: "FARM", emails: [email()], tasks: [made()] })).toMatch(/The project FARM belongs to another client than the thread "Our menu"/);
     const [saved] = await twice(w, w.admin, { thread: "gmail:t1", project: "SHOP", emails: [email()], tasks: [made()] });
     expect(saved.thread).toMatchObject({ elsewhere: true, place: ["Acme", "Calls and emails"] });
     expect(await task(w, saved.tasks[0].id)).toMatchObject({ projectId: w.shop });
@@ -268,7 +268,7 @@ describe("which email, which words, which client", () => {
 
   it("a task of another client is refused, one of no client is not", async () => {
     const w = await world();
-    expect(await refused(w, w.admin, first({ tasks: [work({ ref: "FARM-1" })] }))).toMatch(/tasks 1 \(FARM-1\): FARM-1 belongs to another client than the thread "Our menu"/);
+    expect(await refused(w, w.admin, first({ tasks: [work({ ref: "FARM-1" })] }))).toMatch(/tasks 1 \(FARM-1\): The project FARM belongs to another client than the thread "Our menu"/);
     const free = await w.admin.mutation(api.mcp.write.saveTasks, { items: [{ title: "No client yet" }] });
     const [saved] = await twice(w, w.admin, first({ tasks: [work({ ref: free.items[0].identifier })] }));
     expect(saved.tasks[0].link).toBe("new");

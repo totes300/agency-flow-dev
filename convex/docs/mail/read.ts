@@ -5,6 +5,7 @@ import { loadTaskForReadOrNull } from "../../tasks/access";
 import { getOrgSettings } from "../../lib/orgHelpers";
 import { ORG_TIMEZONE_FALLBACK } from "../../lib/timer";
 import { docReader, loadDocOrNull, sourceQuote, type DocReader } from "../access";
+import { linksOfTask } from "../links";
 import { pageStoredText } from "../../../lib/attachments/contents";
 import { isDateOnly, isMail, mailName } from "../../../lib/docs/mail";
 import { THREAD_MAILS_MAX } from "../../../lib/mcp/limits";
@@ -22,14 +23,12 @@ import { headOf, type Head } from "./thread";
  * task shows the last email before it was made. A sub-task without an email
  * has its parent's.
  *
- * Reading a task's emails costs its newest links (≤ LINKS_READ) and one light
+ * Reading a task's emails costs its links (≤ PAGES_PER_TASK_MAX) and one light
  * row per page, however long the thread is.
  */
 
 /** Threads shown on one task. */
 const THREADS_MAX = 20;
-/** The newest links of a task to pages that are looked through for its threads. Whether it has one page is asked with `linkOf`. */
-const LINKS_READ = 50;
 /** Links of a thread to tasks that a list shows. */
 const LINKS_MAX = 500;
 /** Links about one email, and links of tasks made from it. */
@@ -245,12 +244,9 @@ async function taskMail(ctx: QueryCtx, task: Doc<"tasks">, doc: Doc<"docs">, quo
   return { doc, quote, mail: mail && headOf(mail), named: false };
 }
 
-/** The newest links of a task to pages. */
-const pagesOf = (ctx: QueryCtx, taskId: Id<"tasks">) => ctx.db.query("docTasks").withIndex("by_taskId", (q) => q.eq("taskId", taskId)).order("desc").take(LINKS_READ);
-
 async function ownMails(ctx: QueryCtx, auth: AuthContext, reader: DocReader, task: Doc<"tasks">): Promise<TaskMail[]> {
   const mails: TaskMail[] = [];
-  for (const row of await pagesOf(ctx, task._id)) {
+  for (const row of await linksOfTask(ctx, task._id)) {
     const doc = await loadDocOrNull(ctx, auth, row.docId, reader);
     if (doc && doc.archivedAt === undefined && isMail(doc.call?.source)) mails.push(await taskMail(ctx, task, doc, sourceQuote(doc, row, auth), row));
   }
@@ -271,7 +267,7 @@ export async function mailsOfTask(ctx: QueryCtx, auth: AuthContext, task: Doc<"t
 /** Whether a task has emails: none, some in a thread the caller cannot open, or only in threads they can. */
 async function emailsOn(ctx: QueryCtx, reader: DocReader, taskId: Id<"tasks">): Promise<"none" | "open" | "closed"> {
   let found: "none" | "open" = "none";
-  for (const { docId } of await pagesOf(ctx, taskId)) {
+  for (const { docId } of await linksOfTask(ctx, taskId)) {
     const doc = await ctx.db.get(docId);
     if (!doc || doc.orgId !== reader.subject.orgId || doc.archivedAt !== undefined || !isMail(doc.call?.source)) continue;
     if (!(await reader.canRead(doc))) return "closed";

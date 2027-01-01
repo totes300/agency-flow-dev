@@ -27,14 +27,15 @@ import {
   type TaskPatch,
 } from "../tasks/write";
 import { REF_CAP } from "../workspaceRefs";
+import { linkTask } from "../docs/links";
 import { messageBy } from "../docs/mail/read";
 import { assertNotFromEmail, assertSourceNoTask } from "../docs/mail/newTask";
 import { quoteSearch, type QuoteSearch } from "../docs/mail/quotes";
 import { takeTaskRefs } from "../docs/mail/refs";
 import { linkEmail, type KnownTasks } from "../docs/mail/tasks";
-import { linkTask } from "../docs/write";
 import { descriptionOf, playbookBlocks, usablePlaybook } from "../docs/playbooks";
 import { lineBecomesTask } from "../docs/taskLines";
+import { isMail } from "../../lib/docs/mail";
 import type { PriorityName } from "../../lib/mcp/limits";
 import { inQuotes } from "../../lib/plain-line";
 import { unrepresentableFormatting } from "../../lib/mcp/tiptap-markdown";
@@ -57,9 +58,9 @@ import { safeParseDoc as descriptionDoc } from "./notificationEvents";
  *   assignee, no notification — D27).
  * - `parent` creates a sub-task or moves the task (`null` = its own task).
  *   `#n` names item n of the same call, there only. Only an explicit `ref`
- *   moves or reorders: an item matched by its external refs keeps the parent
- *   (with the parent's project) and the order a person may have changed
- *   since, and the result says so. A nightly re-run must not undo a move,
+ *   moves or reorders: an item matched by its external refs keeps the
+ *   project, the parent and the order a person may have changed since, and
+ *   the result says so. A nightly re-run must not undo a move,
  *   nor fail on it.
  * - `done: true` = the org's default completed status (D24); `after` /
  *   `before` order a sub-task among its siblings (fractional sort keys). A
@@ -69,7 +70,7 @@ import { safeParseDoc as descriptionDoc } from "./notificationEvents";
  *   `after` / `before`): items run in order, so a later item can point at a
  *   task an earlier item of the same call created. A ref that finds an
  *   archived task is refused unless the item restores it.
- * - `source` names the page the task came from (docs/write.ts `linkTask`),
+ * - `source` names the page the task came from (docs/links.ts),
  *   which the caller must be able to read; it is only added. On a thread of
  *   emails it says which email the task is about (docs/mail/tasks.ts
  *   `linkEmail`); the task's status is this call's own.
@@ -218,7 +219,7 @@ async function requirePlaybook(ctx: MutationCtx, auth: McpAuthContext, resolver:
 /** The task names its page or the email of a thread, and the checkbox of a page it was made from becomes the task. Not `changed` when it named that already. `known`: the task was just made. */
 async function linkSource(ctx: MutationCtx, auth: McpAuthContext, { search }: SaveCall, doc: Doc<"docs">, taskId: Id<"tasks">, item: SaveTaskItem, known?: KnownTasks): Promise<{ changed: boolean; quoteNotFound?: boolean }> {
   const { email, quote } = item.source ?? {};
-  if (email !== undefined || doc.call?.emails) {
+  if (email !== undefined || isMail(doc.call?.source)) {
     const named = email === undefined ? null : await messageBy(ctx, doc._id, email.trim());
     if (email !== undefined && !named) throw new ConvexError(`source: the page has no email ${inQuotes(email, 60)}. Save it with save_emails first`);
     const task = (await ctx.db.get(taskId))!;
@@ -226,7 +227,7 @@ async function linkSource(ctx: MutationCtx, auth: McpAuthContext, { search }: Sa
     const isFound = !words || (words.messageId !== null && (!named || words.messageId === named._id));
     return { changed, ...(isFound ? {} : { quoteNotFound: true }) };
   }
-  if (!(await linkTask(ctx, auth, doc._id, taskId, quote))) return { changed: false };
+  if (!(await linkTask(ctx, auth, doc._id, taskId, { quote }))) return { changed: false };
   await lineBecomesTask(ctx, auth, doc._id, taskId, quote ?? item.title ?? "");
   return { changed: true };
 }
@@ -457,12 +458,7 @@ async function saveItem(
     const move = otherParent && !parentKept;
     if (move && parent) await assertParentFits(ctx, auth, parent, task);
     const currentParent = otherParent && task.parentTaskId ? await ctx.db.get(task.parentTaskId) : null;
-    // A sub-task's project is its parent's: with the parent kept, the project is too.
-    const projectKept =
-      matchedRef !== undefined &&
-      task.parentTaskId !== undefined &&
-      props.project !== undefined &&
-      props.project?._id !== task.projectId;
+    const projectKept = matchedRef !== undefined && props.project !== undefined && props.project?._id !== task.projectId;
     const keptProject = projectKept && task.projectId ? await ctx.db.get(task.projectId) : null;
 
     const restored = item.archived === false && task.archivedAt !== undefined;

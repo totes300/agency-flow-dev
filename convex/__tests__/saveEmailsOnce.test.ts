@@ -48,11 +48,42 @@ describe("a task and a thread have one link", () => {
   it("another client's thread never comes onto a task, whichever of the two is there first", async () => {
     const w = await world();
     await saveEmails(w.admin, first());
-    await expect(saveTask(w, { ref: "FARM-1", externalRefs: ["gmail:t1#2"] })).rejects.toThrow(/FARM-1 belongs to another client than the thread/);
+    await expect(saveTask(w, { ref: "FARM-1", externalRefs: ["gmail:t1#2"] })).rejects.toThrow(/The project FARM belongs to another client than the thread/);
     await saveTask(w, { ref: "FARM-1", externalRefs: ["gmail:t2"] });
     await saveEmails(w.admin, first({ thread: "gmail:t2", emails: [reply()] }));
     expect(await mailsOf(w, w.barn)).toEqual([]);
     expect(await rows(w, "docTasks")).toEqual([]);
+  });
+
+  it("another client's thread never comes onto a task made in Docs, from a comment, or named as a source", async () => {
+    const w = await world();
+    const { thread } = await saveEmails(w.admin, first());
+    const { docId } = thread;
+    const content = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Somebody should do this" }] }] };
+    await asAdmin(w).mutation(api.docs.comments.start, { docId, content });
+    const commentId = (await rows(w, "docComments"))[0]._id;
+    const before = await everything(w);
+    const other = /The project FARM belongs to another client than the thread "Our menu"/;
+    await expect(asAdmin(w).mutation(api.docs.tasks.create, { docId, known: [], lines: [{ title: "Other client", parent: w.barn, assigneeIds: [] }] })).rejects.toThrow(other);
+    await expect(saveTask(w, { ref: "FARM-1", source: { ref: docId } })).rejects.toThrow(other);
+    expect(await everything(w)).toEqual(before);
+    // From before the conversion, when the page does not know how many emails it has.
+    await w.t.run(async (ctx) => await ctx.db.patch(docId, { call: { source: "gmail", at: 1, from: email().from } }));
+    await expect(saveTask(w, { ref: "FARM-1", source: { ref: docId } })).rejects.toThrow(other);
+    // In the client's own project all of them are as before.
+    await asAdmin(w).mutation(api.docs.comments.createTask, { commentId, title: "From a comment", assigneeIds: [] });
+    await asAdmin(w).mutation(api.docs.tasks.create, { docId, known: [], lines: [{ title: "Same client", parent: w.menu, assigneeIds: [] }] });
+    expect((await rows(w, "docTasks")).map((link) => link.docId)).toEqual([docId, docId]);
+  });
+
+  it("a task that a person moved to another client keeps its emails, and an agent that finds it by its id does not move it back", async () => {
+    const w = await world();
+    const { thread } = await saveEmails(w.admin, first({ tasks: [work()] }));
+    await saveTask(w, { ref: "SHOP-1", externalRefs: ["gmail:t1"] });
+    await asAdmin(w).mutation(api.tasks.update, { id: w.menu, projectId: w.farm });
+    await saveTask(w, { title: "The menu", project: "SHOP", externalRefs: ["gmail:t1"] });
+    expect((await task(w, w.menu)).projectId).toBe(w.farm);
+    expect(await mailsOf(w, w.menu)).toEqual([thread.docId]);
   });
 
   it("another client's thread: who cannot open it puts its id on a task as before, and hears nothing of it", async () => {
@@ -118,6 +149,9 @@ describe("a task and a thread have one link", () => {
     expect(await rows(w, "docTasks")).toHaveLength(60);
     // The newest are shown.
     expect((await mailsOf(w, w.menu)).at(-1)).toBe((await saveEmails(w.admin, nth(60))).thread.docId);
+    // The newest email is shown, also in the thread that was linked first.
+    await saveEmails(w.admin, { ...nth(1), emails: [reply({ id: "newest" })] });
+    expect((await mailsOf(w, w.menu)).at(-1)).toBe((await saveEmails(w.admin, nth(1))).thread.docId);
   });
 });
 
@@ -136,6 +170,33 @@ describe("an email is one email", () => {
       expect(await refused(w, w.admin, first({ emails, tasks: [made(), made({ email: "#2" })] }))).toMatch(/tasks 1 and 2 are new tasks with one title from one email/);
     }
     expect(await refused(w, w.admin, first({ tasks: [made(), made({ email: "m1" })] }))).toMatch(/tasks 1 and 2/);
+  });
+
+  it("is found among any number of one minute, with the task it has", async () => {
+    const w = await world();
+    for (let k = 0; k < 5; k += 1) {
+      const emails = Array.from({ length: 50 }, (_, i) => email({ id: `o${k}-${i}`, from: `o${k}-${i}@test.com`, at: "2026-12-01T08:59:59Z", text: `Batch ${k} ${i}` }));
+      await saveEmails(w.admin, first({ project: "FARM", thread: `gmail:other${k}`, emails }));
+    }
+    const [saved, again] = await twice(w, w.admin, first({ thread: undefined, tasks: [made()] }));
+    expect(again).toMatchObject({ thread: { docId: saved.thread.docId, created: false }, tasks: [{ id: saved.tasks[0].id, created: false }] });
+  });
+
+  it("with a line more in another mailbox it is the same one, with the task it has", async () => {
+    const w = await world();
+    const saved = await saveEmails(w.admin, first({ tasks: [made()] }));
+    const [hers] = await twice(w, w.admin, first({ thread: "gmail:hers", emails: [email({ id: "hers-1", text: `${email().text}\n\nSent from my phone` })], tasks: [made()] }));
+    expect(hers).toMatchObject({ thread: { docId: saved.thread.docId, total: 1 }, emails: [{ outcome: "longer" }], tasks: [{ id: saved.tasks[0].id, created: false }] });
+  });
+
+  it("a place in the call is no id: it is not kept as one", async () => {
+    const w = await world();
+    const saved = await saveEmails(w.admin, first({ emails: [email({ id: "#1" })] }));
+    expect(saved.emails[0].id).toBeUndefined();
+    expect((await rows(w, "docMessages"))[0].externalId).toBe("");
+    await saveEmails(w.admin, first({ emails: [reply()], tasks: [made({ email: "#1" })] }));
+    const [link] = await rows(w, "docTasks");
+    expect((await rows(w, "docMessages")).find(({ _id }) => _id === link.messageId)).toMatchObject({ externalId: "m2" });
   });
 
   it("with its id, sender and time it is found without a thread, whatever became of its words", async () => {
@@ -191,10 +252,13 @@ describe("an email is one email", () => {
 
   it("an id that was not taken over is not named in the answer", async () => {
     const w = await world();
-    await saveEmails(w.admin, first({ emails: [email({ id: undefined })] }));
-    const { emails } = await saveEmails(w.admin, first({ emails: [email({ text: "Something else was written in this minute." })] }));
-    expect(emails).toMatchObject([{ outcome: "kept" }]);
+    const footer = reply({ text: "The footer needs our new opening hours." });
+    await saveEmails(w.admin, first({ emails: [email({ id: "1" }), { ...footer, id: undefined }] }));
+    // Another chat numbers them its own way: the words say which one it is, and "1" stays where it was.
+    const [{ emails, tasks }] = await twice(w, w.admin, first({ emails: [{ ...footer, id: "1" }], tasks: [made({ email: "1" })] }));
+    expect(emails).toMatchObject([{ outcome: "same", matchedBy: "minute" }]);
     expect(emails[0].id).toBeUndefined();
+    expect(tasks[0].messageId).toBe(emails[0].messageId);
   });
 });
 

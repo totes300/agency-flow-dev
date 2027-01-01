@@ -75,9 +75,10 @@ async function toolsList(): Promise<{ raw: string; tools: ListedTool[] }> {
  * check their own draft: 38,300. The same day the owner let them publish and
  * control what runs, with control_workflow: 39,700. save_emails (2026-12-31,
  * docs/prd-save-emails.md) takes about 2,700; the other tools were shortened by
- * 1,400 for it, and what was left of it raised the bound: 41,100.
+ * 1,400 for it, and what was left of it raised the bound: 41,100. Pictures in
+ * emails (attach_file email and inText, 2027-01-01): 41,350.
  */
-const TOOLS_LIST_MAX_CHARS = 41_100;
+const TOOLS_LIST_MAX_CHARS = 41_350;
 /** Some clients show the model only this much of the instructions. */
 const INSTRUCTIONS_CUT_AT = 2_048;
 

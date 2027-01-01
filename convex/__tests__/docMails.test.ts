@@ -244,7 +244,7 @@ describe("which email is which", () => {
     expect((await kept(w))[0].text).toBe(text);
     expect(await everything(w)).toContain(text);
     const [shown] = await texts(asAdmin(w), w.docId);
-    expect(shown.parts![0].content).toContain("the end");
+    expect(shown.parts![0]).toMatchObject({ type: "words", content: expect.stringContaining("the end") });
   });
 });
 

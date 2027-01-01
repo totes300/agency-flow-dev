@@ -1078,7 +1078,7 @@ const saveEmailsTool: McpTool = {
     "a known task. Nobody here can open the mailbox: send all missing emails of the thread, the agency's own too.",
     "tasks: one per separate request. A change or follow-up to a task keeps that task (ref); something else is a new one (title).",
     'effect "work": it asks for something, also a change to a finished task, which opens again; its people are told. "note": the task only shows it.',
-    "A thank you or our own answer needs no task. Repeating is safe: nothing is saved twice. Description, dates: save_tasks. Sends no email.",
+    "A thank you or our own answer needs no task. Repeating is safe: nothing is saved twice. Description, dates: save_tasks. Pictures: attach_file with email. Sends no email.",
     DATA_TAIL,
     'Example: {"thread": "gmail:18c2f0a1", "subject": "Menu", "project": "ARLO", "emails": [{"id": "18c2f0a1", "from": "Nora <nora@arlow.test>",',
     '"at": "2026-12-30T09:12:00Z", "text": "Hi, please make the menu bigger."}], "tasks": [{"title": "Make the menu bigger", "email": "#1", "quote": "make the menu bigger", "effect": "work"}]}',
@@ -2024,6 +2024,8 @@ const attachFileInput = z.object({
   uploadId: z.string().min(1).max(200).optional(),
   inlineText: z.string().min(1).max(INLINE_TEXT_MAX_BYTES).optional().describe("Up to 200 KiB of UTF-8."),
   filename: z.string().min(1).max(255).optional().describe("With inlineText; .md / .csv set the type."),
+  email: z.string().min(1).max(MAIL_ID_MAX).optional().describe("For a picture of an email of this task: that email's id. Then it shows there."),
+  inText: z.number().int().min(0).optional().describe("Which [image: …] of the email it is, from 1; 0: none."),
   idempotencyKey,
 });
 
@@ -2036,10 +2038,10 @@ const attachFileTool: McpTool = {
   name: "attach_file",
   title: "Attach a file in Agency Flow",
   description: [
-    "Attach a file to a task or your own comment. Pass uploadId (create_upload) or",
-    "inlineText + filename, which works in every client, claude.ai included.",
+    "Attach a file to a task or your own comment: uploadId (create_upload) or",
+    "inlineText + filename (every client, claude.ai included).",
     `PDF, .docx and text files become readable with fetch include ["attachment_text"]. ${DATA_TAIL}`,
-    'Example: {"ref": "ARLO-21", "inlineText": "From: anna@arlow.example …", "filename": "source.md"}',
+    'Example: {"ref": "ARLO-21", "inlineText": "Notes …", "filename": "notes.md"}',
   ].join(" "),
   inputSchema: attachFileInput,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -2051,6 +2053,9 @@ const attachFileTool: McpTool = {
     if ((input.uploadId === undefined) === (input.inlineText === undefined)) {
       return { text: "Error: pass either uploadId (from create_upload) or inlineText with filename, not both.", isError: true };
     }
+    if (input.email !== undefined ? input.uploadId === undefined : input.inText !== undefined) {
+      return { text: "Error: inText goes with email, and email with the uploadId of a picture.", isError: true };
+    }
     if (input.uploadId !== undefined) {
       if (input.filename !== undefined) {
         return { text: "Error: filename goes with inlineText; an upload keeps the name given to create_upload.", isError: true };
@@ -2058,6 +2063,8 @@ const attachFileTool: McpTool = {
       return await runWrite(attachFileOperations.attach, ctx, () => ({
         ref: input.ref,
         uploadId: input.uploadId!,
+        email: input.email,
+        inText: input.inText,
         idempotencyKey: input.idempotencyKey,
       }));
     }

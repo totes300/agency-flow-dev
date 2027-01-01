@@ -9,6 +9,7 @@ import { isMail, mailName } from "../../../lib/docs/mail";
 import { phraseOf } from "../../../lib/docs/phrase";
 import { mailParts, type MailPartContent } from "./content";
 import { callRow, findInCalls, findInThreads, NOTHING_FOUND, type CallRow, type FoundCalls, type FoundEmails } from "./find";
+import { picturesOf } from "./pictures";
 import { headsOf, linksOf, mailsOfTask, tasksOnEmails, textOf } from "./read";
 import { threadRow } from "./thread";
 
@@ -79,14 +80,16 @@ export const thread = query({
   },
 });
 
-/** One email's text, in parts of own words and quoted history. */
+const partsOf = async (ctx: QueryCtx, messageId: Id<"docMessages">) => mailParts(await textOf(ctx, messageId), await picturesOf(ctx, messageId));
+
+/** One email's text, in parts of own words, pictures and quoted history. */
 export const text = query({
   args: { messageId: v.id("docMessages") },
   handler: async (ctx, { messageId }): Promise<MailPartContent[] | null> => {
     const auth = await getAuthContext(ctx);
     const mail = await ctx.db.get(messageId);
     if (!mail || !(await mailPage(ctx, auth, mail.docId))) return null;
-    return mailParts(await textOf(ctx, messageId));
+    return await partsOf(ctx, messageId);
   },
 });
 
@@ -115,7 +118,7 @@ export const texts = query({
     for (const mail of rows.page) {
       chars += mail.chars;
       const fits = page.length === 0 || chars <= TEXTS_CHARS;
-      page.push({ id: mail._id, name: mailName(mail.from), to: mail.to ?? null, at: mail.at, ours: mail.ours, parts: fits ? mailParts(await textOf(ctx, mail._id)) : null });
+      page.push({ id: mail._id, name: mailName(mail.from), to: mail.to ?? null, at: mail.at, ours: mail.ours, parts: fits ? await partsOf(ctx, mail._id) : null });
     }
     return { ...rows, page };
   },

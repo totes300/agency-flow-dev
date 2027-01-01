@@ -48,7 +48,7 @@ class NoObserver {
 
 const DAY = 86_400_000
 const TASK = "task" as Id<"tasks">
-const words = (text: string, quoted = false) => ({ quoted, content: JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] }) })
+const words = (text: string, quoted = false) => ({ type: "words", quoted, content: JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] }) })
 const at = (i: number) => new Date(2026, 5, 1, 8).getTime() + i * DAY
 const email = (docId: string, i: number, tasks: object[] = []) => ({ id: `${docId}${i}`, name: i % 2 ? "Nora Field" : "Adam Toth", to: "Bo Lind <bo@bakery.test>", at: at(i), snippet: `Start of ${docId}${i}`, ours: i % 2 === 0, tasks })
 
@@ -361,7 +361,7 @@ describe("a task from words of an email", () => {
 
   it("keeps a line for each paragraph, and one line as the title", () => {
     const threads = [thread("a", 3, 3)]
-    backend.text.a3 = [{ quoted: false, content: JSON.stringify({ type: "doc", content: ["Lighter brown.", "And bigger."].map((text) => ({ type: "paragraph", content: [{ type: "text", text }] })) }) }]
+    backend.text.a3 = [{ type: "words", quoted: false, content: JSON.stringify({ type: "doc", content: ["Lighter brown.", "And bigger."].map((text) => ({ type: "paragraph", content: [{ type: "text", text }] })) }) }]
     render(tab(threads))
     const spy = vi.spyOn(Selection.prototype, "toString").mockReturnValue("Lighter brown.\n\nAnd bigger.")
     select(screen.getByText("Lighter brown."), screen.getByText("And bigger."))

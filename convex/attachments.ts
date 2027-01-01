@@ -8,6 +8,7 @@ import { isSafeUrl } from "./lib/url";
 import { deleteContentForStorage, requestExtraction } from "./attachmentContents";
 import { MAX_FILE_SIZE, MAX_FILES_PER_TASK } from "../lib/attachment";
 import { claimUploadedFile } from "./fileUploads";
+import type { PictureOf } from "./docs/mail/pictures";
 
 // ─── Query ──────────────────────────────────────────────────────────────────────
 
@@ -191,6 +192,8 @@ export async function saveTaskAttachmentForAuth(
   ctx: MutationCtx,
   access: TaskAccess,
   file: AttachmentFileInput,
+  /** The email it is a picture of, from `pictureOf`. */
+  of?: PictureOf,
 ): Promise<Id<"attachments">> {
   const { orgId, userId } = access.auth;
   const taskId = access.task._id;
@@ -224,6 +227,7 @@ export async function saveTaskAttachmentForAuth(
     fileSize: file.fileSize,
     mimeType: file.mimeType,
     createdAt: Date.now(),
+    ...of,
   });
   // What an agent can read inside the file (MCP fetch attachment_text).
   await requestExtraction(ctx, { orgId, storageId: file.fileId, mimeType: file.mimeType, name: file.fileName });

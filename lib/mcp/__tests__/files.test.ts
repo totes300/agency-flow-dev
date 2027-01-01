@@ -112,11 +112,23 @@ describe("attach_file", () => {
     const byId = await tool("attach_file").execute({ ref: "ARLO-21", uploadId: "u_abc" }, ctx);
     const inline = await tool("attach_file").execute({ ref: "gmail:t1", inlineText: "Hi", filename: "source.md", idempotencyKey: "k" }, ctx);
     expect(calls).toEqual([
-      { kind: "mutation", name: "mcp/files:attach", args: { ref: "ARLO-21", uploadId: "u_abc", idempotencyKey: undefined } },
+      { kind: "mutation", name: "mcp/files:attach", args: { ref: "ARLO-21", uploadId: "u_abc", email: undefined, inText: undefined, idempotencyKey: undefined } },
       { kind: "action", name: "mcp/files:attachText", args: { ref: "gmail:t1", inlineText: "Hi", filename: "source.md", idempotencyKey: "k" } },
     ]);
     expect(byId).toEqual({ text: renderAttachFile(ATTACHED, CTX), isError: false });
     expect(inline.isError).toBe(false);
+  });
+
+  it("a picture of an email goes with the email's id and its place, and the answer says where it shows", async () => {
+    const shown = { ...ATTACHED, email: { from: "Nora Field", at: NOW + 60_000, inText: true } };
+    const { ctx, calls } = fake(() => shown);
+    const result = await tool("attach_file").execute({ ref: "ARLO-21", uploadId: "u_abc", email: "18c2", inText: 1 }, ctx);
+    expect(calls).toEqual([{ kind: "mutation", name: "mcp/files:attach", args: { ref: "ARLO-21", uploadId: "u_abc", email: "18c2", inText: 1, idempotencyKey: undefined } }]);
+    expect(result.text).toContain("- Shows in the email from Nora Field, 2026-10-25 12:01 UTC: in its place in the words");
+    for (const input of [{ uploadId: "u_abc", inText: 1 }, { email: "18c2", inlineText: "Hi", filename: "a.md" }]) {
+      expect((await tool("attach_file").execute({ ref: "ARLO-21", ...input }, ctx)).text).toMatch(/inText goes with email/);
+    }
+    expect(calls).toHaveLength(1);
   });
 
   it("refuses unclear input before calling Convex", async () => {

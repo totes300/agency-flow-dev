@@ -99,9 +99,14 @@ const GREETING =
 const SIGN_OFF =
   /^(?:(?:--|(?:many |best |kind |warm )?(?:thanks|thank you|regards|wishes|best|cheers|sincerely)|köszönöm|köszönettel|köszi|üdv|üdvözlettel|mit freundlichen grüßen|(?:viele|beste|liebe) grüße|danke|vielen dank)(?:[ ,.!–-]+[^\s,.!?–-]+){0,2}[ ,.!–-]*$|(?:sent from my|get outlook for|von meinem) )/iu
 
-/** The start of what an email says, for a list: no greeting, no signature, no history. */
+/** What a mail program writes into the words where a picture stood: "[image: image.png]" Gmail, "[cid:image001.png@01DB…]" Outlook. */
+export const PICTURE_MARK = /\[(?:image: ?([^[\]\n]{1,200})|cid:([^[\]\n@]{1,200})(?:@[^[\]\n]{0,200})?)\]/gi
+
+/** The start of what an email says, for a list: no greeting, no signature, no history, and no picture marks unless it says nothing else. */
 export function snippetOf(text: string): string {
-  const lines = cutText(ownWords(text), 5_000)
+  const own = cutText(ownWords(text), 5_000)
+  const words = own.replace(PICTURE_MARK, "")
+  const lines = (words.trim() ? words : own)
     .replace(/<(?:https?:\/\/|mailto:)[^<>\s]*>/gi, "")
     .replaceAll("*", "")
     .split("\n")

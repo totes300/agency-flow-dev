@@ -33,6 +33,8 @@ are cut by some clients (seen at 2,048 characters; ours are 3,748). Rules live i
 | No tasks (thank you, our answer) | Stored only. The answer lists client emails on no task. |
 | Ours or the client's | A label from member addresses, never a reason to refuse. |
 
+Pictures: the mailbox gives only "[image: image.png]" where one stood. `attach_file` with `email` and `inText` puts an uploaded picture there, or under the words; a mark nobody filled reads "image.png, picture not saved". It stays a file of its task.
+
 The server never decides what an email means. No tool sends email. Email bodies are not repeated in answers.
 `emails` in save_docs and `source.email` in save_tasks stay accepted, leave the advertised schema, and use the same core. Any other new task in save_tasks that names a mail thread is refused: save_emails makes it.
 One docTasks row per page and task stays; it moves to the newest named email.

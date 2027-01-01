@@ -2046,8 +2046,9 @@ export function renderAttachFile(data: AttachFileData, ctx: RenderContext): stri
     writeHeader("File attached", data.replayed),
     `- File: ${fields(oneLine(data.file.name), formatFileSize(data.file.sizeBytes), data.file.mimeType)}`,
     `- On: ${on}`,
+    data.email && `- Shows in the email from ${oneLine(data.email.from)}, ${isDateOnly(data.email.at) ? new Date(data.email.at).toISOString().slice(0, 10) : `${formatTimestamp(data.email.at, "UTC")} UTC`}: ${data.email.inText ? "in its place in the words" : "under the words"}`,
     `- Text: ${TEXT_STATUS[data.textStatus](data.target.task)}`,
-  ].join("\n");
+  ].filter(Boolean).join("\n");
 }
 
 export function renderDocSection(page: DocPage, ctx: RenderContext): string {

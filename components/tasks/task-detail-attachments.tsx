@@ -5,6 +5,7 @@ import { useAction, useQuery, useMutation } from "convex/react"
 import { useConvexAuth } from "convex/react"
 import { useOrganization } from "@clerk/nextjs"
 import { api } from "@/convex/_generated/api"
+import { TiptapLightbox } from "@/components/tasks/tiptap-lightbox"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { validateFile, isImageType, formatFileSize } from "@/lib/attachment"
@@ -37,6 +38,10 @@ export function TaskDetailAttachments({
   const [uploading, setUploading] = useState(false)
   const [dragOver, setDragOver] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<Id<"attachments"> | null>(null)
+
+  const [shown, setShown] = useState({ open: false, index: 0 })
+  const pictures = (attachments ?? []).flatMap(({ _id, url, mimeType }) => (url && isImageType(mimeType) ? [{ id: _id, src: url }] : []))
+  const openPicture = (id: Id<"attachments">) => setShown({ open: true, index: pictures.findIndex((picture) => picture.id === id) })
 
   const handleFiles = useCallback(async (files: FileList | File[]) => {
     const fileArray = Array.from(files)
@@ -157,13 +162,13 @@ export function TaskDetailAttachments({
               >
                 {/* Thumbnail or icon */}
                 {isImage && att.url ? (
-                  <a href={att.url} target="_blank" rel="noopener noreferrer" className="shrink-0">
+                  <button type="button" aria-label={`Open picture ${att.fileName}`} onClick={() => openPicture(att._id)} className="shrink-0 cursor-zoom-in rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
                     <img
                       src={att.url}
-                      alt={att.fileName}
+                      alt=""
                       className="size-10 rounded-md object-cover"
                     />
-                  </a>
+                  </button>
                 ) : (
                   <div className="flex size-10 shrink-0 items-center justify-center rounded-md bg-muted-subtle">
                     <FileIcon className="size-4 text-muted-foreground" />
@@ -176,6 +181,12 @@ export function TaskDetailAttachments({
                     href={att.url ?? "#"}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={(e) => {
+                      // A new tab is still one modifier key away.
+                      if (!isImage || !att.url || e.metaKey || e.ctrlKey || e.shiftKey) return
+                      e.preventDefault()
+                      openPicture(att._id)
+                    }}
                     className="truncate text-sm font-medium text-foreground hover:text-primary"
                   >
                     {att.fileName}
@@ -202,6 +213,8 @@ export function TaskDetailAttachments({
           })}
         </div>
       )}
+
+      <TiptapLightbox {...shown} slides={pictures} onClose={() => setShown((was) => ({ ...was, open: false }))} />
 
       <ConfirmDialog
         open={!!deleteTarget}

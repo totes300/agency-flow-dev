@@ -555,6 +555,8 @@ export const attachFileResultValidator = v.object({
     title: v.string(),
     commentId: v.optional(v.id("comments")),
   }),
+  /** The email the picture shows in: in the place it had in the words, or under them. */
+  email: v.optional(v.object({ from: v.string(), at: v.number(), inText: v.boolean() })),
   file: v.object({ name: v.string(), sizeBytes: v.number(), mimeType: v.string() }),
   /** The attachments / commentAttachments row. */
   attachmentId: v.string(),

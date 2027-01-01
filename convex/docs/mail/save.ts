@@ -17,12 +17,12 @@ import { addExternalRefs, placeOf, renameDoc, DOC_TITLE_MAX } from "../write";
 import { NO_SUBJECT } from "../../../lib/docs/mail";
 import { cutText, inQuotes, plainLine } from "../../../lib/plain-line";
 import { readEmailsCall, type EmailsCall, type EmailTask, type SaveEmailsInput } from "./input";
-import { clientOf, findThread, makeThread, placeOfCall, subjectOf } from "./place";
+import { assertSameClient, clientOf, findThread, makeThread, placeOfCall, subjectOf } from "./place";
 import { quoteSearch, type QuoteSearch } from "./quotes";
 import { EMAIL_LINKS_MAX, linksEverTo, messageBy, tasksOnEmails, withTask } from "./read";
 import { linkThreadRefs } from "./refs";
 import { storeEmails, type StoredEmail } from "./store";
-import { applyWork, assertSameClient, isNewer, linkEmail, statusNow } from "./tasks";
+import { applyWork, isNewer, linkEmail, statusNow } from "./tasks";
 
 /**
  * Saves a client's emails and what they mean for tasks

@@ -11,7 +11,7 @@ import { changeMailLink, linkOf, linkTask, quoted } from "../write";
 import { isMail } from "../../../lib/docs/mail";
 import { inQuotes, plainLine } from "../../../lib/plain-line";
 import { loadDocOrNull } from "../access";
-import { clientOf, named } from "./place";
+import { assertSameClient } from "./place";
 import { quoteSearch, type QuoteFound, type QuoteSearch } from "./quotes";
 import { EMAIL_LINKS_MAX, linksEverTo, tasksOnEmails, type TaskOnEmail } from "./read";
 import { passOver } from "./store";
@@ -21,20 +21,6 @@ import { passOver } from "./store";
  * 4–7). The link says which email the task is about; "work" also moves the
  * task and tells its people, once for each email.
  */
-
-type Project = Pick<Doc<"docs">, "projectId">;
-
-/** A client's email never goes on another client's task. A thread or task of no client goes with any. */
-export async function isOtherClient(ctx: MutationCtx, thread: Doc<"docs">, { projectId }: Project): Promise<boolean> {
-  const [ofThread, ofTask] = [await clientOf(ctx, thread), await clientOf(ctx, { projectId })];
-  return ofThread !== null && ofTask !== null && ofThread !== ofTask;
-}
-
-/** `label`: how the refusal names the task or project. */
-export async function assertSameClient(ctx: MutationCtx, thread: Doc<"docs">, of: Project, label: string): Promise<void> {
-  if (!(await isOtherClient(ctx, thread, of))) return;
-  throw new ConvexError(`${label} belongs to another client than the thread ${named(thread)}. Name a task or project of this client, or save the email in a thread of the other one.`);
-}
 
 export type MailAsk = {
   /** The email somebody named. Without it the quoted words say which one it is. */

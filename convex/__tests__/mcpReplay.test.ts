@@ -45,6 +45,39 @@ describe("a repeated key", () => {
     await expect(call(w)).rejects.toThrow(GONE);
   });
 
+  it("the next step of a parent is not named again once it is another task's", async () => {
+    const w = await world();
+    const one = await w.admin.mutation(api.mcp.write.saveTasks, { items: [{ title: "Salary page", parent: "SHOP-1", assignees: ["me"] }, { title: "Other", project: "SHOP", assignees: ["me"] }] });
+    const call = () => w.mia.mutation(api.mcp.write.saveTasks, { items: [{ ref: "SHOP-1", priority: "high" }, { title: "Second", parent: "SHOP-1" }], ...KEY });
+    expect(JSON.stringify(await call())).toContain("Salary page");
+    await w.admin.mutation(api.mcp.write.saveTasks, { items: [{ ref: one.items[0].identifier, parent: one.items[1].identifier }] });
+    await expect(call()).rejects.toThrow(GONE);
+  });
+
+  it("the page of an inbox item, and of a deleted comment, is not named again", async () => {
+    const w = await world();
+    const { items } = await w.admin.mutation(api.mcp.write.saveDocs, { items: [{ project: "SHOP", title: "Secret page", markdown: "Words" }] });
+    const content = { type: "doc", content: [{ type: "paragraph", content: [{ type: "mention", attrs: { id: w.memberId, label: "Mia" } }] }] };
+    await asAdmin(w).mutation(api.docs.comments.start, { docId: items[0].docId, content });
+    const note = (await rows(w, "notifications")).find(({ recipientId, docId }) => recipientId === w.memberId && docId === items[0].docId)!;
+    const own = await w.mia.mutation(api.mcp.write.saveComments, { items: [{ replyTo: note.docCommentId!, body: "My words" }] });
+    const read = () => w.mia.mutation(api.mcp.write.markRead, { refs: [note._id], ...KEY });
+    const remove = () => w.mia.mutation(api.mcp.write.remove, { refs: [own.items[0].commentId], idempotencyKey: "key-2" });
+    for (const call of [read, remove]) expect(JSON.stringify(await call())).toContain("Secret page");
+    await offProject(w);
+    for (const call of [read, remove]) await expect(call()).rejects.toThrow(GONE);
+  });
+
+  it("who deleted a task hears so again, but not after they stopped being an admin", async () => {
+    const w = await world();
+    const comment = await w.admin.mutation(api.mcp.write.saveComments, { items: [{ task: "FARM-1", body: "Hello" }] });
+    const call = () => w.admin.mutation(api.mcp.write.remove, { refs: [comment.items[0].commentId, "FARM-1"], ...KEY });
+    await call();
+    expect(await call()).toMatchObject({ replayed: true });
+    await noAdmin(w);
+    await expect(call()).rejects.toThrow(GONE);
+  });
+
   it("an archived page's name is not told again either", async () => {
     const w = await world();
     const { items } = await w.mia.mutation(api.mcp.write.saveDocs, { items: [{ project: "SHOP", title: "Notes" }] });

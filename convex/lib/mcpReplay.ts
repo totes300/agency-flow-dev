@@ -13,7 +13,8 @@ import { resolveTaskRef } from "../tasks/lookup";
  * and its replay they can be taken off a project or a task, or stop being an
  * admin. So before it is told again, everything it names is asked for anew,
  * by the rules the tool itself has on a first call. One that no longer exists
- * counts as closed: nobody can say any more who may read it.
+ * counts as closed, because nobody can say any more who may read it, except a
+ * task for an admin, who may read every one.
  */
 
 const CLOSED = "This call was saved before, but something it saved is gone or no longer open to you, so its answer is not repeated. Nothing was saved again.";
@@ -33,7 +34,7 @@ type Named = {
 function namedBy(result: McpWriteResult): Named {
   switch (result.tool) {
     case "save_tasks":
-      return { tasks: [...result.items, ...(result.parents ?? [])].map(({ identifier }) => identifier) };
+      return { tasks: [...result.items, ...(result.parents ?? []).flatMap((parent) => [parent, ...(parent.next ? [parent.next] : [])])].map(({ identifier }) => identifier) };
     case "save_today":
       return { tasks: result.items.map(({ identifier }) => identifier), adminOnly: result.member !== undefined };
     case "save_comments":
@@ -47,9 +48,21 @@ function namedBy(result: McpWriteResult): Named {
     case "attach_file":
       return { tasks: [result.target.task] };
     case "delete":
-      return { docs: result.items.flatMap(({ docId }) => docId ?? []) };
-    case "mark_read":
-      return { tasks: result.items.flatMap(({ taskId }) => taskId ?? []), docs: result.items.flatMap(({ docId }) => docId ?? []) };
+      return {
+        tasks: result.items.flatMap(({ taskId }) => taskId ?? []),
+        docs: result.items.flatMap(({ docId }) => docId ?? []),
+        // Gone, and only an admin could have deleted them.
+        adminOnly: result.items.some(({ type }) => type === "task" || type === "project" || type === "client"),
+      };
+    case "mark_read": {
+      // An inbox row is the caller's own and keeps its task's name for a person, as in the app.
+      const isOwn = ({ type }: { type: string }) => type === "notification";
+      return {
+        tasks: result.items.flatMap((item) => (isOwn(item) ? [] : (item.taskId ?? []))),
+        ownTasks: result.items.flatMap((item) => (isOwn(item) ? (item.taskId ?? []) : [])),
+        docs: result.items.flatMap(({ docId }) => docId ?? []),
+      };
+    }
     case "save_time_entries":
       return { ownTasks: result.items.flatMap(({ task }) => task ?? []) };
     case "save_plan":
@@ -78,7 +91,7 @@ export async function assertStillOpen(ctx: MutationCtx, auth: McpAuthContext, re
   const isOpen = async (): Promise<boolean> => {
     if (adminOnly && !auth.isAdmin) return false;
     if (project && !(await sitemapProject(ctx, auth, project))) return false;
-    for (const key of new Set(tasks)) {
+    for (const key of auth.isAdmin ? [] : new Set(tasks)) {
       const id = await idOf(key);
       if (!id || !(await loadTaskForReadOrNull(ctx, id, auth))) return false;
     }

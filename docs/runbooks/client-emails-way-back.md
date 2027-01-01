@@ -17,7 +17,7 @@ You need: the backup `~/Desktop/agency-flow-before-emails.zip` of release step 1
    Good: "Downloaded snapshot export", and `ls -lh ~/Desktop/agency-flow-before-way-back.zip` shows a size. Stop: no file. Resume the app (step 6) and ask.
 3. **Put the old data back, with the access of now.** First the copy:
    `node docs/runbooks/client-emails-way-back.mjs ~/Desktop/agency-flow-before-emails.zip ~/Desktop/agency-flow-before-way-back.zip ~/Desktop/agency-flow-way-back.zip`
-   Good: it says "Written", how many people it took off teams and tasks, and names the pages that only admins see until somebody unlocks them, and the workflows that stay off. Keep these lists. Stop: an error. Do not import the plain backup instead.
+   Good: it says "Written", how many people it took off teams and tasks, and names the pages that only admins see until somebody unlocks them, and the workflows that stay off. It also names the sub-tasks that stand alone now, because they were moved or deleted since. Keep these lists. Stop: an error. Do not import the plain backup instead.
    Then the import:
    `npx convex import --prod --replace-all ~/Desktop/agency-flow-way-back.zip`
    It shows a table of what it deletes and asks "Perform import?": answer y. It must be `--replace-all`. Without it nothing is imported; with `--replace` the emails' new tables keep old rows, and a later release then has texts that belong to no email.
@@ -30,7 +30,7 @@ You need: the backup `~/Desktop/agency-flow-before-emails.zip` of release step 1
 6. **Resume the app.** The same page in the Convex dashboard, Resume deployment.
    Good: after a reload a task with an email, an old thread and Docs open, each with its words. Everybody reloads open tabs.
 7. **Put right what is left**, the same day:
-   - The pages on the list of step 3 were moved, locked or made private after the backup. An admin puts each where it belongs and unlocks it. The workflows on it were switched off or changed since: look at each before you switch it on.
+   - The pages on the list of step 3 were moved, locked or made private after the backup. An admin puts each where it belongs and unlocks it. The workflows on it were switched off or changed since: look at each before you switch it on. The sub-tasks on it were moved or deleted since: put each where it belongs, or delete it.
    - Somebody who was given access after the backup (a project's team, a task) has to be given it again. Members themselves, agents' connections, Slack, email and webhook addresses are as they were just before the way back.
    - Agents: reconnect Grok and give it the prompt it had before the release.
    - Delete the three files from the Desktop when all is well: they hold all data of all clients.

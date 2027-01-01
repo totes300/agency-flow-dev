@@ -33,6 +33,9 @@ export function normalizeExternalRef(raw: string): string {
 /** Whether a canonical ref names an email or its thread: "gmail:18c2". */
 export const isMailRef = (ref: string): boolean => isMail(ref.slice(0, ref.indexOf(":")));
 
+/** `gmail:18c2#3` is one item of the thread `gmail:18c2`. */
+export const threadRef = (ref: string): string => ref.split("#", 1)[0];
+
 /** Normalized, de-duplicated refs of one item. */
 export function normalizeExternalRefs(raw: readonly string[]): string[] {
   if (raw.length > EXTERNAL_REFS_PER_ITEM_MAX) {

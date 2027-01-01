@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
-import { asAdmin } from "./helpers/billingWorld";
+import { ORG_ID, asAdmin } from "./helpers/billingWorld";
 import { email, everything, first, mailWorld, refused, reply, rows, saveEmails, task, twice, work, type Call, type MailWorld } from "./helpers/mailWorld";
 
 const modules = import.meta.glob("../**/*.*s");
@@ -55,12 +55,41 @@ describe("a task and a thread have one link", () => {
     expect(await rows(w, "docTasks")).toEqual([]);
   });
 
-  it("who cannot open the thread puts its id on a task as before, and hears nothing of it", async () => {
+  it("another client's thread: who cannot open it puts its id on a task as before, and hears nothing of it", async () => {
     const w = await world();
     const { thread } = await saveEmails(w.admin, first({ project: "FARM" }));
     const answer = await saveTask(w, { ref: "SHOP-1", externalRefs: ["gmail:t1"] }, w.mia);
     for (const word of ["Our menu", thread.docId]) expect(JSON.stringify(answer)).not.toContain(word);
     expect(await rows(w, "docTasks")).toEqual([]);
+  });
+
+  it("whoever puts the id on the task, it is linked, and only those see the emails who may open them", async () => {
+    const w = await world();
+    const { thread } = await saveEmails(w.admin, first());
+    await w.admin.mutation(api.mcp.write.saveTasks, { items: [{ ref: "SHOP-1", assignees: ["me", "oscar@agency.test"] }] });
+    const answer = await saveTask(w, { ref: "SHOP-1", externalRefs: ["gmail:t1"] }, w.oscarsAgent);
+    for (const word of ["Our menu", thread.docId]) expect(JSON.stringify(answer)).not.toContain(word);
+    expect(await rows(w, "docTasks")).toMatchObject([{ docId: thread.docId, taskId: w.menu }]);
+    expect(await mailsOf(w, w.menu)).toEqual([thread.docId]);
+    const oscar = w.t.withIdentity({ subject: "user_oscar", issuer: "https://clerk.test", org_id: ORG_ID });
+    expect(await oscar.query(api.docs.mail.queries.ofTask, { taskId: w.menu })).toEqual([]);
+  });
+
+  it("an id that was passed over is looked at again when the task moves, and when it is sent again", async () => {
+    for (const again of ["move", "send"] as const) {
+      const w = await world();
+      await saveTask(w, { ref: "FARM-1", externalRefs: ["gmail:t1"] });
+      const { thread } = await saveEmails(w.admin, first());
+      expect(await rows(w, "docTasks")).toEqual([]);
+      if (again === "move") await saveTask(w, { ref: "FARM-1", project: "SHOP" });
+      else {
+        await w.t.run(async (ctx) => {
+          await ctx.db.patch(w.farm, { clientId: w.clientId });
+        });
+        await saveTask(w, { ref: "FARM-1", externalRefs: ["gmail:t1"] });
+      }
+      expect(await rows(w, "docTasks")).toMatchObject([{ docId: thread.docId, taskId: w.barn }]);
+    }
   });
 
   it("the conversion links what only an id held together, a dry run only counts it", async () => {
@@ -109,7 +138,7 @@ describe("an email is one email", () => {
     expect(await refused(w, w.admin, first({ tasks: [made(), made({ email: "m1" })] }))).toMatch(/tasks 1 and 2/);
   });
 
-  it("with its id, sender and minute it is found without a thread, whatever became of its words", async () => {
+  it("with its id, sender and time it is found without a thread, whatever became of its words", async () => {
     const w = await world();
     const call = first({ thread: undefined, tasks: [made()] });
     const saved = await saveEmails(w.admin, call);
@@ -130,6 +159,20 @@ describe("an email is one email", () => {
     }
     // Of another client it is never the same.
     expect((await saveEmails(w.admin, first({ thread: undefined, project: "FARM", emails: [email({ id: "1", text: text("the barn") })] }))).thread.created).toBe(true);
+  });
+
+  it("two emails of one minute with one made-up id stay two, each with its own words", async () => {
+    for (const thread of ["gmail:t2", undefined]) {
+      const w = await world();
+      const saved = await saveEmails(w.admin, first({ thread: thread && "gmail:t1", emails: [email({ id: "1" })] }));
+      const words = "Hi Adam, the address on the invoice is wrong, please change it.";
+      const next = await saveEmails(w.admin, first({ thread, emails: [email({ id: "1", text: words, at: new Date(Date.parse(email().at) + 40_000).toISOString() })], tasks: [made({ title: "Fix invoice address" })] }));
+      expect(next).toMatchObject({ thread: { created: true }, emails: [{ outcome: "new" }], tasks: [{ created: true }] });
+      expect(next.thread.docId).not.toBe(saved.thread.docId);
+      expect((await rows(w, "docMessageTexts")).map(({ text }) => text)).toContain(words);
+      // Also at the very same time, when the mailbox says that the threads are two.
+      if (thread) expect((await saveEmails(w.admin, first({ thread: "gmail:t3", emails: [email({ id: "1", text: "Hi Adam, and a third request: new opening hours." })] }))).thread.created).toBe(true);
+    }
   });
 
   it("is found by the id of every mailbox it is in, and the answer names one that works", async () => {

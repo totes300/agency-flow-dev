@@ -40,6 +40,7 @@ import {
   type TaskField,
 } from "./access";
 import { stopTimerOfClosedTask, type ClosedTaskTimer } from "../timer";
+import { linkTaskRefs } from "../docs/mail/refs";
 import { dropPageTask } from "../sitemap/links";
 import { onSubtaskChange } from "./derived";
 import { taskSearchText } from "../lib/searchText";
@@ -452,6 +453,8 @@ async function moveToProject(
         metadata: { from: t.identifier ?? null, to: identifier, reason: "project_move" },
       });
     }
+    // The client can be another one now: an email passed over for that may belong here.
+    await linkTaskRefs(ctx, auth, (await ctx.db.get(t._id))!);
   }
 }
 

@@ -1,23 +1,19 @@
 import type { MutationCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { AuthContext } from "../../lib/auth";
-import { externalRefDoc, isMailRef, listDocExternalRefs } from "../../lib/mcpExternalRefs";
+import { externalRefDoc, isMailRef, listDocExternalRefs, listTaskExternalRefs, threadRef } from "../../lib/mcpExternalRefs";
 import { isMail } from "../../../lib/docs/mail";
 import { loadDocOrNull } from "../access";
 import { linkTask } from "../write";
-import { quoteSearch } from "./quotes";
-import { isOtherClient, linkEmail } from "./tasks";
+import { assertSameClient, isOtherClient } from "./place";
 
 /**
  * Outside ids of emails. A task can carry `gmail:18c2` before or after that
  * thread is saved here; as soon as both are here, the pair becomes a link
  * (`docTasks`) like any other. Only links say which emails a task has, so
- * whoever reads them asks nothing else, and the client is checked once: here
- * and in `linkEmail`, before the link is made.
+ * whoever reads them asks nothing else, and the client is checked once, before
+ * the link is made: here and in `linkEmail` (mail/tasks.ts).
  */
-
-/** `gmail:18c2#3` is one item of the thread `gmail:18c2`. */
-export const threadRef = (ref: string): string => ref.split("#", 1)[0];
 
 /** The page, when it keeps emails and the caller may open it. */
 export async function threadOf(ctx: MutationCtx, auth: AuthContext, docId: Id<"docs"> | null): Promise<Doc<"docs"> | null> {
@@ -35,11 +31,34 @@ export async function threadNamed(ctx: MutationCtx, auth: AuthContext, outside: 
   return doc || isMailRef(ref) ? { ref, doc } : null;
 }
 
-/** A task got these refs: it is linked to the threads they name, and refused one of another client. */
-export async function linkTaskRefs(ctx: MutationCtx, auth: AuthContext, task: Doc<"tasks">, added: readonly string[]): Promise<void> {
+/** save_tasks gave the task outside ids, `added` of them new: it is linked, or refused when a new one is of another client. */
+export async function takeTaskRefs(ctx: MutationCtx, auth: AuthContext, task: Doc<"tasks">, given: readonly string[], added: readonly string[]): Promise<void> {
+  if (given.length === 0) return;
+  await assertRefsFit(ctx, auth, task, added);
+  await linkTaskRefs(ctx, auth, task);
+}
+
+/** Refuses outside ids that put an email of another client on the task. A thread the caller cannot open is not spoken of. */
+async function assertRefsFit(ctx: MutationCtx, auth: AuthContext, task: Doc<"tasks">, added: readonly string[]): Promise<void> {
   for (const ref of new Set(added.map(threadRef))) {
     const thread = (await threadNamed(ctx, auth, ref))?.doc;
-    if (thread) await linkEmail(ctx, auth, thread, task, quoteSearch(ctx), {});
+    if (thread) await assertSameClient(ctx, thread, task, task.identifier ?? "The task");
+  }
+}
+
+/**
+ * A task that got an outside id, or another project: it is linked to every
+ * thread its ids name, except those of another client. Always from all its
+ * ids, so nothing stays apart because it did not fit at an earlier time. What
+ * `by` may open does not count: a reader sees the threads that they may open.
+ */
+export async function linkTaskRefs(ctx: MutationCtx, by: Pick<AuthContext, "orgId" | "userId">, task: Doc<"tasks">): Promise<void> {
+  const { refs } = await listTaskExternalRefs(ctx, by.orgId, task._id);
+  for (const ref of new Set(refs.map(threadRef))) {
+    const docId = await externalRefDoc(ctx, by.orgId, ref);
+    const thread = docId && (await ctx.db.get(docId));
+    if (!thread || !isMail(thread.call?.source) || (await isOtherClient(ctx, thread, task))) continue;
+    await linkTask(ctx, by, thread._id, task._id);
   }
 }
 

@@ -2,13 +2,13 @@ import { ConvexError } from "convex/values";
 import type { MutationCtx } from "../../_generated/server";
 import type { Doc } from "../../_generated/dataModel";
 import type { AuthContext } from "../../lib/auth";
-import { listTaskExternalRefs } from "../../lib/mcpExternalRefs";
+import { listTaskExternalRefs, threadRef } from "../../lib/mcpExternalRefs";
 import { loadTaskForReadOrNull } from "../../tasks/access";
 import { resolveTaskRef } from "../../tasks/lookup";
 import { parseRef } from "../../../lib/mcp/refs";
 import { linkOf } from "../write";
 import { linksOf, messageBy } from "./read";
-import { threadNamed, threadOf, threadRef, type NamedThread } from "./refs";
+import { threadNamed, threadOf, type NamedThread } from "./refs";
 import { nameTask, SAME_REQUEST } from "./tasks";
 
 /**

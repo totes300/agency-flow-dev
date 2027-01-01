@@ -81,16 +81,16 @@ const UNSUPPORTED: Partial<Record<RefType, string>> = {
 /** A resolved ref; `index` is its position in the call's refs (error messages name it). */
 type Target =
   | { index: number; input: string; type: "task"; id: Id<"tasks">; label: string }
-  | { index: number; input: string; type: "comment"; id: Id<"comments">; label: string }
-  | { index: number; input: string; type: "doc_comment"; id: Id<"docComments">; label: string }
+  | { index: number; input: string; type: "comment"; id: Id<"comments">; label: string; taskId: Id<"tasks"> }
+  | { index: number; input: string; type: "doc_comment"; id: Id<"docComments">; label: string; docId: Id<"docs"> }
   | { index: number; input: string; type: "time_entry"; id: Id<"timeEntries">; label: string }
   | { index: number; input: string; type: "project"; id: Id<"projects">; label: string }
   | { index: number; input: string; type: "client"; id: Id<"clients">; label: string }
   | { index: number; input: string; type: "plan_segment"; id: Id<"planSegments">; label: string }
   | { index: number; input: string; type: "time_off"; id: Id<"timeOff">; label: string }
-  | { index: number; input: string; type: "doc"; id: Id<"docs">; label: string }
-  | { index: number; input: string; type: "file"; id: Id<"attachments">; label: string }
-  | { index: number; input: string; type: "comment_file"; id: Id<"commentAttachments">; label: string };
+  | { index: number; input: string; type: "doc"; id: Id<"docs">; label: string; docId: Id<"docs"> }
+  | { index: number; input: string; type: "file"; id: Id<"attachments">; label: string; taskId: Id<"tasks"> }
+  | { index: number; input: string; type: "comment_file"; id: Id<"commentAttachments">; label: string; taskId: Id<"tasks"> };
 
 /** What delete removes, for model-facing errors. */
 const DELETABLE = "tasks, comments, time entries, projects, clients, planner bars, time off, files and pages (archived)";
@@ -123,9 +123,9 @@ async function fileTarget(
   if (!access) throw notFound();
   const taskKey = access.task.identifier ?? access.task._id;
   if (taskFileId) {
-    return { index, input, type: "file", id: taskFileId, label: `file "${file.fileName}" on ${taskKey}` };
+    return { index, input, type: "file", id: taskFileId, label: `file "${file.fileName}" on ${taskKey}`, taskId: file.taskId };
   }
-  return { index, input, type: "comment_file", id: commentFileId!, label: `file "${file.fileName}" on a comment on ${taskKey}` };
+  return { index, input, type: "comment_file", id: commentFileId!, label: `file "${file.fileName}" on a comment on ${taskKey}`, taskId: file.taskId };
 }
 
 export async function deleteRecords(
@@ -157,9 +157,10 @@ export async function deleteRecords(
             type: "comment",
             id: resolved.comment._id,
             label: `comment on ${resolved.access.task.identifier ?? resolved.access.task._id}`,
+            taskId: resolved.access.task._id,
           };
         case "doc_comment":
-          return { index, input, type: "doc_comment", id: resolved.comment._id, label: `comment on ${resolved.doc.title || "Untitled"}` };
+          return { index, input, type: "doc_comment", id: resolved.comment._id, label: `comment on ${resolved.doc.title || "Untitled"}`, docId: resolved.doc._id };
         case "time_entry": {
           const { entry } = resolved;
           const task = await ctx.db.get(entry.taskId);
@@ -203,7 +204,7 @@ export async function deleteRecords(
           return { index, input, type: "time_off", id: entry._id, label: what };
         }
         case "doc":
-          return { index, input, type: "doc", id: resolved.doc._id, label: `page ${resolved.doc.title || "Untitled"}` };
+          return { index, input, type: "doc", id: resolved.doc._id, label: `page ${resolved.doc.title || "Untitled"}`, docId: resolved.doc._id };
         case "invoice":
           throw new ConvexError(
             `delete removes ${DELETABLE}. "${input}" is an invoice: a never-numbered draft is deleted with billing_preview (action delete_draft) and billing_commit.`,
@@ -261,7 +262,7 @@ export async function deleteRecords(
       return "deleted" as const;
     });
     const type = target.type === "comment_file" ? "file" : target.type === "doc_comment" ? "comment" : target.type;
-    items.push({ input: target.input, type, label: target.label, ...(target.type === "doc" ? { docId: target.id } : {}), action });
+    items.push({ input: target.input, type, label: target.label, ...("taskId" in target ? { taskId: target.taskId } : "docId" in target ? { docId: target.docId } : {}), action });
   }
   return { tool: "delete", items, ...(await hours.result()) };
 }

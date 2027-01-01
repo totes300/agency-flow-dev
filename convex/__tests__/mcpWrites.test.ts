@@ -872,7 +872,7 @@ describe("delete (D6)", () => {
     await expect(remove(t, "alice", [admins.items[0].commentId])).rejects.toThrow("You can only delete your own comments");
     await expect(remove(t, "alice", [f.id.A])).rejects.toThrow("Only admins can delete tasks");
     expect((await remove(t, "alice", [own.items[0].commentId])).items).toEqual([
-      { input: own.items[0].commentId, type: "comment", label: `comment on ${f.id.A}`, action: "deleted" },
+      { input: own.items[0].commentId, type: "comment", label: `comment on ${f.id.A}`, taskId: f.A, action: "deleted" },
     ]);
 
     // Logged time blocks a delete unless deleteTimeEntries; a bad ref aborts all.

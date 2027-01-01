@@ -330,7 +330,8 @@ export const deleteResultValidator = v.object({
        * `file "brief.pdf" on ARLO-21` (snapshot: the record is gone).
        */
       label: v.string(),
-      /** An archived page, which is still there. */
+      /** What the label names and is still there: an archived page, or what a comment or file was on (mcpReplay.ts). */
+      taskId: v.optional(v.id("tasks")),
       docId: v.optional(v.id("docs")),
       /** Pages are archived, with the pages inside them; a person can restore them. */
       action: v.union(v.literal("deleted"), v.literal("already_deleted"), v.literal("archived"), v.literal("already_archived")),

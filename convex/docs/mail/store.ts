@@ -174,8 +174,8 @@ async function knownById(compare: MailCompare, row: Doc<"docMessages">, sent: Se
 /** Whether one of the two has only a day, so being near says nothing about the minute. */
 const isVague = (row: Doc<"docMessages">, sent: MailInput) => sent.dateOnly === true || isDateOnly(row.at) !== isDateOnly(sent.at);
 
-/** Whether both say the same minute, and not only a day. */
-export const isSameMoment = (row: Doc<"docMessages">, sent: MailInput) => !isVague(row, sent) && isSameMinute(row.at, sent.at);
+/** Whether both say the same time, and not only a day. */
+export const isSameMoment = (row: Doc<"docMessages">, sent: MailInput) => !isVague(row, sent) && row.at === sent.at;
 
 /**
  * The email from the same sender in the same minute. With an id on both sides

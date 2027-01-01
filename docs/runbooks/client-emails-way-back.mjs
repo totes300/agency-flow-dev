@@ -53,7 +53,25 @@ const assigned = new Set(rows(now, "taskAssignees").map(pair));
 const assignees = rows(backup, "taskAssignees");
 const stay = assignees.filter((row) => assigned.has(pair(row)));
 write("taskAssignees", stay);
-write("tasks", rows(backup, "tasks").map((task) => ({ ...task, assigneeIds: task.assigneeIds.filter((userId) => assigned.has(pair({ taskId: task._id, userId }))) })));
+
+// Who is on a task may open its sub-tasks. One that is not under that task any more stands alone.
+const tasks = byId("tasks");
+const old = rows(backup, "tasks");
+const lifted = old.filter((task) => task.parentTaskId && tasks.get(task._id)?.parentTaskId !== task.parentTaskId);
+const alone = new Set(lifted.map(({ _id }) => _id));
+const left = new Set(lifted.map(({ parentTaskId }) => parentTaskId));
+/** The counters of a task that lost one, by the rules of convex/tasks/derived.ts. Written as Convex writes numbers. */
+const counters = (id) => {
+  const active = old.filter((task) => task.parentTaskId === id && !alone.has(task._id) && !task.archivedAt);
+  const done = active.filter(({ statusCategory }) => statusCategory === "completed" || statusCategory === "canceled");
+  return { subtaskCount: JSON.rawJSON(`${active.length}.0`), subtaskDoneCount: JSON.rawJSON(`${done.length}.0`) };
+};
+write("tasks", old.map(({ parentTaskId, ...task }) => ({
+  ...task,
+  ...(parentTaskId && !alone.has(task._id) ? { parentTaskId } : {}),
+  ...(left.has(task._id) ? counters(task._id) : {}),
+  assigneeIds: task.assigneeIds.filter((userId) => assigned.has(pair({ taskId: task._id, userId }))),
+})));
 
 // A page that was moved, locked or made private since: for admins, until one of them puts it where it belongs.
 const pages = byId("docs");
@@ -76,5 +94,6 @@ rmSync(dir, { recursive: true });
 
 console.log(`Written: ${out}`);
 console.log(`People and connections: as they are now. Taken off a project's team: ${offTeams}. Taken off a task: ${assignees.length - stay.length}.`);
+console.log(`Sub-tasks that stand alone until somebody puts them back: ${lifted.length}${lifted.map(({ identifier, title }) => `\n- ${identifier} ${title}`).join("")}`);
 console.log(`Pages only admins see until somebody unlocks them: ${closed.size}${[...closed.values()].map((title) => `\n- ${title}`).join("")}`);
 console.log(`Workflows that stay off: ${off.length}${off.map((name) => `\n- ${name}`).join("")}`);

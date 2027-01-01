@@ -347,9 +347,10 @@ async function markOne(ctx: MutationCtx, auth: McpAuthContext, resolver: ReturnT
     }
     const page = row.taskId ? null : await notifiedPages(ctx, auth)(row);
     const label = row.taskId ? await taskLabel(ctx, row.taskId) : row.about ? row.about.title : page ? docTitle(page.doc) : "a page you cannot open";
-    if (row.inboxState === "read") return { input, type: "notification", label, action: "already_read" };
+    const about = row.taskId ? { taskId: row.taskId } : page ? { docId: page.doc._id } : {};
+    if (row.inboxState === "read") return { input, type: "notification", label, ...about, action: "already_read" };
     await markNotificationsReadForAuth(ctx, me, [notificationId]);
-    return { input, type: "notification", label, action: "marked_read" };
+    return { input, type: "notification", label, ...about, action: "marked_read" };
   }
   const resolution = await resolver.resolve(input);
   if (!resolution.ok) throw new ConvexError(resolution.message);

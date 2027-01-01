@@ -4,7 +4,7 @@ import { signsOfWrite } from "../agents/runs";
 import type { WakeResult } from "../agents/wake";
 import type { McpAuthContext } from "./mcpAuth";
 import type { RefResolver } from "./mcpRefs";
-import { assertStillOpen } from "./mcpReplay";
+import { assertStillOpen, namesOf } from "./mcpReplay";
 import type { McpWriteResult, McpWriteTool } from "./mcpWriteResults";
 import { sanitizeClientName } from "../../lib/mcp/client-name";
 import { stableJson } from "../../lib/mcp/cursor";
@@ -100,7 +100,7 @@ export async function replayIdempotent<Tool extends McpWriteTool>(
       "This idempotencyKey was already used for a different request; use a new key for a new write.",
     );
   }
-  await assertStillOpen(ctx, auth, row.result);
+  await assertStillOpen(ctx, auth, row.names);
   // Checked just above: the stored result is this tool's.
   return row.result as Extract<McpWriteResult, { tool: Tool }>;
 }
@@ -130,6 +130,7 @@ export async function recordWrite(
     tool,
     fingerprint,
     result,
+    names: await namesOf(ctx, auth, result),
     createdAt: now,
   });
 }

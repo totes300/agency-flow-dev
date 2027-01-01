@@ -1371,6 +1371,16 @@ export default defineSchema({
     // The request the key was first used for (tool + canonical arguments).
     fingerprint: v.string(),
     result: mcpWriteResultValidator,
+    // What the result names, asked for again before it is told again (lib/mcpReplay.ts).
+    names: v.optional(
+      v.object({
+        // Told to an admin, so only to an admin again. `tasks` is empty then.
+        asAdmin: v.boolean(),
+        tasks: v.array(v.id("tasks")),
+        docs: v.array(v.id("docs")),
+        project: v.optional(v.id("projects")),
+      }),
+    ),
     createdAt: v.number(),
   })
     .index("by_orgId_userId_key", ["orgId", "userId", "key"])

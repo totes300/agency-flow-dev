@@ -83,10 +83,10 @@ type Target =
   | { index: number; input: string; type: "task"; id: Id<"tasks">; label: string }
   | { index: number; input: string; type: "comment"; id: Id<"comments">; label: string; taskId: Id<"tasks"> }
   | { index: number; input: string; type: "doc_comment"; id: Id<"docComments">; label: string; docId: Id<"docs"> }
-  | { index: number; input: string; type: "time_entry"; id: Id<"timeEntries">; label: string }
+  | { index: number; input: string; type: "time_entry"; id: Id<"timeEntries">; label: string; taskId?: Id<"tasks"> }
   | { index: number; input: string; type: "project"; id: Id<"projects">; label: string }
   | { index: number; input: string; type: "client"; id: Id<"clients">; label: string }
-  | { index: number; input: string; type: "plan_segment"; id: Id<"planSegments">; label: string }
+  | { index: number; input: string; type: "plan_segment"; id: Id<"planSegments">; label: string; taskId?: Id<"tasks"> }
   | { index: number; input: string; type: "time_off"; id: Id<"timeOff">; label: string }
   | { index: number; input: string; type: "doc"; id: Id<"docs">; label: string; docId: Id<"docs"> }
   | { index: number; input: string; type: "file"; id: Id<"attachments">; label: string; taskId: Id<"tasks"> }
@@ -165,12 +165,14 @@ export async function deleteRecords(
           const { entry } = resolved;
           const task = await ctx.db.get(entry.taskId);
           const member = await ctx.db.get(entry.userId);
+          const isNamed = await mayOpen(entry.taskId);
           return {
             index,
             input,
             type: "time_entry",
             id: entry._id,
-            label: `time entry ${entry.date} · ${formatDuration(entry.durationMinutes)} · ${member?.name ?? "Former member"} on ${(await mayOpen(entry.taskId)) ? (task?.identifier ?? entry.taskId) : UNOPENED}`,
+            label: `time entry ${entry.date} · ${formatDuration(entry.durationMinutes)} · ${member?.name ?? "Former member"} on ${isNamed ? (task?.identifier ?? entry.taskId) : UNOPENED}`,
+            taskId: isNamed ? entry.taskId : undefined,
           };
         }
         case "project": {
@@ -186,13 +188,15 @@ export async function deleteRecords(
           const { segment } = resolved;
           const task = await ctx.db.get(segment.taskId);
           const member = await ctx.db.get(segment.userId);
+          const isNamed = await mayOpen(segment.taskId);
           const dates = segment.startDate === segment.endDate ? segment.startDate : `${segment.startDate} – ${segment.endDate}`;
           return {
             index,
             input,
             type: "plan_segment",
             id: segment._id,
-            label: `planner bar ${dates} · ${member?.name ?? "Former member"} on ${(await mayOpen(segment.taskId)) ? (task?.identifier ?? segment.taskId) : UNOPENED}`,
+            label: `planner bar ${dates} · ${member?.name ?? "Former member"} on ${isNamed ? (task?.identifier ?? segment.taskId) : UNOPENED}`,
+            taskId: isNamed ? segment.taskId : undefined,
           };
         }
         case "time_off": {

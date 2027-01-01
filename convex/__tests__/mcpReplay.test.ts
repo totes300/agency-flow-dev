@@ -13,7 +13,7 @@ import { first, mailWorld, rows, saveEmails, work, type MailWorld } from "./help
 
 const modules = import.meta.glob("../**/*.*s");
 const world = () => mailWorld(convexTest(schema, modules));
-const GONE = /saved before, but something it saved is gone or no longer open to you.*Nothing was saved again/;
+const GONE = /saved before, but its answer is not repeated.*no longer open to you.*Nothing was saved again/;
 const KEY = { idempotencyKey: "key-1" };
 
 const offProject = (w: MailWorld) => w.t.run((ctx) => ctx.db.patch(w.shop, { teamMembers: [] }));
@@ -86,6 +86,32 @@ describe("a repeated key", () => {
     expect(await call()).toMatchObject({ replayed: true });
     await offProject(w);
     await expect(call()).rejects.toThrow(GONE);
+  });
+
+  it("what was done with somebody else's time, plan and tasks is not told to who is no admin any more", async () => {
+    const w = await world();
+    await w.t.run((ctx) => ctx.db.insert("userRates", { orgId: ORG_ID, userId: w.memberId, currency: "EUR", costRate: 50, createdAt: 0, updatedAt: 0 }));
+    const member = "mia@agency.test";
+    const time = () => w.admin.mutation(api.mcp.write.saveTimeEntries, { items: [{ task: "SHOP-1", minutes: 30, member }], ...KEY });
+    const plan = () => w.admin.mutation(api.mcp.write.savePlan, { items: [{ task: "SHOP-1", member, startDate: "2026-12-07" }], idempotencyKey: "key-2" });
+    const entry = (await time()).items[0].entryId;
+    const bar = (await plan()).items[0].segmentId;
+    const remove = () => w.admin.mutation(api.mcp.write.remove, { refs: [entry, bar], idempotencyKey: "key-3" });
+    await remove();
+    for (const call of [time, plan, remove]) expect(await call()).toMatchObject({ replayed: true });
+    await noAdmin(w);
+    for (const call of [time, plan, remove]) await expect(call()).rejects.toThrow(GONE);
+  });
+
+  it("an answer kept before its names were is not told again, and nothing is done twice", async () => {
+    const w = await world();
+    const call = () => w.mia.mutation(api.mcp.write.saveComments, { items: [{ task: "SHOP-1", body: "Hello" }], ...KEY });
+    await call();
+    await w.t.run(async (ctx) => {
+      for (const row of await ctx.db.query("mcpIdempotency").collect()) await ctx.db.patch(row._id, { names: undefined });
+    });
+    await expect(call()).rejects.toThrow(GONE);
+    expect(await rows(w, "comments")).toHaveLength(1);
   });
 
   it("a person still gets the answer about their own time on a task they were taken off", async () => {

@@ -27,6 +27,8 @@ const MAX_ZOOM = 8
 export type LightboxImage = {
   src: string
   alt?: string
+  /** What the file is called when it is downloaded. */
+  name?: string
 }
 
 type TiptapLightboxProps = {
@@ -161,7 +163,7 @@ export function TiptapLightbox({ open, index, slides, onClose }: TiptapLightboxP
   const [zoom, setZoom] = useState(1)
 
   const handleDownload = useCallback(async (slide: Slide) => {
-    const src = (slide as { src?: string }).src
+    const { src, name } = slide as Partial<LightboxImage>
     if (!src) return
     try {
       const res = await fetch(src, { mode: "cors" })
@@ -169,7 +171,7 @@ export function TiptapLightbox({ open, index, slides, onClose }: TiptapLightboxP
       const objectUrl = URL.createObjectURL(blob)
       const a = document.createElement("a")
       a.href = objectUrl
-      a.download = filenameFromUrl(src)
+      a.download = name || filenameFromUrl(src)
       document.body.appendChild(a)
       a.click()
       a.remove()
@@ -183,7 +185,7 @@ export function TiptapLightbox({ open, index, slides, onClose }: TiptapLightboxP
     <Lightbox
       open={open}
       close={onClose}
-      slides={slides.map((s) => ({ src: s.src, alt: s.alt ?? "" }))}
+      slides={slides.map((s) => ({ src: s.src, alt: s.alt ?? "", name: s.name }))}
       index={index}
       plugins={[Zoom]}
       controller={{ closeOnBackdropClick: true, closeOnPullDown: true }}

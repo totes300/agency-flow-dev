@@ -244,7 +244,7 @@ function CommentItem({
               {/* eslint-disable-next-line @next/next/no-img-element -- from our own storage, any size */}
               <img src={image.url} alt={image.name} loading="lazy" onLoad={() => setLoaded(true)} className={cn("max-h-40 max-w-full rounded-md", !loaded && "h-40")} />
             </button>
-            <TiptapLightbox open={zoomed} index={0} slides={[{ src: image.url, alt: image.name }]} onClose={() => setZoomed(false)} />
+            <TiptapLightbox open={zoomed} index={0} slides={[{ src: image.url, alt: image.name, name: image.name }]} onClose={() => setZoomed(false)} />
           </>
         ) : null}
         {task ? (

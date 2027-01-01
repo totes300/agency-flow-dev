@@ -46,7 +46,7 @@ export function MailParts({ parts, quote = null, phrase = null, isPassing = fals
         return <QuotedPart key={i} content={content} className={className} isWanted={!isPassing && !isOwnWord && isFound(part)} />
       })}
       {below.length > 0 ? <div className="mt-3.5 flex flex-wrap gap-2">{below.map(pictureOf)}</div> : null}
-      {pictures.length > 0 ? <TiptapLightbox {...shown} slides={pictures.map(({ url }) => ({ src: url }))} onClose={() => setShown((was) => ({ ...was, open: false }))} /> : null}
+      {pictures.length > 0 ? <TiptapLightbox {...shown} slides={pictures.map(({ url, name }) => ({ src: url, name }))} onClose={() => setShown((was) => ({ ...was, open: false }))} /> : null}
     </>
   )
 }

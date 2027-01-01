@@ -40,7 +40,7 @@ export function TaskDetailAttachments({
   const [deleteTarget, setDeleteTarget] = useState<Id<"attachments"> | null>(null)
 
   const [shown, setShown] = useState({ open: false, index: 0 })
-  const pictures = (attachments ?? []).flatMap(({ _id, url, mimeType }) => (url && isImageType(mimeType) ? [{ id: _id, src: url }] : []))
+  const pictures = (attachments ?? []).flatMap(({ _id, url, mimeType, fileName }) => (url && isImageType(mimeType) ? [{ id: _id, src: url, name: fileName }] : []))
   const openPicture = (id: Id<"attachments">) => setShown({ open: true, index: pictures.findIndex((picture) => picture.id === id) })
 
   const handleFiles = useCallback(async (files: FileList | File[]) => {

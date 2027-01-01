@@ -10,17 +10,20 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
 /** Who is in, and what is connected: as it is now, row for row. */
-const AS_NOW = ["users", "orgMembers", "mcpConnections", "coworkers", "connections", "webhookEndpoints"];
+const AS_NOW = ["users", "orgMembers", "mcpConnections", "coworkers", "connections", "webhookEndpoints", "workflowHooks"];
 
 const [backup, now, out] = process.argv.slice(2).map((path) => resolve(path));
 if (!backup || !now || !out) throw new Error("Name three files: the backup, the export of now, and the file to write.");
+if (!JSON.rawJSON) throw new Error("This needs Node 22 or newer.");
 if (existsSync(out)) throw new Error(`${out} is there already. Move it away first.`);
 
 const names = (zip) => execFileSync("unzip", ["-Z1", zip], { maxBuffer: 1e9 }).toString().split("\n");
 const has = new Map([backup, now].map((zip) => [zip, new Set(names(zip))]));
 const read = (zip, name) => (has.get(zip).has(name) ? execFileSync("unzip", ["-p", zip, name], { maxBuffer: 4e9 }) : Buffer.from(""));
+// Convex tells 5.0 (a number) from 5 (a bigint), JavaScript does not: numbers go through as they are written.
+const asWritten = (_, value, { source }) => (typeof value === "number" ? JSON.rawJSON(source) : value);
 const fileOf = (table) => `${table}/documents.jsonl`;
-const rows = (zip, table) => read(zip, fileOf(table)).toString().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+const rows = (zip, table) => read(zip, fileOf(table)).toString().split("\n").filter(Boolean).map((line) => JSON.parse(line, asWritten));
 for (const zip of [backup, now]) if (rows(zip, "orgMembers").length === 0) throw new Error(`${zip} has no members in it: this is not a whole export.`);
 
 const dir = mkdtempSync(join(tmpdir(), "way-back-"));
@@ -58,6 +61,15 @@ const closed = new Map(rows(backup, "docs").flatMap((doc) => (doc.scope === "adm
 write("docs", rows(backup, "docs").map((doc) => (closed.has(doc._id) ? { ...doc, scope: "admins", adminsOnly: true } : doc)));
 write("docTexts", rows(backup, "docTexts").map((row) => (closed.has(row.docId) ? { ...row, scope: "admins", audience: "admins" } : row)));
 
+// An automation that was switched off or changed since does not start to write to people again.
+const flows = byId("workflows");
+const off = [];
+write("workflows", rows(backup, "workflows").map((flow) => {
+  const isOn = flow.enabled && flows.get(flow._id)?.enabled === true && flows.get(flow._id).liveVersionId === flow.liveVersionId;
+  if (flow.enabled && !isOn) off.push(flow.name);
+  return { ...flow, enabled: isOn };
+}));
+
 copyFileSync(backup, out);
 execFileSync("zip", ["-q", out, ...changed], { cwd: dir });
 rmSync(dir, { recursive: true });
@@ -65,3 +77,4 @@ rmSync(dir, { recursive: true });
 console.log(`Written: ${out}`);
 console.log(`People and connections: as they are now. Taken off a project's team: ${offTeams}. Taken off a task: ${assignees.length - stay.length}.`);
 console.log(`Pages only admins see until somebody unlocks them: ${closed.size}${[...closed.values()].map((title) => `\n- ${title}`).join("")}`);
+console.log(`Workflows that stay off: ${off.length}${off.map((name) => `\n- ${name}`).join("")}`);

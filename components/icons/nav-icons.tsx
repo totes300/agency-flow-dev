@@ -144,6 +144,11 @@ export const FullPageNavIcon = createNavIcon("FullPageNavIcon", <path d="M2.5 6V
 
 export const CollapsePanelNavIcon = createNavIcon("CollapsePanelNavIcon", <path d="m3.5 4 4 4-4 4M8.5 4l4 4-4 4" />)
 
+export const TrashNavIcon = createNavIcon("TrashNavIcon", <>
+  <path d="M2.75 4.25h10.5M6 4.25V3a.9.9 0 0 1 .9-.9h2.2a.9.9 0 0 1 .9.9v1.25M6.6 7.2v3.6M9.4 7.2v3.6" />
+  <path d="m4 4.25.6 8.2a1.35 1.35 0 0 0 1.35 1.25h4.1a1.35 1.35 0 0 0 1.35-1.25l.6-8.2" />
+</>)
+
 export const ArchiveNavIcon = createNavIcon("ArchiveNavIcon", <>
   <rect x="1.75" y="2.5" width="12.5" height="3.25" rx="1" />
   <path d="M3 5.75v6.5a1.25 1.25 0 0 0 1.25 1.25h7.5A1.25 1.25 0 0 0 13 12.25v-6.5M6.5 8.5h3" />

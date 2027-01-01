@@ -178,7 +178,7 @@ async function docByExternalRefs(ctx: MutationCtx, auth: McpAuthContext, refs: r
   }
   const [match] = found;
   if (match?.doc.archivedAt !== undefined) {
-    throw new ConvexError(`${match.ref} is on the archived page "${match.doc.title}". Leave this item out, or ask a person to restore the page.`);
+    throw new ConvexError(`${match.ref} is on the page "${match.doc.title}", which is in Trash. Leave this item out, or ask a person to restore the page.`);
   }
   return match ?? null;
 }

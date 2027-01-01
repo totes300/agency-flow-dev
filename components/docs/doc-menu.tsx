@@ -1,7 +1,7 @@
 "use client"
 
 import type { ReactNode } from "react"
-import { ArchiveNavIcon, CopyNavIcon, LockNavIcon, StarNavIcon } from "@/components/icons/nav-icons"
+import { CopyNavIcon, LockNavIcon, StarNavIcon, TrashNavIcon } from "@/components/icons/nav-icons"
 import { FolderInputIcon } from "lucide-react"
 import { useLibrary, type DocRef } from "@/components/docs/library-provider"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -27,7 +27,7 @@ export function DocMenu({
 }) {
   const library = useLibrary()
   const isAdmin = useIsAdmin()
-  const fixed = doc.kind === "brief"
+  const fixed = doc.kind === "brief" || doc.archived === true
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
@@ -42,7 +42,7 @@ export function DocMenu({
             Move to…
           </DropdownMenuItem>
         )}
-        {isMail(doc.callSource) || doc.isCalls ? null : (
+        {isMail(doc.callSource) || doc.isCalls || doc.archived ? null : (
           <DropdownMenuItem onSelect={() => void library.duplicate(doc)}>
             <CopyNavIcon />
             Duplicate
@@ -58,9 +58,9 @@ export function DocMenu({
         {fixed ? null : (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => void library.archive(doc)}>
-              <ArchiveNavIcon />
-              Archive
+            <DropdownMenuItem onSelect={() => void library.trash(doc)}>
+              <TrashNavIcon />
+              Delete
             </DropdownMenuItem>
           </>
         )}

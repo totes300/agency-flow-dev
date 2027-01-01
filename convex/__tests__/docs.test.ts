@@ -15,7 +15,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import schema from "../schema";
 import { docSchema } from "../../lib/docs/schema";
 import type { PlaceInput } from "../docs/pages";
-import { archiveDoc, bodyOf, createDoc, editDoc, ensureCallsPage, moveDoc, renameDoc, writeSynced } from "../docs/write";
+import { trashDoc, bodyOf, createDoc, editDoc, ensureCallsPage, moveDoc, renameDoc, writeSynced } from "../docs/write";
 import { parseContent } from "../docs/text";
 import { ORG_ID, addProject, asAdmin, asMember, billingWorld, type BillingWorld } from "./helpers/billingWorld";
 
@@ -234,7 +234,7 @@ describe("who sees a page (§9)", () => {
     await admin.mutation(api.docs.pages.setAdminsOnly, { docId, adminsOnly: true });
     expect(await audience()).toEqual(["admins", "admins"]);
     expect(await asMember(w).query(api.docs.pages.get, { docId: child })).toBeNull();
-    await admin.mutation(api.docs.pages.archive, { docId });
+    await admin.mutation(api.docs.pages.trash, { docId });
     expect(await audience()).toEqual([]);
     await admin.mutation(api.docs.pages.restore, { docId });
     expect(await audience()).toEqual(["admins", "admins"]);
@@ -292,24 +292,24 @@ describe("the tree (§3)", () => {
     const brief = await admin.mutation(api.docs.pages.ensureBrief, { place: project });
     expect(await admin.mutation(api.docs.pages.ensureBrief, { place: project })).toBe(brief);
     await expect(admin.mutation(api.docs.pages.move, { docId: brief, place: company })).rejects.toThrow("stays where it is");
-    await expect(admin.mutation(api.docs.pages.archive, { docId: brief })).rejects.toThrow("cannot be archived");
+    await expect(admin.mutation(api.docs.pages.trash, { docId: brief })).rejects.toThrow("cannot be deleted");
     await expect(asMember(w).mutation(api.docs.pages.move, { docId: a, place: mine })).rejects.toThrow("Only pages you made");
   });
 
-  it("archives and restores a page with what is inside, but not what was archived before", async () => {
+  it("deletes and restores a page with what is inside, but not what was deleted before", async () => {
     const w = await world();
     const admin = asAdmin(w);
     const a = await admin.mutation(api.docs.pages.create, { place: company, title: "a" });
     const b = await admin.mutation(api.docs.pages.create, { place: company, parentDocId: a, title: "b" });
     const c = await admin.mutation(api.docs.pages.create, { place: company, parentDocId: a, title: "c" });
-    await admin.mutation(api.docs.pages.archive, { docId: c });
-    await admin.mutation(api.docs.pages.archive, { docId: a });
+    await admin.mutation(api.docs.pages.trash, { docId: c });
+    await admin.mutation(api.docs.pages.trash, { docId: a });
     expect(await titles(w, company)).toEqual([]);
-    await expect(admin.mutation(api.docs.pages.rename, { docId: b, title: "x" })).rejects.toThrow("archived");
+    await expect(admin.mutation(api.docs.pages.rename, { docId: b, title: "x" })).rejects.toThrow("in Trash");
     await admin.mutation(api.docs.pages.restore, { docId: a });
     expect(await titles(w, company, a)).toEqual(["b"]);
-    // Its parent is archived: it comes back at the top.
-    await admin.mutation(api.docs.pages.archive, { docId: a });
+    // Its parent is in Trash: it comes back at the top.
+    await admin.mutation(api.docs.pages.trash, { docId: a });
     await admin.mutation(api.docs.pages.restore, { docId: c });
     expect(await titles(w, company)).toEqual(["c"]);
   });
@@ -332,7 +332,8 @@ describe("the tree (§3)", () => {
     await w.t.run(async (ctx) => {
       for (const task of await ctx.db.query("tasks").collect()) await ctx.db.delete(task._id);
     });
-    await expect(asAdmin(w).mutation(api.projects.remove, { id: w.team })).rejects.toThrow("with pages");
+    await asAdmin(w).mutation(api.docs.pages.create, { place, parentDocId: first });
+    await expect(asAdmin(w).mutation(api.projects.remove, { id: w.team })).rejects.toThrow("with pages — delete those first");
     await asAdmin(w).mutation(api.docs.pages.create, { place: { kind: "client", clientId: w.otherClient } });
     await expect(asAdmin(w).mutation(api.clients.remove, { id: w.otherClient })).rejects.toThrow("pages in Docs");
   });
@@ -586,12 +587,12 @@ describe("locks, private pages and history", () => {
     asAdmin(w).mutation(api.docs.pages.create, { place, title, parentDocId });
   const memberSees = async (w: World, docId: Id<"docs">) => (await asMember(w).query(api.docs.pages.get, { docId })) !== null;
 
-  it("a page archived before its parent was locked stays locked, archived and restored", async () => {
+  it("a page deleted before its parent was locked stays locked, in Trash and restored", async () => {
     const w = await world();
     const admin = asAdmin(w);
     const a = await make(w, company, "a");
     const c = await make(w, company, "c", a);
-    await admin.mutation(api.docs.pages.archive, { docId: c });
+    await admin.mutation(api.docs.pages.trash, { docId: c });
     await admin.mutation(api.docs.pages.setAdminsOnly, { docId: a, adminsOnly: true });
     expect(await memberSees(w, c)).toBe(false);
     await admin.mutation(api.docs.pages.restore, { docId: c });
@@ -618,7 +619,7 @@ describe("locks, private pages and history", () => {
     const b = await make(w, company, "b", a);
     const c = await make(w, company, "c", b);
     const d = await make(w, company, "d", a);
-    await admin.mutation(api.docs.pages.archive, { docId: a });
+    await admin.mutation(api.docs.pages.trash, { docId: a });
     await admin.mutation(api.docs.pages.restore, { docId: b });
     expect((await admin.query(api.docs.pages.get, { docId: c }))?.archived).toBe(false);
     const project: PlaceInput = { kind: "project", projectId: w.team };
@@ -739,7 +740,7 @@ describe("locks, private pages and history", () => {
     const parent = await asAdmin(w).mutation(api.docs.pages.create, { place: company, title: "How we work" });
     const inside = await asAdmin(w).mutation(api.docs.pages.create, { place: company, parentDocId: parent, title: "For agents" });
     await w.t.run((ctx) => ctx.db.patch(inside, { systemKey: "for_agents" }));
-    await expect(w.t.run((ctx) => archiveDoc(ctx, auth(w, true), parent))).rejects.toThrow("Only people");
+    await expect(w.t.run((ctx) => trashDoc(ctx, auth(w, true), parent))).rejects.toThrow("Only people");
     await expect(w.t.run((ctx) => moveDoc(ctx, auth(w, true), parent, { place: { kind: "company" } }, true))).rejects.toThrow("Only people");
   });
 
@@ -919,7 +920,7 @@ describe("agent changes and their Undo", () => {
     await refused((ctx) => moveDoc(ctx, agent, other, { place, parentDocId: inside }, true));
     await refused((ctx) => moveDoc(ctx, agent, inside, { place }, true));
     await refused((ctx) => renameDoc(ctx, agent, inside, "x"));
-    await refused((ctx) => archiveDoc(ctx, agent, rules));
+    await refused((ctx) => trashDoc(ctx, agent, rules));
     await asAdmin(w).mutation(api.docs.pages.rename, { docId: inside, title: "people can" });
   });
 });

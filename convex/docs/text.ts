@@ -1,6 +1,6 @@
 import type { Node as PMNode } from "@tiptap/pm/model";
 import type { MutationCtx } from "../_generated/server";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import { docSchema } from "../../lib/docs/schema";
 import { cutText } from "../../lib/plain-line";
 
@@ -13,6 +13,13 @@ const LINKS_MAX = 200;
 
 export function parseContent(content: string): PMNode {
   return docSchema().nodeFromJSON(JSON.parse(content));
+}
+
+/** As a page starts: one line with nothing on it. */
+export function isBlank(body: Doc<"docBodies"> | null): boolean {
+  if (!body) return true;
+  const { childCount, firstChild } = parseContent(body.content);
+  return childCount === 0 || (childCount === 1 && firstChild!.isTextblock && firstChild!.content.size === 0);
 }
 
 /**

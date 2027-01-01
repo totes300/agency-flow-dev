@@ -104,7 +104,7 @@ export type FoundThread = {
 /**
  * The page of the thread, or null when it is to be made. An email that is here
  * already finds it too: it is the same call again, or the same conversation out
- * of a colleague's mailbox. An archived one counts when no live one fits.
+ * of a colleague's mailbox. One in Trash counts when no live one fits.
  */
 export async function findThread(
   ctx: MutationCtx,

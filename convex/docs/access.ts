@@ -20,7 +20,7 @@ import { isMail } from "../../lib/docs/mail";
  *
  * Whoever reads a page may write it, and who reads it by its place may also move
  * it or put it away; what else an action needs is checked in
- * write.ts. Missing, foreign and forbidden pages fail with the same error, so
+ * write.ts, and who deletes it for good in `mayErase`. Missing, foreign and forbidden pages fail with the same error, so
  * ids cannot be probed.
  */
 
@@ -179,16 +179,21 @@ export async function loadDoc(ctx: Ctx, auth: DocSubject, docId: Id<"docs">, rea
   return doc;
 }
 
-/** A page to change: readable and not archived. */
+/** A page to change: readable and not in Trash. */
 export async function loadDocForWrite(ctx: MutationCtx, auth: DocSubject, docId: Id<"docs">, reader?: DocReader): Promise<Doc<"docs">> {
   const doc = await loadDoc(ctx, auth, docId, reader);
-  if (doc.archivedAt !== undefined) throw new ConvexError("This page is archived. Restore it to change it.");
+  if (doc.archivedAt !== undefined) throw new ConvexError("This page is in Trash. Restore it to change it.");
   return doc;
 }
 
 /** Moving a page, putting it away and bringing it back is for who reads it by its place: one person on a task must not take its emails from the rest. */
 export async function assertMayPlace(ctx: Ctx, auth: DocSubject, doc: Doc<"docs">): Promise<void> {
-  if (!(await docReader(ctx, auth).canReadScope(doc.scope))) throw new ConvexError("Only the people of its project or client can move, archive or restore these emails.");
+  if (!(await docReader(ctx, auth).canReadScope(doc.scope))) throw new ConvexError("Only the people of its project or client can move, delete or restore these emails.");
+}
+
+/** Who deletes a page for good: admins, and whose private page it is. What went into Trash with another page goes with that one. */
+export function mayErase(auth: DocSubject, doc: Doc<"docs">): boolean {
+  return doc.archivedAt !== undefined && doc.archivedWith === undefined && (auth.isAdmin || doc.rootKey === rootKeyOf({ kind: "private", userId: personIdOf(auth) }));
 }
 
 /**

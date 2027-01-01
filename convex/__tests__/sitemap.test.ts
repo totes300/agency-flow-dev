@@ -417,7 +417,7 @@ describe("playbooks", () => {
     const w = await world();
     const root = await asAdmin(w).mutation(api.playbooks.start, {});
     const before = await asAdmin(w).query(pagesApi.jobs, {});
-    await asAdmin(w).mutation(api.docs.pages.archive, { docId: root });
+    await asAdmin(w).mutation(api.docs.pages.trash, { docId: root });
     await asAdmin(w).mutation(api.playbooks.startFirst, {});
     await asAdmin(w).mutation(pagesApi.createTasks, { projectId: w.projectId });
     expect(await asAdmin(w).query(api.playbooks.list, {})).toBeNull();

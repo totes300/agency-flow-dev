@@ -50,8 +50,9 @@ while the workspace's Tasks list reads across projects, so several sites near th
 can still pass the 16 MiB a query may read. The lasting fix is to keep task
 descriptions in a table of their own.
 
-The first playbooks are made once. A workspace that archived its Playbooks page does
-not get it back from Create tasks; opening Playbooks in Docs restores it as it was.
+The first playbooks are made once. A workspace that deleted its Playbooks page does
+not get it back from Create tasks; opening Playbooks in Docs restores it as it was
+while it is in Trash, and starts it anew after that.
 
 Only `convex/sitemap/write.ts` writes the sitemap tables, only `docs/write.ts` pages,
 only `tasks/write.ts` tasks.

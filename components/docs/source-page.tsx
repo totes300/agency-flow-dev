@@ -8,7 +8,8 @@ import { PageRuns } from "@/components/docs/comments/page-runs"
 import { PageThreads } from "@/components/docs/comments/page-threads"
 import { DocTitle } from "@/components/docs/doc-title"
 import { DocEditor } from "@/components/docs/editor/doc-editor"
-import { ArchivedNotice, LinkedFrom, LockedNote, PagesInside, PrivateNote, type OpenDoc } from "@/components/docs/page-parts"
+import { TrashNotice } from "@/components/trash/trash-notice"
+import { LinkedFrom, LockedNote, PagesInside, PrivateNote, type OpenDoc } from "@/components/docs/page-parts"
 import { DocTasks, type PageTasks } from "@/components/docs/tasks/doc-tasks"
 import { useChildren } from "@/components/docs/use-children"
 import { useSearchPages } from "@/components/docs/use-search-pages"
@@ -49,7 +50,7 @@ export function SourceHead({ doc, line }: { doc: OpenDoc; line?: ReactNode }) {
   const title = doc.title.trim() ? docLabel(doc) : ""
   return (
     <header>
-      <ArchivedNotice doc={doc} />
+      <TrashNotice doc={doc} />
       {doc.archived ? (
         <h1 dir="auto" className="text-xl font-semibold tracking-tight">{docLabel(doc)}</h1>
       ) : (

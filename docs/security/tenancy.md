@@ -123,7 +123,11 @@ The MCP server (`docs/prd-mcp.md` §5) is a second way in, with its own rules:
   in the app and over MCP. Besides the people of the page's place, who works on a
   task reads the threads on it, for as long as they do (`worksOnThread` in
   `convex/docs/access.ts`): on the task, its parent or one of its sub-tasks. They may
-  write in the thread, not move, archive or restore it. A locked or private one stays closed.
+  write in the thread, not move, delete or restore it. A locked or private one stays closed.
+- Trash (`convex/docs/trash.ts`) lists a deleted page to who reads its place, and
+  they may bring it back. Only admins delete it forever (`mayErase`), and everybody
+  their own private pages. Agents only put pages into Trash: they also cannot delete
+  a project or client that has pages there.
 - So a link between a task and a thread gives access, and only who may open the
   thread makes one: to take the emails from somebody, take them off every task of the
   thread, or lock it. An outside id of a thread that is here is refused on a task when

@@ -211,7 +211,7 @@ describe("naming a thread", () => {
     expect(await refused(w, w.admin, { thread: "gmail:none", tasks: [work({ email: "m1" })] })).toMatch(/gmail:none is not saved yet: send its emails/);
   });
 
-  it("archived, comes back with its emails when they are saved again, and a deleted task is made anew", async () => {
+  it("in Trash, comes back with its emails when they are saved again, and a deleted task is made anew", async () => {
     for (const ref of ["docId", "gmail:t1", "new"]) {
       const w = await world();
       const { thread, tasks } = await saveEmails(w.admin, first({ tasks: [work({ ref: undefined, title: "Change the menu" })] }));
@@ -224,12 +224,12 @@ describe("naming a thread", () => {
     }
   });
 
-  it("archived, stays so for who is only on its task", async () => {
+  it("in Trash, stays there for who is only on its task", async () => {
     const w = await world();
     const { thread } = await saveEmails(w.admin, first({ tasks: [work()] }));
     await asAdmin(w).mutation(api.tasks.update, { id: w.menu, assigneeIds: [w.oscar] });
-    await asAdmin(w).mutation(api.docs.pages.archive, { docId: thread.docId });
-    expect(await refused(w, w.oscarsAgent, { thread: "gmail:t1", emails: [reply()] })).toMatch(/Only the people of its project or client can move, archive or restore/);
+    await asAdmin(w).mutation(api.docs.pages.trash, { docId: thread.docId });
+    expect(await refused(w, w.oscarsAgent, { thread: "gmail:t1", emails: [reply()] })).toMatch(/Only the people of its project or client can move, delete or restore/);
   });
 
   it("is asked for when two threads of the client have the email", async () => {

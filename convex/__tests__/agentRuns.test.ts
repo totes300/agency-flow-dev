@@ -1202,12 +1202,12 @@ it("Stop and Try again need a page that can be edited", async () => {
   const { _id: runId } = await lastRun(t);
   const view = async () => (await inApp(t, "alice").query(api.agents.runs.forDoc, { docId }))[0];
   expect(await view()).toMatchObject({ canStop: true });
-  await inApp(t, "admin").mutation(api.docs.pages.archive, { docId } as never);
+  await inApp(t, "admin").mutation(api.docs.pages.trash, { docId } as never);
   expect(await view()).toMatchObject({ canStop: false });
-  await expect(inApp(t, "alice").mutation(api.agents.runs.stop, { runId })).rejects.toThrow("archived");
+  await expect(inApp(t, "alice").mutation(api.agents.runs.stop, { runId })).rejects.toThrow("in Trash");
   await pass(t, WAKING_LIMIT_MS);
   expect(await view()).toMatchObject({ state: "not_reached", canRetry: false });
-  await expect(inApp(t, "alice").mutation(api.agents.runs.retry, { runId })).rejects.toThrow("archived");
+  await expect(inApp(t, "alice").mutation(api.agents.runs.retry, { runId })).rejects.toThrow("in Trash");
 });
 
 it("on an archived task Stop works and Try again does not", async () => {

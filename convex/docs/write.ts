@@ -35,8 +35,8 @@ import { mentionedDocs, parseContent, plainText, searchBody } from "./text";
 /**
  * THE write path of pages (docs/prd-docs.md §10): the only code that inserts,
  * patches or deletes rows of the `doc*` tables (tasksWriteBoundary.test.ts),
- * comments (comments.ts), the emails of a thread (mail/store.ts) and the links
- * to tasks (links.ts) apart.
+ * comments (comments.ts), the emails of a thread (mail/store.ts), the links to
+ * tasks (links.ts) and deleting for good (trash.ts) apart.
  *
  * Kept true here:
  * - A page and its parent share one root; a move rewrites the root and `scope`
@@ -51,9 +51,9 @@ import { mentionedDocs, parseContent, plainText, searchBody } from "./text";
 export const DOC_TITLE_MAX = 300;
 /** When to use a playbook, in one line. */
 export const DOC_SUMMARY_MAX = 200;
-/** Pages moved, locked or archived in one go. */
+/** Pages moved, locked or deleted in one go. */
 export const BRANCH_MAX = 500;
-/** The same with the archived ones inside, which go along unseen. */
+/** The same with the ones in Trash inside, which go along unseen. */
 const BRANCH_ALL_MAX = 2000;
 const DEPTH_MAX = 20;
 /** The text of one page, in bytes of stored JSON: Convex documents hold 1 MB. */
@@ -115,7 +115,7 @@ export function liveChildren(ctx: QueryCtx | MutationCtx, orgId: string, rootKey
 }
 
 /**
- * The pages below `doc`, parents before children, archived ones too: they move
+ * The pages below `doc`, parents before children, those in Trash too: they move
  * and lock with the rest, or they would come back with their old readers.
  */
 async function branchBelow(ctx: QueryCtx | MutationCtx, doc: Doc<"docs">): Promise<Doc<"docs">[]> {
@@ -130,7 +130,7 @@ async function branchBelow(ctx: QueryCtx | MutationCtx, doc: Doc<"docs">): Promi
       .take(BRANCH_ALL_MAX + 1);
     below.push(...children);
     queue.push(...children);
-    if (below.length > BRANCH_ALL_MAX || below.filter((d) => d.archivedAt === undefined).length > BRANCH_MAX) throw new ConvexError(`This page has more than ${BRANCH_MAX} pages inside. Move or archive them in parts.`);
+    if (below.length > BRANCH_ALL_MAX || below.filter((d) => d.archivedAt === undefined).length > BRANCH_MAX) throw new ConvexError(`This page has more than ${BRANCH_MAX} pages inside. Move or delete them in parts.`);
   }
   return below;
 }
@@ -307,7 +307,7 @@ export function applySteps(content: string, steps: readonly Step[]): Transform {
 
 /**
  * Only people edit, add to or move the agents' own instructions (§2), wherever
- * below that page they are. `below`: the pages a move or an archive takes along.
+ * below that page they are. `below`: the pages a move or a delete takes along.
  */
 async function assertAgentMayEdit(ctx: MutationCtx, auth: AuthContext, doc: Doc<"docs">, below: readonly Doc<"docs">[] = []): Promise<void> {
   if (!auth.via) return;
@@ -639,7 +639,7 @@ export async function ensureCallsPage(ctx: MutationCtx, auth: AuthContext, place
     .withIndex("by_orgId_rootKey_systemKey", (q) => q.eq("orgId", auth.orgId).eq("rootKey", rootKey).eq("systemKey", "calls"))
     .first();
   if (page && page.archivedAt === undefined && page.scope === rootKey) return page._id;
-  // An archived or locked one is somebody's decision: leave it and start a new page.
+  // A deleted or locked one is somebody's decision: leave it and start a new page.
   if (page) await ctx.db.patch(page._id, { systemKey: undefined });
   return await insertDoc(ctx, auth, { place, title: CALLS_TITLE, systemKey: "calls" });
 }
@@ -681,18 +681,18 @@ export async function findPlaybooks(ctx: QueryCtx | MutationCtx, orgId: string):
 /**
  * The page that holds the playbooks (docs/prd-project-start.md), made on first use
  * with one for each job of a website. `starters`: those, by job, when it was made now.
- * An archived one comes back with what was in it.
+ * One in Trash comes back with what was in it.
  */
 export async function ensurePlaybooks(ctx: MutationCtx, auth: AuthContext): Promise<{ docId: Id<"docs">; starters: { job: string; docId: Id<"docs"> }[] }> {
   const page = await findPlaybooks(ctx, auth.orgId);
   if (page) return { docId: page._id, starters: [] };
-  const archived = await ctx.db
+  const deleted = await ctx.db
     .query("docs")
     .withIndex("by_orgId_rootKey_systemKey", (q) => q.eq("orgId", auth.orgId).eq("rootKey", "company").eq("systemKey", "playbooks"))
     .first();
-  if (archived) {
-    await restoreDoc(ctx, auth, archived._id);
-    return { docId: archived._id, starters: [] };
+  if (deleted) {
+    await restoreDoc(ctx, auth, deleted._id);
+    return { docId: deleted._id, starters: [] };
   }
   const place: DocPlace = { kind: "company" };
   const docId = await insertDoc(ctx, auth, { place, title: "Playbooks", systemKey: "playbooks" });
@@ -881,39 +881,42 @@ export async function setAdminsOnly(ctx: MutationCtx, auth: AuthContext, docId: 
   await settleBranch(ctx, docId, below, placeOf(doc), count);
 }
 
-/** Archives a page with the pages inside it; they come back together. */
-export async function archiveDoc(ctx: MutationCtx, auth: AuthContext, docId: Id<"docs">): Promise<void> {
+/** Puts a page into Trash with the pages inside it; they come back together (trash.ts). */
+export async function trashDoc(ctx: MutationCtx, auth: AuthContext, docId: Id<"docs">): Promise<void> {
   const doc = await loadDocForWrite(ctx, auth, docId);
   await assertMayPlace(ctx, auth, doc);
-  if (doc.kind === "brief") throw new ConvexError("A brief cannot be archived.");
+  if (doc.kind === "brief") throw new ConvexError("A brief cannot be deleted.");
   const below = await branchBelow(ctx, doc);
   await assertAgentMayEdit(ctx, auth, doc, below);
-  if (!auth.isAdmin && below.some((d) => d.scope === "admins")) throw new ConvexError("This page holds pages only admins can archive.");
+  if (!auth.isAdmin && below.some((d) => d.scope === "admins")) throw new ConvexError("This page holds pages only admins can delete.");
   const now = Date.now();
   const live = [doc, ...below.filter((d) => d.archivedAt === undefined)];
-  for (const page of live) await ctx.db.patch(page._id, { archivedAt: now, archivedWith: page._id === docId ? undefined : docId });
+  for (const page of live) await ctx.db.patch(page._id, { archivedAt: now, archivedBy: auth.userId, archivedWith: page._id === docId ? undefined : docId });
   await syncAudiences(ctx, live.map((d) => d._id));
 }
 
-/** Brings back a page and what was archived together with it from inside it. */
+/** Brings back a page and what was deleted together with it from inside it. */
 export async function restoreDoc(ctx: MutationCtx, auth: AuthContext, docId: Id<"docs">): Promise<void> {
   const doc = await loadDoc(ctx, auth, docId);
   if (doc.archivedAt === undefined) return;
   await assertMayPlace(ctx, auth, doc);
   await assertAgentMayEdit(ctx, auth, doc);
-  const parent = doc.parentDocId ? await ctx.db.get(doc.parentDocId) : null;
-  // Its old parent is gone from view: put it at the top of the same place.
-  const orphan = parent !== null && parent.archivedAt !== undefined;
+  // The page it was in is in Trash too, or gone for good: a call or thread goes among the others of its project or client, a page to the top of its place.
+  const parent = doc.parentDocId && (await ctx.db.get(doc.parentDocId));
+  const orphan = doc.parentDocId !== undefined && (!parent || parent.archivedAt !== undefined);
   const together = doc.archivedWith ?? docId;
   const back = [docId];
   for (const page of await branchBelow(ctx, doc)) {
     if (page.archivedWith === together && back.includes(page.parentDocId!)) back.push(page._id);
   }
-  for (const id of back) await ctx.db.patch(id, { archivedAt: undefined, archivedWith: undefined });
+  for (const id of back) await ctx.db.patch(id, { archivedAt: undefined, archivedBy: undefined, archivedWith: undefined });
   if (orphan) {
+    const place = placeOf(doc);
+    const isListed = doc.call !== undefined && doc.scope !== "admins" && (place.kind === "project" || place.kind === "client");
+    const calls = isListed ? await ctx.db.get(await ensureCallsPage(ctx, auth, place)) : null;
     await ctx.db.patch(docId, {
-      parentDocId: undefined,
-      sortKey: await sortKeyFor(ctx, doc.orgId, doc.rootKey, null, { place: placeOf(doc) }, docId),
+      parentDocId: calls?._id,
+      sortKey: await sortKeyFor(ctx, doc.orgId, doc.rootKey, calls, { place, parentDocId: calls?._id }, docId),
       // The lock it had from above stays.
       ...(doc.scope === "admins" ? { adminsOnly: true } : {}),
     });

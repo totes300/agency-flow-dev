@@ -22,7 +22,7 @@ describe("the menu of a page", () => {
     expect(open("Granola")).toContain("Duplicate")
     cleanup()
     for (const items of [open("Email"), (cleanup(), open(null, true))]) {
-      expect(items).toContain("Archive")
+      expect(items).toContain("Delete")
       expect(items).not.toContain("Duplicate")
     }
   })

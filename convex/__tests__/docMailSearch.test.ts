@@ -19,7 +19,7 @@ import schema from "../schema";
 import type { DocPlace } from "../docs/access";
 import type { MailInput } from "../docs/mail/identity";
 import { storeEmails } from "../docs/mail/store";
-import { archiveDoc, createDoc, ensureCallsPage, moveDoc, restoreDoc, saveOutside, setAdminsOnly } from "../docs/write";
+import { trashDoc, createDoc, ensureCallsPage, moveDoc, restoreDoc, saveOutside, setAdminsOnly } from "../docs/write";
 import { markdownToTiptap } from "../../lib/mcp/markdown-tiptap";
 import { docSchema } from "../../lib/docs/schema";
 import { connectMembers } from "./helpers/mcpConnections";
@@ -314,7 +314,7 @@ describe("nobody finds an email they cannot open", () => {
     expect(await who(w, docId)).toEqual({ admin: { ...IN_TEAM, calls: [0, 1] }, member: NO });
 
     // Archived: only somebody who has the page open can still look in it.
-    await w.t.run((ctx) => archiveDoc(ctx, w.auth, docId));
+    await w.t.run((ctx) => trashDoc(ctx, w.auth, docId));
     expect((await who(w, docId)).admin).toEqual({ ...NO, find: 1 });
     await jobs(w);
     expect(await who(w, docId)).toEqual({ admin: { ...NO, find: 1 }, member: NO });

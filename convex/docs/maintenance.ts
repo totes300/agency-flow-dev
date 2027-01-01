@@ -25,7 +25,7 @@ export const dropOldSteps = internalMutation({
   },
 });
 
-/** The rest of a big branch after a move, a lock or an archive. */
+/** The rest of a big branch after a move, a lock or a delete. */
 export const syncAudiences = internalMutation({
   args: { docIds: v.array(v.id("docs")) },
   handler: async (ctx, { docIds }): Promise<null> => {

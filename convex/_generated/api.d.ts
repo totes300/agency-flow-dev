@@ -81,6 +81,7 @@ import type * as docs_taskLines from "../docs/taskLines.js";
 import type * as docs_tasks from "../docs/tasks.js";
 import type * as docs_text from "../docs/text.js";
 import type * as docs_threads from "../docs/threads.js";
+import type * as docs_trash from "../docs/trash.js";
 import type * as docs_write from "../docs/write.js";
 import type * as fileUploads from "../fileUploads.js";
 import type * as http from "../http.js";
@@ -349,6 +350,7 @@ declare const fullApi: ApiFromModules<{
   "docs/tasks": typeof docs_tasks;
   "docs/text": typeof docs_text;
   "docs/threads": typeof docs_threads;
+  "docs/trash": typeof docs_trash;
   "docs/write": typeof docs_write;
   fileUploads: typeof fileUploads;
   http: typeof http;

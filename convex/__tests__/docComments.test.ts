@@ -195,7 +195,7 @@ describe("who may read and write a thread (§9)", () => {
   it("an archived page shows its comments and takes no new ones", async () => {
     const w = await world();
     const { threadId } = await start(w.admin, w.docId);
-    await w.admin.mutation(api.docs.pages.archive, { docId: w.docId });
+    await w.admin.mutation(api.docs.pages.trash, { docId: w.docId });
     expect(await threads(w.member, w.docId)).toHaveLength(1);
     await expect(reply(w.member, threadId)).rejects.toThrow();
     await expect(start(w.member, w.docId)).rejects.toThrow();

@@ -187,7 +187,7 @@ export async function saveEmails(ctx: MutationCtx, auth: McpAuthContext, input: 
   const restored = found.doc?.archivedAt !== undefined;
   if (found.doc) {
     const { _id: docId, title } = found.doc;
-    // As in a mailbox: an archived thread that gets its emails is back.
+    // As in a mailbox: a deleted thread that gets its emails is back.
     if (restored) await restoreDoc(ctx, auth, docId);
     if (outsideRef) await addExternalRefs(ctx, auth, docId, [outsideRef]);
     if (call.subject && (title === NO_SUBJECT || title === "")) await renameDoc(ctx, auth, docId, cutText(call.subject, DOC_TITLE_MAX));

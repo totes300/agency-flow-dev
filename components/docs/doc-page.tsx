@@ -17,7 +17,7 @@ import { DocTitle } from "@/components/docs/doc-title"
 import { DocEditor } from "@/components/docs/editor/doc-editor"
 import { DocEditorSlotsContext, useDocEditorSlots, type DocEditorSlots } from "@/components/docs/editor/slots"
 import { MeetingLayout } from "@/components/docs/meeting-layout"
-import { ArchivedNotice, LinkedFrom, LockedNote, PageMenu, PagesInside, PrivateNote, type OpenDoc } from "@/components/docs/page-parts"
+import { LinkedFrom, LockedNote, PageMenu, PagesInside, PrivateNote, type OpenDoc } from "@/components/docs/page-parts"
 import { OutsideText, type CitedLine } from "@/components/docs/outside-text"
 import { ShortcutsDialog } from "@/components/docs/shortcuts-dialog"
 import { NewPlaybookTaskButton } from "@/components/playbooks/new-task-button"
@@ -28,6 +28,7 @@ import { ThreadPage } from "@/components/docs/thread-page"
 import { useChildren } from "@/components/docs/use-children"
 import { DocPageSkeleton } from "@/components/docs/doc-page-skeleton"
 import { useOpenAt } from "@/components/docs/use-open-at"
+import { TrashNotice } from "@/components/trash/trash-notice"
 import { useSearchPages } from "@/components/docs/use-search-pages"
 import { useLibrary } from "@/components/docs/library-provider"
 import { shortDate } from "@/lib/docs/dates"
@@ -172,7 +173,7 @@ function Article({
         }
       />
       <ShortcutsDialog open={showShortcuts} onOpenChange={setShowShortcuts} />
-      <ArchivedNotice doc={doc} />
+      <TrashNotice doc={doc} />
       {doc.archived || isBrief ? (
         <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">{docLabel(doc)}</h1>
       ) : (

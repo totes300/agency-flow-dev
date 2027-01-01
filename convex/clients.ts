@@ -17,7 +17,8 @@ import {
   generateClientPrefix,
   normalizeClientPrefix,
 } from "./lib/helpers";
-import { deleteProjectRows, hasPages, projectDeleteBlocker } from "./lib/projectDelete";
+import { erasePlace } from "./docs/trash";
+import { assertMayTakeTrash, deleteProjectRows, hasPages, insteadOfDelete, projectDeleteBlocker } from "./lib/projectDelete";
 import { visibleClient } from "./lib/moneyVisibility";
 import { nextClientColor } from "./lib/clientColor";
 import { clientColorValidator, currencyValidator } from "./lib/validators";
@@ -435,14 +436,16 @@ export async function removeClientForAuth(
     }
     if (blocker) {
       throw new ConvexError(
-        `Cannot delete a client whose project ${project.code} has ${blocker.kind} — archive it instead`,
+        `Cannot delete a client whose project ${project.code} has ${blocker.kind} — ${insteadOfDelete(blocker.kind)}`,
       );
     }
   }
 
-  if (await hasPages(ctx, orgId, `client:${args.id}`)) {
-    throw new ConvexError("Cannot delete a client that has pages in Docs — archive it instead");
+  const rootKey = `client:${args.id}`;
+  if (await hasPages(ctx, orgId, rootKey)) {
+    throw new ConvexError(`Cannot delete a client that has pages in Docs — ${insteadOfDelete("pages")}`);
   }
+  for (const key of [rootKey, ...projects.map(({ _id }) => `project:${_id}`)]) await assertMayTakeTrash(ctx, auth, key);
 
   // Cascade delete contacts
   const contacts = await ctx.db
@@ -458,6 +461,7 @@ export async function removeClientForAuth(
   for (const project of projects) {
     await deleteProjectRows(ctx, project._id);
   }
+  await erasePlace(ctx, orgId, rootKey);
 
   // Clean up uploaded logo file
   if (client.logoStorageId) {

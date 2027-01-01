@@ -20,7 +20,7 @@ import { removeCommentAttachmentForAuth } from "../commentAttachments";
 import { agentTaskCheck, loadTaskForReadOrNull } from "../tasks/access";
 import { parseRef } from "../../lib/mcp/refs";
 import { removeOwnComment } from "../docs/comments";
-import { archiveDoc } from "../docs/write";
+import { trashDoc } from "../docs/write";
 
 /**
  * MCP `delete` (docs/prd-mcp.md §6, D6): exactly the app's delete paths and
@@ -52,9 +52,9 @@ import { archiveDoc } from "../docs/write";
  *   `removeCommentAttachmentForAuth`, the drawer's file "Delete": your own,
  *   or any as an admin; the blob and its extracted text go with it. A file
  *   on a task the caller cannot read is "not found" (I3).
- * - Page → `archiveDoc`, the app's own "Archive": the page and the pages
- *   inside it leave the tree and can be restored there. Whoever may read a
- *   page may archive it; not a brief, and not what is under "For agents".
+ * - Page → `trashDoc`, the app's own "Delete": the page and the pages
+ *   inside it go into Trash, where a person can restore them for 30 days.
+ *   Whoever may read a page may do it; not a brief, and not what is under "For agents".
  * - Members and daily notes have no delete in the app; invoices are deleted
  *   through billing_preview / billing_commit.
  *
@@ -93,7 +93,7 @@ type Target =
   | { index: number; input: string; type: "comment_file"; id: Id<"commentAttachments">; label: string; taskId: Id<"tasks"> };
 
 /** What delete removes, for model-facing errors. */
-const DELETABLE = "tasks, comments, time entries, projects, clients, planner bars, time off, files and pages (archived)";
+const DELETABLE = "tasks, comments, time entries, projects, clients, planner bars, time off, files and pages (into Trash)";
 
 const UNOPENED = "a task you cannot open";
 
@@ -229,9 +229,9 @@ export async function deleteRecords(
   for (const target of targets) {
     const action = await runItem(target.index, target.input, async () => {
       if (target.type === "doc") {
-        // Archived before, or along with a page above it in this call.
+        // In Trash before, or along with a page above it in this call.
         if ((await ctx.db.get(target.id))?.archivedAt !== undefined) return "already_archived" as const;
-        await archiveDoc(ctx, auth, target.id);
+        await trashDoc(ctx, auth, target.id);
         return "archived" as const;
       }
       if (target.type === "doc_comment") {

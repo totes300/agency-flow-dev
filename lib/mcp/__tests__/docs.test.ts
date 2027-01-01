@@ -127,7 +127,7 @@ describe("save_docs", () => {
     expect(renderSaveDocs({ tool: "save_docs", items: [second], replayed: false }, { appOrigin: ORIGIN })).toContain(`(${ORIGIN}/docs/${first.docId})`);
   });
 
-  it("one external ref names one page, and an archived page is not written behind people's backs", async () => {
+  it("one external ref names one page, and a page in Trash is not written behind people's backs", async () => {
     const w = await world();
     const a = await saveOne(w.admin, { title: "A", externalRefs: ["gmail:a"] });
     const b = await saveOne(w.admin, { title: "B", externalRefs: ["gmail:b"] });
@@ -136,7 +136,7 @@ describe("save_docs", () => {
     // Somebody else's private page: refused, without its name.
     await expect(saveOne(w.member, { title: "C", externalRefs: ["gmail:a"] })).rejects.toThrow(/on a page you cannot access/);
     await w.admin.mutation(api.mcp.write.remove, { refs: [a.docId] });
-    await expect(saveOne(w.admin, { title: "A", externalRefs: ["gmail:a"] })).rejects.toThrow(/archived page "A"/);
+    await expect(saveOne(w.admin, { title: "A", externalRefs: ["gmail:a"] })).rejects.toThrow(/page "A", which is in Trash/);
     // The same id in another organization is another page.
     expect(await saveOne(w.other, { title: "Theirs", externalRefs: ["gmail:b"] })).toMatchObject({ action: "created" });
   });
@@ -806,19 +806,19 @@ describe("search", () => {
 });
 
 describe("delete", () => {
-  it("archives a page with the pages inside it, and says so", async () => {
+  it("puts a page into Trash with the pages inside it, and says so", async () => {
     const w = await world();
     const top = await saveOne(w.admin, { title: "Top", place: "company" });
     const inside = await saveOne(w.admin, { title: "Inside", parent: top.docId });
     const result = await w.admin.mutation(api.mcp.write.remove, { refs: [top.docId, inside.docId] });
     expect(result.items.map((i) => i.action)).toEqual(["archived", "already_archived"]);
-    expect(renderDelete(result)).toMatch(/^## Archived 1\n- page Top · archived/);
-    expect(await read(w.admin, top.docId)).toContain("Archived: yes");
-    await expect(saveOne(w.admin, { ref: top.docId, expectedVersion: 1, append: "x" })).rejects.toThrow(/archived/);
+    expect(renderDelete(result)).toMatch(/^## Moved 1 to Trash\n- page Top · moved to Trash/);
+    expect(await read(w.admin, top.docId)).toContain("In Trash: yes");
+    await expect(saveOne(w.admin, { ref: top.docId, expectedVersion: 1, append: "x" })).rejects.toThrow(/in Trash/);
     await asAdmin(w).mutation(api.docs.pages.restore, { docId: top.docId });
     expect((await fetchDoc(w.admin, inside.docId)).archived).toBe(false);
     const brief = await saveOne(w.admin, { kind: "brief", project: w.team });
-    await expect(w.admin.mutation(api.mcp.write.remove, { refs: [brief.docId] })).rejects.toThrow(/brief cannot be archived/);
+    await expect(w.admin.mutation(api.mcp.write.remove, { refs: [brief.docId] })).rejects.toThrow(/brief cannot be deleted/);
   });
 });
 

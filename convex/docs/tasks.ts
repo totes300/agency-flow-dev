@@ -6,7 +6,7 @@ import { loadTaskForReadOrNull } from "../tasks/access";
 import { toRowDTO, type TaskRowDTO } from "../tasks/read";
 import { createTask, undoTaskCreation } from "../tasks/write";
 import { docReader, loadDocForWrite, loadDocOrNull, sourceQuote } from "./access";
-import { linkTask, unlinkTasks } from "./write";
+import { linkOf, linkTask, unlinkTasks } from "./write";
 
 /**
  * Text to task (docs/prd-docs.md §4). The page stores only the task's id; the
@@ -89,8 +89,7 @@ export const undoCreate = mutation({
     for (const taskId of new Set(taskIds)) {
       // Pressed twice, or already gone: nothing left to undo.
       if (!(await ctx.db.get(taskId))) continue;
-      const rows = await ctx.db.query("docTasks").withIndex("by_taskId", (q) => q.eq("taskId", taskId)).take(50);
-      if (!rows.some((row) => row.docId === docId && row.createdBy === auth.userId)) throw new ConvexError("These tasks were not made here.");
+      if ((await linkOf(ctx, docId, taskId))?.createdBy !== auth.userId) throw new ConvexError("These tasks were not made here.");
       still.push(taskId);
     }
     await undoTaskCreation(ctx, auth, still);
@@ -127,9 +126,7 @@ export const lines = query({
       }
       const readable = task !== null && (await loadTaskForReadOrNull(ctx, id, auth)) !== null;
       const gone = !task || task.archivedAt !== undefined;
-      const row = gone
-        ? (await ctx.db.query("docTasks").withIndex("by_taskId", (q) => q.eq("taskId", id)).take(50)).find((r) => r.docId === docId)
-        : undefined;
+      const row = gone ? await linkOf(ctx, docId, id) : null;
       shown.push({
         id: raw,
         key: task?.identifier ?? null,

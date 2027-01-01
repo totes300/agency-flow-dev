@@ -4,6 +4,7 @@ import { signsOfWrite } from "../agents/runs";
 import type { WakeResult } from "../agents/wake";
 import type { McpAuthContext } from "./mcpAuth";
 import type { RefResolver } from "./mcpRefs";
+import { assertStillOpen } from "./mcpReplay";
 import type { McpWriteResult, McpWriteTool } from "./mcpWriteResults";
 import { sanitizeClientName } from "../../lib/mcp/client-name";
 import { stableJson } from "../../lib/mcp/cursor";
@@ -79,7 +80,8 @@ async function findKey(ctx: MutationCtx, auth: McpAuthContext, key: string) {
  * mutation, so two concurrent calls with one key serialize: the loser
  * retries, sees the winner's row and replays it. The key is bound to its
  * request: the same key with another tool or other arguments is an error,
- * never the old result for a new write.
+ * never the old result for a new write. What the result names must still be
+ * open to the caller (mcpReplay.ts).
  */
 export async function replayIdempotent<Tool extends McpWriteTool>(
   ctx: MutationCtx,
@@ -98,6 +100,7 @@ export async function replayIdempotent<Tool extends McpWriteTool>(
       "This idempotencyKey was already used for a different request; use a new key for a new write.",
     );
   }
+  await assertStillOpen(ctx, auth, row.result);
   // Checked just above: the stored result is this tool's.
   return row.result as Extract<McpWriteResult, { tool: Tool }>;
 }

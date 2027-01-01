@@ -23,7 +23,7 @@ const DOCS_WRITER = "convex/docs/write.ts";
 const COMMENTS_WRITER = "convex/docs/comments.ts";
 const COMMENT_TABLES = new Set(["docThreads", "docComments", "docThreadPeople", "docNotify"]);
 const MAIL_WRITER = "convex/docs/mail/store.ts";
-const MAIL_TABLES = new Set(["docMessages", "docMessageTexts", "docMessageWords"]);
+const MAIL_TABLES = new Set(["docMessages", "docMessageIds", "docMessageTexts", "docMessageWords"]);
 const docsWriterOf = (table: string) => (COMMENT_TABLES.has(table) ? COMMENTS_WRITER : MAIL_TABLES.has(table) ? MAIL_WRITER : DOCS_WRITER);
 const isDocsTable = (table: string) => /^doc[A-Z]|^docs$/.test(table);
 const WRITE_METHODS = new Set(["insert", "patch", "replace", "delete"]);

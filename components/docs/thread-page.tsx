@@ -61,7 +61,8 @@ function OneText({ doc, createFrom }: { doc: OpenDoc; createFrom: PageTasks["cre
 
 /** The email the address leads to. The same one looked for again counts as new. */
 function useLinked(docId: Id<"docs">): PickedHit | null {
-  const messageId = useSearchParams().get("email") as Id<"docMessages"> | null
+  // "?email=" without one is an address that names none.
+  const messageId = (useSearchParams().get("email") || null) as Id<"docMessages"> | null
   const { target } = useSearch()
   const at = target?.docId === docId ? target.at : 0
   const [linked, setLinked] = useState<{ at: number; hit: PickedHit | null }>({ at, hit: messageId && { docId, messageId } })

@@ -164,9 +164,14 @@ describe("a search in it", () => {
   it("says when nothing was found, and when there may be more", () => {
     backend.found.zebra = found()
     backend.found.the = { ...inThread(1), incomplete: true }
+    backend.found.ORDER = found({ incomplete: true })
     render(<Docs />)
     type("zebra")
     expect(screen.getByText("No email or call says that.")).toBeTruthy()
+    // Not everything was looked through: that nobody wrote it would be a guess.
+    type("ORDER")
+    expect(screen.queryByText("No email or call says that.")).toBeNull()
+    expect(screen.getByText("Nothing found so far")).toBeTruthy()
     type("the")
     expect(screen.getByText(/There may be more/)).toBeTruthy()
   })

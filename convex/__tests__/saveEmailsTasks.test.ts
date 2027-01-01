@@ -190,7 +190,7 @@ describe("a new task", () => {
     const [saved] = await twice(w, w.mia, first({ emails: [email(), reply()], tasks: [made(), made({ email: "#2" })] }));
     expect(saved.tasks[0].id).not.toBe(saved.tasks[1].id);
     await asAdmin(w).mutation(api.tasks.update, { id: saved.tasks[0].id, assigneeIds: [w.userId] });
-    expect(await refused(w, w.mia, first({ tasks: [made()] }))).toMatch(/this task was made from this email already, and you cannot open it any more\. Leave it out/);
+    expect(await refused(w, w.mia, first({ tasks: [made()] }))).toMatch(/This email has a task already that you cannot open\./);
   });
 
   it("needs exactly one of ref and title", async () => {

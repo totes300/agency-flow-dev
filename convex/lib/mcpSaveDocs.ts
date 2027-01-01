@@ -8,6 +8,7 @@ import type { SaveDocsResult } from "./mcpWriteResults";
 import { externalRefDoc, normalizeExternalRefs } from "./mcpExternalRefs";
 import { docReader, loadDocOrNull, rootKeyOf, type DocPlace } from "../docs/access";
 import { readTime } from "../docs/mail/input";
+import { linkThreadRefs } from "../docs/mail/refs";
 import { saveEmails } from "../docs/mail/save";
 import { checkMailSizes } from "../docs/mail/store";
 import { markdownSyntax } from "../docs/markdown";
@@ -340,7 +341,10 @@ export async function saveDocs(ctx: MutationCtx, auth: McpAuthContext, items: re
   const results: SavedItem[] = [];
   for (const [index, item] of items.entries()) {
     const label = item.ref ?? item.title ?? (item.kind === "brief" ? "brief" : null);
-    results.push(await runItem(index, label, () => saveItem(ctx, auth, resolver, item, now)));
+    const saved = await runItem(index, label, () => saveItem(ctx, auth, resolver, item, now));
+    const doc = (await ctx.db.get(saved.docId))!;
+    if (isMail(doc.call?.source)) await linkThreadRefs(ctx, auth, doc);
+    results.push(saved);
   }
   return { tool: "save_docs", items: results };
 }

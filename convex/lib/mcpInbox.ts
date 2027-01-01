@@ -291,13 +291,13 @@ async function viewTask(
   auth: McpAuthContext,
   access: TaskAccess,
   now: number,
-): Promise<{ label: string; action: MarkRow["action"] }> {
+): Promise<Pick<MarkRow, "label" | "taskId" | "action">> {
   const { task } = access;
   const me = asPerson(auth);
   const unread = await taskHasUnread(ctx, me, task);
   const isAssignee = auth.agent ? task.assigneeIds.includes(me.userId) : access.isAssignee;
   await markViewedForAuth(ctx, { ...access, auth: me, isAssignee }, now);
-  return { label: `${task.identifier ?? task._id} · ${task.title}`, action: unread ? "marked_read" : "already_read" };
+  return { label: `${task.identifier ?? task._id} · ${task.title}`, taskId: task._id, action: unread ? "marked_read" : "already_read" };
 }
 
 /** "Mark all as read" for a coworker agent: only what it may see, the rest stays unread for its person. */
@@ -359,7 +359,7 @@ async function markOne(ctx: MutationCtx, auth: McpAuthContext, resolver: ReturnT
   if (resolved.type === "comment") return { input, type: "comment", ...(await viewTask(ctx, auth, resolved.access, now)) };
   if (resolved.type === "doc_comment") {
     const unread = await markThreadRead(ctx, me, resolved.thread);
-    return { input, type: "thread", label: docTitle(resolved.doc), action: unread ? "marked_read" : "already_read" };
+    return { input, type: "thread", label: docTitle(resolved.doc), docId: resolved.doc._id, action: unread ? "marked_read" : "already_read" };
   }
   throw new ConvexError(
     `mark_read takes inbox items (from fetch("inbox")), tasks, comments or "inbox"; "${input.trim()}" is a ${resolved.type.replace("_", " ")}.`,

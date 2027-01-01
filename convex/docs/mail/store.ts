@@ -15,13 +15,14 @@ import { threadCall } from "./thread";
 
 /**
  * THE write path of the emails of a thread: the only code that writes
- * `docMessages`, `docMessageTexts` and `docMessageWords`
+ * `docMessages`, `docMessageIds`, `docMessageTexts` and `docMessageWords`
  * (tasksWriteBoundary.test.ts), and the one place that decides whether an
  * email is here already (docs/plan-client-emails-build.md §4, rule 3).
  *
  * Kept true here:
  * - What was stored stays. Only a longer copy that says all of it replaces it.
- * - Every email has one light row, one text and one row of words.
+ * - Every email has one light row, one text and one row of words, and is found
+ *   by every id it has in somebody's mailbox.
  * - The thread's row on its page (`docs.call`) is made from the light rows.
  */
 
@@ -38,6 +39,8 @@ export type MailInput = {
 
 export type StoredEmail = {
   messageId: Id<"docMessages">;
+  /** An id this thread knows the email by: the one sent in, unless it could not be taken over. */
+  id?: string;
   /** "kept": here with other words, which stay. */
   outcome: "new" | "same" | "longer" | "kept";
   /** How one that was here was known: by its id, or by sender and minute. */
@@ -170,6 +173,9 @@ async function knownById(compare: MailCompare, row: Doc<"docMessages">, sent: Se
 
 /** Whether one of the two has only a day, so being near says nothing about the minute. */
 const isVague = (row: Doc<"docMessages">, sent: MailInput) => sent.dateOnly === true || isDateOnly(row.at) !== isDateOnly(sent.at);
+
+/** Whether both say the same minute, and not only a day. */
+export const isSameMoment = (row: Doc<"docMessages">, sent: MailInput) => !isVague(row, sent) && isSameMinute(row.at, sent.at);
 
 /**
  * The email from the same sender in the same minute. With an id on both sides
@@ -337,6 +343,13 @@ export async function storeEmails(ctx: MutationCtx, auth: AuthContext, thread: D
         ...(sent.to && !row.to ? { to: sent.to } : {}),
         ...(isDateOnly(row.at) && !isDateOnly(sent.at) ? { at: sent.at } : {}),
       };
+      const id = learned.externalId ?? (row.externalId || undefined);
+      if (byId || !sent.externalId || !id || id === sent.externalId) stored.push({ messageId, id: byId ? sent.externalId : id, outcome, matchedBy: known.matchedBy });
+      else {
+        // The same email out of another mailbox: whoever has it there finds it by their id too.
+        await ctx.db.insert("docMessageIds", { orgId: doc.orgId, docId: doc._id, messageId, externalId: sent.externalId });
+        stored.push({ messageId, id: sent.externalId, outcome, matchedBy: known.matchedBy });
+      }
       if (Object.keys(learned).length > 0) {
         await ctx.db.patch(messageId, learned);
         changed = true;
@@ -345,7 +358,6 @@ export async function storeEmails(ctx: MutationCtx, auth: AuthContext, thread: D
         await writeText(ctx, row, sent.text);
         fresh.set(messageId, sent.text);
       }
-      stored.push({ messageId, outcome, matchedBy: known.matchedBy });
     } else {
       if (total >= THREAD_MAILS_MAX) throw new ConvexError(`${inQuotes(doc.title)} has ${THREAD_MAILS_MAX} emails, the most one page keeps. Save the newer ones as a page of their own.`);
       total += 1;
@@ -354,7 +366,7 @@ export async function storeEmails(ctx: MutationCtx, auth: AuthContext, thread: D
       await writeText(ctx, (await ctx.db.get(messageId))!, text);
       fresh.set(messageId, text);
       changed = true;
-      stored.push({ messageId, outcome: "new" });
+      stored.push({ messageId, id: sent.externalId, outcome: "new" });
     }
     named.add(messageId);
   }

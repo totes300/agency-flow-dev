@@ -34,6 +34,15 @@ export function FoundWords({ found: { line, start, end } }: { found: FoundLine }
   )
 }
 
+/** No hit. When not everything could be looked through, it does not say that nobody wrote it. */
+export function NoHits({ isPartial, title, description }: { isPartial: boolean; title: string; description?: string }) {
+  return isPartial ? (
+    <EmptyState className="min-h-64" title="Nothing found so far" description="Not everything could be searched for this. Try the words next to it." />
+  ) : (
+    <EmptyState className="min-h-64" title={title} description={description} />
+  )
+}
+
 /** In place of hits that are on their way. */
 export function HitsSkeleton() {
   return (
@@ -48,9 +57,9 @@ export function HitsSkeleton() {
 }
 
 /** The emails that say it, each with the line it stands in; under their subject when they are of more than one thread. */
-export function MailHits({ finder: { threads, isRenewing, pick } }: { finder: MailFinder }) {
+export function MailHits({ finder: { threads, isRenewing, isAtLeast, pick } }: { finder: MailFinder }) {
   if (isRenewing) return <HitsSkeleton />
-  if (threads.length === 0) return <EmptyState className="min-h-64" title="No email says that." />
+  if (threads.length === 0) return <NoHits isPartial={isAtLeast} title="No email says that." />
   return threads.map(({ docId, subject, hits }) => (
     <section key={docId} aria-label={mailSubject(subject)} className="text-ui">
       {threads.length > 1 ? <h3 dir="auto" className="truncate px-3 pt-3.5 pb-1.25 text-xs text-muted-foreground">{mailSubject(subject)}</h3> : null}

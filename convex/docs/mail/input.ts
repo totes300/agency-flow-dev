@@ -93,8 +93,6 @@ function readTask(input: EmailTaskInput, i: number, emails: readonly MailInput[]
   return { ...named, ref: key };
 }
 
-const isSame = (a: NamedEmail, b: NamedEmail) => ("index" in a ? "index" in b && a.index === b.index : "id" in b && a.id === b.id);
-
 export function readEmailsCall(input: SaveEmailsInput): EmailsCall {
   const { project, client } = input;
   const [thread, subject] = [input.thread?.trim() || undefined, plainLine(input.subject ?? "") || undefined];
@@ -104,9 +102,5 @@ export function readEmailsCall(input: SaveEmailsInput): EmailsCall {
   if (emails.length === 0 && sent.length === 0) throw new ConvexError("There is nothing to save: send emails, tasks or both.");
   if (sent.length > MCP_BATCH_MAX) throw new ConvexError(`${sent.length} tasks are too many for one call (at most ${MCP_BATCH_MAX}).`);
   const tasks = sent.map((task, i) => readTask(task, i, emails));
-  tasks.forEach((task, i) => {
-    const twin = tasks.findIndex((other) => other.title !== undefined && other.title === task.title && isSame(other.email, task.email));
-    if (twin >= 0 && twin < i) throw new ConvexError(`tasks ${twin + 1} and ${i + 1} are new tasks with one title from one email. Send it once, or give them different titles.`);
-  });
   return { thread, subject, project, client, emails, tasks };
 }

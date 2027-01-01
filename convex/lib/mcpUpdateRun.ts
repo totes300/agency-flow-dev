@@ -6,9 +6,9 @@ import { isFailed, isOpen } from "../agents/runViews";
 import { heard, personCanOpen } from "../agents/delivery";
 import type { WakeResult } from "../agents/wake";
 import { postComment } from "../comments";
-import { loadDocForWrite } from "../docs/access";
+import { loadDoc, loadDocForWrite } from "../docs/access";
 import { replyToThread, startThread } from "../docs/comments";
-import { loadTaskForWrite } from "../tasks/access";
+import { loadTaskForRead, loadTaskForWrite } from "../tasks/access";
 import { isClosedCategory } from "../tasks/model";
 import { plainLine } from "../../lib/plain-line";
 import { extractMentionIds } from "../../lib/tiptap-utils";
@@ -150,11 +150,18 @@ async function ask(ctx: MutationCtx, auth: McpAuthContext, run: Run, content: Ti
   return { set: { questionDocCommentId: commentId, docThreadId: threadId }, commentId, wakes };
 }
 
-/** A result recorded before somebody stopped the run, or tried it again, would tell a retry to go on. */
-export async function replayed<R extends UpdateRunResult>(ctx: MutationCtx, result: R): Promise<R> {
+/**
+ * A result recorded before somebody stopped the run, or tried it again, would
+ * tell a retry to go on. As on a first call, one that was stopped says only
+ * that, and any other needs the caller's access to what it is on.
+ */
+export async function replayed(ctx: MutationCtx, auth: McpAuthContext, result: UpdateRunResult): Promise<UpdateRunResult> {
   const run = await ctx.db.get(result.run);
   if (run?.replacedBy) throw new ConvexError(REPLACED);
-  return run?.state === "stopped" ? { ...result, state: "stopped" } : result;
+  if (run?.state === "stopped") return { tool: result.tool, run: result.run, state: "stopped" };
+  if (run?.docId) await loadDoc(ctx, auth, run.docId);
+  if (run?.taskId) await loadTaskForRead(ctx, run.taskId, auth);
+  return result;
 }
 
 /**

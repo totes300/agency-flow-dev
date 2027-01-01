@@ -9,8 +9,9 @@ import { addExternalRefs, createDoc, ensureCallsPage, DOC_TITLE_MAX } from "../w
 import { isMail, isSameReceivers, isSameSender, mailSubject, NO_SUBJECT } from "../../../lib/docs/mail";
 import { parseRef } from "../../../lib/mcp/refs";
 import { cutText, inQuotes, plainLine } from "../../../lib/plain-line";
-import { mailsOfTask } from "./read";
-import { isSameWords, mailCompare, MINUTE_MS, sentMail, type MailInput } from "./store";
+import { mailsOfTask, messageBy, messagesWithId } from "./read";
+import { threadRef } from "./refs";
+import { isSameMoment, isSameWords, mailCompare, MINUTE_MS, sentMail, type MailInput, type SentMail } from "./store";
 
 /**
  * Which page keeps the emails of a call (docs/plan-client-emails-build.md §4,
@@ -73,7 +74,9 @@ export async function placeOfCall(ctx: QueryCtx, resolver: RefResolver, call: { 
 
 /**
  * Threads of the client, or of no client, that the caller may open and that
- * have one of these emails. `ids`: of saved emails that a call without a thread names.
+ * have one of these emails: from the same sender to the same people, with the
+ * same words, or with the same id in the same minute, whatever was made of its
+ * words. `ids`: of saved emails that a call without a thread names.
  */
 async function threadsWith(ctx: MutationCtx, reader: DocReader, clientId: Id<"clients">, emails: readonly MailInput[], ids: readonly string[]): Promise<Doc<"docs">[]> {
   const { orgId } = reader.subject;
@@ -94,20 +97,25 @@ async function threadsWith(ctx: MutationCtx, reader: DocReader, clientId: Id<"cl
       .query("docMessages")
       .withIndex("by_orgId_at", (q) => q.eq("orgId", orgId).gte("at", sent.at - MINUTE_MS).lte("at", sent.at + MINUTE_MS))
       .take(NEAR_MAX);
-    for (const row of near) {
+    const withId = sent.externalId ? await messagesWithId(ctx, orgId, sent.externalId, SAME_ID_MAX) : [];
+    for (const row of [...near, ...withId]) {
       if (!isSameSender(row.from, sent.from) || !isSameReceivers(row.to, sent.to)) continue;
       const doc = await threadOf(row.docId);
-      if (doc && !found.has(doc) && (await isSameWords(compare, row, sent))) found.add(doc);
+      if (doc && !found.has(doc) && ((await isById(ctx, row, sent)) || (await isSameWords(compare, row, sent)))) found.add(doc);
     }
   }
   for (const id of ids) {
-    for (const row of await ctx.db.query("docMessages").withIndex("by_orgId_externalId", (q) => q.eq("orgId", orgId).eq("externalId", id)).take(SAME_ID_MAX)) {
+    for (const row of await messagesWithId(ctx, orgId, id, SAME_ID_MAX)) {
       const doc = await threadOf(row.docId);
       if (doc) found.add(doc);
     }
   }
   return [...found];
 }
+
+/** Whether a stored email has the id of the one sent in, and was sent in the same minute: an id that agents make up ("1") is on many. */
+const isById = async (ctx: MutationCtx, row: Doc<"docMessages">, sent: SentMail): Promise<boolean> =>
+  sent.externalId !== undefined && isSameMoment(row, sent) && (await messageBy(ctx, row.docId, sent.externalId))?._id === row._id;
 
 const HOW_TO_NAME = 'As thread give the thread\'s id in the mailbox, e.g. "gmail:18c2f0a1b2c3d4e5", the ref an earlier answer gave, or "new".';
 
@@ -147,8 +155,7 @@ export async function findThread(
   if (thread !== undefined && !isNew) {
     const parsed = parseRef(thread);
     const ref = parsed.ok ? parsed.ref : null;
-    // "gmail:18c2#3" is one item of the thread gmail:18c2 (mail/read.ts).
-    if (ref?.kind === "external") outsideRef = ref.ref.split("#", 1)[0];
+    if (ref?.kind === "external") outsideRef = threadRef(ref.ref);
     else if (ref?.kind !== "id" || (ref.table ?? "docs") !== "docs") throw new ConvexError(`${inQuotes(thread, 60)} is not a thread. ${HOW_TO_NAME}`);
     if (outsideRef?.endsWith(":")) throw new ConvexError(HOW_TO_NAME);
     const docId = outsideRef ? await externalRefDoc(ctx, auth.orgId, outsideRef) : ctx.db.normalizeId("docs", ref.kind === "id" ? ref.id : "");

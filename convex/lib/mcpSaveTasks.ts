@@ -30,6 +30,7 @@ import { REF_CAP } from "../workspaceRefs";
 import { messageBy } from "../docs/mail/read";
 import { assertNotFromEmail, assertSourceNoTask } from "../docs/mail/newTask";
 import { quoteSearch, type QuoteSearch } from "../docs/mail/quotes";
+import { linkTaskRefs } from "../docs/mail/refs";
 import { linkEmail, type KnownTasks } from "../docs/mail/tasks";
 import { linkTask } from "../docs/write";
 import { descriptionOf, playbookBlocks, usablePlaybook } from "../docs/playbooks";
@@ -496,6 +497,7 @@ async function saveItem(
     let updated = (await ctx.db.get(targetId))!;
     const added = await addExternalRefs(ctx, auth, updated, externalRefs, now);
     const linked = sourceDoc && (await linkSource(ctx, auth, call, sourceDoc, targetId, item));
+    await linkTaskRefs(ctx, auth, updated, added);
     const order = matchedRef !== undefined ? "same" : await position(ctx, auth, resolver, updated, item, false);
     const orderKept = matchedRef !== undefined && !parentKept && (item.after ?? item.before) !== undefined;
     if (restored) await call.hours.task(updated);
@@ -514,7 +516,7 @@ async function saveItem(
     const changedFields = [
       ...changed,
       assigneesChanged && "assignees",
-      added > 0 && "externalRefs",
+      added.length > 0 && "externalRefs",
       linked?.changed && "source",
       order === "moved" && "position",
       restored && "restored",
@@ -582,13 +584,15 @@ async function saveItem(
   // As in the app: the project's default assignee only when no assignees were given.
   const { taskId, wakes } = await postTask(ctx, auth, input, { defaultAssignee: item.assignees === undefined });
   const created = (await ctx.db.get(taskId))!;
-  await addExternalRefs(ctx, auth, created, externalRefs, now);
+  const added = await addExternalRefs(ctx, auth, created, externalRefs, now);
   let quoteNotFound: boolean | undefined;
   if (sourceDoc) {
     const besides = await Promise.all((item.besides ?? []).map((ref) => requireTask(resolver, ref)));
     const inCall = new Set([...call.saved, ...(parent ? [parent._id] : [])]);
     ({ quoteNotFound } = await linkSource(ctx, auth, call, sourceDoc, taskId, item, { besides: new Set(besides.map(({ _id }) => _id)), inCall }));
   }
+  // After the source, which may say which email of the thread it is.
+  await linkTaskRefs(ctx, auth, created, added);
   if (playbook) await linkTask(ctx, auth, playbook._id, taskId);
   const order = await position(ctx, auth, resolver, created, item, true);
   if (parent) call.parents.add(parent._id);

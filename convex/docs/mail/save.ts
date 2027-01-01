@@ -20,6 +20,7 @@ import { readEmailsCall, type EmailsCall, type EmailTask, type SaveEmailsInput }
 import { clientOf, findThread, makeThread, placeOfCall, subjectOf } from "./place";
 import { quoteSearch, type QuoteSearch } from "./quotes";
 import { EMAIL_LINKS_MAX, linksEverTo, messageBy, tasksOnEmails, withTask } from "./read";
+import { linkThreadRefs } from "./refs";
 import { storeEmails, type StoredEmail } from "./store";
 import { applyWork, assertSameClient, isNewer, linkEmail, statusNow } from "./tasks";
 
@@ -79,14 +80,12 @@ async function openStatus(ctx: MutationCtx, names: ReferenceNames, name: string 
   throw new ConvexError(`"${status.name}" is a closed status, but this email asks for work. Give an open status, or leave status out. To close a task use save_tasks.`);
 }
 
-/** The task an earlier run of the same call made from this email. */
+/** The task an earlier run of the same call made from this email. One the caller cannot open any more is like any other task of the email they cannot open: linking refuses a second one in the same words, whatever its title. */
 async function madeBefore(ctx: MutationCtx, { auth }: Save, mail: Doc<"docMessages">, title: string): Promise<Doc<"tasks"> | null> {
   const links = await ctx.db.query("docTasks").withIndex("by_made", (q) => q.eq("made.messageId", mail._id).eq("made.title", title)).order("desc").take(EMAIL_LINKS_MAX);
   for (const { taskId } of links) {
     const access = await loadTaskForReadOrNull(ctx, taskId, auth);
-    if (!access && !(await ctx.db.get(taskId))) continue;
-    if (!access) throw new ConvexError("this task was made from this email already, and you cannot open it any more. Leave it out, or ask an admin about it.");
-    return access.task;
+    if (access) return access.task;
   }
   return null;
 }
@@ -105,6 +104,18 @@ type SavedTask = SaveEmailsResult["tasks"][number];
 
 /** A task of the call with its email. `before`: the task that is there, named or made by the same call earlier. */
 type Asked = { task: EmailTask; mail: Doc<"docMessages">; before: Doc<"tasks"> | null; besides: Set<Id<"tasks">> };
+
+/** One email with one title is one new task, by whichever of its places or ids the call names the email. */
+function assertNoTwins(asked: readonly Asked[]): void {
+  const first = new Map<string, number>();
+  for (const [i, { task, mail }] of asked.entries()) {
+    if (task.title === undefined) continue;
+    const key = `${mail._id} ${task.title}`;
+    const twin = first.get(key);
+    if (twin !== undefined) throw new ConvexError(`tasks ${twin + 1} and ${i + 1} are new tasks with one title from one email. Send it once, or give them different titles.`);
+    first.set(key, i);
+  }
+}
 
 /** `inCall`: the tasks this call names or has made. They never stand in each other's way. */
 async function saveTask(ctx: MutationCtx, save: Save, { task, mail, before, besides }: Asked, inCall: ReadonlySet<Id<"tasks">>): Promise<SavedTask> {
@@ -181,6 +192,7 @@ export async function saveEmails(ctx: MutationCtx, auth: McpAuthContext, input: 
   const newestBefore = found.doc?.call?.emails ? found.doc.call.at : undefined;
   const thread = found.doc ?? (await makeThread(ctx, auth, place, call.subject, outsideRef));
   const stored = call.emails.length > 0 ? await storeEmails(ctx, auth, thread, call.emails) : [];
+  if (outsideRef) await linkThreadRefs(ctx, auth, thread);
 
   const save: Save = { search: quoteSearch(ctx), auth, resolver, names: referenceNames(ctx, auth.orgId), call, thread, stored, projectId: !fromTasks && place?.kind === "project" ? place.projectId : undefined, now };
   const asked: Asked[] = [];
@@ -193,6 +205,7 @@ export async function saveEmails(ctx: MutationCtx, auth: McpAuthContext, input: 
       }),
     );
   }
+  assertNoTwins(asked);
   const inCall = new Set(asked.flatMap(({ before }) => before?._id ?? []));
   const tasks: SavedTask[] = [];
   for (const [i, one] of asked.entries()) {
@@ -221,7 +234,7 @@ export async function saveEmails(ctx: MutationCtx, auth: McpAuthContext, input: 
       ...(found.doc && place && !fromTasks && (await isElsewhere(ctx, doc, place)) ? { elsewhere: true } : {}),
       ...(newestBefore !== undefined && later.length > 0 ? { gap: { from: newestBefore, to: Math.min(...later) } } : {}),
     },
-    emails: stored.map((email, index) => ({ index, id: call.emails[index].externalId, ...email, ours: rows[index]?.ours ?? false })),
+    emails: stored.map((email, index) => ({ index, ...email, ours: rows[index]?.ours ?? false })),
     tasks,
     alreadyOn: await tasksAlready(ctx, save, hadTasks, new Set([...inCall, ...asked.flatMap(({ besides }) => [...besides])])),
     onNoTask: rows.flatMap((row, index) => (row && !row.ours && !taken.has(row._id) ? index : [])),

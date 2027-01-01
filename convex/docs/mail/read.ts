@@ -1,11 +1,9 @@
 import type { QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { AuthContext } from "../../lib/auth";
-import { externalRefDoc } from "../../lib/mcpExternalRefs";
 import { loadTaskForReadOrNull } from "../../tasks/access";
 import { getOrgSettings } from "../../lib/orgHelpers";
 import { ORG_TIMEZONE_FALLBACK } from "../../lib/timer";
-import { EXTERNAL_REFS_PER_TASK_MAX } from "../../tasks/model";
 import { docReader, loadDocOrNull, sourceQuote, type DocReader } from "../access";
 import { pageStoredText } from "../../../lib/attachments/contents";
 import { isDateOnly, isMail, mailName } from "../../../lib/docs/mail";
@@ -18,20 +16,20 @@ import { headOf, type Head } from "./thread";
  * (docs/write.ts), so whoever may open that page may read it on the task, and
  * nobody else: an assignee who is not on the project's team gets nothing.
  *
- * The link from a task to its page (`docTasks`) names the email the task is
- * about. It is settled when the link is made, never guessed while reading.
+ * Only a link (`docTasks`) puts a thread on a task. It names the email the
+ * task is about, which is settled when the link is made, never guessed while
+ * reading. A link made by an outside id alone (mail/refs.ts) names none: the
+ * task shows the last email before it was made. A sub-task without an email
+ * has its parent's.
  *
- * A task without such a link still shows its thread when both carry the same
- * outside id: `gmail:18c2` on the page matches `gmail:18c2` and `gmail:18c2#3`
- * on a task. It shows the last email before the task was made. A sub-task
- * without an email has its parent's.
- *
- * Reading a task's emails costs its links (≤ 50) and refs (≤ the per-task cap)
- * and one light row per page, however long the thread is.
+ * Reading a task's emails costs its newest links (≤ LINKS_READ) and one light
+ * row per page, however long the thread is.
  */
 
 /** Threads shown on one task. */
 const THREADS_MAX = 20;
+/** The newest links of a task to pages that are looked through for its threads. Whether it has one page is asked with `linkOf`. */
+const LINKS_READ = 50;
 /** Links of a thread to tasks that a list shows. */
 const LINKS_MAX = 500;
 /** Links about one email, and links of tasks made from it. */
@@ -54,8 +52,20 @@ export async function textOf(ctx: QueryCtx, messageId: Id<"docMessages">): Promi
   return row?.text ?? (await ctx.db.get(messageId))?.text ?? "";
 }
 
-export const messageBy = (ctx: QueryCtx, docId: Id<"docs">, externalId: string) =>
-  ctx.db.query("docMessages").withIndex("by_docId_externalId", (q) => q.eq("docId", docId).eq("externalId", externalId)).first();
+/** The email of a thread that has this id in somebody's mailbox. */
+export async function messageBy(ctx: QueryCtx, docId: Id<"docs">, externalId: string): Promise<Doc<"docMessages"> | null> {
+  const row = await ctx.db.query("docMessages").withIndex("by_docId_externalId", (q) => q.eq("docId", docId).eq("externalId", externalId)).first();
+  if (row) return row;
+  const other = await ctx.db.query("docMessageIds").withIndex("by_docId_externalId", (q) => q.eq("docId", docId).eq("externalId", externalId)).first();
+  return other && (await ctx.db.get(other.messageId));
+}
+
+/** The emails of a workspace with this id, in any thread. */
+export async function messagesWithId(ctx: QueryCtx, orgId: string, externalId: string, max: number): Promise<Doc<"docMessages">[]> {
+  const rows = await ctx.db.query("docMessages").withIndex("by_orgId_externalId", (q) => q.eq("orgId", orgId).eq("externalId", externalId)).take(max);
+  const others = await ctx.db.query("docMessageIds").withIndex("by_orgId_externalId", (q) => q.eq("orgId", orgId).eq("externalId", externalId)).take(max);
+  return [...rows, ...(await Promise.all(others.map(({ messageId }) => ctx.db.get(messageId)))).filter((row) => row !== null)];
+}
 
 /** "**Nora Field · Dec 15, 2026, 09:00 · client · id 18c2**", as agents read who wrote each email of a thread. */
 async function mailTitles(ctx: QueryCtx, orgId: string): Promise<(mail: Head) => string> {
@@ -222,7 +232,7 @@ export async function placeInThread(ctx: QueryCtx, doc: Doc<"docs">, messageId: 
   return 0;
 }
 
-async function taskMail(ctx: QueryCtx, task: Doc<"tasks">, doc: Doc<"docs">, quote: string | null, link: Pick<Doc<"docTasks">, "messageId" | "made" | "effect"> = {}): Promise<TaskMail> {
+async function taskMail(ctx: QueryCtx, task: Doc<"tasks">, doc: Doc<"docs">, quote: string | null, link: Doc<"docTasks">): Promise<TaskMail> {
   const named = link.messageId ? await ctx.db.get(link.messageId) : null;
   if (named?.docId === doc._id) return { doc, quote, mail: headOf(named), named: true, made: link.made?.messageId === named._id, note: link.effect === "note" };
   if (!doc.call?.emails) return { doc, quote, mail: null, named: false };
@@ -235,23 +245,16 @@ async function taskMail(ctx: QueryCtx, task: Doc<"tasks">, doc: Doc<"docs">, quo
   return { doc, quote, mail: mail && headOf(mail), named: false };
 }
 
+/** The newest links of a task to pages. */
+const pagesOf = (ctx: QueryCtx, taskId: Id<"tasks">) => ctx.db.query("docTasks").withIndex("by_taskId", (q) => q.eq("taskId", taskId)).order("desc").take(LINKS_READ);
+
 async function ownMails(ctx: QueryCtx, auth: AuthContext, reader: DocReader, task: Doc<"tasks">): Promise<TaskMail[]> {
-  const mails = new Map<Id<"docs">, TaskMail>();
-  const mailPage = async (docId: Id<"docs">) => {
-    const doc = mails.has(docId) ? null : await loadDocOrNull(ctx, auth, docId, reader);
-    return doc && doc.archivedAt === undefined && isMail(doc.call?.source) ? doc : null;
-  };
-  for (const row of await ctx.db.query("docTasks").withIndex("by_taskId", (q) => q.eq("taskId", task._id)).take(50)) {
-    const doc = await mailPage(row.docId);
-    if (doc) mails.set(doc._id, await taskMail(ctx, task, doc, sourceQuote(doc, row, auth), row));
+  const mails: TaskMail[] = [];
+  for (const row of await pagesOf(ctx, task._id)) {
+    const doc = await loadDocOrNull(ctx, auth, row.docId, reader);
+    if (doc && doc.archivedAt === undefined && isMail(doc.call?.source)) mails.push(await taskMail(ctx, task, doc, sourceQuote(doc, row, auth), row));
   }
-  const refs = await ctx.db.query("taskExternalRefs").withIndex("by_taskId", (q) => q.eq("taskId", task._id)).take(EXTERNAL_REFS_PER_TASK_MAX);
-  for (const thread of new Set(refs.map((r) => r.ref.split("#", 1)[0]))) {
-    const docId = await externalRefDoc(ctx, auth.orgId, thread);
-    const doc = docId && (await mailPage(docId));
-    if (doc) mails.set(doc._id, await taskMail(ctx, task, doc, null));
-  }
-  return [...mails.values()];
+  return mails;
 }
 
 /** When the email a task is about came. */
@@ -268,7 +271,7 @@ export async function mailsOfTask(ctx: QueryCtx, auth: AuthContext, task: Doc<"t
 /** Whether a task has emails: none, some in a thread the caller cannot open, or only in threads they can. */
 async function emailsOn(ctx: QueryCtx, reader: DocReader, taskId: Id<"tasks">): Promise<"none" | "open" | "closed"> {
   let found: "none" | "open" = "none";
-  for (const { docId } of await ctx.db.query("docTasks").withIndex("by_taskId", (q) => q.eq("taskId", taskId)).take(50)) {
+  for (const { docId } of await pagesOf(ctx, taskId)) {
     const doc = await ctx.db.get(docId);
     if (!doc || doc.orgId !== reader.subject.orgId || doc.archivedAt !== undefined || !isMail(doc.call?.source)) continue;
     if (!(await reader.canRead(doc))) return "closed";

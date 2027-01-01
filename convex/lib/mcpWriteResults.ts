@@ -330,6 +330,8 @@ export const deleteResultValidator = v.object({
        * `file "brief.pdf" on ARLO-21` (snapshot: the record is gone).
        */
       label: v.string(),
+      /** An archived page, which is still there. */
+      docId: v.optional(v.id("docs")),
       /** Pages are archived, with the pages inside them; a person can restore them. */
       action: v.union(v.literal("deleted"), v.literal("already_deleted"), v.literal("archived"), v.literal("already_archived")),
     }),
@@ -518,6 +520,9 @@ export const markReadResultValidator = v.object({
       type: v.union(v.literal("notification"), v.literal("task"), v.literal("comment"), v.literal("thread"), v.literal("inbox")),
       /** `ARLO-21 · Title` (task, comment — its task —, notification), a page's title or `inbox`. */
       label: v.string(),
+      /** The task or page of the label. */
+      taskId: v.optional(v.id("tasks")),
+      docId: v.optional(v.id("docs")),
       action: v.union(v.literal("marked_read"), v.literal("already_read")),
       /** inbox: how many unread notifications were marked. */
       count: v.optional(v.number()),

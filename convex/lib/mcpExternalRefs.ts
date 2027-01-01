@@ -84,7 +84,7 @@ export async function ownerLabel(ctx: QueryCtx, auth: AuthContext, taskId: Id<"t
 /**
  * Adds `refs` to `task`. A ref the task already has is skipped; one owned by
  * another task fails with that task named (`gmail:abc is already on
- * ARLO-21`). Returns how many refs were added.
+ * ARLO-21`). Returns the refs that were added.
  */
 export async function addExternalRefs(
   ctx: MutationCtx,
@@ -92,8 +92,8 @@ export async function addExternalRefs(
   task: Doc<"tasks">,
   refs: readonly string[],
   now: number,
-): Promise<number> {
-  let added = 0;
+): Promise<string[]> {
+  const added: string[] = [];
   let count: number | null = null;
   for (const ref of refs) {
     const row = await refRow(ctx, auth.orgId, ref);
@@ -117,7 +117,7 @@ export async function addExternalRefs(
     }
     await ctx.db.insert("taskExternalRefs", { orgId: task.orgId, ref, taskId: task._id, createdAt: now });
     count += 1;
-    added += 1;
+    added.push(ref);
   }
   return added;
 }

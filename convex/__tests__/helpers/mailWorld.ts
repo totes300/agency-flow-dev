@@ -91,7 +91,7 @@ export const saveEmails = async (as: Caller, call: Call): Promise<Saved> => awai
 export const rows = <T extends TableNames>(w: MailWorld, table: T): Promise<Doc<T>[]> => w.t.run(async (ctx) => (await ctx.db.query(table).collect()) as Doc<T>[]);
 export const task = (w: MailWorld, id: Id<"tasks">) => w.t.run(async (ctx) => (await ctx.db.get(id))!);
 
-const WRITTEN = ["docs", "docMessages", "docMessageTexts", "docMessageWords", "docTasks", "docExternalRefs", "tasks", "taskAssignees", "activityLog", "notifications", "taskUserState"] as const;
+const WRITTEN = ["docs", "docMessages", "docMessageIds", "docMessageTexts", "docMessageWords", "docTasks", "docExternalRefs", "taskExternalRefs", "tasks", "taskAssignees", "activityLog", "notifications", "taskUserState"] as const;
 /** Everything a call can write, to see that it wrote nothing. */
 export const everything = async (w: MailWorld) => Object.fromEntries(await Promise.all(WRITTEN.map(async (table) => [table, await rows(w, table)] as const)));
 

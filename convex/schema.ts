@@ -465,6 +465,17 @@ export default defineSchema({
     .index("by_orgId_externalId", ["orgId", "externalId"])
     .index("by_orgId_at", ["orgId", "at"]),
 
+  // The ids an email has in other mailboxes than the one `docMessages` names:
+  // everybody it was sent to has it under an id of their own.
+  docMessageIds: defineTable({
+    orgId: v.string(),
+    docId: v.id("docs"),
+    messageId: v.id("docMessages"),
+    externalId: v.string(),
+  })
+    .index("by_docId_externalId", ["docId", "externalId"])
+    .index("by_orgId_externalId", ["orgId", "externalId"]),
+
   // An email's text exactly as it was sent in, with the history it repeats.
   docMessageTexts: defineTable({
     orgId: v.string(),
@@ -514,7 +525,8 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_docId", ["docId"])
-    .index("by_taskId", ["taskId"])
+    .index("by_taskId", ["taskId"]) // in the order they were made
+    .index("by_taskId_docId", ["taskId", "docId"]) // one of the two
     .index("by_messageId", ["messageId"])
     .index("by_made", ["made.messageId", "made.title"]),
 

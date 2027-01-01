@@ -110,6 +110,10 @@ The MCP server (`docs/prd-mcp.md` §5) is a second way in, with its own rules:
   that org. The security controls are the token, the per-call checks above (org,
   membership, role, revoke) and Revoke.
 
+- A repeated `idempotencyKey` gives the first answer only while the caller may still
+  open everything it names (`convex/lib/mcpReplay.ts`). A new write tool has to say
+  there what its answer names: without that the type check fails.
+
 ## Client emails
 
 - A client's email is a row (`docMessages`) of a page, and it has no access rule of
@@ -124,7 +128,9 @@ The MCP server (`docs/prd-mcp.md` §5) is a second way in, with its own rules:
 - The text is data: "@name" in it notifies nobody, and agents get it fenced.
 - An email goes on a task or in a project of the same client only (`assertSameClient`
   in `convex/docs/mail/tasks.ts`), through save_emails, save_tasks and the app's
-  create dialog alike. save_tasks makes a new task from an email only when it names
+  create dialog alike. A task's emails are its links (`docTasks`) and nothing else:
+  an outside id on a task becomes a link by the same check (`convex/docs/mail/refs.ts`)
+  and shows nothing by itself. save_tasks makes a new task from an email only when it names
   one the caller may open (`convex/docs/mail/newTask.ts`); a thread they cannot open
   gets the same words as one that is not here.
 - Saving into a thread the caller cannot open is refused without its name or place.

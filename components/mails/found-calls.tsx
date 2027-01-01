@@ -4,10 +4,9 @@ import type { ReactNode } from "react"
 import Link from "next/link"
 import { flushSync } from "react-dom"
 import type { Id } from "@/convex/_generated/dataModel"
-import { EmptyState } from "@/components/empty-state"
 import { CallRowLink } from "@/components/mails/call-row"
 import type { FoundInCalls } from "@/components/mails/list-memory"
-import { HIT_ROW, HitLine } from "@/components/mails/mail-hits"
+import { HIT_ROW, HitLine, NoHits } from "@/components/mails/mail-hits"
 import { mailSubject } from "@/lib/docs/mail"
 import { docHref, emailHref } from "@/lib/docs/places"
 import type { Phrase } from "@/lib/docs/phrase"
@@ -29,7 +28,7 @@ type FoundCallsProps = {
 /** What a search in "Calls and emails" found: emails under the subject of their thread, then what has the words in its name or its people. */
 export function FoundCalls({ found, phrase, expanded, onExpand, onOpen }: FoundCallsProps) {
   const { threads, others, threadCount, otherCount, incomplete } = found
-  if (threads.length + others.length === 0) return <EmptyState className="min-h-64" title="No email or call says that." description="Try another word or a name." />
+  if (threads.length + others.length === 0) return <NoHits isPartial={incomplete} title="No email or call says that." description="Try another word or a name." />
   const expand = (docId: string, group: Element | null) => {
     flushSync(() => onExpand(docId))
     // The pressed button is gone: the focus goes to the first hit that came.

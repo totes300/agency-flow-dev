@@ -9,7 +9,7 @@ const { page } = vi.hoisted(() => ({
   page: { answers: {} as Record<string, Record<string, unknown>>, texts: [] as unknown[], asked: [] as string[], email: null as string | null, words: null as object | null, openTask: vi.fn(), canMake: [] as boolean[] },
 }))
 
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(page.email ? { email: page.email } : {}), useRouter: () => ({ push: vi.fn() }), usePathname: () => "/docs/d1" }))
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(page.email !== null ? { email: page.email } : {}), useRouter: () => ({ push: vi.fn() }), usePathname: () => "/docs/d1" }))
 vi.mock("convex/react", async (original) => ({
   ...(await original<object>()),
   useConvex: () => ({}),
@@ -93,6 +93,13 @@ describe("the page of a thread", () => {
     rerender(<ThreadPage doc={doc()} />)
     expect(shown()).toEqual(["m1", "m7", "m8", "m9*"])
     expect(page.asked).not.toContain("text not an id")
+  })
+
+  it("opens as usual when the link names no email", () => {
+    emails(9)
+    page.email = ""
+    render(<ThreadPage doc={doc()} />)
+    expect(shown()).toEqual(["m1", "m7", "m8", "m9*"])
   })
 
   it("starts with the words from the list, at the hit that was picked", () => {

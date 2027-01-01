@@ -261,7 +261,7 @@ export async function deleteRecords(
       return "deleted" as const;
     });
     const type = target.type === "comment_file" ? "file" : target.type === "doc_comment" ? "comment" : target.type;
-    items.push({ input: target.input, type, label: target.label, action });
+    items.push({ input: target.input, type, label: target.label, ...(target.type === "doc" ? { docId: target.id } : {}), action });
   }
   return { tool: "delete", items, ...(await hours.result()) };
 }

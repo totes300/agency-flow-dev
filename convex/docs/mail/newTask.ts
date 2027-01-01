@@ -1,15 +1,14 @@
 import { ConvexError } from "convex/values";
 import type { MutationCtx } from "../../_generated/server";
-import type { Doc, Id } from "../../_generated/dataModel";
+import type { Doc } from "../../_generated/dataModel";
 import type { AuthContext } from "../../lib/auth";
-import { externalRefDoc, isMailRef, listTaskExternalRefs } from "../../lib/mcpExternalRefs";
+import { listTaskExternalRefs } from "../../lib/mcpExternalRefs";
 import { loadTaskForReadOrNull } from "../../tasks/access";
 import { resolveTaskRef } from "../../tasks/lookup";
-import { loadDocOrNull } from "../access";
-import { isMail } from "../../../lib/docs/mail";
 import { parseRef } from "../../../lib/mcp/refs";
 import { linkOf } from "../write";
 import { linksOf, messageBy } from "./read";
+import { threadNamed, threadOf, threadRef, type NamedThread } from "./refs";
 import { nameTask, SAME_REQUEST } from "./tasks";
 
 /**
@@ -25,38 +24,20 @@ import { nameTask, SAME_REQUEST } from "./tasks";
 
 export type NewTaskItem = { title?: string; project?: string | null; playbook?: string; source?: { ref: string; email?: string } };
 
-/** A thread the item names. `doc`: null when it is not here, or not for the caller, which nobody is told. */
-type Named = { ref: string; doc: Doc<"docs"> | null };
-
 /** Tasks a refusal names. */
 const SHOWN = 5;
 
-/** `gmail:18c2#3` is about the thread `gmail:18c2`. */
-const threadRef = (ref: string) => ref.split("#", 1)[0];
-
-async function threadOf(ctx: MutationCtx, auth: AuthContext, docId: Id<"docs"> | null): Promise<Doc<"docs"> | null> {
-  const doc = docId && (await loadDocOrNull(ctx, auth, docId));
-  return doc && isMail(doc.call?.source) ? doc : null;
-}
-
-/** The thread behind an outside ref; null when the ref is about something else. */
-async function namedBy(ctx: MutationCtx, auth: AuthContext, outside: string): Promise<Named | null> {
-  const ref = threadRef(outside);
-  const doc = await threadOf(ctx, auth, await externalRefDoc(ctx, auth.orgId, ref));
-  return doc || isMailRef(ref) ? { ref, doc } : null;
-}
-
-async function namedBySource(ctx: MutationCtx, auth: AuthContext, source: string): Promise<Named | null> {
+async function namedBySource(ctx: MutationCtx, auth: AuthContext, source: string): Promise<NamedThread | null> {
   const parsed = parseRef(source);
   if (!parsed.ok) return null;
-  if (parsed.ref.kind === "external") return await namedBy(ctx, auth, parsed.ref.ref);
+  if (parsed.ref.kind === "external") return await threadNamed(ctx, auth, parsed.ref.ref);
   const doc = parsed.ref.kind === "id" ? await threadOf(ctx, auth, ctx.db.normalizeId("docs", parsed.ref.id)) : null;
   return doc && { ref: doc._id, doc };
 }
 
-/** Whether the parent is about this thread, by its link or an outside ref. */
-async function isAbout(ctx: MutationCtx, auth: AuthContext, parent: Doc<"tasks">, { ref, doc }: Named): Promise<boolean> {
-  if (doc && (await linkOf(ctx, doc._id, parent._id))) return true;
+/** Whether the parent is about this thread: linked to it, or carrying its outside ref while it is not here. */
+async function isAbout(ctx: MutationCtx, auth: AuthContext, parent: Doc<"tasks">, { ref, doc }: NamedThread): Promise<boolean> {
+  if (doc) return (await linkOf(ctx, doc._id, parent._id)) !== null;
   return (await listTaskExternalRefs(ctx, auth.orgId, parent._id)).refs.some((own) => threadRef(own) === ref);
 }
 
@@ -76,7 +57,7 @@ async function tasksOf(ctx: MutationCtx, auth: AuthContext, doc: Doc<"docs">): P
   return names;
 }
 
-async function refusal(ctx: MutationCtx, auth: AuthContext, item: NewTaskItem, { ref, doc }: Named): Promise<string> {
+async function refusal(ctx: MutationCtx, auth: AuthContext, item: NewTaskItem, { ref, doc }: NamedThread): Promise<string> {
   const tasks = doc ? await tasksOf(ctx, auth, doc) : [];
   const facts = tasks.length > 0 ? ` This thread has: ${tasks.join(", ")}. ${SAME_REQUEST} Another request:` : "";
   const thread = JSON.stringify(ref);
@@ -92,7 +73,7 @@ async function refusal(ctx: MutationCtx, auth: AuthContext, item: NewTaskItem, {
 /** Refuses a new task that says it came from an email in any other way than the two above. */
 export async function assertNotFromEmail(ctx: MutationCtx, auth: AuthContext, item: NewTaskItem, externalRefs: readonly string[], parent: Doc<"tasks"> | null): Promise<void> {
   const source = item.source ? await namedBySource(ctx, auth, item.source.ref) : null;
-  const named = [...(source ? [source] : []), ...(await Promise.all(externalRefs.map((ref) => namedBy(ctx, auth, ref)))).filter((one) => one !== null)];
+  const named = [...(source ? [source] : []), ...(await Promise.all(externalRefs.map((ref) => threadNamed(ctx, auth, ref)))).filter((one) => one !== null)];
   const exact = source?.doc && item.source?.email !== undefined && (await messageBy(ctx, source.doc._id, item.source.email.trim())) ? source.doc._id : null;
   for (const one of named) {
     if (exact && one.doc?._id === exact) continue;

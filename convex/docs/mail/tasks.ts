@@ -24,10 +24,15 @@ import { passOver } from "./store";
 
 type Project = Pick<Doc<"docs">, "projectId">;
 
-/** A client's email never goes on another client's task. `label`: how the refusal names the task or project. */
-export async function assertSameClient(ctx: MutationCtx, thread: Doc<"docs">, { projectId }: Project, label: string): Promise<void> {
+/** A client's email never goes on another client's task. A thread or task of no client goes with any. */
+export async function isOtherClient(ctx: MutationCtx, thread: Doc<"docs">, { projectId }: Project): Promise<boolean> {
   const [ofThread, ofTask] = [await clientOf(ctx, thread), await clientOf(ctx, { projectId })];
-  if (!ofThread || !ofTask || ofThread === ofTask) return;
+  return ofThread !== null && ofTask !== null && ofThread !== ofTask;
+}
+
+/** `label`: how the refusal names the task or project. */
+export async function assertSameClient(ctx: MutationCtx, thread: Doc<"docs">, of: Project, label: string): Promise<void> {
+  if (!(await isOtherClient(ctx, thread, of))) return;
   throw new ConvexError(`${label} belongs to another client than the thread ${named(thread)}. Name a task or project of this client, or save the email in a thread of the other one.`);
 }
 

@@ -5,13 +5,15 @@ import { internalAction, internalMutation, internalQuery, type MutationCtx } fro
 import { isMail } from "../../../lib/docs/mail";
 import { bodyOf, setThread } from "../write";
 import { headsOf } from "./read";
+import { linkThreadRefs } from "./refs";
 import { convertEmail, memberTest, takeOldText } from "./store";
 import { threadCall } from "./thread";
 
 /**
  * One-off for the emails saved before 2027 (docs/plan-client-emails-build.md
  * §2): their texts move to `docMessageTexts`, their words to
- * `docMessageWords`, and a page that kept them as one text gets rows.
+ * `docMessageWords`, and a page that kept them as one text gets rows. A task
+ * that only carries the outside id of a thread gets its link (mail/refs.ts).
  *
  *   npx convex run docs/mail/backfill:run '{}'                   only counts
  *   npx convex run docs/mail/backfill:run '{"dryRun": false}'    converts
@@ -161,6 +163,7 @@ async function convertNext(ctx: MutationCtx, docId: Id<"docs">, cursor: string |
   done.changed ||= done.emails > 0;
   if (!rows.isDone) return { ...done, cursor: rows.continueCursor };
 
+  if (await linkThreadRefs(ctx, { orgId: doc.orgId, userId: doc.updatedBy }, doc)) done.changed = true;
   // Only in a dry run, whose earlier steps were taken back: enough is known, and all the old texts are too much to read.
   if (await hasOldRow(ctx, docId)) return { ...done, changed: true };
   const call = await callOf(ctx, docId, doc.call!);

@@ -12,7 +12,8 @@ function saidOf({ total, isAtLeast, isListing, isRenewing, index, hasFailed }: M
   const all = `${total}${isAtLeast ? "+" : ""}`
   if (index >= 0) return `${index + 1} of ${all}`
   if (!isListing || isRenewing) return ""
-  return total === 0 ? "Not found" : `${all} ${total === 1 && !isAtLeast ? "email" : "emails"}`
+  if (total === 0) return isAtLeast ? "None so far" : "Not found"
+  return `${all} ${total === 1 && !isAtLeast ? "email" : "emails"}`
 }
 
 /** Finds words in emails and steps through the hits. It stays in sight while the emails scroll under it. `children`: what else can be done with them. */

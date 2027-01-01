@@ -1063,14 +1063,13 @@ export const quoted = (quote: string | undefined) => cutEnd(quote?.trim().slice(
 
 /** The link of a task and a page: one per pair. */
 export async function linkOf(ctx: QueryCtx, docId: Id<"docs">, taskId: Id<"tasks">): Promise<Doc<"docTasks"> | null> {
-  const rows = await ctx.db.query("docTasks").withIndex("by_taskId", (q) => q.eq("taskId", taskId)).take(50);
-  return rows.find((row) => row.docId === docId) ?? null;
+  return await ctx.db.query("docTasks").withIndex("by_taskId_docId", (q) => q.eq("taskId", taskId).eq("docId", docId)).first();
 }
 
 /** Remembers which page a task was made from, and the words. False when it was known. */
-export async function linkTask(ctx: MutationCtx, auth: AuthContext, docId: Id<"docs">, taskId: Id<"tasks">, quote?: string, mail: MailLink = {}): Promise<boolean> {
+export async function linkTask(ctx: MutationCtx, by: Pick<AuthContext, "orgId" | "userId">, docId: Id<"docs">, taskId: Id<"tasks">, quote?: string, mail: MailLink = {}): Promise<boolean> {
   if (await linkOf(ctx, docId, taskId)) return false;
-  await ctx.db.insert("docTasks", { orgId: auth.orgId, docId, taskId, quote: quoted(quote), ...mail, createdBy: auth.userId, createdAt: Date.now() });
+  await ctx.db.insert("docTasks", { orgId: by.orgId, docId, taskId, quote: quoted(quote), ...mail, createdBy: by.userId, createdAt: Date.now() });
   return true;
 }
 
@@ -1084,7 +1083,7 @@ export async function changeMailLink(ctx: MutationCtx, link: Doc<"docTasks">, ne
 
 export async function unlinkTasks(ctx: MutationCtx, taskIds: readonly Id<"tasks">[]): Promise<void> {
   for (const taskId of taskIds) {
-    for (const row of await ctx.db.query("docTasks").withIndex("by_taskId", (q) => q.eq("taskId", taskId)).take(50)) await ctx.db.delete(row._id);
+    for (const row of await ctx.db.query("docTasks").withIndex("by_taskId", (q) => q.eq("taskId", taskId)).collect()) await ctx.db.delete(row._id);
   }
 }
 

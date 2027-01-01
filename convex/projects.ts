@@ -49,7 +49,7 @@ import {
   type ProjectSummary,
 } from "./lib/projectSummary";
 import { getProjectEntries } from "./lib/projectEntries";
-import { deleteProjectRows, projectDeleteBlocker } from "./lib/projectDelete";
+import { assertMayTakeTrash, deleteProjectRows, insteadOfDelete, projectDeleteBlocker } from "./lib/projectDelete";
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -1433,7 +1433,8 @@ export async function removeProjectForAuth(
       `${blocker.userName} has a running timer on this project — it must be stopped or discarded first.`,
     );
   }
-  if (blocker) throw new ConvexError(`Cannot delete a project with ${blocker.kind} — archive it instead`);
+  if (blocker) throw new ConvexError(`Cannot delete a project with ${blocker.kind} — ${insteadOfDelete(blocker.kind)}`);
+  await assertMayTakeTrash(ctx, auth, `project:${args.id}`);
 
   await deleteProjectRows(ctx, args.id);
 }

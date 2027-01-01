@@ -651,7 +651,7 @@ describe("pages", () => {
     await type(t, "alice", docId, content);
     const gone = await page(t);
     await type(t, "admin", gone, [at(bot.userId)]);
-    await inApp(t, "admin").mutation(api.docs.pages.archive, { docId: gone } as never);
+    await inApp(t, "admin").mutation(api.docs.pages.trash, { docId: gone } as never);
     await pass(t, MENTION_WAIT_MS * 2);
     expect(await wakes(t)).toEqual([]);
   });

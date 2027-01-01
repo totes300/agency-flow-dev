@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
-import { useConvex, useMutation } from "convex/react"
+import { useConvex } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 import { CircleDotIcon, HistoryIcon } from "lucide-react"
 import { toast } from "sonner"
@@ -90,19 +90,6 @@ function copyMarkdown(text: Promise<string>) {
     .write([new ClipboardItem({ "text/plain": blob })])
     .then(() => toast("Copied as Markdown"))
     .catch((e) => toastError(e, "It could not be copied"))
-}
-
-export function ArchivedNotice({ doc }: { doc: OpenDoc }) {
-  const restore = useMutation(api.docs.pages.restore)
-  if (!doc.archived) return null
-  return (
-    <div className="mb-5 flex flex-wrap items-center gap-2 rounded-lg bg-muted px-3 py-2 text-ui text-muted-foreground">
-      <span className="flex-1">This page is archived.</span>
-      <Button variant="outline" size="sm" onClick={() => void restore({ docId: doc._id }).catch((e) => toastError(e, "It could not be restored"))}>
-        Restore
-      </Button>
-    </div>
-  )
 }
 
 // ─── The quiet line under the title ──────────────────────────────────────────

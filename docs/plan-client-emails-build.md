@@ -95,7 +95,7 @@ Lines without ">" between quoted runs are answers and stay visible. When in doub
 
 Order in the one mutation: resolve the named tasks → find or make the thread → check clients → store → link → effect → answer. A refusal anywhere saves nothing.
 
-1. **Thread.** `thread` is an outside id, a page ref from an answer, or "new". A ref to a page that is no thread, to an archived one, or to one the caller cannot open is refused as today.
+1. **Thread.** `thread` is an outside id, a page ref from an answer, or "new". A ref to a page that is no thread, or to one the caller cannot open, is refused as today. One in Trash is restored (since 2027-01-01, as in a mailbox), when the caller may restore it. One deleted forever is unknown again: its emails make a new thread.
    Not found by it, or not given: a stored email of the same client with the same sender, time (within 60 s), words and receivers (when both have them) means this thread is here already: a retry without ids, or the same
    conversation from a colleague's mailbox. The new outside id is added to it. Another client's thread never matches (one notice sent to two clients is two emails), and one the caller cannot open is passed over in silence.
    In a call that gives no outside id of the thread, the mailbox's id of an email does the same without its words: same id, sender, receivers and exactly the same time are one email, however an agent wrote its text down. An id alone is not enough: agents make up "1", "2". Two threads that the mailbox tells apart are two, unless the words are the same.

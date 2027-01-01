@@ -338,7 +338,9 @@ export default defineSchema({
     })),
     updatedBy: v.id("users"),
     via: v.optional(activityViaValidator),
+    // Since when it is in Trash (docs/trash.ts), and who put it there.
     archivedAt: v.optional(v.number()),
+    archivedBy: v.optional(v.id("users")),
     // Until when the page was private, or for admins only: what was in it before is not for its later readers.
     // `privateOf`: the one person whose private page it was, who may still see it all.
     // `lockedUntil`: also when it last left a project or client for more readers; admins still see it all.
@@ -349,7 +351,7 @@ export default defineSchema({
     movedFrom: v.optional(v.object({ scope: v.string(), at: v.number(), lockedUntil: v.optional(v.number()) })),
     // When the call was, or when the page was made: the order under "Calls and emails".
     happenedAt: v.optional(v.number()),
-    // The page whose archiving took this one along.
+    // The page that took this one along into Trash. Without: it was deleted itself, and has a row there.
     archivedWith: v.optional(v.id("docs")),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -359,6 +361,9 @@ export default defineSchema({
     .index("by_orgId_rootKey_systemKey", ["orgId", "rootKey", "systemKey"])
     .index("by_orgId_archivedAt_updatedAt", ["orgId", "archivedAt", "updatedAt"])
     .index("by_orgId_rootKey_archivedAt_updatedAt", ["orgId", "rootKey", "archivedAt", "updatedAt"])
+    // Trash, and what goes with one page of it.
+    .index("by_orgId_archivedWith_archivedAt", ["orgId", "archivedWith", "archivedAt"])
+    .index("by_archivedWith_archivedAt", ["archivedWith", "archivedAt"])
     // Calls and emails, newest first.
     .index("by_parentDocId_archivedAt_happenedAt", ["parentDocId", "archivedAt", "happenedAt"])
     .searchIndex("search_title", { searchField: "title", filterFields: ["orgId", "archivedAt"] }),
@@ -485,7 +490,7 @@ export default defineSchema({
 
   // What search reads of an email: its own words. Only the oldest of a thread
   // keeps its history, because no other email here says it. `audience` and
-  // `scope` as in docTexts; none while the thread is archived.
+  // `scope` as in docTexts; none while the thread is in Trash.
   docMessageWords: defineTable({
     orgId: v.string(),
     docId: v.id("docs"),
@@ -545,7 +550,8 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_orgId_userId", ["orgId", "userId"])
-    .index("by_userId_docId", ["userId", "docId"]),
+    .index("by_userId_docId", ["userId", "docId"])
+    .index("by_docId", ["docId"]),
 
   // ─── Project start (docs/prd-project-start.md) ─────────────────────────────
   // Written only in convex/sitemap/.
@@ -1257,6 +1263,7 @@ export default defineSchema({
     .index("by_recipient_org_state", ["recipientId", "orgId", "inboxState", "createdAt"])
     .index("by_task", ["taskId"])
     .index("by_docThreadId_recipientId", ["docThreadId", "recipientId"])
+    .index("by_docId", ["docId"])
     .index("by_orgId", ["orgId"]),
 
   // ─── Link previews (OG metadata cache, global) ────────────────────────────

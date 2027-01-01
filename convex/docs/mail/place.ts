@@ -91,7 +91,6 @@ function assertTakesEmails(doc: Doc<"docs">, outsideRef?: string): void {
     const page = `the page ${inQuotes(doc.title)}, which is not a thread of emails`;
     throw new ConvexError(outsideRef ? `${outsideRef} is on ${page}. Use thread "new": the emails get a page of their own, and the ref in the answer finds it again.` : `thread names ${page}. ${HOW_TO_NAME}`);
   }
-  if (doc.archivedAt !== undefined) throw new ConvexError(`${nameThread(doc)} is archived. Leave these emails out, or ask a person to restore it.`);
 }
 
 export type FoundThread = {
@@ -105,7 +104,7 @@ export type FoundThread = {
 /**
  * The page of the thread, or null when it is to be made. An email that is here
  * already finds it too: it is the same call again, or the same conversation out
- * of a colleague's mailbox.
+ * of a colleague's mailbox. One in Trash counts when no live one fits.
  */
 export async function findThread(
   ctx: MutationCtx,

@@ -71,7 +71,7 @@ describe("only from what the caller may open", () => {
     await w.t.run((ctx) => ctx.db.patch(thread.docId, { adminsOnly: true, scope: "admins" }));
     expect(await named(w.mia, "Nora")).toEqual([]);
     expect(await named(w.admin, "Nora")).toHaveLength(1);
-    await asAdmin(w).mutation(api.docs.pages.archive, { docId: thread.docId });
+    await asAdmin(w).mutation(api.docs.pages.trash, { docId: thread.docId });
     expect(await named(w.admin, "Nora")).toEqual([]);
   });
 });

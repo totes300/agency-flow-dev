@@ -26,6 +26,8 @@ const MAIL_WRITER = "convex/docs/mail/store.ts";
 const MAIL_TABLES = new Set(["docMessages", "docMessageIds", "docMessageTexts", "docMessageWords"]);
 const LINKS_WRITER = "convex/docs/links.ts";
 const docsWriterOf = (table: string) => (table === "docTasks" ? LINKS_WRITER : COMMENT_TABLES.has(table) ? COMMENTS_WRITER : MAIL_TABLES.has(table) ? MAIL_WRITER : DOCS_WRITER);
+/** Deletes the rows of pages that are gone for good, of every table, and writes nothing. */
+const ERASER = "convex/docs/trash.ts";
 const isDocsTable = (table: string) => /^doc[A-Z]|^docs$/.test(table);
 const WRITE_METHODS = new Set(["insert", "patch", "replace", "delete"]);
 
@@ -96,11 +98,11 @@ describe("T2: one writer for the task tables", () => {
     expect(violations).toEqual([]);
   });
 
-  it("no module but docs/write.ts writes the pages' tables, docs/comments.ts those of their comments, docs/links.ts the links to tasks, and docs/mail/store.ts the emails", () => {
+  it("no module but docs/write.ts writes the pages' tables, docs/comments.ts those of their comments, docs/links.ts the links to tasks, docs/mail/store.ts the emails, and docs/trash.ts deletes", () => {
     expect(writes.filter((w) => w.file === DOCS_WRITER && w.tables.includes("docs")).length).toBeGreaterThan(5);
     expect(writes.some((w) => w.file === COMMENTS_WRITER && w.tables.includes("docThreads"))).toBe(true);
     const violations = writes
-      .filter((w) => w.tables.some((t) => isDocsTable(t) && w.file !== docsWriterOf(t)))
+      .filter((w) => w.tables.some((t) => isDocsTable(t) && w.file !== docsWriterOf(t) && !(w.file === ERASER && w.method === "delete")))
       .map((w) => `${w.file}:${w.line} ${w.method} [${w.tables.join(", ")}]`);
     expect(violations).toEqual([]);
   });

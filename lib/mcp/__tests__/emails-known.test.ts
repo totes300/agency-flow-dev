@@ -172,7 +172,7 @@ describe("a task whose email the reader cannot open", () => {
     expect(await read(w.oscarsAgent, items[0].identifier, ["context"])).toContain(MENU.split("\n")[2]);
     await lock(w);
     expect(await read(w.oscarsAgent, items[0].identifier, ["context"])).toMatch(SAID);
-    await asAdmin(w).mutation(api.docs.pages.archive, { docId: thread.docId });
+    await asAdmin(w).mutation(api.docs.pages.trash, { docId: thread.docId });
     expect(await read(w.oscarsAgent, "SHOP-1", ["context"])).not.toMatch(SAID);
   });
 });

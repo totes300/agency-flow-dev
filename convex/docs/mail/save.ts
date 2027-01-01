@@ -14,7 +14,7 @@ import { categoryOfStatus, isClosedCategory } from "../../tasks/model";
 import { postTask } from "../../tasks/write";
 import { docReader, rootKeyOf, type DocPlace } from "../access";
 import { clientOf } from "../links";
-import { addExternalRefs, placeOf, renameDoc, DOC_TITLE_MAX } from "../write";
+import { addExternalRefs, placeOf, renameDoc, restoreDoc, DOC_TITLE_MAX } from "../write";
 import { NO_SUBJECT } from "../../../lib/docs/mail";
 import { cutText, inQuotes, plainLine } from "../../../lib/plain-line";
 import { readEmailsCall, type EmailsCall, type EmailTask, type SaveEmailsInput } from "./input";
@@ -184,8 +184,11 @@ export async function saveEmails(ctx: MutationCtx, auth: McpAuthContext, input: 
   const ids = call.tasks.flatMap(({ email }) => ("id" in email ? email.id : []));
   const found = await findThread(ctx, auth, { ...call, ids }, known, clientId);
   const { outsideRef } = found;
+  const restored = found.doc?.archivedAt !== undefined;
   if (found.doc) {
     const { _id: docId, title } = found.doc;
+    // As in a mailbox: a deleted thread that gets its emails is back.
+    if (restored) await restoreDoc(ctx, auth, docId);
     if (outsideRef) await addExternalRefs(ctx, auth, docId, [outsideRef]);
     if (call.subject && (title === NO_SUBJECT || title === "")) await renameDoc(ctx, auth, docId, cutText(call.subject, DOC_TITLE_MAX));
   }
@@ -226,6 +229,7 @@ export async function saveEmails(ctx: MutationCtx, auth: McpAuthContext, input: 
       subjectMissing: doc.title === NO_SUBJECT,
       place: (await docPlace(ctx, doc, docReader(ctx, auth))).path,
       created: !found.doc,
+      ...(restored ? { restored } : {}),
       total: doc.call?.emails ?? 0,
       ...(found.byEmail ? { foundBy: "email" as const } : {}),
       ...(!found.doc && fromTasks ? { placeFromTasks: true } : {}),

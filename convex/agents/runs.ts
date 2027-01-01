@@ -536,7 +536,7 @@ async function runForPerson(ctx: MutationCtx, auth: AuthContext, runId: Id<"cowo
   const reader = runReader(ctx, auth);
   const opened = run && run.orgId === auth.orgId ? await reader.open(run) : null;
   if (!run || !opened) throw new ConvexError(RUN_NOT_FOUND);
-  if (!reader.editable(opened)) throw new ConvexError("This page is archived. Restore it to change it.");
+  if (!reader.editable(opened)) throw new ConvexError("This page is in Trash. Restore it to change it.");
   if (!run.agentId) throw new ConvexError("This agent was started by a person. Stop or start it where it runs.");
   return run;
 }

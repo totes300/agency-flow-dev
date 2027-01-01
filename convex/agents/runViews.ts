@@ -85,7 +85,7 @@ export function runReader(ctx: Ctx, auth: AuthContext) {
   const coworkerOf = memo((id: Id<"coworkers">) => ctx.db.get(id));
   const nameOf = async (id: Id<"users">) => (await userOf(id))?.name ?? "Former member";
 
-  /** Stop and Try again are for who can edit (docs/prd-agent-coworkers.md §3.6). Whoever opens a task may write on it, archived or not; a page only while it is not archived (docs/access.ts). */
+  /** Stop and Try again are for who can edit (docs/prd-agent-coworkers.md §3.6). Whoever opens a task may write on it, archived or not; a page only while it is not in Trash (docs/access.ts). */
   const editable = (opened: Opened) => "task" in opened || opened.doc.archivedAt === undefined;
 
   /** What the run is about, when the caller may see it. */

@@ -51,7 +51,7 @@ export function FolderPage({ place }: { place: PlaceInput }) {
 
   useBreadcrumbTrail(project && client ? [{ label: client.name, href: `/docs/in/client/${client._id}` }] : [{ label: "Docs", href: "/docs" }], ready ? placeName(where) : null)
 
-  if (missing) return <EmptyState className="h-full" title="This place is not here" description="It was archived, or you are not on this project's team." />
+  if (missing) return <EmptyState className="h-full" title="This place is not here" description="It was deleted or archived, or you are not on this project's team." />
 
   const projects = place.kind === "client" ? (client?.projects ?? []) : []
   const app = place.kind === "client" ? `/clients/${place.clientId}` : place.kind === "project" ? `/projects/${place.projectId}` : null

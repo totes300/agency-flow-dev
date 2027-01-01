@@ -9,11 +9,12 @@ import type { Id } from "@/convex/_generated/dataModel"
 import type { PlaceInput } from "@/convex/docs/pages"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { MoveDialog } from "@/components/docs/move-dialog"
+import { isMail } from "@/lib/docs/mail"
 import { docHref, docLabel, placeHref, placeKey } from "@/lib/docs/places"
 import { pluralize } from "@/lib/format"
 import { toastError } from "@/lib/toast-helpers"
 
-export type DocRef = { _id: Id<"docs">; title: string; kind?: "page" | "brief"; place: PlaceInput; parentDocId: Id<"docs"> | null; callSource?: string | null; isCalls?: boolean }
+export type DocRef = { _id: Id<"docs">; title: string; kind?: "page" | "brief"; place: PlaceInput; parentDocId: Id<"docs"> | null; callSource?: string | null; isCalls?: boolean; /** In Trash. */ archived?: boolean }
 
 export type MoveTarget = {
   place: PlaceInput
@@ -39,7 +40,8 @@ type Library = {
   createPage: (place: PlaceInput, parentDocId?: Id<"docs">) => Promise<void>
   move: (doc: DocRef, target: MoveTarget) => Promise<void>
   askMove: (doc: DocRef) => void
-  archive: (doc: DocRef) => Promise<void>
+  /** Into Trash, with the pages inside. */
+  trash: (doc: DocRef) => Promise<void>
   duplicate: (doc: DocRef) => Promise<void>
   setFavorite: (docId: Id<"docs">, favorite: boolean) => Promise<void>
   setAdminsOnly: (docId: Id<"docs">, adminsOnly: boolean) => Promise<void>
@@ -87,7 +89,7 @@ export function LibraryProvider({ children, currentDocId }: { children: ReactNod
 
   const create = useMutation(api.docs.pages.create)
   const moveDoc = useMutation(api.docs.pages.move)
-  const archiveDoc = useMutation(api.docs.pages.archive)
+  const trashDoc = useMutation(api.docs.pages.trash)
   const restoreDoc = useMutation(api.docs.pages.restore)
   const duplicateDoc = useMutation(api.docs.pages.duplicate)
   const favoriteDoc = useMutation(api.docs.pages.setFavorite)
@@ -161,19 +163,19 @@ export function LibraryProvider({ children, currentDocId }: { children: ReactNod
     [moveDoc, reveal],
   )
 
-  const archive = useCallback(
+  const trash = useCallback(
     async (doc: DocRef) => {
       try {
-        await archiveDoc({ docId: doc._id })
+        await trashDoc({ docId: doc._id })
         if (currentDocId === doc._id) router.push(doc.parentDocId ? docHref(doc.parentDocId) : placeHref(doc.place))
-        toast("Archived", {
+        toast(`${isMail(doc.callSource) ? "Thread" : "Page"} moved to Trash`, {
           action: { label: "Undo", onClick: () => void restoreDoc({ docId: doc._id }).catch((e) => toastError(e, "It could not be restored")) },
         })
       } catch (error) {
-        toastError(error, "The page could not be archived")
+        toastError(error, "It could not be deleted")
       }
     },
-    [archiveDoc, currentDocId, restoreDoc, router],
+    [trashDoc, currentDocId, restoreDoc, router],
   )
 
   const duplicate = useCallback(
@@ -213,14 +215,14 @@ export function LibraryProvider({ children, currentDocId }: { children: ReactNod
       createPage,
       move,
       askMove: setMoving,
-      archive,
+      trash,
       duplicate,
       setFavorite,
       setAdminsOnly,
       dragged,
       setDragged,
     }),
-    [currentDocId, open, toggle, reveal, treeHidden, setTreeHidden, createPage, move, archive, duplicate, setFavorite, setAdminsOnly, dragged],
+    [currentDocId, open, toggle, reveal, treeHidden, setTreeHidden, createPage, move, trash, duplicate, setFavorite, setAdminsOnly, dragged],
   )
 
   return (

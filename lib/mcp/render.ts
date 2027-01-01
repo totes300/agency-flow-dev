@@ -852,7 +852,7 @@ function renderDocRecord(record: DocRecord, ctx: RenderContext): string {
     `- Readers: ${record.readers}`,
     call && `- ${isMail(call.source) ? "Email" : "Call"}: ${fields(call.source !== MAIL_SOURCE && oneLine(call.source), formatTimestamp(call.at, ctx.timezone), call.from && `from ${oneLine(call.from)}`, call.people && oneLine(call.people), !isMail(call.source) && !transcript && 'include "transcript" for the words')}`,
     record.externalRefs.length > 0 && `- External refs: ${record.externalRefs.join(", ")}`,
-    record.archived && "- Archived: yes",
+    record.archived && "- In Trash: yes",
     `- Updated: ${formatTimestamp(record.updatedAt, ctx.timezone)} by ${oneLine(record.updatedBy)}`,
   ].filter((line): line is string => typeof line === "string");
   const parts = [head.join("\n")];
@@ -1622,15 +1622,15 @@ export function renderUpdateRun(data: UpdateRunData, ctx: RenderContext): string
 const DELETE_ACTION: Record<DeleteData["items"][number]["action"], string> = {
   deleted: "deleted",
   already_deleted: "already deleted with an earlier ref",
-  archived: "archived with the pages inside it (a person can restore it in the app)",
-  already_archived: "was already archived",
+  archived: "moved to Trash with the pages inside it (a person can restore it in the app for 30 days)",
+  already_archived: "was already in Trash",
 };
 
 export function renderDelete(data: DeleteData): string {
   const lines = data.items.map((i) => `- ${fields(oneLine(i.label), DELETE_ACTION[i.action])}`);
   const count = (action: string) => data.items.filter((i) => i.action === action).length;
-  const archived = count("archived");
-  const title = count("deleted") > 0 || archived === 0 ? `Deleted ${count("deleted")}${archived > 0 ? `, archived ${archived}` : ""}` : `Archived ${archived}`;
+  const trashed = count("archived");
+  const title = count("deleted") > 0 || trashed === 0 ? `Deleted ${count("deleted")}${trashed > 0 ? `, moved ${trashed} to Trash` : ""}` : `Moved ${trashed} to Trash`;
   return [writeHeader(title, data.replayed), ...lines, ...hoursAfter(data.hours)].join("\n");
 }
 

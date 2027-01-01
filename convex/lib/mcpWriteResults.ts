@@ -192,6 +192,8 @@ export const saveEmailsResultValidator = v.object({
     subjectMissing: v.boolean(),
     place: v.array(v.string()),
     created: v.boolean(),
+    /** It was archived, and this call brought it back. */
+    restored: v.optional(v.boolean()),
     /** The emails it has now. */
     total: v.number(),
     /** Not found by the id the call gave: an email of it was here already. */
@@ -328,10 +330,10 @@ export const deleteResultValidator = v.object({
        * `file "brief.pdf" on ARLO-21` (snapshot: the record is gone).
        */
       label: v.string(),
-      /** What the label names and is still there: an archived page, or what a comment, file, time entry or bar was on (mcpReplay.ts). */
+      /** What the label names and is still there: a page in Trash, or what a comment, file, time entry or bar was on (mcpReplay.ts). */
       taskId: v.optional(v.id("tasks")),
       docId: v.optional(v.id("docs")),
-      /** Pages are archived, with the pages inside them; a person can restore them. */
+      /** `archived`: pages go into Trash, with the pages inside them; a person can restore them for 30 days. */
       action: v.union(v.literal("deleted"), v.literal("already_deleted"), v.literal("archived"), v.literal("already_archived")),
     }),
   ),

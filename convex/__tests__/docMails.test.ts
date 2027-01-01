@@ -14,7 +14,7 @@ import schema from "../schema";
 import { threadPart } from "../docs/mail/read";
 import type { MailInput } from "../docs/mail/identity";
 import { storeEmails } from "../docs/mail/store";
-import { archiveDoc, createDoc, ensureCallsPage, moveDoc, restoreDoc, setAdminsOnly } from "../docs/write";
+import { trashDoc, createDoc, ensureCallsPage, moveDoc, restoreDoc, setAdminsOnly } from "../docs/write";
 import { markdownToTiptap } from "../../lib/mcp/markdown-tiptap";
 import { ORG_ID, addProject, asAdmin, asMember, billingWorld } from "./helpers/billingWorld";
 
@@ -374,8 +374,8 @@ describe("who may read a thread", () => {
     expect(seen.texts).toHaveLength(1);
     // They write in it, but where it lies is for the people of its place.
     await asMember(w).mutation(api.docs.comments.start, { docId: w.docId, content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "On it" }] }] } });
-    await expect(asMember(w).mutation(api.docs.pages.archive, { docId: w.docId })).rejects.toThrow(/Only the people of its project or client/);
-    await asAdmin(w).mutation(api.docs.pages.archive, { docId: w.docId });
+    await expect(asMember(w).mutation(api.docs.pages.trash, { docId: w.docId })).rejects.toThrow(/Only the people of its project or client/);
+    await asAdmin(w).mutation(api.docs.pages.trash, { docId: w.docId });
     await expect(asMember(w).mutation(api.docs.pages.restore, { docId: w.docId })).rejects.toThrow(/Only the people of its project or client/);
     await asAdmin(w).mutation(api.docs.pages.restore, { docId: w.docId });
     // Off the task: nothing any more.
@@ -404,12 +404,12 @@ describe("who may read a thread", () => {
     expect(await texts(asAdmin(w), w.docId)).toEqual([]);
   });
 
-  it("an archived thread leaves the task and the search, and takes no emails", async () => {
+  it("a deleted thread leaves the task and the search, and takes no emails", async () => {
     const w = await world();
     vi.useFakeTimers({ now: AT + 86_400_000 });
     await store(w, [mail()]);
     await link(w, w.taskId);
-    await w.t.run((ctx) => archiveDoc(ctx, w.auth, w.docId));
+    await w.t.run((ctx) => trashDoc(ctx, w.auth, w.docId));
     await w.t.finishAllScheduledFunctions(vi.runAllTimers);
     const seen = await ask(w, asMember(w));
     expect(seen.ofTask).toEqual([]);
@@ -417,7 +417,7 @@ describe("who may read a thread", () => {
     expect(await words(w)).toMatchObject([{ text: MENU }]);
     expect((await words(w))[0].scope).toBeUndefined();
     expect(await w.t.run(async (ctx) => (await ctx.db.query("docTexts").collect()).filter((row) => row.docId === w.docId))).toEqual([]);
-    await expect(store(w, [mail({ externalId: "m2", at: AT + 60_001 })])).rejects.toThrow(/archived/);
+    await expect(store(w, [mail({ externalId: "m2", at: AT + 60_001 })])).rejects.toThrow(/in Trash/);
 
     await w.t.run((ctx) => restoreDoc(ctx, w.auth, w.docId));
     await w.t.finishAllScheduledFunctions(vi.runAllTimers);

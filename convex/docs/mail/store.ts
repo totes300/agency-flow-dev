@@ -184,7 +184,7 @@ export async function passOver(ctx: MutationCtx, { _id, pastTasks = [] }: Doc<"d
 }
 
 /**
- * The words of a thread follow its page after a move, a lock, an archive or a
+ * The words of a thread follow its page after a move, a lock, a delete or a
  * restore (scheduled by docs/write.ts `syncAudiences`), in parts, because all
  * of them can be more than one mutation may write. Search asks `docReader`
  * about every page it finds, so a late row shows nobody an email.

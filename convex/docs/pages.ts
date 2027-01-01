@@ -5,12 +5,11 @@ import { getAuthContext, type AuthContext } from "../lib/auth";
 import { docMarkdown } from "../lib/mcpDocs";
 import { loadTaskForReadOrNull } from "../tasks/access";
 import { findTaskDocsForAuth } from "../tasks/lookup";
-import { docReader, loadDoc, loadDocOrNull, memberScopes, rootKeyOf, type DocPlace, type DocReader } from "./access";
+import { docReader, loadDoc, loadDocOrNull, mayErase, memberScopes, rootKeyOf, type DocPlace, type DocReader } from "./access";
 import { threadPart } from "./mail/read";
-import { parseContent } from "./text";
+import { isBlank } from "./text";
 import {
   ancestorsOf,
-  archiveDoc,
   bodyOf,
   createDoc,
   duplicateDoc,
@@ -24,12 +23,14 @@ import {
   placeOf,
   renameDoc,
   restoreDoc,
+  trashDoc,
   setAdminsOnly as lockDoc,
   setFavorite as favoriteDoc,
   type DocTarget,
   type MoveResult,
 } from "./write";
 import { isMail } from "../../lib/docs/mail";
+import { INSIDE_MAX } from "../../lib/docs/trash";
 
 /** The library: the tree, a page's frame, and what can be done to a page (docs/prd-docs.md §3). */
 
@@ -125,12 +126,10 @@ async function rowOf(ctx: QueryCtx, doc: Doc<"docs">, reader: DocReader, person:
   };
 }
 
-/** As a page starts: one line with nothing on it. */
-function isBlank(body: Doc<"docBodies"> | null): boolean {
-  if (!body) return true;
-  const { childCount, firstChild } = parseContent(body.content);
-  return childCount === 0 || (childCount === 1 && firstChild!.isTextblock && firstChild!.content.size === 0);
-}
+/** The pages that went into Trash with this one. */
+export const wentWith = (ctx: QueryCtx, docId: Id<"docs">) => ctx.db.query("docs").withIndex("by_archivedWith_archivedAt", (q) => q.eq("archivedWith", docId));
+/** How many, up to `INSIDE_MAX`. */
+export const insideOf = async (ctx: QueryCtx, docId: Id<"docs">) => (await wentWith(ctx, docId).take(INSIDE_MAX)).length;
 
 /** Where a page is, in words: client, project and the pages above it. */
 export async function whereOf(ctx: QueryCtx, doc: Doc<"docs">, reader: DocReader) {
@@ -238,6 +237,7 @@ export const get = query({
       callPeople: doc.call?.people ?? null,
       favorite: favorite !== null,
       archived: doc.archivedAt !== undefined,
+      trash: doc.archivedAt === undefined ? null : { at: doc.archivedAt, mayRestore: await reader.canReadScope(doc.scope), mayErase: mayErase(auth, doc), inside: await insideOf(ctx, doc._id) },
       isAuthor: doc.authorId === auth.userId,
       /** Right inside Playbooks: when to use it, and whether it may be copied into tasks. */
       playbook:
@@ -452,10 +452,11 @@ export const setAdminsOnly = mutation({
   },
 });
 
-export const archive = mutation({
+/** "Delete": into Trash (trash.ts), for 30 days. */
+export const trash = mutation({
   args: { docId: v.id("docs") },
   handler: async (ctx, { docId }): Promise<null> => {
-    await archiveDoc(ctx, await getAuthContext(ctx), docId);
+    await trashDoc(ctx, await getAuthContext(ctx), docId);
     return null;
   },
 });

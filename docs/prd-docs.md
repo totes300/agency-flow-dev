@@ -59,7 +59,8 @@ of the design is not an editor but **a brief that an agent keeps current**. The 
 
 - **Client, deal, project**: the brief on the left, its branch of the library on the right. A project has this as its Docs tab.
 - **Deals** (under Manage, admins only): §7.
-- **Page**: title, one quiet line, text, then the pages inside it. "…" has favorite, move, duplicate, history, copy as Markdown, "Make a proposal from this", archive.
+- **Page**: title, one quiet line, text, then the pages inside it. "…" has favorite, move, duplicate, history, copy as Markdown, "Make a proposal from this", delete.
+- **Trash** (since 2027-01-01): a deleted page or thread waits 30 days under Trash in the sidebar, with the pages inside it, and comes back with one click. "Delete forever" is for admins (and one's own private pages); after 30 days it happens by itself. Its tasks stay. `convex/docs/trash.ts`.
 - **Inbox**: mentions, comments and answers, with a **Needs me** filter (owner, 2026-12-25): a question from an agent, work ready for review, an agent that got stuck, call tasks
   not handed out yet, and a proposal due for follow-up. It only lists them; approving still happens in Grok Bot's chat. **Search** (⌘K): pages, transcripts, tasks, deals, projects, clients; opens at the sentence.
 
@@ -190,7 +191,7 @@ A deal exists before its proposal does, so the deal is the record and the propos
   client's brief, and titles of the rest with their place in the tree. "Work on FERN-17" is one call, not a search.
 - **`fetch` on a project, deal or client**, include `context`: brief, open tasks, budget, last three notes, titles. At most 8,000 tokens; it says what was left out.
 - **`search`**: types `doc` and `deal`, with the matching passage. Briefs and Company pages rank before calls and notes.
-- **`fetch("workspace")`** lists the pages under "For Grok Bot". `save_comments` and `delete` (archives) take a doc ref.
+- **`fetch("workspace")`** lists the pages under "For Grok Bot". `save_comments` and `delete` (into Trash) take a doc ref.
 - A line written as `- [ ] FERN-17` is that task.
 
 ### Agents are coworkers
@@ -261,7 +262,7 @@ One Convex access module enforces this, and search is filtered by it.
 - `deals`: orgId, clientId or lead name and contact, title, stage, nextStep, nextStepAt, estimate, lostReason, closedAt, followUpDraftUrl. `dealLines`: title,
   price, minutes, monthly. A lead becomes a `clients` row only when won, so clients, billing and time pickers stay clean and `clients.stage` is not needed.
 - `projects.dealId`. Nothing else changes on clients, projects, tasks and people: they are typed and related, good enough to start.
-- `docs`: orgId, kind (page, brief, proposal), title, parentDocId, sortKey, clientId, dealId, projectId, authorId, adminsOnly, sourceDocId, call fields, searchText, version, archivedAt.
+- `docs`: orgId, kind (page, brief, proposal), title, parentDocId, sortKey, clientId, dealId, projectId, authorId, adminsOnly, sourceDocId, call fields, searchText, version, archivedAt (in Trash since), archivedBy, archivedWith.
 - `docBodies` (Tiptap JSON), `docTranscripts`, `docVersions`, `docChanges` (old text, new text, reason, source, undone by), `docExternalRefs`, `docShares`
   (token, frozen copy), `docTasks` (doc, task).
 - A page has one root (company, private, client, project or deal) and maybe a parent in the same root; moving a page rewrites the root of everything below it in one

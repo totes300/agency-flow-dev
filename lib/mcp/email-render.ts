@@ -40,7 +40,7 @@ function headline({ emails, tasks }: SaveEmailsData): string {
 function threadLines({ thread }: SaveEmailsData, ctx: RenderContext): string[] {
   const { docId } = thread;
   return [
-    `- Thread ${fields(inQuotes(thread.subject), thread.created ? "new" : "was here", counted(thread.total, "email"), `in ${thread.place.map(oneLine).join(" › ")}`, `ref ${docId}`, docLink(ctx.appOrigin, docId))}`,
+    `- Thread ${fields(inQuotes(thread.subject), thread.created ? "new" : thread.restored ? "was in Trash, is back now" : "was here", counted(thread.total, "email"), `in ${thread.place.map(oneLine).join(" › ")}`, `ref ${docId}`, docLink(ctx.appOrigin, docId))}`,
     ...(thread.foundBy ? ["- The thread was found by one of its emails, not by a thread id: the conversation is here already, so it was not started again."] : []),
     ...(thread.elsewhere ? ["- The thread is not where you asked: it was here before, in the place above, and stays there. If that is wrong, tell a person."] : []),
     ...(thread.placeFromTasks ? ["- You gave no project, so the thread went to the project of its tasks."] : []),

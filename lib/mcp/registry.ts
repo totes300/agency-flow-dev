@@ -1958,7 +1958,7 @@ const deleteTool: McpTool = {
   title: "Delete Agency Flow records",
   description: [
     "Permanently delete tasks (with sub-tasks, comments, files), comments, time entries, projects, clients (with",
-    "their projects), planner bars, time off or files (file ids from fetch include [\"files\"]); a page is only archived. Tasks, projects and clients:",
+    "their projects), planner bars, time off or files (file ids from fetch include [\"files\"]); a page goes to Trash for 30 days. Tasks, projects and clients:",
     "admins; the rest: your own, admins any. Logged time blocks a task unless deleteTimeEntries; settled time,",
     "closed-period entries and non-empty projects are refused with what to do instead (e.g. archive). All-or-nothing.",
     'Example: {"refs": ["ARLO-21"]}',

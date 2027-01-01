@@ -148,7 +148,7 @@ async function play(seed: number) {
     pageRemove: async () => await maybe((await docComments()).filter((c) => c.userId === users.bob), async (c) => await person("bob").mutation(api.docs.comments.remove, { commentId: c._id } as never)),
     pageArchive: async () => {
       const archived = await t.run(async (ctx) => (await ctx.db.get(docId))!.archivedAt !== undefined);
-      return await person("ada").mutation(archived ? api.docs.pages.restore : api.docs.pages.archive, { docId } as never);
+      return await person("ada").mutation(archived ? api.docs.pages.restore : api.docs.pages.trash, { docId } as never);
     },
     stop: async () => await maybe(await allRuns(), async (run) => await person(pick(PEOPLE)).mutation(api.agents.runs.stop, { runId: run._id })),
     retry: async () => await maybe((await allRuns()).filter((run) => isFailed(run)), async (run) => {

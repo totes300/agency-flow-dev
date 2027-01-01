@@ -66,6 +66,12 @@ export async function pictureOf(ctx: QueryCtx, auth: AuthContext, task: Doc<"tas
   return { of: { messageId: mail._id, ...(isPlaced ? { inText } : {}) }, mail };
 }
 
+/** The email is being deleted for good: its pictures stay with their task, as files of it. */
+export async function letPicturesGo(ctx: MutationCtx, messageId: Id<"docMessages">): Promise<void> {
+  const files = await ctx.db.query("attachments").withIndex("by_messageId", (q) => q.eq("messageId", messageId)).collect();
+  for (const { _id } of files) await ctx.db.patch(_id, { messageId: undefined, inText: undefined });
+}
+
 /**
  * The task's own copy of a picture that comes in again, now of this email and
  * in this place; the new copy goes. So an agent that goes through a thread a

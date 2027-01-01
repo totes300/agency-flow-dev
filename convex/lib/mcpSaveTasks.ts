@@ -200,7 +200,7 @@ export async function requireMember(resolver: RefResolver, ref: string): Promise
   return resolved.user._id;
 }
 
-/** A page to point a task at: readable and not archived. */
+/** A page to point a task at: readable and not in Trash. */
 async function requireLiveDoc(resolver: RefResolver, ref: string): Promise<Doc<"docs">> {
   const resolved = await resolver.require(ref, "doc");
   if (resolved.type !== "doc") throw new Error(`Expected a page, resolved a ${resolved.type}`);

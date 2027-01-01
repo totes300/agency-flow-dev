@@ -13,6 +13,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
+import { EmptyState } from "@/components/empty-state"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Dot } from "@/components/ui/dot"
 import {
@@ -91,9 +92,7 @@ export function PeriodDetailSheet({
           {data === undefined ? (
             <DrillDownSkeleton />
           ) : grouped.total.entryCount === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No time logged in this period.
-            </p>
+            <EmptyState className="h-full" art="clock" size="sm" title="No time logged in this period" />
           ) : (
             <div className="flex flex-col gap-6">
               <TotalsRow grouped={grouped} currency={currency} />

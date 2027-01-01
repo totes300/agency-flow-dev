@@ -66,7 +66,7 @@ export function ProjectBillingTab({
   const money = (minor: number) => (minor > 0 ? [{ currency, minor }] : [])
 
   return (
-    <div className="@container min-w-0 pb-16">
+    <div className="@container flex min-w-0 flex-1 flex-col pb-16">
       <MoneyFigures
         totals={{
           unbilled: money(totals.unbilledMinor),

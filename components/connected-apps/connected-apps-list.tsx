@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/confirm-dialog"
+import { EmptyState } from "@/components/empty-state"
 import type { Id } from "@/convex/_generated/dataModel"
 import { connectionDetails, connectionMeta, type ConnectionView } from "@/lib/connected-apps"
 import { cn } from "@/lib/utils"
@@ -33,9 +34,7 @@ export function ConnectedAppsList({
 
   if (connections.length === 0) {
     return (
-      <p className="border-y border-border-subtle py-6 text-sm text-muted-foreground">
-        No apps connected yet. An app appears here after its first request to Agency Flow.
-      </p>
+      <EmptyState art="plug" size="sm" title="No apps connected yet" description="An app appears here after its first request to Agency Flow." />
     )
   }
 

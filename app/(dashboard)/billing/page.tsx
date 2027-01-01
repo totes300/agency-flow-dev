@@ -104,7 +104,7 @@ export default function BillingPage() {
           <NoResults onClear={() => setQuery("")} />
         ) : status && invoices?.length ? (
           <EmptyState
-            art="invoicePaid"
+            art="invoice"
             title={`No ${INVOICE_STATUS_COPY[status].chip.toLowerCase()} invoices`}
             action={
               <Button variant="outline" onClick={() => router.replace(href("invoices"))}>

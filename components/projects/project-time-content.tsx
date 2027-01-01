@@ -4,11 +4,7 @@ import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams, usePathname } from "next/navigation"
 import type { FunctionReturnType } from "convex/server"
-import {
-  
-  PlusIcon,
-  
-} from "lucide-react"
+import { PlusIcon } from "lucide-react"
 import type { api } from "@/convex/_generated/api"
 import type { Doc, Id } from "@/convex/_generated/dataModel"
 import { ProjectTimeFilters } from "@/components/projects/project-time-filters"
@@ -283,6 +279,7 @@ export function ProjectTimeContent({
       {tmAllInvoiced && !hasFilters && (
         <EmptyState
           art="invoicePaid"
+          size="sm"
           title="All billable time has been invoiced."
           description="New billable entries will appear here automatically."
           action={

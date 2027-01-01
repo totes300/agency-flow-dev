@@ -46,13 +46,12 @@ export function PlaceDocs({
           </Button>
         </div>
         <div className={cn("mt-2 -ml-2", !noBrief && "flex flex-1 flex-col")}>
-          <Branch place={place} where={where} showDate empty={
-              more ? null : noBrief ? (
-                <p className="px-2 text-ui text-muted-foreground">Nothing yet.</p>
-              ) : (
-                <EmptyState art="pages" title="No pages yet" description="Notes, plans and everything else written for this project." />
-              )
-            } />
+          <Branch
+            place={place}
+            where={where}
+            showDate
+            empty={more ? null : <EmptyState art="pages" title="No pages yet" description="Notes, plans and everything else written for this project." />}
+          />
           {more}
         </div>
       </section>

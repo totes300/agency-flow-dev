@@ -105,7 +105,7 @@ export function TrashPage() {
             })}
           </ul>
           {answer.more ? (
-            <Button variant="quiet" size="sm" className="mt-1" onClick={() => setLimit(limit + PAGE)}>
+            <Button variant="quiet" size="sm" className="mt-1 self-start" onClick={() => setLimit(limit + PAGE)}>
               Show more
             </Button>
           ) : null}

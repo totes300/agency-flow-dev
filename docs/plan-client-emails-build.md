@@ -187,7 +187,7 @@ Not provable locally: that production names a lost write conflict the same way (
 7. **Agents:** reconnect Grok, so that it sees `save_emails`, and give it the shorter prompt. Let it save one real thread. Good: the answer says "saved", and the same call again says "No new email".
 8. **Later, a release of its own:** delete `backfill.ts`, `takeOldText`, `namesIn` and `convertEmail`, and the fields `docMessages.text` and `docs.call.from`. Only after step 5 was good.
 
-**There is no way back to the old code after step 2, only forward.** Vercel's "Instant Rollback" brings back the site alone, and the old site cannot show emails with the new functions. The backup of step 1 brings back everything as it was (`npx convex import --prod --replace-all ~/Desktop/agency-flow-before-emails.zip`; not rehearsed), and loses all that was saved since, in the whole app: only for real loss of data, and not before somebody has looked at it.
+**After step 2 a fault is repaired forward.** Vercel's "Instant Rollback" brings back the site alone, and the old site cannot show emails with the new functions. The one way back is the backup of step 1 with the app paused: docs/runbooks/client-emails-way-back.md, rehearsed from end to end. It loses all that anybody saved since the backup, in the whole app. So merge nothing else before step 6 was good: GitHub can then take the release back by itself.
 
 ## 8. Results
 
@@ -291,3 +291,7 @@ The owner decided on 2027-01-01: no more warning sentences, words that do not sh
 - *A member with 51 full places* and a common word got an error: more than 4,096 reads. All filters of a search now share 3,000 reads and 6 MB, in equal parts of what is left, so the last place is searched too: 2,055 reads, 0.2 s, something from all 51, and the answer says that it is incomplete. With transcripts of 400,000 characters in 30 places a search read 8 MB, of 16. "Calls and emails" with 1,000 threads and 1,000 calls could fail in the same way; there fewer calls are read when the emails need the reads.
 - *Words taken out:* what to do when a finished task is asked for again, on the fetched task (agents kept a real change to it as a note: 3 of 8, before 0 of 4), and how to find who is no member, in `fetch("workspace")` (no difference: 42 of 52 and 16 of 20). "Search their name first" stands once, in save_tasks. save_emails says that a change to a finished task is "work", which opens it again and tells its people. Tool list 41,097 characters.
 - *The release again on old data:* as before, with the new indexes; the backfill of a year takes 5 s.
+
+**The way back, rehearsed.** Order that works: pause, second backup, import with `--replace-all`, old code, resume. Old code first is refused, `--replace` leaves rows of the new tables behind. A year of emails: 12 s for the steps, and the build. The same row by row, old screens looked at.
+
+**What search does not find.** Words that an email only repeats are searched in the oldest email of a thread. If the repeated email was never saved and a later one repeats it, its words are on the screen (behind the three dots) and agents read them, but no search finds them until that email is saved. save_emails asks for emails in between each time newer ones come into a known thread.

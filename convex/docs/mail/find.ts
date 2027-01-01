@@ -3,6 +3,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import { findPhrase, type FoundLine, type Phrase } from "../../../lib/docs/phrase";
 import { isMail, mailName } from "../../../lib/docs/mail";
 import type { DocReader } from "../access";
+import { noticeNew } from "../notice";
 import { threadRow, type Writer } from "./thread";
 
 /**
@@ -17,6 +18,8 @@ export const CANDIDATES_MAX = 1000;
 /** Bytes of emails, and of calls, read for one question; a query may read 16 MiB. */
 const MAILS_READ_MAX = 4_000_000;
 const CALLS_READ_MAX = 4_000_000;
+/** Rows, pages and emails read for it, of the 4,096 reads a query may make. */
+const READS_MAX = 3_800;
 /** Threads, and other rows, one answer shows; hits of one thread among many. */
 const THREADS_SHOWN = 50;
 const HITS_SHOWN = 20;
@@ -27,6 +30,8 @@ type Budget = { rows: number; bytes: number; isOver: boolean };
 
 /** The rows until the budget is used up; `isOver` says that some were left. */
 async function* within<Row extends { text: string }>(rows: AsyncIterable<Row>, budget: Budget): AsyncGenerator<Row> {
+  // Each of many searches would read one more, and one can be long.
+  if (budget.isOver) return;
   for await (const row of rows) {
     if (budget.rows <= 0 || budget.bytes <= 0) {
       budget.isOver = true;
@@ -74,6 +79,7 @@ export type FoundEmails = {
 export async function findInThreads(ctx: QueryCtx, threads: readonly Doc<"docs">[], phrase: Phrase): Promise<FoundEmails> {
   const budget = { rows: CANDIDATES_MAX, bytes: MAILS_READ_MAX, isOver: false };
   const found: FoundEmails["threads"] = [];
+  if (phrase.term !== null && threads.length > 1) await noticeNew(ctx, threads[0].orgId, phrase.term, ["docMessageWords"]);
   for (const { _id: docId, orgId, title: subject } of threads) {
     const rows =
       phrase.term === null
@@ -126,6 +132,7 @@ export async function findInCalls(ctx: QueryCtx, reader: DocReader, page: Doc<"d
   if (term === null) return { ...NOTHING_FOUND, incomplete: true };
   // What is locked under a page that is not has a scope of its own.
   const scopes = [...new Set([page.scope, ...(reader.subject.isAdmin ? ["admins"] : [])])];
+  if (scopes.length > 1) await noticeNew(ctx, page.orgId, term, ["docMessageWords", "docTexts"]);
   const known = new Map<Id<"docs">, Doc<"docs"> | null>();
   const inside = async (docId: Id<"docs">) => {
     let doc = known.get(docId);
@@ -155,7 +162,9 @@ export async function findInCalls(ctx: QueryCtx, reader: DocReader, page: Doc<"d
   );
   threads.sort((a, b) => b.hits[0].at - a.hits[0].at);
 
-  const calls = { rows: CANDIDATES_MAX, bytes: CALLS_READ_MAX, isOver: false };
+  const spent = CANDIDATES_MAX - mails.rows + known.size + threads.reduce((sum, { count }) => sum + count, 0);
+  // Each row can need its page too.
+  const calls = { rows: Math.min(CANDIDATES_MAX, Math.floor((READS_MAX - spent) / 2)), bytes: CALLS_READ_MAX, isOver: false };
   const others = new Map<Id<"docs">, FoundCalls["others"][number]>();
   for (const scope of scopes) {
     const rows = ctx.db.query("docTexts").withSearchIndex("search_text", (q) => q.search("text", term).eq("orgId", page.orgId).eq("scope", scope));

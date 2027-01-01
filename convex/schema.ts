@@ -486,7 +486,8 @@ export default defineSchema({
   })
     .index("by_messageId", ["messageId"])
     .index("by_docId", ["docId"])
-    .searchIndex("search_text", { searchField: "text", filterFields: ["orgId", "docId", "audience", "scope"] }),
+    .searchIndex("search_text", { searchField: "text", filterFields: ["orgId", "docId", "audience", "scope"] })
+    .searchIndex("search_any", { searchField: "text", filterFields: ["orgId"] }), // docs/notice.ts
 
   // An outside id (granola:<id>, gmail:<threadId>) names at most one page.
   docExternalRefs: defineTable({
@@ -658,7 +659,8 @@ export default defineSchema({
     text: v.string(),
   })
     .index("by_docId_part", ["docId", "part"])
-    .searchIndex("search_text", { searchField: "text", filterFields: ["orgId", "audience", "scope"] }),
+    .searchIndex("search_text", { searchField: "text", filterFields: ["orgId", "audience", "scope"] })
+    .searchIndex("search_any", { searchField: "text", filterFields: ["orgId"] }), // docs/notice.ts
 
   // ─── Clients ──────────────────────────────────────────────────────────────────
   clients: defineTable({

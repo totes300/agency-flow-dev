@@ -39,6 +39,8 @@ list is one small live query, gaps and positions need no counting, texts load wh
 
 One search index serves the task (filter `docId`), a project's list and a member's search (`scope`) and an admin's (`audience`). When a thread moves, is locked, archived or restored, its word rows follow in a
 scheduled job of its own, in batches by bytes, never inside the lock or move. Every hit's page is still checked with `docReader`, so a late row can hide an email for a moment, never show one.
+A second search index, `search_any` (filter `orgId` only), on this table and on `docTexts`, is for one thing: `noticeNew` (`convex/docs/notice.ts`) reads one row of it beside every group of searches that differ in their filters.
+Without it an answer "not found" stayed "not found" after somebody wrote the words (phase 4d). Any new search that asks one index with several filters needs it too.
 
 Simpler options judged: *text in `docMessages`* and *one text table with the search index* (both fail as above); *a table of threads beside `docs`* (access, moves, archive,
 links and comments written twice); *raising the 400,000-byte page* (same cut later, conflicts stay).
@@ -65,6 +67,7 @@ lib/docs/quoted.ts      splitQuoted(text): { quoted: boolean; text: string }[]
 convex/docs/mail/
   store.ts    the only writer of the three tables: storeEmails, passOver, followPlace (scheduled)
   read.ts     headsOf, textOf, threadPart, placeInThread, mailsOfTask, laterEmails, linksTo, withTask
+  people.ts   peopleNamed: which client a name belongs to, asked beside every search with words
   quotes.ts   quoteSearch: which email says the words, one measure of work for a call
   find.ts     findInThreads, search hits for searchPages
   input.ts    readEmailsCall: the call checked before the database is asked; readTime
@@ -164,13 +167,13 @@ Tests: one per row of the PRD table and per rule above, each also from another o
 Not provable locally: that production names a lost write conflict the same way (same backend code; platform errors are not redacted). First parallel save there shows it in the log.
 `convex/_generated/ai/guidelines.md` targets Convex 1.44, installed is 1.52: version-specific APIs are read in `node_modules/convex/docs`.
 
-**The steps, in this order.** All commands run in the main checkout, on the released `main`. "Stop" means: do nothing more and ask; nobody loses anything by waiting, because old emails can be read before the backfill too. Until step 5 is done, an old thread that got a new email is not found by the words of its old emails.
+**The steps, in this order.** All commands run in the main checkout, on the released `main`. "Stop" means: do nothing more and ask; nobody loses anything by waiting, because old emails can be read before the backfill too. Until step 5 is done, an old thread that got a new email is not found by the words of its old emails, and a search for a client's person by name does not say whose they are.
 
 1. **Backup**, just before the release:
    `npx convex export --prod --include-file-storage --path ~/Desktop/agency-flow-before-emails.zip`
    Good: the file is there and is not empty (`ls -lh ~/Desktop/agency-flow-before-emails.zip`). Stop: no file, no release. It holds all data of all clients: keep it private, and delete it when step 8 is done.
 2. **Release:** merge the pull request. Vercel builds the site, then pushes the Convex functions, then switches the site.
-   Good: the deployment of `main` is "Ready" in Vercel. Stop: it failed. Convex takes a push whole or not at all, and refuses it when the data does not fit: then nothing has changed for anybody. Only if the build log says "Deployed Convex functions" and it failed after that, the old site runs with the new functions: redeploy at once.
+   Good: the deployment of `main` is "Ready" in Vercel, and its build log lists under "Added table indexes" `docMessageWords.search_text`, `docMessageWords.search_any` and `docTexts.search_any`. Convex builds them from the old rows first and switches the functions only when they are ready (a year of email: under 4 seconds for the whole push on a local backend; the cloud can take longer). Until then the old functions answer, and searches find what they found before. Stop: it failed. Convex takes a push whole or not at all, and refuses it when the data does not fit: then nothing has changed for anybody. Only if the build log says "Deployed Convex functions" and it failed after that, the old site runs with the new functions: redeploy at once.
    Reload every open tab of the app: in a tab from before, a task with emails can show an error.
 3. **Count**, a few minutes later at most. This changes nothing:
    `npx convex run --prod docs/mail/backfill:run '{}'`
@@ -278,3 +281,13 @@ two ids for one email, bounded reads, old text readable before the backfill, not
 - *A page with one text* keeps who the email was to. A task in it keeps its key and loses its title: who may read the thread may not always read the task.
 - *save_tasks* says when the quote is not in the email.
 - Known and left so: the words of a quoted line are searched in the oldest email of a thread only, so a line that is quoted in a later email and stands nowhere else in the thread is no longer found.
+
+**Trial 3 with agents (after phase 4c).** Steps 1 to 9 of the story: 188 of 200. A real second request was made in 104 of 104. A weak agent without our prompt that is asked again a day later made a second task in 14 of 72; on the questions of trial 2 it was 13 of 24 and is 10 of 48.
+The owner decided on 2027-01-01: no more warning sentences, words that do not show that they help go out, and the duplicates that the weakest model still makes do not hold back the release.
+
+**Phase 4d, done.** 5,132 tests pass, 4 more than before; 9 things broken once, each was caught.
+- *A search stayed "not found"* after the words were written, for admins and members, in the app and over MCP; production has it today. Convex joins the filters of all searches a query makes on one index, and no new row fits two places at once. `noticeNew` (section 2) is the fix. On the rig 3 of 14 checks passed before it and 14 of 14 after.
+  When the row it meets is a transcript of 400,000 characters, a search takes 36 ms instead of 26. convex-test keeps no answers, so the repo only holds that each group of searches has this read (`searchLimits.test.ts`).
+- *A member with 51 full places* and a common word got an error: more than 4,096 reads. All filters of a search now share 3,000 reads and 6 MB, in equal parts of what is left, so the last place is searched too: 2,055 reads, 0.2 s, something from all 51, and the answer says that it is incomplete. With transcripts of 400,000 characters in 30 places a search read 8 MB, of 16. "Calls and emails" with 1,000 threads and 1,000 calls could fail in the same way; there fewer calls are read when the emails need the reads.
+- *Words taken out:* what to do when a finished task is asked for again, on the fetched task (agents kept a real change to it as a note: 3 of 8, before 0 of 4), and how to find who is no member, in `fetch("workspace")` (no difference: 42 of 52 and 16 of 20). "Search their name first" stands once, in save_tasks. save_emails says that a change to a finished task is "work", which opens it again and tells its people. Tool list 41,097 characters.
+- *The release again on old data:* as before, with the new indexes; the backfill of a year takes 5 s.

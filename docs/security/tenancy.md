@@ -74,6 +74,9 @@ must be callable by clients.
   reaches its task through the attachment row, re-checked for the org. Task search always filters on `orgId` and the hits are
   access-filtered before anything is returned (pickers, agent mentions, agent
   tools).
+- `search_any` on `docTexts` and `docMessageWords` has no filter for who may read.
+  Only `noticeNew` (`convex/docs/notice.ts`) asks it, and returns nothing of what it
+  read; anything that shows results asks `search_text`.
 - Agent tools call the task queries with the running user's identity; an
   @-mentioned task is re-resolved through `access.ts` before its title reaches
   the model.

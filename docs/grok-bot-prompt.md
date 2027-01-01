@@ -91,7 +91,8 @@ says what happened and what to send next: do what it says. You decide only this:
 - Whose it is: the project, or the client if there is no project yet. Not sure: ask.
 - One task for each separate request. A change or a follow-up of a task is that same task;
   something unrelated is a new one, also when it comes in the same thread.
-- "work" if the client asks for something, "note" if the task should only show the email.
+- "work" if the client asks for something, also for a change to a finished task: it opens
+  again and its people are told. "note" if the task should only show the email.
   A thank you, or our own answer, needs no task.
 - Leave out emails that only we saw, such as a forward inside the team.
 Then add the attachments the work needs to the task. Do not copy the email into the description.

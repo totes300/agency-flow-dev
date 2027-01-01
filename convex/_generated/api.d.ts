@@ -68,6 +68,7 @@ import type * as docs_mail_tasks from "../docs/mail/tasks.js";
 import type * as docs_mail_thread from "../docs/mail/thread.js";
 import type * as docs_maintenance from "../docs/maintenance.js";
 import type * as docs_markdown from "../docs/markdown.js";
+import type * as docs_notice from "../docs/notice.js";
 import type * as docs_pages from "../docs/pages.js";
 import type * as docs_playbooks from "../docs/playbooks.js";
 import type * as docs_search from "../docs/search.js";
@@ -331,6 +332,7 @@ declare const fullApi: ApiFromModules<{
   "docs/mail/thread": typeof docs_mail_thread;
   "docs/maintenance": typeof docs_maintenance;
   "docs/markdown": typeof docs_markdown;
+  "docs/notice": typeof docs_notice;
   "docs/pages": typeof docs_pages;
   "docs/playbooks": typeof docs_playbooks;
   "docs/search": typeof docs_search;

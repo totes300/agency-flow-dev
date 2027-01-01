@@ -5,6 +5,7 @@ import { referenceClientPrefix } from "../../lib/helpers";
 import { small, searchWords, whole } from "../../../lib/docs/passage";
 import { isMail } from "../../../lib/docs/mail";
 import { docReader, memberScopes } from "../access";
+import { noticeNew } from "../notice";
 import { bytesOf } from "./find";
 import { clientOf } from "./place";
 import { linksOf, tasksOnEmails, type TaskOnEmail } from "./read";
@@ -44,6 +45,7 @@ async function threadsNaming(ctx: QueryCtx, auth: AuthContext, name: string): Pr
     ? [{ audience: "shared" }, { audience: "admins" }]
     : (await memberScopes(ctx, auth)).slice(0, SCOPES_MAX).map((scope) => ({ scope }));
   const found: Doc<"docs">[] = [];
+  await noticeNew(ctx, auth.orgId, whole(name), ["docTexts"]);
   let [rows, bytes] = [0, 0];
   for (const where of filters) {
     const hits = ctx.db.query("docTexts").withSearchIndex("search_text", (q) => {

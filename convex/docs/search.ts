@@ -6,6 +6,7 @@ import { shownText } from "../../lib/docs/mail";
 import { findPhrase, phraseOf, type Phrase } from "../../lib/docs/phrase";
 import { memberScopes, type DocReader } from "./access";
 import { bytesOf, CANDIDATES_MAX, mailWords } from "./mail/find";
+import { noticeNew } from "./notice";
 
 /**
  * Full-text search in pages, summaries, transcripts and the client's emails,
@@ -15,10 +16,15 @@ import { bytesOf, CANDIDATES_MAX, mailWords } from "./mail/find";
  * it counts.
  */
 
-/** Search texts and emails read in one search, in bytes: a text can be a whole transcript, and one query may read 16 MiB. */
-const READ_MAX = 6_000_000;
+type Reading = { reads: number; bytes: number };
+/**
+ * What one search reads of texts, emails and the pages they are of. One query
+ * may make 4,096 reads, of 16 MiB: a text can be a whole transcript, and a
+ * member can have many full places. The rest is for whoever shows the hits.
+ */
+const READ_MAX: Reading = { reads: 3_000, bytes: 6_000_000 };
 /** What of it emails may use: they are read first, and leave the rest to the pages. */
-const MAILS_READ_MAX = 3_000_000;
+const MAILS_READ_MAX: Reading = { reads: 2_000, bytes: 3_000_000 };
 /** Search texts read per filter. Emails are many to a page and short, so more of them are. */
 const SCAN_MAX = 120;
 /** Places of a member searched one by one: a search in all of them would spend itself on pages they may not open. */
@@ -88,7 +94,7 @@ export async function searchPages(
   const known = new Map<Id<"docs">, Found | null>();
   const found = () => [...known.values()].filter((hit) => hit !== null);
   let incomplete = false;
-  let read = 0;
+  const used: Reading = { reads: 0, bytes: 0 };
 
   // Private and admins' pages first: they are few, and a full budget must not leave them out.
   const scopes = auth.isAdmin ? [...(within ?? [])] : (await memberScopes(ctx, auth)).filter((scope) => !within || within.includes(scope));
@@ -101,6 +107,7 @@ export async function searchPages(
       : [{ audience: `private:${personIdOf(auth)}` }, { audience: "admins" }, { audience: "shared" }];
 
   const load = async (docId: Id<"docs">, row?: Doc<"docs">): Promise<Found | null> => {
+    if (!row) used.reads += 1;
     const doc = row ?? (await ctx.db.get(docId));
     if (!doc || doc.archivedAt !== undefined || !(await reader.canRead(doc)) || (keep && !(await keep(doc)))) return null;
     return { doc, passage: null, part: null, messageId: null, line: null, score: 0, order: Infinity, words: new Set(wordsIn(doc.title, words)) };
@@ -112,18 +119,30 @@ export async function searchPages(
     if (hit) hit.order = Math.min(hit.order, order);
     return hit;
   };
+  const isUsed = (max: Reading) => used.reads >= max.reads || used.bytes >= max.bytes;
+  /** Up to where the filter at `i` may read. What is left is shared, so that full places do not leave out those after them. */
+  const shareOf = (max: Reading, i: number): Reading => {
+    const share = (all: number, gone: number) => gone + (all - gone) / (filters.length - i);
+    return { reads: share(max.reads, used.reads), bytes: share(max.bytes, used.bytes) };
+  };
   /** Goes through the rows of one filter until enough pages are found, or too much is read. */
-  const each = async <Row extends { docId: Id<"docs">; text: string }>(rows: AsyncIterable<Row>, max: { rows: number; read: number }, take: (hit: Found, row: Row) => void) => {
+  const each = async <Row extends { docId: Id<"docs">; text: string }>(rows: AsyncIterable<Row>, max: Reading & { rows: number }, take: (hit: Found, row: Row) => void) => {
+    if (isUsed(max)) {
+      incomplete = true;
+      return;
+    }
     const readable = new Set<Id<"docs">>();
     let scanned = 0;
     for await (const row of rows) {
       // Many texts can be of one page, and the best page need not come first: more are read than shown.
-      if (readable.size >= limit * 2 || scanned >= max.rows || read >= max.read) {
+      const isEnough = readable.size >= limit * 2 || scanned >= max.rows || isUsed(max);
+      used.reads += 1;
+      used.bytes += bytesOf(row.text);
+      if (isEnough) {
         incomplete = true;
         break;
       }
       scanned += 1;
-      read += bytesOf(row.text);
       const hit = await open(row.docId, readable.size);
       if (!hit) continue;
       readable.add(hit.doc._id);
@@ -132,15 +151,16 @@ export async function searchPages(
   };
 
   const look = async (query: string) => {
-    for (const where of filters) {
-      await each(mailWords(ctx, auth.orgId, where, query), { rows: CANDIDATES_MAX, read: MAILS_READ_MAX }, (hit, row) => readEmail(hit, row, words, phrase));
+    if (filters.length > 1) await noticeNew(ctx, auth.orgId, query, ["docMessageWords", "docTexts"]);
+    for (const [i, where] of filters.entries()) {
+      await each(mailWords(ctx, auth.orgId, where, query), { rows: CANDIDATES_MAX, ...shareOf(MAILS_READ_MAX, i) }, (hit, row) => readEmail(hit, row, words, phrase));
     }
-    for (const where of filters) {
+    for (const [i, where] of filters.entries()) {
       const rows = ctx.db.query("docTexts").withSearchIndex("search_text", (q) => {
         const inOrg = q.search("text", query).eq("orgId", auth.orgId);
         return "scope" in where ? inOrg.eq("scope", where.scope) : inOrg.eq("audience", where.audience);
       });
-      await each(rows, { rows: SCAN_MAX, read: READ_MAX }, (hit, row) => readText(hit, row, words));
+      await each(rows, { rows: SCAN_MAX, ...shareOf(READ_MAX, i) }, (hit, row) => readText(hit, row, words));
     }
     // Titles of anyone's pages match here, so this never says that there are more.
     const titles = await ctx.db

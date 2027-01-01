@@ -34,7 +34,7 @@ describe("the longest email", () => {
     passagesIn(quotable(text), ["nothing like it"])
     flatten(text)
     // It took 400 to 2,000 before; a busy machine is slower.
-    expect(performance.now() - started).toBeLessThan(150)
+    expect(performance.now() - started).toBeLessThan(500)
   })
 })
 

@@ -257,13 +257,9 @@ describe("search", () => {
     expect(await run(w.oscarsAgent, { query: "Nora", types: ["member"] })).toBe("### Members · no matches");
   });
 
-  it("a finished task that is read says what to do when it is asked for again", async () => {
+  it("a finished task that is read says its status, and nothing of what to do", async () => {
     const w = await world();
-    const words = "If this is asked for again, make no new task";
-    expect(await read(w.admin, "SHOP-1")).not.toContain(words);
     await finish(w, w.menu);
-    expect(await read(w.admin, "SHOP-1")).toContain(`- Status: Done (completed). ${words}: say that it is done, and ask whether it should open again.`);
-    await finish(w, w.menu, "Cancelled");
-    expect(await read(w.admin, "SHOP-1")).not.toContain(words);
+    expect(await read(w.admin, "SHOP-1")).toContain("\n- Status: Done (completed)\n");
   });
 });

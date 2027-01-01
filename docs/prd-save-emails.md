@@ -26,7 +26,7 @@ are cut by some clients (seen at 2,048 characters; ours are 3,748). Rules live i
 | New task, but the email has tasks | Refused with their names, nothing saved. The same request, also a finished one: no task, tell the person. Else `ref`, or the same call with `besides` naming all of them. The server knows what was made from an email, a new chat does not; whether it is the same request only the agent can say. |
 | Same email, same title | That task again, silently: a retry. |
 | Quote not in the email | Saved and linked without marks; the answer names the email that has the words. |
-| effect "work" | Finished task: reopened (`status`, else the default not-started one). Open task: `status` if given, else kept and named in the answer, because "waiting for the client" is each workspace's own word. People are told, an activity line is written. |
+| effect "work" | The email asks for something, also for a change to a finished task. Finished task: reopened (`status`, else the default not-started one). Open task: `status` if given, else kept and named in the answer, because "waiting for the client" is each workspace's own word. People are told, an activity line is written. |
 | effect "note" | The task shows the email; nothing else changes. |
 | Same email, task finished since | Nothing done, and the answer says to leave it so. |
 | Cancelled or archived + "work" | Refused: a new task, or ask a person. |

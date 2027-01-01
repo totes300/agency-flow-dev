@@ -30,7 +30,8 @@ When I give you a client's email, or you find a new one from <@client-domain.exa
    Not sure what is there already: send them all, nothing is saved twice.
 2. Decide, and ask me if you are not sure:
    - which project it belongs to, or which client if there is no project yet;
-   - work or note: work if they ask for something, note if a task should only show the email;
+   - work or note: work if they ask for something, also for a change to a finished task (it opens
+     again and its people are told); note if a task should only show the email;
    - the same task or a new one: a change or a follow-up stays on its task (ref), something
      unrelated is a new task (title);
    - one task for each separate request, each with the client's own words as its quote.

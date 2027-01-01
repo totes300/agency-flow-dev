@@ -60,7 +60,7 @@ const savePlan = (t: T, caller: Caller, items: PlanItems, idempotencyKey?: strin
 const saveTimeOff = (t: T, caller: Caller, items: TimeOffItems, idempotencyKey?: string) =>
   as(t, caller).mutation(api.mcp.write.saveTimeOff, { items, idempotencyKey, clientName: "Claude" });
 const remove = (t: T, caller: Caller, refs: string[]) =>
-  as(t, caller).mutation(api.mcp.write.remove, { refs, deleteTimeEntries: false, clientName: "Claude" });
+  as(t, caller).mutation(api.mcp.write.remove, { refs, clientName: "Claude" });
 const readPlan = (t: T, caller: Caller, args: PlanArgs = {}) =>
   as(t, caller).query(api.mcp.fetch.plan, { order: "newest", tasks: "to_plan", now: NOW, ...args });
 const changes = (t: T, caller: Caller, args: ChangesArgs = {}, clientId?: string) =>

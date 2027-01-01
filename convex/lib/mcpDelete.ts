@@ -8,8 +8,7 @@ import type { DeleteResult } from "./mcpWriteResults";
 import { removeCommentForAuth } from "../comments";
 import { removeTimeEntryForAuth } from "../timeEntries";
 import { formatDuration } from "../../lib/duration";
-import { loadTaskForWrite } from "../tasks/access";
-import { removeTask } from "../tasks/write";
+import { trashTask } from "../tasks/write";
 import { removeProjectForAuth } from "../projects";
 import { removeClientForAuth } from "../clients";
 import { removePiece, removeTimeOff } from "./planCore";
@@ -17,7 +16,7 @@ import { planHoursAfter } from "./mcpPlanHours";
 import { referenceClientPrefix } from "./helpers";
 import { removeTaskAttachmentForAuth } from "../attachments";
 import { removeCommentAttachmentForAuth } from "../commentAttachments";
-import { agentTaskCheck, loadTaskForReadOrNull } from "../tasks/access";
+import { agentTaskCheck, loadTaskForReadOrNull, loadTaskForWrite, taskIn } from "../tasks/access";
 import { parseRef } from "../../lib/mcp/refs";
 import { removeOwnComment } from "../docs/comments";
 import { trashDoc } from "../docs/write";
@@ -26,10 +25,9 @@ import { trashDoc } from "../docs/write";
  * MCP `delete` (docs/prd-mcp.md §6, D6): exactly the app's delete paths and
  * rules, all refs in ONE mutation, all-or-nothing (I5).
  *
- * - Task → `removeTask`, the drawer's "Delete": admins only, the task and
- *   its sub-tasks are deleted permanently. Logged time blocks it unless
- *   `deleteTimeEntries` (the dialog's "Delete task + logged time");
- *   invoiced or settled time always blocks (archive it in the app).
+ * - Task → `trashTask`, the drawer's "Delete": admins only, the task goes
+ *   into Trash with its sub-tasks and logged time, where an admin can restore
+ *   it for 30 days. Invoiced or settled time blocks it (archive it instead).
  * - Comment → `removeCommentForAuth`: your own, or any as an admin. On a page
  *   → `removeOwnComment`: your own; the first one takes its thread along.
  * - Time entry → `removeTimeEntryForAuth`: your own, or any as an admin
@@ -65,7 +63,7 @@ import { trashDoc } from "../docs/write";
  * Bars, time off and tasks with bars change people's days: the result carries
  * those hours (mcpPlanHours.ts).
  *
- * Read budget: ~5 ranges per ref, then the delete cascade (removeTask reads
+ * Read budget: ~5 ranges per ref, then the delete cascade (trashTask reads
  * the tree's time entries and org members; each task's comments, activity,
  * attachments and edges; a time entry ~6: its close, task and the activity
  * fan-out; a project its first time entry, its tasks, the org members and
@@ -93,7 +91,7 @@ type Target =
   | { index: number; input: string; type: "comment_file"; id: Id<"commentAttachments">; label: string; taskId: Id<"tasks"> };
 
 /** What delete removes, for model-facing errors. */
-const DELETABLE = "tasks, comments, time entries, projects, clients, planner bars, time off, files and pages (into Trash)";
+const DELETABLE = "comments, time entries, projects, clients, planner bars, time off, files, and tasks and pages (into Trash)";
 
 const UNOPENED = "a task you cannot open";
 
@@ -132,7 +130,6 @@ export async function deleteRecords(
   ctx: MutationCtx,
   auth: McpAuthContext,
   refs: readonly string[],
-  options: { deleteTimeEntries: boolean },
 ): Promise<DeleteResult> {
   const resolver = createRefResolver(ctx, auth);
   const mayOpen = agentTaskCheck(ctx, auth);
@@ -241,12 +238,18 @@ export async function deleteRecords(
         await removeOwnComment(ctx, auth, target.id);
         return "deleted" as const;
       }
-      if ((await ctx.db.get(target.id)) === null) return "already_deleted" as const;
       if (target.type === "task") {
+        // Along with its parent in this call.
+        if (!(await taskIn(ctx, auth.orgId, target.id))) return "already_archived" as const;
         const access = await loadTaskForWrite(ctx, target.id, auth);
         await hours.task(access.task);
-        await removeTask(ctx, access, { deleteEntries: options.deleteTimeEntries });
-      } else if (target.type === "comment") {
+        await trashTask(ctx, access);
+        return "archived" as const;
+      }
+      if ((await ctx.db.get(target.id)) === null) return "already_deleted" as const;
+      // Into Trash with its task, in this same call.
+      if ("taskId" in target && target.taskId && !(await taskIn(ctx, auth.orgId, target.taskId))) return "already_archived" as const;
+      if (target.type === "comment") {
         await removeCommentForAuth(ctx, auth, target.id);
       } else if (target.type === "time_entry") {
         await removeTimeEntryForAuth(ctx, auth, target.id);

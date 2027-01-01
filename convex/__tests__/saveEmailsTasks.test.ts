@@ -325,7 +325,7 @@ describe("a client's email on no task", () => {
     expect(await left(w)).toEqual([]);
     await w.admin.mutation(api.mcp.write.saveTasks, { items: [{ ref: "SHOP-1", archived: false, project: null }] });
     expect(await left(w)).toEqual([]);
-    await asAdmin(w).mutation(api.tasks.remove, { id: w.menu });
+    await asAdmin(w).mutation(api.tasks.trash.trash, { taskId: w.menu });
     expect(await left(w)).toEqual([0]);
   });
 
@@ -337,7 +337,7 @@ describe("a client's email on no task", () => {
       await saveEmails(w.admin, first({ emails, tasks: [work({ email: one })] }));
       await twice(w, w.admin, first({ emails, tasks: [work({ email: two })] }));
       expect(await now()).toEqual([]);
-      await asAdmin(w).mutation(api.tasks.remove, { id: w.menu });
+      await asAdmin(w).mutation(api.tasks.trash.trash, { taskId: w.menu });
       expect(await now()).toEqual([0, 1]);
     }
   });

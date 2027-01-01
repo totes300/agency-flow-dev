@@ -9,7 +9,7 @@ import { ChevronRightIcon, PlusIcon } from "lucide-react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { InlineSubtaskRing } from "@/components/tasks/activity-indicators"
-import { DeleteTaskDialog } from "@/components/tasks/delete-task-dialog"
+import { useDeleteTask } from "@/components/trash/use-delete-task"
 import { LIST_DRAG_SENSORS } from "@/components/task-view/task-table"
 import type { TaskRowModel } from "@/components/task-view/row-model"
 import { UNDO_MS } from "@/components/task-view/use-set-status"
@@ -62,7 +62,7 @@ export function TaskSubtasks({
   const { turnIntoTask } = useMoveTask()
   const [collapsed, setCollapsed] = useState(false)
   const [moving, setMoving] = useState<MovingTask | null>(null)
-  const [deletingId, setDeletingId] = useState<Id<"tasks"> | null>(null)
+  const { askDelete, dialog: deleteDialog } = useDeleteTask("sub-task")
 
   const total = parent.subtaskCount
   const done = Math.min(parent.subtaskDoneCount, total)
@@ -104,7 +104,7 @@ export function TaskSubtasks({
     pickParent: (row) => setMoving(row.task),
     turnIntoTask: (row) => void turnIntoTask(row.task),
     archive: (row) => void archive(row),
-    remove: isAdmin ? (row) => setDeletingId(row.task._id) : undefined,
+    remove: isAdmin ? (row) => void askDelete(row.task._id) : undefined,
   }
 
   function reorder(from: number, to: number) {
@@ -214,14 +214,7 @@ export function TaskSubtasks({
       ) : null}
 
       {index ? <ParentPicker task={moving} index={index} isAdmin={isAdmin} onClose={() => setMoving(null)} /> : null}
-      <DeleteTaskDialog
-        taskId={deletingId}
-        open={deletingId !== null}
-        onOpenChange={(open) => {
-          if (!open) setDeletingId(null)
-        }}
-        entityLabel="sub-task"
-      />
+      {deleteDialog}
     </div>
   )
 }

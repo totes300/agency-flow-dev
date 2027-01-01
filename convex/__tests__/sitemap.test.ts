@@ -320,9 +320,16 @@ describe("tasks of the pages", () => {
     expect((await only("design")).created).toEqual([]);
     const { projectId: other } = await addProject(w, {});
     await asAdmin(w).mutation(api.tasks.update, { id: web, projectId: other });
-    await asAdmin(w).mutation(api.tasks.remove, { id: copy });
+    await asAdmin(w).mutation(api.tasks.trash.trash, { taskId: copy });
     expect((await table(w)).rows[0].cells.map((c) => c.state)).toEqual(["none", "none", "task", "none"]);
     expect((await only("web")).created).toHaveLength(1);
+    // From Trash it takes its cell again, unless another was made for it meanwhile.
+    await asAdmin(w).mutation(api.tasks.trash.restore, { taskId: copy });
+    expect((await table(w)).rows[0].cells[1]).toMatchObject({ state: "task", task: { _id: copy } });
+    await asAdmin(w).mutation(api.tasks.trash.trash, { taskId: copy });
+    const [second] = (await only("copy")).created;
+    await asAdmin(w).mutation(api.tasks.trash.restore, { taskId: copy });
+    expect((await table(w)).rows[0].cells[1]).toMatchObject({ task: { _id: second } });
   });
 
   it("a page task that goes along with its parent leaves its cell", async () => {

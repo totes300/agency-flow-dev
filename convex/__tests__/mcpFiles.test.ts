@@ -701,13 +701,15 @@ describe("fetch include files / attachment_text", () => {
     expect(theirs.record.files!.rows[0].text).toMatchObject({ status: "pending", text: null });
   });
 
-  it("deleting a task through MCP deletes its extracted text with the files", async () => {
+  it("a task deleted forever takes the extracted text with its files", async () => {
     const t = createT();
     const f = await setup(t);
     await attachText(t, "admin", f.id.B, "task file", "a.txt");
     await attachText(t, "bob", f.id.B, "more", "b.txt");
     expect(await contentRows(t)).toHaveLength(2);
     await as(t, "admin").mutation(api.mcp.write.remove, { refs: [f.id.B], clientName: "Claude" });
+    expect(await contentRows(t)).toHaveLength(2);
+    await inApp(t, "admin", "org:admin").mutation(api.tasks.trash.erase, { taskId: f.B });
     expect(await contentRows(t)).toEqual([]);
     expect(await taskFiles(t, f.B)).toEqual([]);
   });
@@ -758,21 +760,16 @@ describe("delete files (task and comment attachments)", () => {
     expect((await contentRows(t)).map((r) => r.orgId)).toEqual([OTHER]);
   });
 
-  it("a file deleted with its task earlier in the same call reports already deleted; all-or-nothing", async () => {
+  it("files are deleted all-or-nothing", async () => {
     const t = createT();
     const f = await setup(t);
-    await attachText(t, "admin", f.id.B, "b file", "b.txt");
     await attachText(t, "alice", f.id.A, "alice file", "a.txt");
     await attachText(t, "admin", f.id.A, "admin file", "c.txt");
-    const [bFile] = await taskFiles(t, f.B);
     const [aliceFile, adminFile] = await taskFiles(t, f.A);
 
     // The second file is refused while deleting: the first one is rolled back (I5).
     await expect(remove(t, "alice", [aliceFile._id, adminFile._id])).rejects.toThrow(/Item 2 .*only delete your own/);
     expect(await taskFiles(t, f.A)).toHaveLength(2);
-
-    const result = await remove(t, "admin", [f.id.B, bFile._id]);
-    expect(result.items.map((i) => [i.type, i.action])).toEqual([["task", "deleted"], ["file", "already_deleted"]]);
   });
 
   it("the app's remove mutations keep their behaviour through the shared cores", async () => {

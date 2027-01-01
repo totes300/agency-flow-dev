@@ -4,6 +4,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import type { AuthContext } from "../../lib/auth";
 import { externalRefDoc, isMailRef, listDocExternalRefs, listTaskExternalRefs, threadRef } from "../../lib/mcpExternalRefs";
 import { isMail } from "../../../lib/docs/mail";
+import { taskIn } from "../../tasks/access";
 import { loadDocOrNull } from "../access";
 import { linkTask } from "../links";
 
@@ -78,7 +79,7 @@ export async function linkThreadRefs(ctx: MutationCtx, by: Pick<AuthContext, "or
   let linked = false;
   for (const ref of await listDocExternalRefs(ctx, docId)) {
     for (const taskId of await tasksNaming(ctx, by.orgId, ref)) {
-      if ((await ctx.db.get(taskId)) && (await linkTask(ctx, by, docId, taskId, {}, "pass over"))) linked = true;
+      if ((await taskIn(ctx, by.orgId, taskId)) && (await linkTask(ctx, by, docId, taskId, {}, "pass over"))) linked = true;
     }
   }
   return linked;

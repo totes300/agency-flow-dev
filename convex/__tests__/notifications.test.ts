@@ -455,7 +455,7 @@ describe("description mentions", () => {
 // ─── Cascade delete ─────────────────────────────────────────────────────────────
 
 describe("cascade delete", () => {
-  it("deleting a task removes its notification and mute rows", async () => {
+  it("a deleted task is out of the inbox, and its rows go with it for good", async () => {
     const t = createT();
     const s = await seed(t);
     const asAdmin = t.withIdentity(identityFor("clerk_admin", "admin"));
@@ -468,8 +468,11 @@ describe("cascade delete", () => {
     await asC.mutation(api.notifications.muteTask, { taskId: s.taskId });
     expect(await notificationsFor(t, s.memberB)).toHaveLength(1);
 
-    await asAdmin.mutation(api.tasks.remove, { id: s.taskId });
+    await asAdmin.mutation(api.tasks.trash.trash, { taskId: s.taskId });
 
+    const unread = (await notificationsFor(t, s.memberB)).filter((row) => !row.orgId.startsWith("trash:"));
+    expect(unread).toHaveLength(0);
+    await asAdmin.mutation(api.tasks.trash.erase, { taskId: s.taskId });
     expect(await notificationsFor(t, s.memberB)).toHaveLength(0);
     const states = await t.run(async (ctx) =>
       await ctx.db.query("taskUserState").collect(),

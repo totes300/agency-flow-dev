@@ -15,7 +15,7 @@ afterEach(() => void vi.useRealTimers());
 
 const settle = (w: MailWorld) => w.t.finishAllScheduledFunctions(vi.runAllTimers);
 const pages = api.docs.pages;
-const listed = (as: ReturnType<typeof asAdmin>, find = "") => as.query(api.docs.trash.list, { find, limit: 50 });
+const listed = (as: ReturnType<typeof asAdmin>, find = "") => as.query(api.trash.list, { find, limit: 50 });
 /** Every row that names the page, in the tables of pages and in the links of tasks. */
 const left = async (w: MailWorld, docId: Id<"docs">) => {
   const tables = ["docs", "docBodies", "docTexts", "docMessages", "docMessageIds", "docMessageTexts", "docMessageWords", "docTasks", "docExternalRefs", "docThreads", "docComments", "docThreadPeople", "docFavorites", "docVersions"] as const;

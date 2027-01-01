@@ -21,6 +21,7 @@ vi.mock("convex/react", () => ({
   useMutation: (ref: FunctionReference<"mutation">) =>
     Object.assign((args: unknown) => mutate(getFunctionName(ref), args), { withOptimisticUpdate: () => vi.fn() }),
   useQuery: () => undefined,
+  useConvex: () => ({ query: vi.fn() }),
   useConvexAuth: () => ({ isAuthenticated: true }),
 }))
 

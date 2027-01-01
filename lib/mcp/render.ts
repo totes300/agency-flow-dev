@@ -1622,7 +1622,7 @@ export function renderUpdateRun(data: UpdateRunData, ctx: RenderContext): string
 const DELETE_ACTION: Record<DeleteData["items"][number]["action"], string> = {
   deleted: "deleted",
   already_deleted: "already deleted with an earlier ref",
-  archived: "moved to Trash with the pages inside it (a person can restore it in the app for 30 days)",
+  archived: "moved to Trash with what is in it (a person can restore it in the app for 30 days)",
   already_archived: "was already in Trash",
 };
 

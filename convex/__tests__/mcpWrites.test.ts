@@ -875,7 +875,7 @@ describe("delete (D6)", () => {
       { input: own.items[0].commentId, type: "comment", label: `comment on ${f.id.A}`, taskId: f.A, action: "deleted" },
     ]);
 
-    // Logged time blocks a delete unless deleteTimeEntries; a bad ref aborts all.
+    // Logged time goes into Trash too; a bad ref aborts all.
     await t.run(async (ctx) => {
       await ctx.db.insert("timeEntries", {
         orgId: ORG, projectId: f.arlo, taskId: f.A, userId: f.alice, date: "2026-10-20", startedAt: Date.now(), durationMinutes: 30,
@@ -883,22 +883,22 @@ describe("delete (D6)", () => {
         createdAt: Date.now(), updatedAt: Date.now(), createdBy: f.alice,
       });
     });
-    await expect(remove(t, "admin", [f.id.A])).rejects.toThrow("This task has logged time");
     await expect(remove(t, "admin", [f.id.A, email("alice")])).rejects.toThrow("is a member: members are removed in the organization settings");
     expect(await taskBy(t, f.id.A)).toBeTruthy();
-    const deleted = await remove(t, "admin", [f.id.A], { deleteTimeEntries: true });
-    expect(deleted.items[0]).toMatchObject({ type: "task", action: "deleted" });
-    expect(await t.run(async (ctx) => await ctx.db.get(f.A))).toBeNull();
+    const deleted = await remove(t, "admin", [f.id.A]);
+    expect(deleted.items[0]).toMatchObject({ type: "task", action: "archived" });
+    expect(await taskBy(t, f.id.A)).toBeNull();
   });
 
-  it("a sub-task deleted with its parent in the same call reports already deleted, and frees its refs", async () => {
+  it("a sub-task deleted with its parent in the same call is already in Trash, and its refs are free", async () => {
     const t = createT();
     await setup(t);
     const parent = (await saveTasks(t, "admin", [{ title: "Parent", externalRefs: ["linear:p"] }])).items[0].identifier;
     const child = (await saveTasks(t, "admin", [{ parent, title: "Child" }])).items[0].identifier;
     const result = await remove(t, "admin", [parent, child]);
-    expect(result.items.map((i) => i.action)).toEqual(["deleted", "already_deleted"]);
-    expect(await t.run(async (ctx) => await ctx.db.query("taskExternalRefs").collect())).toEqual([]);
+    expect(result.items.map((i) => i.action)).toEqual(["archived", "already_archived"]);
+    const again = await saveTasks(t, "admin", [{ title: "Parent again", externalRefs: ["linear:p"] }]);
+    expect(again.items[0]).toMatchObject({ action: "created" });
   });
 });
 

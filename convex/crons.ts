@@ -26,6 +26,8 @@ crons.interval("page edits cleanup", { hours: 6 }, internal.docs.maintenance.dro
 
 // Deleted pages wait 30 days in Trash (docs/trash.ts).
 crons.interval("trash cleanup", { hours: 1 }, internal.docs.trash.eraseOld, {});
+// Deleted tasks too (tasks/trash.ts).
+crons.interval("task trash cleanup", { hours: 1 }, internal.tasks.trash.eraseOld, {});
 
 // Workflows that start at a set hour of their organization.
 crons.cron("workflow clock", "*/15 * * * *", internal.workflows.clock.run, {});

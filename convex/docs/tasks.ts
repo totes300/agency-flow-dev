@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values";
 import { mutation, query } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { getAuthContext } from "../lib/auth";
-import { loadTaskForReadOrNull } from "../tasks/access";
+import { loadTaskForReadOrNull, taskIn } from "../tasks/access";
 import { toRowDTO, type TaskRowDTO } from "../tasks/read";
 import { createTask, undoTaskCreation } from "../tasks/write";
 import { docReader, loadDocForWrite, loadDocOrNull, sourceQuote } from "./access";
@@ -88,7 +88,7 @@ export const undoCreate = mutation({
     const still: Id<"tasks">[] = [];
     for (const taskId of new Set(taskIds)) {
       // Pressed twice, or already gone: nothing left to undo.
-      if (!(await ctx.db.get(taskId))) continue;
+      if (!(await taskIn(ctx, auth.orgId, taskId))) continue;
       if ((await linkOf(ctx, docId, taskId))?.createdBy !== auth.userId) throw new ConvexError("These tasks were not made here.");
       still.push(taskId);
     }
@@ -118,9 +118,9 @@ export const lines = query({
     const shown: DocTaskLine[] = [];
     for (const raw of [...new Set(taskIds)].slice(0, SHOWN_MAX)) {
       const id = ctx.db.normalizeId("tasks", raw);
-      const task = id ? await ctx.db.get(id) : null;
-      if (!id || (task && task.orgId !== auth.orgId)) {
-        // Not a task of this workspace, whatever the text says: nothing to show, and nothing to wait for.
+      const task = id ? await taskIn(ctx, auth.orgId, id) : null;
+      if (!id) {
+        // No task, whatever the text says: nothing to show, and nothing to wait for.
         shown.push({ id: raw, key: null, task: null, gone: true, words: null });
         continue;
       }

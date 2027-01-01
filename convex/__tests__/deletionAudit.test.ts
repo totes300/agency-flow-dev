@@ -70,7 +70,7 @@ async function deleteWithTime(t: T, f: Awaited<ReturnType<typeof setup>>) {
   await as(t, "admin").mutation(api.mcp.write.saveTimeEntries, {
     items: [{ task: f.identifier, minutes: 30, date: "2026-10-20" }] as never, clientName: "Claude",
   });
-  return await as(t, "admin").mutation(api.mcp.write.remove, { refs: [f.identifier], deleteTimeEntries: true, clientName: "Claude" });
+  return await as(t, "admin").mutation(api.mcp.write.remove, { refs: [f.identifier], clientName: "Claude" });
 }
 
 describe("task_deleted", () => {
@@ -88,8 +88,11 @@ describe("task_deleted", () => {
       metadata: { identifier: f.identifier, title: "Logo v2", projectCode: "ARLO", subtaskCount: 1, deletedTimeEntries: 1 },
       via: { kind: "mcp", clientId: "client_claude", clientName: "Claude" },
     });
-    // The task is gone; the row stays.
-    expect(await t.run(async (ctx) => await ctx.db.get(f.task))).toBeNull();
+    // Also when the task is deleted forever.
+    const admin = t.withIdentity({ subject: SUBJECT.admin, issuer: "https://clerk.test", org_id: ORG, org_role: "org:admin" });
+    await admin.mutation(api.tasks.trash.erase, { taskId: f.task });
+    const kept = await t.run(async (ctx) => ({ task: await ctx.db.get(f.task), log: await ctx.db.query("activityLog").withIndex("by_task", (q) => q.eq("taskId", f.task)).collect() }));
+    expect(kept).toMatchObject({ task: null, log: [{ type: "task_deleted" }] });
   });
 
   it("caps the stored title", async () => {

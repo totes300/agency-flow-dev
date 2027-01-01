@@ -590,7 +590,8 @@ describe("T1: task-scoped reads go through access.ts", () => {
       expect((await q.query(api.activityLog.byTask, { taskId: f.S })).length > 0, `activity ${caller}`).toBe(ok);
       expect((await q.query(api.activityLog.latestForTask, { taskId: f.S })).length > 0).toBe(ok);
       expect(await q.query(api.tasks.getWorkCategoryId, { taskId: f.S })).toBe(ok ? f.design : null);
-      expect((await q.query(api.tasks.deleteImpact, { id: f.S })) !== null, `deleteImpact ${caller}`).toBe(ok);
+      // Only who may delete it is told what goes along.
+      expect((await q.query(api.tasks.trash.impact, { taskId: f.S })) !== null, `impact ${caller}`).toBe(caller === "admin");
       await q.query(api.attachments.byTask, { taskId: f.S }); // returns [] either way; must not throw
       await q.query(api.commentReactions.byTask, { taskId: f.S });
       await q.query(api.typingIndicators.getTyping, { taskId: f.S });
@@ -837,8 +838,9 @@ describe("taskUserState: fan-out on write, reset on open", () => {
     await admin.mutation(api.comments.create, { taskId: T1, content: text("three") });
     expect(await stateOf(t, T1, f.carol)).toMatchObject({ unreadComments: 1, muted: false });
 
-    // Deleting the task drops its state rows.
-    await admin.mutation(api.tasks.remove, { id: T1 });
+    // Deleting the task for good drops its state rows.
+    await admin.mutation(api.tasks.trash.trash, { taskId: T1 });
+    await admin.mutation(api.tasks.trash.erase, { taskId: T1 });
     expect(await stateOf(t, T1, f.alice)).toBeNull();
   });
 

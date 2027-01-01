@@ -196,7 +196,7 @@ async function play(seed: number) {
     replace: async () => {
       const i = Math.floor(rnd() * tasks.length);
       const made = await make();
-      await person("ada").mutation(api.tasks.remove, { id: tasks[i] });
+      await person("ada").mutation(api.tasks.trash.trash, { taskId: tasks[i] });
       tasks[i] = (typeof made === "string" ? made : made.taskId) as Id<"tasks">;
     },
     wait: async () => await settle(pick([1_000, 31_000, 61_000, 125_000, 16 * 60_000])),

@@ -51,8 +51,8 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("byExternalId", ["externalId"])
-    // Who runs a timer on a task: a task delete clears them in one range per
-    // task (tasks/write.ts removeTask) instead of reading every org member.
+    // Who runs a timer on a task: a task delete asks in one range per
+    // task (tasks/write.ts saveTimers) instead of reading every org member.
     .index("by_timerTaskId", ["timerTaskId"]),
 
   // ─── Org Members (synced from Clerk org memberships) ──────────────────────
@@ -183,6 +183,9 @@ export default defineSchema({
     // workflows' morning check fills it in (`ensureStatusChangedAt`).
     statusChangedAt: v.optional(v.number()),
     archivedAt: v.optional(v.number()),
+    // In Trash (`orgId` is `trashOf(…)` then, lib/trashOrg.ts): since when, who
+    // deleted it, and the parent it went along with.
+    trashed: v.optional(v.object({ at: v.number(), by: v.id("users"), with: v.optional(v.id("tasks")) })),
     // Title + description plain text for `search_text` (lib/searchText.ts, S5).
     searchText: v.optional(v.string()),
     createdAt: v.number(),
@@ -199,6 +202,8 @@ export default defineSchema({
     .index("by_orgId_identifier", ["orgId", "identifier"])
     .index("by_orgId_completedAt", ["orgId", "completedAt"])
     .index("by_orgId_createdBy", ["orgId", "createdBy"])
+    .index("by_orgId_trashedWith_trashedAt", ["orgId", "trashed.with", "trashed.at"])
+    .index("by_trashedWith_trashedAt", ["trashed.with", "trashed.at"])
     // Full text over title + description (docs/prd-agent-first-backlog.md S1).
     .searchIndex("search_text", {
       searchField: "searchText",

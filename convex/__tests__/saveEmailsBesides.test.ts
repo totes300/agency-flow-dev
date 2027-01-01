@@ -86,7 +86,7 @@ describe("a new task from an email that has one", () => {
     // Deleted for good: nothing is left to know of.
     await saveEmails(w.admin, first({ thread: "gmail:t3", emails: [email({ id: "x1", at: "2026-12-09T09:00:00Z", text: "The logo is blurry." })], tasks: [asks("Logo")] }));
     const logo = (await made(w)).find(({ title }) => title === "Logo")!;
-    await asAdmin(w).mutation(api.tasks.remove, { id: logo._id });
+    await asAdmin(w).mutation(api.tasks.trash.trash, { taskId: logo._id });
     expect((await saveEmails(w.admin, { thread: "gmail:t3", tasks: [asks("Sharper logo", { email: "x1" })] })).tasks[0].created).toBe(true);
   });
 
@@ -104,7 +104,7 @@ describe("a new task from an email that has one", () => {
       // The screens show it on the email it is about.
       const shown = await asAdmin(w).query(api.docs.mail.queries.thread, { docId: (await rows(w, "docMessages"))[0].docId });
       expect(shown!.emails.map(({ tasks }) => tasks.length)).toEqual([0, 1]);
-      await asAdmin(w).mutation(api.tasks.remove, { id: w.menu });
+      await asAdmin(w).mutation(api.tasks.trash.trash, { taskId: w.menu });
       expect((await saveEmails(w.admin, again)).tasks[0].created).toBe(true);
     }
   });

@@ -98,7 +98,7 @@ function Emails({ taskId, projectId, threads: found, linked, onOpenTask }: Omit<
                   <ThreadRow
                     key={docId}
                     thread={thread}
-                    {...lineOf(thread)}
+                    line={lineOf(thread)}
                     isOpen={isFlat ? !closedFlat.has(docId) : open.has(docId)}
                     onOpenChange={(isOpen) => toggle(docId, isOpen)}
                   >

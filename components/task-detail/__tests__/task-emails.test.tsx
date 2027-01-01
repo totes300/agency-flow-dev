@@ -106,6 +106,7 @@ describe("the emails on the Overview", () => {
     const line = screen.getByRole("button", { name: /Subject a/ })
     expect(line.textContent).toContain("Nora, Adam50")
     expect(line.textContent).toContain("The button is too dark.")
+    expect(line.textContent?.match(/\b(Jun|Jul) \d+/g)).toEqual(["Jul 21"]) // the last email's date, and no other
     expect(line.getAttribute("aria-expanded")).toBe("false")
     expect(backend.asked).toEqual([])
     fireEvent.click(line)

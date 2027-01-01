@@ -44,15 +44,12 @@ export function Line({ who, count = 0, title, at, children }: { who: ReactNode; 
 export function ThreadRow({
   thread,
   line,
-  lineAt,
   isOpen,
   onOpenChange,
   children,
 }: {
   thread: Thread
   line: string
-  /** When the email of that line came, if it is not the last one. */
-  lineAt: number | null
   isOpen: boolean
   onOpenChange: (isOpen: boolean) => void
   children: ReactNode
@@ -61,12 +58,7 @@ export function ThreadRow({
     <Collapsible open={isOpen} onOpenChange={onOpenChange} className="rounded-xl bg-muted-subtle text-ui">
       <CollapsibleTrigger className={cn(LINE, "group/thread rounded-xl data-[state=closed]:hover:bg-muted")}>
         <ThreadLine thread={thread}>
-          {isOpen ? null : (
-            <>
-              {lineAt === null ? null : <span className="mr-2 text-xs">{shortDate(lineAt)}</span>}
-              <span dir="auto">{line}</span>
-            </>
-          )}
+          {isOpen ? null : <span dir="auto">{line}</span>}
         </ThreadLine>
         <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]/thread:rotate-180" aria-hidden />
       </CollapsibleTrigger>

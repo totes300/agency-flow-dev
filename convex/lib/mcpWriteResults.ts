@@ -114,6 +114,8 @@ export const saveTasksResultValidator = v.object({
       matchedRef: v.optional(v.string()),
       /** With `matchedRef`: the fields the item changed (`title`, `description`, `assignees`, `externalRefs`, …). */
       changed: v.optional(v.array(v.string())),
+      /** The quote of its source is not in the email, so it was not kept. */
+      quoteNotFound: v.optional(v.boolean()),
       timer: closedTaskTimer,
       notWoken,
     }),

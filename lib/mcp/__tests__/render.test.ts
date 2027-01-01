@@ -676,6 +676,11 @@ describe("renderChanges (DESIGN-1)", () => {
 });
 
 describe("renderSaveTasks (DOG-8)", () => {
+  it("says in one line that a quote was left out", () => {
+    const text = renderSaveTasks({ tool: "save_tasks", replayed: false, items: [{ identifier: "ARLO-21", title: "Reply", action: "created", quoteNotFound: true }] }, CTX);
+    expect(text).toMatch(/ARLO-21.*created.*the quote was not found in the email, so it was left out: send it again with the client's exact words$/);
+  });
+
   it("names the external ref that matched an item without ref, and what changed", () => {
     const text = renderSaveTasks(
       {

@@ -19,7 +19,10 @@ import { markdownToTiptap } from "../../lib/mcp/markdown-tiptap";
 import { ORG_ID, addProject, asAdmin, asMember, billingWorld } from "./helpers/billingWorld";
 
 const modules = import.meta.glob("../**/*.*s");
-afterEach(() => void vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 const NORA = "Nora Field <nora@bakery.test>";
 const ADAM = "Adam <adam@agency.test>";
@@ -225,6 +228,15 @@ describe("which email is which", () => {
     await expect(store(w, [mail({ externalId: "one more", at: AT - 1_000_000 })])).rejects.toThrow(/1000 emails, the most one page keeps/);
   }, 30_000);
 
+  it("are counted in bytes: a letter of another language is more than one", async () => {
+    const w = await world();
+    const all = (letter: string) => Array.from({ length: 5 }, (_, i) => mail({ externalId: `b${i}`, at: AT + i * 60_000, text: letter.repeat(200_000) }));
+    await expect(store(w, all("é"))).resolves.toHaveLength(5);
+    const w2 = await world();
+    await expect(store(w2, all("日"))).rejects.toThrow(/3000000 bytes together; one call takes at most 2000000.*in parts/);
+    expect(await words(w2)).toEqual([]);
+  });
+
   it("keeps an email of 200,000 characters whole, and shows it", async () => {
     const w = await world(true);
     const text = `Árvíztűrő start. ${"ő".repeat(199_970)} the end`;
@@ -383,7 +395,7 @@ it("a thread of more than 16 MiB is locked, moved and read to its end", async ()
   const w = await world(true);
   vi.useFakeTimers({ now: AT + 90 * 86_400_000 });
   const all = Array.from({ length: 60 }, (_, i) => mail({ externalId: `b${i}`, at: AT + i * 3_600_000, text: `Email number ${i}. ${"é".repeat(150_000)} end of ${i}` }));
-  for (let i = 0; i < all.length; i += 10) await store(w, all.slice(i, i + 10));
+  for (let i = 0; i < all.length; i += 6) await store(w, all.slice(i, i + 6));
   const scopes = async () => {
     const found = new Set<string | undefined>();
     for (const { _id } of await w.t.run(async (ctx) => await ctx.db.query("docMessages").withIndex("by_docId_at", (q) => q.eq("docId", w.docId)).collect())) {
@@ -489,6 +501,23 @@ describe("the emails saved before", () => {
     return { ...w, ids };
   }
   const run = (w: World, args: { dryRun?: boolean } = {}) => w.t.action(internal.docs.mail.backfill.run, args);
+  /** What a run answers when nothing is left to do. */
+  const DONE = { finished: true, pages: 0, emails: 0, broken: [] };
+  /** Goes on at once instead of waiting, and says how long it would have been. */
+  const noWaiting = () => {
+    const waits: number[] = [];
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(((go: () => void, ms = 0) => {
+      waits.push(ms);
+      queueMicrotask(go);
+      return 0;
+    }) as never);
+    return waits;
+  };
+  const oldThread = (w: World, count: number) =>
+    w.t.run(async (ctx) => {
+      for (let i = 0; i < count; i += 1) await ctx.db.insert("docMessages", { orgId: ORG_ID, docId: w.docId, externalId: `o${i}`, from: i % 2 ? ADAM : NORA, to: i % 2 ? NORA : ADAM, at: AT + i * 60_000, text: `Email ${i}` });
+      await ctx.db.patch(w.docId, { call: { source: "Email", at: AT, from: NORA, people: ADAM, emails: count } });
+    });
   const dump = (w: World) =>
     w.t.run(async (ctx) => [await ctx.db.query("docs").collect(), await ctx.db.query("docMessages").collect(), await ctx.db.query("docMessageTexts").collect(), await ctx.db.query("docMessageWords").collect(), await ctx.db.query("docBodies").collect(), await ctx.db.query("docTexts").collect()]);
 
@@ -507,7 +536,7 @@ describe("the emails saved before", () => {
   it("are only counted until told otherwise, then converted once", async () => {
     const w = await oldWorld();
     const before = await dump(w);
-    const found = { threads: 4, emails: 3, oneText: 1, views: 1 };
+    const found = { finished: true, threads: 4, pages: 4, emails: 4, broken: [] };
     expect(await run(w)).toEqual({ dryRun: true, ...found });
     expect(await dump(w)).toEqual(before);
 
@@ -517,7 +546,7 @@ describe("the emails saved before", () => {
       { externalId: "m1", ours: false, snippet: "Please fix the menu.", text: OLD, words: OLD },
       { externalId: "m2", ours: true, snippet: "Done.", text: "Done.", words: "Done." },
     ]);
-    expect(await kept(w, w.ids.oneText)).toMatchObject([{ externalId: "", from: NORA, at: AT, text: "The very first request.\n\nIn two parts." }]);
+    expect(await kept(w, w.ids.oneText)).toMatchObject([{ externalId: "", from: NORA, to: ADAM, at: AT, text: "The very first request.\n\nIn two parts." }]);
     expect((await doc(w, w.ids.rows)).call).toEqual({ source: "Email", emails: 2, firstAt: AT, at: AT + 3_600_000, writers: [{ name: "Nora Field", ours: false }, { name: "Adam", ours: true }], snippet: "Done." });
     expect((await doc(w, w.ids.oneText)).call).toMatchObject({ source: "Email", emails: 1, writers: [{ name: "Nora Field" }] });
     expect((await doc(w, w.ids.noText)).call).toEqual({ source: "gmail", at: AT, people: NORA });
@@ -530,7 +559,7 @@ describe("the emails saved before", () => {
     expect(pages.map((page) => page.updatedAt)).toEqual((before[0] as Doc<"docs">[]).map((page) => page.updatedAt));
     expect((await w.t.run(async (ctx) => await ctx.db.query("docBodies").collect())).filter((body) => body.part === "synced").map((body) => body.docId)).toEqual([w.ids.call]);
 
-    expect(await run(w, { dryRun: false })).toEqual({ dryRun: false, threads: 4, emails: 0, oneText: 0, views: 0 });
+    expect(await run(w, { dryRun: false })).toEqual({ dryRun: false, ...DONE, threads: 4 });
     expect(await dump(w)).toEqual(after);
   });
 
@@ -543,6 +572,116 @@ describe("the emails saved before", () => {
     expect((await kept(w, w.ids.rows)).map((row) => row.text)).toEqual([whole, "Done.", "One more thing."]);
     expect((await kept(w, w.ids.oneText)).map((row) => row.text)).toEqual(["The very first request.\n\nIn two parts.", "And the news page."]);
     expect((await doc(w, w.ids.rows)).call).toMatchObject({ emails: 3, snippet: "One more thing." });
+  });
+
+  it("a run that broke off anywhere is finished by the next one", async () => {
+    for (const count of [15, 30, 45]) {
+      for (let broken = 0; broken <= count / 15; broken += 1) {
+        const w = await world();
+        await oldThread(w, count);
+        for (let i = 0, cursor: string | null = null; i < broken; i += 1) {
+          ({ cursor } = await w.t.mutation(internal.docs.mail.backfill.convert, { docId: w.docId, cursor, dryRun: false }));
+        }
+        // On a real backend the thread's own row is the last, empty step: every email is converted, and it is not.
+        if (broken === count / 15) await w.t.run((ctx) => ctx.db.patch(w.docId, { call: { source: "Email", at: AT, from: NORA, people: ADAM, emails: count } }));
+        expect(await run(w)).toMatchObject({ finished: true, pages: 1, emails: Math.max(count - broken * 15, 0) });
+        expect(await run(w, { dryRun: false })).toMatchObject({ pages: 1 });
+        expect((await doc(w)).call).toMatchObject({ emails: count, firstAt: AT, at: AT + (count - 1) * 60_000, writers: [{ name: "Nora Field", ours: false }, { name: "Adam", ours: true }], snippet: `Email ${count - 1}` });
+        expect((await doc(w)).call).not.toHaveProperty("from");
+        expect(await run(w)).toMatchObject(DONE);
+      }
+    }
+  });
+
+  it("a page that is broken is passed over and named without its words, by a dry run too", async () => {
+    const w = await oldWorld();
+    noWaiting();
+    const bad = await w.t.run(async (ctx) => {
+      const body = (await ctx.db.query("docBodies").collect()).find((row) => row.docId === w.ids.oneText && row.part === "synced")!;
+      await ctx.db.patch(body._id, { content: 'The "secret" price {' });
+      return body.docId;
+    });
+    for (const dryRun of [true, false]) {
+      const answer = await run(w, { dryRun });
+      expect(answer).toMatchObject({ dryRun, finished: true, threads: 4, pages: 3, emails: 3, broken: [{ docId: bad }] });
+      expect(answer.broken[0].error).not.toBe("");
+      expect(JSON.stringify(answer)).not.toMatch(/secret|price/);
+    }
+    expect(await run(w)).toMatchObject({ pages: 0, emails: 0, broken: [{ docId: bad }] });
+    // Nothing of it was lost: it is as it was.
+    expect((await doc(w, bad)).call).toMatchObject({ from: NORA });
+    expect((await dump(w)).flat().some((row) => "content" in row && row.content === 'The "secret" price {')).toBe(true);
+  });
+
+  it("a write that is too much for this second is tried again, a little later each time", async () => {
+    const w = await oldWorld();
+    const waits = noWaiting();
+    const parse = JSON.parse;
+    let refusals = 3;
+    vi.spyOn(JSON, "parse").mockImplementation((text, ...rest) => {
+      if (String(text).includes("The very first request") && refusals > 0) {
+        refusals -= 1;
+        throw new Error("Too many writes per second. Your deployment is limited to 4 MiB bytes written per second.");
+      }
+      return parse(text, ...rest);
+    });
+    expect(await run(w, { dryRun: false })).toMatchObject({ finished: true, pages: 4, broken: [] });
+    expect(waits).toEqual([1_000, 2_000, 4_000]);
+    // A limit that stays does not keep the run for ever, and is said.
+    const w2 = await oldWorld();
+    refusals = Infinity;
+    expect(await run(w2, { dryRun: false })).toMatchObject({ finished: true, pages: 3, broken: [{ docId: w2.ids.oneText, error: "Too many writes per second" }] });
+  });
+
+  it("a run stops before its ten minutes are over and says so; the next one goes on", async () => {
+    const w = await oldWorld();
+    const real = Date.now;
+    const clock = vi.spyOn(Date, "now");
+    clock.mockImplementation(() => real() + clock.mock.calls.length * 240_000);
+    const stopped = await run(w, { dryRun: false });
+    clock.mockRestore();
+    expect(stopped).toMatchObject({ finished: false, broken: [] });
+    expect(stopped.pages).toBeLessThan(4);
+    expect(await run(w, { dryRun: false })).toMatchObject({ finished: true, pages: 4 - stopped.pages });
+    expect(await run(w)).toMatchObject(DONE);
+  });
+
+  it("an old email in a thread that got a new one is found by its words after the backfill", async () => {
+    const w = await oldWorld();
+    await store(w, [mail({ externalId: "m3", at: AT + 7_200_000, text: "One more thing." })], w.ids.rows);
+    const found = async () => (await asAdmin(w).query(api.docs.mail.queries.find, { where: { docId: w.ids.rows }, text: "fix the menu" })).total;
+    expect(await found()).toBe(0);
+    await run(w, { dryRun: false });
+    expect(await found()).toBe(1);
+  });
+
+  it("one old text names tasks, pages and people as it did, and no page its readers may not open", async () => {
+    const w = await oldWorld();
+    const { open, closed } = await w.t.run(async (ctx) => {
+      const place = { kind: "project" as const, projectId: w.team };
+      const stranger = (await ctx.db.query("users").collect()).find((user) => user.name === "Other")!._id;
+      await ctx.db.patch(stranger, { email: "other@else.test" });
+      const open = await createDoc(ctx, w.auth, { place, title: "The notes" });
+      const closed = await createDoc(ctx, w.auth, { place, title: "Her salary" });
+      await setAdminsOnly(ctx, w.auth, closed, true);
+      const body = (await ctx.db.query("docBodies").collect()).find((row) => row.docId === w.ids.oneText && row.part === "synced")!;
+      const inline = [
+        { type: "text", text: "Ask " },
+        { type: "mention", attrs: { id: w.userId, label: "Adam" } },
+        { type: "text", text: " and " },
+        { type: "mention", attrs: { id: stranger, label: "Other" } },
+        { type: "text", text: ", read " },
+        { type: "pageMention", attrs: { docId: open } },
+        { type: "text", text: " and " },
+        { type: "pageMention", attrs: { docId: closed } },
+        { type: "text", text: " for " },
+        { type: "taskTag", attrs: { taskId: w.taskId } },
+      ];
+      await ctx.db.patch(body._id, { content: JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: inline }] }) });
+      return { open, closed };
+    });
+    await run(w, { dryRun: false });
+    expect((await kept(w, w.ids.oneText))[0].text).toBe(`Ask @Adam@agency.test and @Other, read [The notes](doc:${open}) and [Page](doc:${closed}) for [FERN-17](task:FERN-17)`);
   });
 
   it("a long old thread is converted in steps", async () => {

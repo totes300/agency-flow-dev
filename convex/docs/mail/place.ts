@@ -10,7 +10,7 @@ import { isMail, isSameReceivers, isSameSender, mailSubject, NO_SUBJECT } from "
 import { parseRef } from "../../../lib/mcp/refs";
 import { cutText, inQuotes, plainLine } from "../../../lib/plain-line";
 import { mailsOfTask } from "./read";
-import { isSameWords, MINUTE_MS, type MailInput } from "./store";
+import { isSameWords, mailCompare, MINUTE_MS, sentMail, type MailInput } from "./store";
 
 /**
  * Which page keeps the emails of a call (docs/plan-client-emails-build.md §4,
@@ -20,6 +20,8 @@ import { isSameWords, MINUTE_MS, type MailInput } from "./store";
 
 /** Emails of one minute looked through for one that is here already. */
 const NEAR_MAX = 200;
+/** Bytes of reading left to the save of the emails, which must compare them or be refused; finding their thread need not. */
+const SAVE_READS = 9_000_000;
 /** Emails with one id: each mailbox has its own ids, but agents make some up. */
 const SAME_ID_MAX = 50;
 
@@ -86,7 +88,8 @@ async function threadsWith(ctx: MutationCtx, reader: DocReader, clientId: Id<"cl
     return doc;
   };
   const found = new Set<Doc<"docs">>();
-  for (const sent of emails) {
+  const compare = mailCompare(ctx, SAVE_READS);
+  for (const sent of emails.map(sentMail)) {
     const near = await ctx.db
       .query("docMessages")
       .withIndex("by_orgId_at", (q) => q.eq("orgId", orgId).gte("at", sent.at - MINUTE_MS).lte("at", sent.at + MINUTE_MS))
@@ -94,7 +97,7 @@ async function threadsWith(ctx: MutationCtx, reader: DocReader, clientId: Id<"cl
     for (const row of near) {
       if (!isSameSender(row.from, sent.from) || !isSameReceivers(row.to, sent.to)) continue;
       const doc = await threadOf(row.docId);
-      if (doc && !found.has(doc) && (await isSameWords(ctx, row, sent))) found.add(doc);
+      if (doc && !found.has(doc) && (await isSameWords(compare, row, sent))) found.add(doc);
     }
   }
   for (const id of ids) {

@@ -1565,6 +1565,7 @@ export function renderSaveTasks(data: SaveTasksData, ctx: RenderContext): string
         i.status ? oneLine(i.status) : null,
         i.assignees ? (i.assignees.length > 0 ? list(i.assignees) : "unassigned") : null,
         i.archived ? "archived" : null,
+        i.quoteNotFound ? "the quote was not found in the email, so it was left out: send it again with the client's exact words" : null,
         closedTimerNote(i.timer),
         formattingNote(i.formattingRemoved),
         notWokenNote(i.notWoken),

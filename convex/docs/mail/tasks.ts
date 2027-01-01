@@ -13,7 +13,7 @@ import { inQuotes, plainLine } from "../../../lib/plain-line";
 import { loadDocOrNull } from "../access";
 import { clientOf, named } from "./place";
 import { quoteSearch, type QuoteFound, type QuoteSearch } from "./quotes";
-import { EMAIL_LINKS_MAX, linksTo, tasksOnEmails, type TaskOnEmail } from "./read";
+import { EMAIL_LINKS_MAX, linksEverTo, tasksOnEmails, type TaskOnEmail } from "./read";
 import { passOver } from "./store";
 
 /**
@@ -73,9 +73,10 @@ export const SAME_REQUEST = "The same request, in other words or finished: make 
  * the agent can say whether two requests are one. Naming them is a condition,
  * not a switch: a task somebody else made meanwhile is not among them.
  * Finished, cancelled and archived ones count: somebody decided about them.
+ * So do those that are about a newer email by now.
  */
 async function assertKnowsTasks(ctx: MutationCtx, auth: AuthContext, messageId: Id<"docMessages">, { besides, inCall }: KnownTasks): Promise<void> {
-  const { links, isAll } = await linksTo(ctx, new Set([messageId]));
+  const { links, isAll } = await linksEverTo(ctx, new Set([messageId]));
   if (!isAll) throw new ConvexError(`This email has more than ${EMAIL_LINKS_MAX} tasks, too many to say whether one of them is this request. Tell the person, and make the task with save_tasks without source if they want it.`);
   const { byEmail, hidden } = await tasksOnEmails(ctx, auth, links.filter(({ taskId }) => !inCall.has(taskId)));
   const tasks = byEmail.get(messageId) ?? [];

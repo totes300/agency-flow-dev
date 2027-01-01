@@ -90,6 +90,25 @@ describe("a new task from an email that has one", () => {
     expect((await saveEmails(w.admin, { thread: "gmail:t3", tasks: [asks("Sharper logo", { email: "x1" })] })).tasks[0].created).toBe(true);
   });
 
+  it("counts one that only named it and has moved on, everywhere a new one is about to be made, and no deleted one", async () => {
+    for (const order of [["#1", "#2"], ["#2", "#1"]]) {
+      const w = await world();
+      const emails = [email(), reply()];
+      for (const one of order) await saveEmails(w.admin, first({ emails, tasks: [work({ email: one })] }));
+      const again = first({ tasks: [asks("Menu")] });
+      expect(await refused(w, w.admin, again)).toContain('This email has a task already: SHOP-1 "The menu"');
+      expect((await saveEmails(w.admin, first())).alreadyOn).toMatchObject({ tasks: [{ key: "SHOP-1" }] });
+      expect(await refused(w, w.oscarsAgent, again)).not.toContain("SHOP-1");
+      const made = w.admin.mutation(api.mcp.write.saveTasks, { items: [{ title: "Menu", project: "SHOP", externalRefs: ["gmail:t1"] }] });
+      await expect(made).rejects.toThrow(/This thread has: SHOP-1 "The menu"/);
+      // The screens show it on the email it is about.
+      const shown = await asAdmin(w).query(api.docs.mail.queries.thread, { docId: (await rows(w, "docMessages"))[0].docId });
+      expect(shown!.emails.map(({ tasks }) => tasks.length)).toEqual([0, 1]);
+      await asAdmin(w).mutation(api.tasks.remove, { id: w.menu });
+      expect((await saveEmails(w.admin, again)).tasks[0].created).toBe(true);
+    }
+  });
+
   it("knows its task in a thread with any number of others, and refuses when one email has too many to look at", async () => {
     const w = await world();
     const others = (messageId: Id<"docMessages">, docId: Id<"docs">, count: number) =>

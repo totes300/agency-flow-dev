@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { isDateOnly, isLongerCopy, isMail, isSameSender, flatten, mailAddress, mailName, passagesIn, quotable, quoteLines, snippetOf, withLinks, wordsHash } from "../mail"
+import { isDateOnly, isLongerCopy, isMail, isSameSender, flatten, mailAddress, mailName, mailWords, passagesIn, quotable, quoteLines, snippetOf, withLinks, wordsHash } from "../mail"
 
 describe("isMail", () => {
   it("is what the app writes or an email saved as one text, not a call whose name sounds like it", () => {
@@ -106,18 +106,18 @@ describe("two copies of one email", () => {
   })
 
   it("one is longer when it says all of the other, and more", () => {
-    expect(isLongerCopy("The menu.", "Hi,\nthe  menu. Thanks")).toBe(true)
-    expect(isLongerCopy("", "Anything")).toBe(true)
-    expect(isLongerCopy("The menu.", "The menu.")).toBe(false)
-    expect(isLongerCopy("The menu, please.", "The menu.")).toBe(false)
-    expect(isLongerCopy("aab", "aaab")).toBe(true)
-    expect(isLongerCopy("abab", "abaabac")).toBe(false)
+    expect(isLongerCopy(mailWords("The menu."), mailWords("Hi,\nthe  menu. Thanks"))).toBe(true)
+    expect(isLongerCopy(mailWords(""), mailWords("Anything"))).toBe(true)
+    expect(isLongerCopy(mailWords("The menu."), mailWords("The menu."))).toBe(false)
+    expect(isLongerCopy(mailWords("The menu, please."), mailWords("The menu."))).toBe(false)
+    expect(isLongerCopy(mailWords("aab"), mailWords("aaab"))).toBe(true)
+    expect(isLongerCopy(mailWords("abab"), mailWords("abaabac"))).toBe(false)
   })
 
   it("are compared in time of their length, also when made to be slow", () => {
     const half = "a".repeat(50_000)
     const started = performance.now()
-    expect(isLongerCopy(`${half}b${half}`, "a".repeat(200_000))).toBe(false)
+    expect(isLongerCopy(mailWords(`${half}b${half}`), mailWords("a".repeat(200_000)))).toBe(false)
     expect(performance.now() - started).toBeLessThan(500)
   })
 })

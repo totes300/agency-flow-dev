@@ -75,11 +75,13 @@ function holds(whole: string, part: string): boolean {
   return k === part.length
 }
 
+/** An email as two copies of it are compared: all its words, and those it says itself. */
+export type MailWords = { all: string; own: string }
+
+export const mailWords = (text: string): MailWords => ({ all: wordsOf(text), own: wordsOf(ownWords(text)) })
+
 /** Whether `sent` says all that is `stored`, and more: a copy that was cut before, or came without its history. */
-export function isLongerCopy(stored: string, sent: string): boolean {
-  const [had, has] = [wordsOf(stored), wordsOf(sent)]
-  return has.length > had.length && holds(has, had)
-}
+export const isLongerCopy = (stored: MailWords, sent: MailWords): boolean => sent.all.length > stored.all.length && holds(sent.all, stored.all)
 
 const SNIPPET_MAX = 200
 /** A line this long is a sentence, whatever it begins with. */

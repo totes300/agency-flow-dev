@@ -214,18 +214,20 @@ async function requirePlaybook(ctx: MutationCtx, auth: McpAuthContext, resolver:
   return playbook;
 }
 
-/** The task names its page or the email of a thread, and the checkbox of a page it was made from becomes the task. False when it named that already. `known`: the task was just made. */
-async function linkSource(ctx: MutationCtx, auth: McpAuthContext, { search }: SaveCall, doc: Doc<"docs">, taskId: Id<"tasks">, item: SaveTaskItem, known?: KnownTasks): Promise<boolean> {
+/** The task names its page or the email of a thread, and the checkbox of a page it was made from becomes the task. Not `changed` when it named that already. `known`: the task was just made. */
+async function linkSource(ctx: MutationCtx, auth: McpAuthContext, { search }: SaveCall, doc: Doc<"docs">, taskId: Id<"tasks">, item: SaveTaskItem, known?: KnownTasks): Promise<{ changed: boolean; quoteNotFound?: boolean }> {
   const { email, quote } = item.source ?? {};
   if (email !== undefined || doc.call?.emails) {
     const named = email === undefined ? null : await messageBy(ctx, doc._id, email.trim());
     if (email !== undefined && !named) throw new ConvexError(`source: the page has no email ${inQuotes(email, 60)}. Save it with save_emails first`);
     const task = (await ctx.db.get(taskId))!;
-    return (await linkEmail(ctx, auth, doc, task, search, { messageId: named?._id, quote, ...(known ? { title: task.title, known } : {}) })).changed;
+    const { changed, words } = await linkEmail(ctx, auth, doc, task, search, { messageId: named?._id, quote, ...(known ? { title: task.title, known } : {}) });
+    const isFound = !words || (words.messageId !== null && (!named || words.messageId === named._id));
+    return { changed, ...(isFound ? {} : { quoteNotFound: true }) };
   }
-  if (!(await linkTask(ctx, auth, doc._id, taskId, quote))) return false;
+  if (!(await linkTask(ctx, auth, doc._id, taskId, quote))) return { changed: false };
   await lineBecomesTask(ctx, auth, doc._id, taskId, quote ?? item.title ?? "");
-  return true;
+  return { changed: true };
 }
 
 /** The item's property values resolved to ids (`undefined` = not given, `null` = clear). `stored`: the description it replaces. */
@@ -490,7 +492,7 @@ async function saveItem(
     if (restored && move) await restoreTask(ctx, await loadTaskForWrite(ctx, targetId, auth));
     let updated = (await ctx.db.get(targetId))!;
     const added = await addExternalRefs(ctx, auth, updated, externalRefs, now);
-    const linked = sourceDoc !== null && (await linkSource(ctx, auth, call, sourceDoc, targetId, item));
+    const linked = sourceDoc && (await linkSource(ctx, auth, call, sourceDoc, targetId, item));
     const order = matchedRef !== undefined ? "same" : await position(ctx, auth, resolver, updated, item, false);
     const orderKept = matchedRef !== undefined && !parentKept && (item.after ?? item.before) !== undefined;
     if (restored) await call.hours.task(updated);
@@ -510,7 +512,7 @@ async function saveItem(
       ...changed,
       assigneesChanged && "assignees",
       added > 0 && "externalRefs",
-      linked && "source",
+      linked?.changed && "source",
       order === "moved" && "position",
       restored && "restored",
       archived && "archived",
@@ -525,6 +527,7 @@ async function saveItem(
       title: updated.title,
       action: changedFields.length > 0 ? "updated" : "unchanged",
       ...(formattingRemoved.length > 0 ? { formattingRemoved } : {}),
+      ...(linked?.quoteNotFound ? { quoteNotFound: true } : {}),
       // Matched through an external ref (no `ref`): say which, and what changed.
       ...(matchedRef !== undefined ? { matchedRef, changed: changedFields } : {}),
       ...(move
@@ -577,10 +580,11 @@ async function saveItem(
   const { taskId, wakes } = await postTask(ctx, auth, input, { defaultAssignee: item.assignees === undefined });
   const created = (await ctx.db.get(taskId))!;
   await addExternalRefs(ctx, auth, created, externalRefs, now);
+  let quoteNotFound: boolean | undefined;
   if (sourceDoc) {
     const besides = await Promise.all((item.besides ?? []).map((ref) => requireTask(resolver, ref)));
     const inCall = new Set([...call.saved, ...(parent ? [parent._id] : [])]);
-    await linkSource(ctx, auth, call, sourceDoc, taskId, item, { besides: new Set(besides.map(({ _id }) => _id)), inCall });
+    ({ quoteNotFound } = await linkSource(ctx, auth, call, sourceDoc, taskId, item, { besides: new Set(besides.map(({ _id }) => _id)), inCall }));
   }
   if (playbook) await linkTask(ctx, auth, playbook._id, taskId);
   const order = await position(ctx, auth, resolver, created, item, true);
@@ -592,6 +596,7 @@ async function saveItem(
       title: created.title,
       action: "created",
       ...(order === "kept" ? { orderKept: true } : {}),
+      ...(quoteNotFound ? { quoteNotFound } : {}),
       ...notWoken(wakes),
     },
   };

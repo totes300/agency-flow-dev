@@ -133,9 +133,13 @@ export const TRANSCRIPT_MAX_LENGTH = 400_000;
 export const MAIL_ID_MAX = 500;
 /** One email, with the history it repeats. A Convex document holds it also when every letter takes three bytes. */
 export const MAIL_TEXT_MAX = 200_000;
-/** Emails in one call, and the characters of all of them: one mutation writes at most 16 MiB. */
+/**
+ * Emails in one call, and the bytes of all their texts. Each text is written
+ * twice, and the smallest Convex plan writes 4 MiB a second; the MCP server
+ * takes calls of 4 MiB, in which a line break or a quotation mark is two bytes.
+ */
 export const MAILS_PER_CALL = 50;
-export const MAILS_CHARS_MAX = 2_000_000;
+export const MAILS_BYTES_MAX = 2_000_000;
 /** Emails one thread keeps. Gmail itself starts a new thread after 100. */
 export const THREAD_MAILS_MAX = 1000;
 /** `fetch` file.offset: a thread of emails, or a transcript, may be far longer than the text of a file. */

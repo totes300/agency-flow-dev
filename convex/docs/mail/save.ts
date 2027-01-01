@@ -19,7 +19,7 @@ import { cutText, inQuotes, plainLine } from "../../../lib/plain-line";
 import { readEmailsCall, type EmailsCall, type EmailTask, type SaveEmailsInput } from "./input";
 import { clientOf, findThread, makeThread, placeOfCall, subjectOf } from "./place";
 import { quoteSearch, type QuoteSearch } from "./quotes";
-import { EMAIL_LINKS_MAX, linksTo, messageBy, tasksOnEmails, withTask } from "./read";
+import { EMAIL_LINKS_MAX, linksEverTo, messageBy, tasksOnEmails, withTask } from "./read";
 import { storeEmails, type StoredEmail } from "./store";
 import { applyWork, assertSameClient, isNewer, linkEmail, statusNow } from "./tasks";
 
@@ -148,10 +148,10 @@ async function withoutAccess(ctx: MutationCtx, { orgId, _id: docId }: Doc<"docs"
 /** Tasks named in an answer that the call did not ask about. */
 const ALSO_SHOWN = 5;
 
-/** The tasks these emails are on already, without those the answer names anyway. */
+/** The tasks these emails are on already, or were before a newer one, without those the answer names anyway. */
 async function tasksAlready(ctx: MutationCtx, { auth }: Save, emails: ReadonlySet<Id<"docMessages">>, named: ReadonlySet<Id<"tasks">>): Promise<SaveEmailsResult["alreadyOn"]> {
   if (emails.size === 0) return undefined;
-  const { links } = await linksTo(ctx, emails);
+  const { links } = await linksEverTo(ctx, emails);
   const { byEmail, more } = await tasksOnEmails(ctx, auth, links.filter(({ taskId }) => !named.has(taskId)), ALSO_SHOWN);
   const rows = [...emails].flatMap((messageId) => (byEmail.get(messageId) ?? []).map(({ key, title, status, archived }) => ({ messageId, key, title, status, archived })));
   return rows.length > 0 ? { tasks: rows, more } : undefined;
@@ -203,7 +203,7 @@ export async function saveEmails(ctx: MutationCtx, auth: McpAuthContext, input: 
 
   // Read last: a task of this call may have named an email just now.
   const rows = await Promise.all(stored.map(({ messageId }) => ctx.db.get(messageId)));
-  const taken = await withTask(ctx, rows.filter((row) => row !== null));
+  const taken = await withTask(ctx, new Set(stored.map(({ messageId }) => messageId)));
   const doc = (await ctx.db.get(thread._id))!;
   const hadTasks = new Set([...stored.filter(({ outcome }) => outcome !== "new").map(({ messageId }) => messageId), ...asked.map(({ mail }) => mail._id)]);
   const later = newestBefore === undefined ? [] : stored.flatMap(({ outcome }, index) => (outcome === "new" && call.emails[index].at > newestBefore ? call.emails[index].at : []));

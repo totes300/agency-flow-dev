@@ -253,21 +253,36 @@ export async function runOperation<Query extends FunctionReference<"query">>(
   return await ctx.runQuery(operation.query, args);
 }
 
-/** Two writes at once changed the same rows. Convex undid all of this one, so sending it again repeats nothing. */
-function isWriteConflict(error: unknown): boolean {
-  if (!(error instanceof Error) || error instanceof ConvexError) return false;
+type Undone = { code: string; waitMs: number; message: string };
+/** Why Convex undid all of a write, by the code of its answer: sending it again repeats nothing. */
+const UNDONE: readonly Undone[] = [
+  {
+    code: "OptimisticConcurrencyControlFailure",
+    waitMs: 100,
+    message: "Others changed the same data at the same moment, so nothing was saved. Send the same call again.",
+  },
+  // A plan writes so many bytes a second. Also "TooManyWritesInTimePeriod".
+  {
+    code: "TooManyWrites",
+    waitMs: 1_000,
+    message: "Too much is being saved at this moment, so nothing of this call was saved. Wait a minute, then send the same call again.",
+  },
+];
+
+function undoneBy(error: unknown): Undone | undefined {
+  if (!(error instanceof Error) || error instanceof ConvexError) return undefined;
   try {
     const answer: unknown = JSON.parse(error.message);
-    return typeof answer === "object" && answer !== null && "code" in answer && answer.code === "OptimisticConcurrencyControlFailure";
+    const code = typeof answer === "object" && answer !== null && "code" in answer ? String(answer.code) : "";
+    return UNDONE.find((reason) => code.startsWith(reason.code));
   } catch {
-    return false;
+    return undefined;
   }
 }
 
-const CONFLICT_RETRIES = 4;
-const CONFLICT_WAIT_MS = 100;
+const WRITE_RETRIES = 4;
 
-/** Runs an operation's Convex mutation as the caller and returns its data. After a lost write conflict, and only then, it is sent again. */
+/** Runs an operation's Convex mutation as the caller and returns its data. After a write that Convex undid, and only then, it is sent again. */
 export async function runMutationOperation<Mutation extends FunctionReference<"mutation">>(
   operation: McpMutationOperation<Mutation>,
   ctx: McpToolContext,
@@ -277,13 +292,14 @@ export async function runMutationOperation<Mutation extends FunctionReference<"m
     try {
       return await ctx.runMutation(operation.mutation, args);
     } catch (error) {
-      if (!isWriteConflict(error)) throw error;
-      if (retry === CONFLICT_RETRIES) {
-        console.error("[mcp] write conflict", error);
-        throw new ConvexError("Others changed the same data at the same moment, so nothing was saved. Send the same call again.");
+      const undone = undoneBy(error);
+      if (!undone) throw error;
+      if (retry === WRITE_RETRIES) {
+        console.error("[mcp] write given up", error);
+        throw new ConvexError(undone.message);
       }
       // Longer each time, and never the same for two callers, or they would meet again.
-      const wait = CONFLICT_WAIT_MS * 2 ** retry * (0.5 + Math.random());
+      const wait = undone.waitMs * 2 ** retry * (0.5 + Math.random());
       await new Promise((resolve) => setTimeout(resolve, wait));
     }
   }

@@ -132,6 +132,15 @@ describe("MCP route handler auth", () => {
 });
 
 describe("MCP protocol", () => {
+  it("says in plain words that a call is too large, before any tool sees it", async () => {
+    const before = seenMutations.length;
+    const emails = Array.from({ length: 5 }, (_, i) => ({ id: `m${i}`, from: "nora@bakery.test", at: "2026-12-30T09:12:00Z", text: "a".repeat(900_000) }));
+    const res = await handler(rpc({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "save_emails", arguments: { thread: "gmail:t1", emails } } }, GOOD_TOKEN));
+    expect(res.status).toBe(413);
+    expect((await rpcResult(res)).error).toMatchObject({ message: expect.stringMatching(/larger than 4 MB, so nothing was saved\..*fewer emails/) });
+    expect(seenMutations).toHaveLength(before);
+  });
+
   it("lists exactly the registry tools: name, title, description, annotations, input schema", async () => {
     const res = await handler(rpc({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }, GOOD_TOKEN));
     expect(res.status).toBe(200);

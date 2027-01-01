@@ -5,10 +5,10 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import type { AuthContext } from "../../lib/auth";
 import { audienceOf, loadDocForWrite } from "../access";
 import { bodyOf, setThread, takeSynced } from "../write";
-import { isDateOnly, isLongerCopy, isMail, isSameSender, mailAddress, mailName, snippetOf, wordsHash } from "../../../lib/docs/mail";
+import { isDateOnly, isLongerCopy, isMail, isSameSender, mailAddress, mailName, mailWords, snippetOf, wordsHash, type MailWords } from "../../../lib/docs/mail";
 import { ownWords } from "../../../lib/docs/quoted";
-import { MAIL_TEXT_MAX, MAILS_CHARS_MAX, MAILS_PER_CALL, THREAD_MAILS_MAX } from "../../../lib/mcp/limits";
-import { tiptapToMarkdown } from "../../../lib/mcp/tiptap-markdown";
+import { MAIL_TEXT_MAX, MAILS_BYTES_MAX, MAILS_PER_CALL, THREAD_MAILS_MAX } from "../../../lib/mcp/limits";
+import { tiptapToMarkdown, type TiptapMarkdownOptions } from "../../../lib/mcp/tiptap-markdown";
 import { cutText, inQuotes, plainLine } from "../../../lib/plain-line";
 import { headsOf, messageBy, textOf } from "./read";
 import { threadCall } from "./thread";
@@ -57,6 +57,8 @@ const NEAR_MAX = 50;
 const SAME_WORDS_MAX = 100;
 /** Letters that tell which email it is. */
 const TELLING_CHARS = 20;
+/** Letters compared to find the threads of a call, and again to save its emails, stored and sent. All of both took 0.5 s of the one second a mutation has, with texts made to be slow. */
+const COMPARE_MAX = 6_000_000;
 /** Bytes a mutation keeps free to read, of the 16 MiB Convex gives it: two of the longest emails and the light rows. */
 const READ_RESERVE = 3_000_000;
 /** Letters of words one run of `followPlace` writes: at most three bytes each, twice. */
@@ -73,8 +75,10 @@ export function checkMailSizes(emails: readonly Pick<MailInput, "externalId" | "
   emails.forEach(({ externalId, text }, i) => {
     if (text.length > MAIL_TEXT_MAX) throw new ConvexError(`The email ${externalId ? inQuotes(externalId, ID_SHOWN) : `#${i + 1}`} is ${text.length} characters; at most ${MAIL_TEXT_MAX} are accepted.`);
   });
-  const chars = emails.reduce((sum, { text }) => sum + text.length, 0);
-  if (chars > MAILS_CHARS_MAX) throw new ConvexError(`These emails are ${chars} characters together; one call takes at most ${MAILS_CHARS_MAX}. ${TOO_MUCH}`);
+  const bytes = emails.reduce((sum, { text }) => sum + new TextEncoder().encode(text).length, 0);
+  if (bytes > MAILS_BYTES_MAX) {
+    throw new ConvexError(`These emails are ${bytes} bytes together; one call takes at most ${MAILS_BYTES_MAX} (a letter is one byte in English, two or three in other languages). ${TOO_MUCH}`);
+  }
 }
 
 export type MemberTest = (from: string) => Promise<boolean>;
@@ -97,15 +101,39 @@ export function memberTest(ctx: QueryCtx, orgId: string): MemberTest {
 
 type Known = { row: Doc<"docMessages">; outcome: Exclude<StoredEmail["outcome"], "new">; matchedBy: "id" | "minute" };
 
+/** An email sent in, made ready once to be compared with many. */
+export type SentMail = MailInput & { hash: string; words: () => MailWords };
+
+export function sentMail(mail: MailInput): SentMail {
+  let words: MailWords | undefined;
+  return { ...mail, hash: wordsHash(mail.text), words: () => (words ??= mailWords(mail.text)) };
+}
+
 /** How the words sent in compare with the stored ones, and whether the email's own words, without history, are the same. */
-async function compare(ctx: MutationCtx, row: Doc<"docMessages">, sent: string): Promise<{ outcome: Known["outcome"]; sameOwn: boolean }> {
-  if (row.hash === wordsHash(sent)) return { outcome: "same", sameOwn: true };
-  if ((await ctx.meta.getTransactionMetrics()).bytesRead.remaining < READ_RESERVE) throw new ConvexError(`These are too many long emails to compare with the stored ones in one call. ${TOO_MUCH}`);
-  const stored = await textOf(ctx, row._id);
-  const [own, sentOwn] = [ownWords(stored), ownWords(sent)];
-  const sameOwn = own.trim() !== "" && wordsHash(own) === wordsHash(sentOwn);
-  if (isLongerCopy(stored, sent)) return { outcome: "longer", sameOwn };
-  return { outcome: sameOwn || isLongerCopy(sent, stored) || wordsHash(stored) === wordsHash(sent) ? "same" : "kept", sameOwn };
+type Compared = { outcome: Known["outcome"]; sameOwn: boolean };
+/** Null when the call has compared as much as it may. The very same words are always known: that needs no text. */
+export type MailCompare = (row: Doc<"docMessages">, sent: SentMail) => Promise<Compared | null>;
+
+/** One for all emails of a call, because they share the measure. `keep`: bytes of reading it leaves to others. */
+export function mailCompare(ctx: MutationCtx, keep = READ_RESERVE): MailCompare {
+  let left = COMPARE_MAX;
+  return async (row, sent) => {
+    if (row.hash === sent.hash) return { outcome: "same", sameOwn: true };
+    const letters = (row.chars ?? row.text?.length ?? 0) + sent.text.length;
+    if (letters > left || (await ctx.meta.getTransactionMetrics()).bytesRead.remaining < keep) return null;
+    left -= letters;
+    const [stored, words] = [mailWords(await textOf(ctx, row._id)), sent.words()];
+    const sameOwn = words.own !== "" && stored.own === words.own;
+    if (isLongerCopy(stored, words)) return { outcome: "longer", sameOwn };
+    return { outcome: sameOwn || stored.all === words.all || isLongerCopy(words, stored) ? "same" : "kept", sameOwn };
+  };
+}
+
+/** Where the answer decides what is written, "not compared" is no answer. */
+async function mustCompare(compare: MailCompare, row: Doc<"docMessages">, sent: SentMail): Promise<Compared> {
+  const compared = await compare(row, sent);
+  if (compared) return compared;
+  throw new ConvexError(`These are too many long emails to compare with the stored ones in one call. ${TOO_MUCH}`);
 }
 
 const isSameMinute = (a: number, b: number) => Math.abs(a - b) <= MINUTE_MS;
@@ -115,14 +143,21 @@ const isSameTime = (a: number, b: number) => isSameMinute(a, b) || ((isDateOnly(
 const isTelling = (row: Doc<"docMessages">, sent: MailInput) => Math.min(row.chars ?? row.text?.length ?? 0, sent.text.length) >= TELLING_CHARS;
 
 /** Whether a stored email from the same sender in the same minute is the one sent in: it says the same itself, or enough of it. */
-export async function isSameWords(ctx: MutationCtx, row: Doc<"docMessages">, sent: MailInput): Promise<boolean> {
-  const { outcome, sameOwn } = await compare(ctx, row, sent.text);
-  return sameOwn || (outcome !== "kept" && isTelling(row, sent));
+const isSameMail = (row: Doc<"docMessages">, sent: MailInput, { outcome, sameOwn }: Compared) => sameOwn || (outcome !== "kept" && isTelling(row, sent));
+
+/**
+ * The same, for finding the thread of an email. When the call has compared
+ * enough, only the very same words are known: so many long emails of one minute
+ * are a mailing, and none of them says where another one belongs.
+ */
+export async function isSameWords(compare: MailCompare, row: Doc<"docMessages">, sent: SentMail): Promise<boolean> {
+  const compared = await compare(row, sent);
+  return compared !== null && isSameMail(row, sent, compared);
 }
 
 /** The email of this id. An id that agents make up ("1", "2") can come back on another email: then nothing else of it fits, and it is refused. */
-async function knownById(ctx: MutationCtx, row: Doc<"docMessages">, sent: MailInput): Promise<Known> {
-  const { outcome, sameOwn } = await compare(ctx, row, sent.text);
+async function knownById(compare: MailCompare, row: Doc<"docMessages">, sent: SentMail): Promise<Known> {
+  const { outcome, sameOwn } = await mustCompare(compare, row, sent);
   const sameSender = isSameSender(row.from, sent.from);
   const fits = (sameSender && (sameOwn || isSameTime(row.at, sent.at))) || (outcome !== "kept" && isTelling(row, sent));
   if (!fits) {
@@ -143,24 +178,25 @@ const isVague = (row: Doc<"docMessages">, sent: MailInput) => sent.dateOnly === 
  * then one with others, unless this call has named that one already. When one
  * of the two has only a day, all the words must be the same.
  */
-async function knownByMinute(ctx: MutationCtx, docId: Id<"docs">, sent: MailInput, named: ReadonlySet<Id<"docMessages">>): Promise<Known | null> {
+async function knownByMinute(ctx: MutationCtx, compare: MailCompare, docId: Id<"docs">, sent: SentMail, named: ReadonlySet<Id<"docMessages">>): Promise<Known | null> {
   let other: Doc<"docMessages"> | null = null;
-  let compared = 0;
+  let near = 0;
   for await (const row of ctx.db.query("docMessages").withIndex("by_docId_at", (q) => q.eq("docId", docId).gte("at", sent.at - MINUTE_MS).lte("at", sent.at + MINUTE_MS))) {
     if (isVague(row, sent) || !isSameSender(row.from, sent.from)) continue;
-    if (compared === NEAR_MAX) break;
-    compared += 1;
-    const { outcome, sameOwn } = await compare(ctx, row, sent.text);
+    if (near === NEAR_MAX) break;
+    near += 1;
+    const compared = await mustCompare(compare, row, sent);
+    const { outcome } = compared;
     if (sent.externalId && row.externalId) {
-      if (sameOwn) return { row, outcome, matchedBy: "minute" };
-    } else if (sameOwn || (outcome !== "kept" && isTelling(row, sent))) return { row, outcome, matchedBy: "minute" };
+      if (compared.sameOwn) return { row, outcome, matchedBy: "minute" };
+    } else if (isSameMail(row, sent, compared)) return { row, outcome, matchedBy: "minute" };
     else if (!named.has(row._id)) other ??= row;
   }
   if (other) return { row: other, outcome: "kept", matchedBy: "minute" };
   if (sent.text.length < TELLING_CHARS) return null;
   const sameWords = await ctx.db
     .query("docMessages")
-    .withIndex("by_docId_hash_at", (q) => q.eq("docId", docId).eq("hash", wordsHash(sent.text)).gte("at", sent.at - DAY_MS).lte("at", sent.at + DAY_MS))
+    .withIndex("by_docId_hash_at", (q) => q.eq("docId", docId).eq("hash", sent.hash).gte("at", sent.at - DAY_MS).lte("at", sent.at + DAY_MS))
     .take(SAME_WORDS_MAX);
   const row = sameWords.find((r) => isVague(r, sent) && !(sent.externalId && r.externalId) && isSameSender(r.from, sent.from));
   return row ? { row, outcome: "same", matchedBy: "minute" } : null;
@@ -168,13 +204,15 @@ async function knownByMinute(ctx: MutationCtx, docId: Id<"docs">, sent: MailInpu
 
 // ─── The rows of an email ────────────────────────────────────────────────────
 
-const lightFields = (text: string) => ({ snippet: snippetOf(text), chars: text.length, hash: wordsHash(text) });
+const lightFields = (text: string, hash = wordsHash(text)) => ({ snippet: snippetOf(text), chars: text.length, hash });
 
 async function writeText(ctx: MutationCtx, { orgId, docId, _id: messageId }: Doc<"docMessages">, text: string): Promise<void> {
   const row = await ctx.db.query("docMessageTexts").withIndex("by_messageId", (q) => q.eq("messageId", messageId)).unique();
   if (row) await ctx.db.patch(row._id, { text });
   else await ctx.db.insert("docMessageTexts", { orgId, docId, messageId, text });
 }
+
+const toLine = (to: string | undefined) => cutText(plainLine(to ?? ""), TO_MAX) || undefined;
 
 const placeFields = (doc: Doc<"docs">) => (doc.archivedAt === undefined ? { audience: audienceOf(doc.scope), scope: doc.scope } : { audience: undefined, scope: undefined });
 
@@ -189,6 +227,36 @@ async function writeWords(ctx: MutationCtx, doc: Doc<"docs">, messageId: Id<"doc
 const oldestOf = async (ctx: MutationCtx, docId: Id<"docs">) => (await ctx.db.query("docMessages").withIndex("by_docId_at", (q) => q.eq("docId", docId)).first())?._id;
 
 /**
+ * How the old text wrote the tasks, pages and people it names. It becomes one
+ * text for all readers: a task is its key, and a page has its title only when
+ * everybody who may open the thread may open that page too.
+ */
+async function namesIn(ctx: MutationCtx, doc: Doc<"docs">, content: string, isMember: MemberTest): Promise<TiptapMarkdownOptions> {
+  const ids = (key: string) => new Set([...content.matchAll(new RegExp(`"${key}":"([^"]+)"`, "g"))].map((match) => match[1]));
+  const [tasks, pages, people] = [new Map<string, string>(), new Map<string, string>(), new Map<string, string>()];
+  for (const raw of ids("taskId")) {
+    const id = ctx.db.normalizeId("tasks", raw);
+    const task = id && (await ctx.db.get(id));
+    if (task && task.orgId === doc.orgId && task.identifier) tasks.set(raw, task.identifier);
+  }
+  for (const raw of ids("docId")) {
+    const id = ctx.db.normalizeId("docs", raw);
+    const page = id && (await ctx.db.get(id));
+    if (page && page.orgId === doc.orgId && page.scope === doc.scope && page.archivedAt === undefined) pages.set(raw, page.title || "Untitled");
+  }
+  for (const raw of ids("id")) {
+    const id = ctx.db.normalizeId("users", raw);
+    const email = id && (await ctx.db.get(id))?.email;
+    if (email && (await isMember(email))) people.set(raw, email);
+  }
+  return {
+    mentionHandle: (id) => people.get(id),
+    taskLine: (id) => (tasks.has(id) ? { key: tasks.get(id)!, title: "", done: false } : undefined),
+    pageTitle: (id) => pages.get(id),
+  };
+}
+
+/**
  * A page that kept its emails as one text: that text becomes the first email
  * of the thread. One that was only a view of the emails goes. Answers whether
  * there was an email in it.
@@ -196,27 +264,28 @@ const oldestOf = async (ctx: MutationCtx, docId: Id<"docs">) => (await ctx.db.qu
 export async function takeOldText(ctx: MutationCtx, doc: Doc<"docs">, isMember: MemberTest): Promise<boolean> {
   const content = await takeSynced(ctx, doc._id);
   const { call } = doc;
-  const text = content && call && !call.emails ? tiptapToMarkdown(JSON.parse(content)).trim() : "";
+  const text = content && call && !call.emails ? tiptapToMarkdown(JSON.parse(content), await namesIn(ctx, doc, content, isMember)).trim() : "";
   if (!text) return false;
+  // Beside a sender, `people` was who the email went to; alone, everybody in it.
   const from = call!.from ?? call!.people ?? "Earlier emails";
-  const fields = { orgId: doc.orgId, docId: doc._id, externalId: "", from: cutText(plainLine(from), FROM_MAX), at: call!.at, ours: await isMember(from), ...lightFields(text) };
+  const to = call!.from === undefined ? undefined : toLine(call!.people);
+  const fields = { orgId: doc.orgId, docId: doc._id, externalId: "", from: cutText(plainLine(from), FROM_MAX), to, at: call!.at, ours: await isMember(from), ...lightFields(text) };
   const row = (await ctx.db.get(await ctx.db.insert("docMessages", fields)))!;
   await writeText(ctx, row, text);
   await writeWords(ctx, doc, row._id, text, true);
   return true;
 }
 
-/** An email saved before the texts had a table of their own gets the rows and fields of today. False when it has them. */
-export async function convertEmail(ctx: MutationCtx, doc: Doc<"docs">, row: Doc<"docMessages">, isMember: MemberTest): Promise<boolean> {
-  if (row.text === undefined) return false;
+/** An email saved before the texts had a table of their own gets the rows and fields of today. */
+export async function convertEmail(ctx: MutationCtx, doc: Doc<"docs">, row: Doc<"docMessages">, isMember: MemberTest): Promise<void> {
+  if (row.text === undefined) return;
   await writeText(ctx, row, row.text);
   await writeWords(ctx, doc, row._id, row.text, (await oldestOf(ctx, doc._id)) === row._id);
   await ctx.db.patch(row._id, { ...lightFields(row.text), ours: await isMember(row.from), text: undefined });
-  return true;
 }
 
-/** Writes the thread's row on its page anew from its emails. `by`: whoever saved them; the backfill is nobody. */
-export async function settleThread(ctx: MutationCtx, docId: Id<"docs">, by?: AuthContext): Promise<void> {
+/** Writes the thread's row on its page anew from its emails. `by`: whoever saved them. */
+async function settleThread(ctx: MutationCtx, docId: Id<"docs">, by: AuthContext): Promise<void> {
   const heads = await headsOf(ctx, docId);
   if (heads.length > 0) await setThread(ctx, docId, threadCall(heads), by);
 }
@@ -246,23 +315,24 @@ export async function storeEmails(ctx: MutationCtx, auth: AuthContext, thread: D
   const oldest = await oldestOf(ctx, doc._id);
 
   const stored: StoredEmail[] = [];
+  const compare = mailCompare(ctx);
   const named = new Set<Id<"docMessages">>();
   const fresh = new Map<Id<"docMessages">, string>();
   for (const [i, input] of emails.entries()) {
-    const sent = { ...input, externalId: input.externalId?.trim() || undefined, from: cutText(plainLine(input.from), FROM_MAX), to: cutText(plainLine(input.to ?? ""), TO_MAX) || undefined };
+    const sent = sentMail({ ...input, externalId: input.externalId?.trim() || undefined, from: cutText(plainLine(input.from), FROM_MAX), to: toLine(input.to) });
     const label = sent.externalId ? inQuotes(sent.externalId, ID_SHOWN) : `#${i + 1}`;
     if (!sent.from) throw new ConvexError(`The email ${label} needs its from.`);
     if (sent.dateOnly && !sent.externalId) throw new ConvexError(`The email ${label} has a date without a time and no id, so it could not be told from others of that day. Give its time, or its id in the mailbox.`);
 
     const byId = sent.externalId ? await messageBy(ctx, doc._id, sent.externalId) : null;
-    const known = byId ? await knownById(ctx, byId, sent) : await knownByMinute(ctx, doc._id, sent, named);
+    const known = byId ? await knownById(compare, byId, sent) : await knownByMinute(ctx, compare, doc._id, sent, named);
     let messageId: Id<"docMessages">;
     if (known) {
       const { row, outcome } = known;
       messageId = row._id;
       await convertEmail(ctx, doc, row, isMember);
       const learned = {
-        ...(outcome === "longer" ? lightFields(sent.text) : {}),
+        ...(outcome === "longer" ? lightFields(sent.text, sent.hash) : {}),
         ...(sent.externalId && !row.externalId && outcome !== "kept" ? { externalId: sent.externalId } : {}),
         ...(sent.to && !row.to ? { to: sent.to } : {}),
         ...(isDateOnly(row.at) && !isDateOnly(sent.at) ? { at: sent.at } : {}),
@@ -280,7 +350,7 @@ export async function storeEmails(ctx: MutationCtx, auth: AuthContext, thread: D
       if (total >= THREAD_MAILS_MAX) throw new ConvexError(`${inQuotes(doc.title)} has ${THREAD_MAILS_MAX} emails, the most one page keeps. Save the newer ones as a page of their own.`);
       total += 1;
       const { externalId = "", from, to, at, text } = sent;
-      messageId = await ctx.db.insert("docMessages", { orgId: doc.orgId, docId: doc._id, externalId, from, to, at, ours: await isMember(from), ...lightFields(text) });
+      messageId = await ctx.db.insert("docMessages", { orgId: doc.orgId, docId: doc._id, externalId, from, to, at, ours: await isMember(from), ...lightFields(text, sent.hash) });
       await writeText(ctx, (await ctx.db.get(messageId))!, text);
       fresh.set(messageId, text);
       changed = true;

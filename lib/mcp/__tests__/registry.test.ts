@@ -595,6 +595,27 @@ describe("a write that lost against another one", () => {
     expect(log).toHaveBeenCalledTimes(1);
   });
 
+  it("so is one that was too much for this second, with longer waits, then in words of its own", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    // As a local backend answers it, and as the Convex client also knows it.
+    for (const code of ["TooManyWrites", "TooManyWritesInTimePeriod"]) {
+      const full = () => new Error(JSON.stringify({ code, message: "Too many writes per second. Your deployment is limited to 4 MiB bytes written per second. Reduce your write rate or upgrade to a larger deployment." }));
+      const { ctx, calls } = failing([full(), full()]);
+      const done = tool("save_docs").execute(ITEMS, ctx);
+      const sentAfter = [];
+      for (const ms of [0, 999, 1, 1_999, 1]) {
+        await vi.advanceTimersByTimeAsync(ms);
+        sentAfter.push(calls.length);
+      }
+      expect(sentAfter).toEqual([1, 1, 2, 2, 3]);
+      expect(await done).toMatchObject({ isError: false });
+      const always = failing(Array.from({ length: 9 }, full));
+      expect(await run(always.ctx)).toEqual({ text: expect.stringMatching(/nothing of this call was saved\. Wait a minute, then send the same call again\./), isError: true });
+      expect(always.calls).toHaveLength(5);
+    }
+  });
+
   it("no other error is ever sent again: something may have been saved", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const others = [

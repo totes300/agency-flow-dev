@@ -143,6 +143,25 @@ describe("the same email", () => {
     expect(e.thread.docId).not.toBe(d.thread.docId);
   });
 
+  it("of a mailing of long ones is found by its very words, however many there are", async () => {
+    const w = await world();
+    const long = (i: number, more = "") => email({ id: undefined, text: `No ${i}. ${"menu ".repeat(39_000)}${more}` });
+    const docIds = [];
+    for (let i = 0; i < 18; i += 1) docIds.push((await saveEmails(w.admin, { thread: `gmail:l${i}`, project: "SHOP", emails: [long(i)] })).thread.docId);
+    expect((await saveEmails(w.admin, { thread: "new", project: "SHOP", emails: [long(17)] })).thread).toMatchObject({ docId: docIds[17], created: false });
+    // A longer copy needs the texts themselves, and only so many are read: the first ones, no error.
+    expect((await saveEmails(w.admin, { thread: "new", project: "SHOP", emails: [long(1, "please")] })).thread).toMatchObject({ docId: docIds[1], created: false });
+    expect((await saveEmails(w.admin, { thread: "new", project: "SHOP", emails: [long(16, "please")] })).thread.created).toBe(true);
+  }, 60_000);
+
+  it("of a mailing of long ones does not keep short ones from being saved", async () => {
+    const w = await mailWorld(convexTest({ schema, modules, transactionLimits: true } as never));
+    const send = (thread: string, texts: string[]) => saveEmails(w.admin, { thread, project: "SHOP", emails: texts.map((text, i) => email({ id: `${thread}-${i}`, text })) });
+    for (let t = 0; t < 10; t += 1) await send(`gmail:j${t}`, [0, 1, 2].map((i) => `No ${t}, ${i}. ${"日本のパン屋。".repeat(28_000)}`));
+    // Looking for their thread reads the long ones; comparing the two with each other must still be possible.
+    expect((await send("gmail:short", ["The menu is wrong.", "And the footer is too."])).emails.map(({ outcome }) => outcome)).toEqual(["new", "new"]);
+  }, 60_000);
+
   it("in a thread the caller cannot open is not spoken of", async () => {
     const w = await world();
     const saved = await saveEmails(w.admin, first({ project: undefined, client: "client:ACME" }));

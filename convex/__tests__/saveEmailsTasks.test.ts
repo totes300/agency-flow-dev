@@ -426,6 +426,20 @@ describe("the older inputs", () => {
     expect(await everything(w)).toEqual(before);
   });
 
+  it("save_tasks says when the words are not in the email", async () => {
+    const w = await world();
+    await saveEmails(w.admin, first({ emails: [email(), reply()] }));
+    const said = async (more: Record<string, unknown>) => (await source(w, w.admin, more)).items[0].quoteNotFound;
+    expect(await said({ email: "m1", quote: "a chat button" })).toBe(true);
+    expect(await said({ email: "m1", quote: "the footer smaller" })).toBe(true);
+    expect(await said({ quote: "a chat button" })).toBe(true);
+    expect((await links(w)).map(({ quote }) => quote)).toEqual([undefined]);
+    expect(await said({ email: "m1", quote: "change the menu" })).toBeUndefined();
+    expect(await said({ quote: "the footer smaller" })).toBeUndefined();
+    const made = await w.admin.mutation(api.mcp.write.saveTasks, { items: [{ title: "Footer", project: "SHOP", besides: ["SHOP-1"], source: { ref: "gmail:t1", email: "m2", quote: "a chat button" } }] });
+    expect(made.items[0]).toMatchObject({ action: "created", quoteNotFound: true });
+  });
+
   it("save_tasks source links the email, and moves, tells and logs nothing of its own", async () => {
     const w = await world();
     await saveEmails(w.admin, first({ emails: [email(), reply()] }));

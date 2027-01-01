@@ -78,8 +78,11 @@ export type TasksOnEmails = {
   more: boolean;
 };
 
+/** What a link says of the emails of its task. */
+type EmailLink = { taskId: Id<"tasks">; messageId?: Id<"docMessages">; made?: { messageId: Id<"docMessages"> } };
+
 /** The tasks these links put on each email: those about it, and those made from it. */
-export async function tasksOnEmails(ctx: QueryCtx, auth: AuthContext, links: readonly Doc<"docTasks">[], max = Infinity): Promise<TasksOnEmails> {
+export async function tasksOnEmails(ctx: QueryCtx, auth: AuthContext, links: readonly EmailLink[], max = Infinity): Promise<TasksOnEmails> {
   const found: TasksOnEmails = { byEmail: new Map(), hidden: new Set(), more: false };
   const statuses = new Map<Id<"statuses">, string>();
   let count = 0;
@@ -104,7 +107,7 @@ export async function tasksOnEmails(ctx: QueryCtx, auth: AuthContext, links: rea
   return found;
 }
 
-/** The newest links of a thread to tasks, oldest first: for lists. Whether an email has a task is asked with `linksTo`. */
+/** The newest links of a thread to tasks, oldest first: for lists. Whether an email has a task is asked with `linksTo` or `linksEverTo`. */
 export const linksOf = async (ctx: QueryCtx, docId: Id<"docs">): Promise<Doc<"docTasks">[]> =>
   (await ctx.db.query("docTasks").withIndex("by_docId", (q) => q.eq("docId", docId)).order("desc").take(LINKS_MAX)).reverse();
 
@@ -125,9 +128,24 @@ export async function linksTo(ctx: QueryCtx, emails: ReadonlySet<Id<"docMessages
   return { links: [...links.values()].sort((a, b) => a._creationTime - b._creationTime), isAll: found.every((rows) => rows.length <= EMAIL_LINKS_MAX) };
 }
 
+/**
+ * `linksTo` with the tasks that named one of these emails and are about a newer
+ * one since: for whoever may make another task from it. What people and agents
+ * read of an email leaves those out.
+ */
+export async function linksEverTo(ctx: QueryCtx, emails: ReadonlySet<Id<"docMessages">>): Promise<{ links: EmailLink[]; isAll: boolean }> {
+  const { links, isAll } = await linksTo(ctx, emails);
+  const all: EmailLink[] = [...links];
+  for (const messageId of emails) {
+    const has = new Set(links.filter((link) => link.messageId === messageId || link.made?.messageId === messageId).map(({ taskId }) => taskId));
+    for (const taskId of (await ctx.db.get(messageId))?.pastTasks ?? []) if (!has.has(taskId)) all.push({ taskId, made: { messageId } });
+  }
+  return { links: all, isAll };
+}
+
 /** Those of the emails that a task which still exists is about, was made from, or was about before a newer one. Archived and finished tasks count. */
-export async function withTask(ctx: QueryCtx, emails: readonly Doc<"docMessages">[]): Promise<Set<Id<"docMessages">>> {
-  const { links } = await linksTo(ctx, new Set(emails.map(({ _id }) => _id)));
+export async function withTask(ctx: QueryCtx, emails: ReadonlySet<Id<"docMessages">>): Promise<Set<Id<"docMessages">>> {
+  const { links } = await linksEverTo(ctx, emails);
   const known = new Map<Id<"tasks">, Promise<boolean>>();
   const exists = (taskId: Id<"tasks">) => {
     const answer = known.get(taskId) ?? ctx.db.get(taskId).then((task) => task !== null);
@@ -135,9 +153,9 @@ export async function withTask(ctx: QueryCtx, emails: readonly Doc<"docMessages"
     return answer;
   };
   const found = new Set<Id<"docMessages">>();
-  for (const { _id, pastTasks = [] } of emails) {
-    const tasks = [...links.filter(({ messageId, made }) => messageId === _id || made?.messageId === _id).map(({ taskId }) => taskId), ...pastTasks];
-    if ((await Promise.all(tasks.map(exists))).includes(true)) found.add(_id);
+  for (const email of emails) {
+    const tasks = links.filter(({ messageId, made }) => messageId === email || made?.messageId === email);
+    if ((await Promise.all(tasks.map(({ taskId }) => exists(taskId)))).includes(true)) found.add(email);
   }
   return found;
 }

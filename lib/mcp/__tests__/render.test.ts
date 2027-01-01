@@ -130,7 +130,8 @@ describe("renderWorkspace", () => {
         "### Statuses (name · category) (+1 archived)\n- Backlog · backlog · default\n- Todo · unstarted · default\n- In progress · started\n- Done · completed · default",
         "### Labels\n- Bug\n- Feature, request",
         "### Work categories\n- Design",
-        "### Members (name · email · role)\n- Ada Admin · ada@x.test · admin\n- Mel Member · no email · member",
+        "### Members (name · email · role)\n- Ada Admin · ada@x.test · admin\n- Mel Member · no email · member\n" +
+          'Anybody else, such as a client\'s person: search {"query": "<name>"} says which client they are of and what they asked for.',
         "### Projects (code · name · client) (+1 archived)\n- ARLO · Arlo website · Arlo\nA task without a project is of no client; its key starts with KON.",
         "### Clients (client:prefix or id · name)\n- client:ARL · Arlo\n- k2 · No Prefix Ltd",
         '### Pages under "For agents" (title · ref): how people here want agents to work\n- How we write · d1',

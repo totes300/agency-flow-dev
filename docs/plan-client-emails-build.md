@@ -295,3 +295,7 @@ The owner decided on 2027-01-01: no more warning sentences, words that do not sh
 **The way back, rehearsed.** Order that works: pause, second backup, import with `--replace-all`, old code, resume. Old code first is refused, `--replace` leaves rows of the new tables behind. A year of emails: 12 s for the steps, and the build. The same row by row, old screens looked at.
 
 **What search does not find.** Words that an email only repeats are searched in the oldest email of a thread. If the repeated email was never saved and a later one repeats it, its words are on the screen (behind the three dots) and agents read them, but no search finds them until that email is saved. save_emails asks for emails in between each time newer ones come into a known thread.
+
+**Trial 4 (commit b3f4469).** The story 119 of 120, a change to a finished task 16 of 16, real second requests 32 of 32, nothing stale. Asked again a day later, weak model without our prompt: 14 of 36 made a second task. Two things followed from it:
+- The line in `fetch("workspace")` about a client's person is back. Without it those agents searched the name in 16 of 24 runs, with it in 46 of 48; nobody who did not search the name found the task.
+- Four of seven that knew the finished task named it as `source` of the new one. There the server knows the task, so it refuses and says its status (`assertSourceNoTask`).

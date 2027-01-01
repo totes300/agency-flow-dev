@@ -150,3 +150,23 @@ describe("what goes on working", () => {
     expect(next.tasks[0]).toMatchObject({ created: false, link: "moved" });
   });
 });
+
+describe("a new task whose source is a task", () => {
+  it("is refused with that task's status and what to do about it", async () => {
+    const w = await world();
+    await w.t.run((ctx) => ctx.db.patch(w.menu, { statusId: w.status.Done, statusCategory: "completed" }));
+    const said = await refusal(w, w.admin, { source: { ref: "SHOP-1", quote: "change the menu" } });
+    expect(said).toBe(
+      'Item 1 (Chat button): source names the page a task came from, and SHOP-1 "The menu" (Done) is a task. The same request, in other words or finished: make no task. Tell the person which task it is and its status; only they say whether a finished one opens again. Another request: leave source out. Nothing was saved.',
+    );
+    for (const ref of ["shop-1", w.menu]) expect(await refusal(w, w.admin, { source: { ref } })).toBe(said);
+  });
+
+  it("says nothing of a task that the caller may not open", async () => {
+    const w = await world();
+    const hidden = await refusal(w, w.mia, { source: { ref: "FARM-1" } });
+    expect(hidden).not.toContain("is a task. The same");
+    expect(hidden).not.toContain((await task(w, w.barn)).title);
+    expect(await refusal(w, w.admin, { source: { ref: "FARM-1" } })).toContain("FARM-1");
+  });
+});

@@ -4,6 +4,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import type { AuthContext } from "../../lib/auth";
 import { externalRefDoc, isMailRef, listTaskExternalRefs } from "../../lib/mcpExternalRefs";
 import { loadTaskForReadOrNull } from "../../tasks/access";
+import { resolveTaskRef } from "../../tasks/lookup";
 import { loadDocOrNull } from "../access";
 import { isMail } from "../../../lib/docs/mail";
 import { parseRef } from "../../../lib/mcp/refs";
@@ -59,15 +60,18 @@ async function isAbout(ctx: MutationCtx, auth: AuthContext, parent: Doc<"tasks">
   return (await listTaskExternalRefs(ctx, auth.orgId, parent._id)).refs.some((own) => threadRef(own) === ref);
 }
 
-/** "SHOP-1 "The menu" (Done)" for the tasks of a thread that the caller may open. */
+/** "SHOP-1 "The menu" (Done)". */
+const nameOf = async (ctx: MutationCtx, { _id, identifier, title, statusId, archivedAt }: Doc<"tasks">) =>
+  nameTask({ key: identifier ?? _id, title, status: (await ctx.db.get(statusId))?.name ?? "unknown", archived: archivedAt !== undefined });
+
+/** The tasks of a thread that the caller may open, by name. */
 async function tasksOf(ctx: MutationCtx, auth: AuthContext, doc: Doc<"docs">): Promise<string[]> {
   const names: string[] = [];
   for (const { taskId } of await linksOf(ctx, doc._id)) {
     const task = (await loadTaskForReadOrNull(ctx, taskId, auth))?.task;
     if (!task) continue;
     if (names.length === SHOWN) return [...names, `more in fetch ${doc._id}`];
-    const status = (await ctx.db.get(task.statusId))?.name ?? "unknown";
-    names.push(nameTask({ key: task.identifier ?? task._id, title: task.title, status, archived: task.archivedAt !== undefined }));
+    names.push(await nameOf(ctx, task));
   }
   return names;
 }
@@ -95,4 +99,15 @@ export async function assertNotFromEmail(ctx: MutationCtx, auth: AuthContext, it
     if (parent && (await isAbout(ctx, auth, parent, one))) continue;
     throw new ConvexError(await refusal(ctx, auth, item, one));
   }
+}
+
+/** Refuses a new task whose source is a task: whoever names one has seen that the request may be there already. */
+export async function assertSourceNoTask(ctx: MutationCtx, auth: AuthContext, source: string): Promise<void> {
+  const parsed = parseRef(source);
+  if (!parsed.ok) return;
+  const { ref } = parsed;
+  const taskId = ref.kind === "task" ? await resolveTaskRef(ctx, auth.orgId, ref.identifier) : ref.kind === "id" ? ctx.db.normalizeId("tasks", ref.id) : null;
+  const task = taskId && (await loadTaskForReadOrNull(ctx, taskId, auth))?.task;
+  if (!task) return;
+  throw new ConvexError(`source names the page a task came from, and ${await nameOf(ctx, task)} is a task. ${SAME_REQUEST} Another request: leave source out.`);
 }

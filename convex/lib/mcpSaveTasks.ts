@@ -28,7 +28,7 @@ import {
 } from "../tasks/write";
 import { REF_CAP } from "../workspaceRefs";
 import { messageBy } from "../docs/mail/read";
-import { assertNotFromEmail } from "../docs/mail/newTask";
+import { assertNotFromEmail, assertSourceNoTask } from "../docs/mail/newTask";
 import { quoteSearch, type QuoteSearch } from "../docs/mail/quotes";
 import { linkEmail, type KnownTasks } from "../docs/mail/tasks";
 import { linkTask } from "../docs/write";
@@ -440,7 +440,10 @@ async function saveItem(
     );
   }
   const parent = typeof item.parent === "string" ? await requireParent(ctx, call, item.parent) : item.parent;
-  if (targetId === null) await assertNotFromEmail(ctx, auth, item, externalRefs, parent ?? null);
+  if (targetId === null) {
+    if (item.source) await assertSourceNoTask(ctx, auth, item.source.ref);
+    await assertNotFromEmail(ctx, auth, item, externalRefs, parent ?? null);
+  }
   const sourceDoc = item.source ? await requireLiveDoc(resolver, item.source.ref) : null;
   const props = await resolveProperties(names, resolver, item, targetId ? (await ctx.db.get(targetId))?.description : undefined);
 

@@ -140,12 +140,12 @@ describe("the answer to save_emails", () => {
     const other = await answer(w, first({ emails: [email(), reply()], tasks: [work({ quote: "make the footer smaller" })] }));
     expect(other.text).toContain('the quote is not in #1 but in #2, so it was left out: if the task is about that one, send this task again with "email": "m2"');
     const none = await answer(w, first({ tasks: [work({ quote: "a blue unicorn" })] }));
-    expect(none.text).toContain("the quote is in no email of the thread, so it was left out: send this task again with the client's exact words");
+    expect(none.text).toContain("no email here says the quote in its own words, at most repeats it, so it was left out: send this task again with the client's exact words");
     // Not all of a very long thread was looked into: then it does not say so.
     none.data.tasks[0].quote = { found: false, notAll: true };
     const cut = renderSaveEmails(none.data, ctx);
     expect(cut).toContain("the quote is not in #1, and not all emails of this long thread were looked into, so it was left out: find its email with search");
-    expect(cut).not.toContain("in no email of the thread");
+    expect(cut).not.toContain("no email here says");
     // An email of an earlier call has no number in this one.
     await saveEmails(w.admin, first({ thread: "gmail:t2", emails: [email({ id: undefined, at: "2026-12-07T09:00:00Z", text: "The logo is blurry." })] }));
     const before = await answer(w, { thread: "gmail:t2", emails: [reply({ id: "z2", at: "2026-12-08T09:00:00Z" })], tasks: [work({ quote: "The logo is blurry" })] });

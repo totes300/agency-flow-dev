@@ -150,7 +150,11 @@ export function renderWorkspace(data: WorkspaceData): string {
   parts.push(
     section(
       "Members (name · email · role)",
-      data.members.map((m) => `- ${oneLine(m.name)} · ${m.agentId ? `agent, ref ${m.agentId}` : (m.email ?? "no email")} · ${m.role}`),
+      [
+        ...data.members.map((m) => `- ${oneLine(m.name)} · ${m.agentId ? `agent, ref ${m.agentId}` : (m.email ?? "no email")} · ${m.role}`),
+        // Without it, weak agents looked for the person before making a task in 16 of 24 runs, with it in 46 of 48.
+        'Anybody else, such as a client\'s person: search {"query": "<name>"} says which client they are of and what they asked for.',
+      ],
     ),
   );
 

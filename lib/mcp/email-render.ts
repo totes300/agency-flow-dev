@@ -108,7 +108,7 @@ function quoteText({ thread, emails }: SaveEmailsData, { link, quote }: SavedTas
   if (!said) {
     return quote.notAll
       ? `the quote is not in ${email}, and not all emails of this long thread were looked into, so it was left out: find its email with search, and send this task again with that email's id`
-      : "the quote is in no email of the thread, so it was left out: send this task again with the client's exact words";
+      : "no email here says the quote in its own words, at most repeats it, so it was left out: send this task again with the client's exact words";
   }
   const index = said.index ?? emails.find(({ messageId }) => messageId === said.messageId)?.index;
   const where = index !== undefined ? nth(index) : said.id ? "another email" : `another email, ${emailLink(ctx.appOrigin, thread.docId, said.messageId)}`;

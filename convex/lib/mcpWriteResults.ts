@@ -192,6 +192,8 @@ export const saveEmailsResultValidator = v.object({
     subjectMissing: v.boolean(),
     place: v.array(v.string()),
     created: v.boolean(),
+    /** It was archived, and this call brought it back. */
+    restored: v.optional(v.boolean()),
     /** The emails it has now. */
     total: v.number(),
     /** Not found by the id the call gave: an email of it was here already. */

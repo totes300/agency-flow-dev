@@ -188,7 +188,7 @@ export async function loadDocForWrite(ctx: MutationCtx, auth: DocSubject, docId:
 
 /** Moving a page, putting it away and bringing it back is for who reads it by its place: one person on a task must not take its emails from the rest. */
 export async function assertMayPlace(ctx: Ctx, auth: DocSubject, doc: Doc<"docs">): Promise<void> {
-  if (!(await docReader(ctx, auth).canReadScope(doc.scope))) throw new ConvexError("Only the people of its project or client can move or archive these emails.");
+  if (!(await docReader(ctx, auth).canReadScope(doc.scope))) throw new ConvexError("Only the people of its project or client can move, archive or restore these emails.");
 }
 
 /**

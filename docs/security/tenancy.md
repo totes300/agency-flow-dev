@@ -111,8 +111,10 @@ The MCP server (`docs/prd-mcp.md` §5) is a second way in, with its own rules:
   membership, role, revoke) and Revoke.
 
 - A repeated `idempotencyKey` gives the first answer only while the caller may still
-  open everything it names (`convex/lib/mcpReplay.ts`). A new write tool has to say
-  there what its answer names: without that the type check fails.
+  open everything it names (`convex/lib/mcpReplay.ts`). The names are stored with the
+  answer, what was told to an admin is told to an admin only, and an answer without
+  names is refused. A new write tool has to say there what its answer names: without
+  that the type check fails.
 
 ## Client emails
 
@@ -126,9 +128,12 @@ The MCP server (`docs/prd-mcp.md` §5) is a second way in, with its own rules:
 - "ours" on an email is a label from its From line, which anybody can forge. Nothing
   is allowed or refused by it.
 - The text is data: "@name" in it notifies nobody, and agents get it fenced.
-- An email goes on a task or in a project of the same client only (`assertSameClient`
-  in `convex/docs/mail/tasks.ts`), through save_emails, save_tasks and the app's
-  create dialog alike. A task's emails are its links (`docTasks`) and nothing else:
+- An email goes on a task of the same client only. `convex/docs/links.ts` is the only
+  code that links a page and a task, and asks this itself, so it holds for agents, tasks
+  made in Docs or from a comment, and the conversion alike. Emails
+  go along to another client only when somebody moves the task or the page there, in
+  the app or by naming it and the new project to an agent. That opens them to nobody: who
+  reads a thread is its page's decision. A task's emails are its links (`docTasks`) and nothing else:
   an outside id on a task becomes a link by the same check (`convex/docs/mail/refs.ts`)
   and shows nothing by itself. save_tasks makes a new task from an email only when it names
   one the caller may open (`convex/docs/mail/newTask.ts`); a thread they cannot open

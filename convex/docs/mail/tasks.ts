@@ -10,7 +10,7 @@ import { defaultStatusFor, updateTask } from "../../tasks/write";
 import { isMail } from "../../../lib/docs/mail";
 import { inQuotes, plainLine } from "../../../lib/plain-line";
 import { loadDocOrNull } from "../access";
-import { assertSameClient, changeMailLink, linkOf, linkTask, quoted } from "../links";
+import { changeMailLink, linkOf, linkTask, quoted } from "../links";
 import { quoteSearch, type QuoteFound, type QuoteSearch } from "./quotes";
 import { EMAIL_LINKS_MAX, linksEverTo, tasksOnEmails, type TaskOnEmail } from "./read";
 import { passOver } from "./store";
@@ -111,7 +111,6 @@ export async function linkEmail(ctx: MutationCtx, auth: AuthContext, thread: Doc
   const before = link.messageId ? await ctx.db.get(link.messageId) : null;
   const same = before?._id === messageId;
   if (before && !same) {
-    await assertSameClient(ctx, thread, task);
     const named = (await ctx.db.get(messageId))!;
     const isOlder = !isNewer(named, before);
     // Of the two emails, the older one has this task only in its past.

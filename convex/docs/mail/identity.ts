@@ -1,7 +1,7 @@
 import { ConvexError } from "convex/values";
 import type { MutationCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
-import { holds, isDateOnly, isLongerCopy, isSameReceivers, isSameSender, mailName, mailWords, wordsHash, type MailWords } from "../../../lib/docs/mail";
+import { holds, isDateOnly, isLongerCopy, isSameReceivers, isSameSender, mailId, mailName, mailWords, wordsHash, type MailWords } from "../../../lib/docs/mail";
 import { cutText, inQuotes, plainLine } from "../../../lib/plain-line";
 import { messageBy, messagesWithId, textOf } from "./read";
 
@@ -124,7 +124,8 @@ async function judge(compare: MailCompare, row: Row, sent: SentMail, sameId = fa
   const near = nearness(row, sent);
   if (near === NEAR.no || !isSameSender(row.from, sent.from)) return null;
   const isVague = near === NEAR.day && !sameId;
-  const twoIds = !sameId && !!sent.externalId && !!row.externalId && row.externalId !== sent.externalId;
+  const rowId = mailId(row.externalId);
+  const twoIds = !sameId && !!sent.externalId && !!rowId && rowId !== sent.externalId;
   if (isVague && (twoIds || (row.hash !== undefined && row.hash !== sent.hash))) return null;
   const compared = await compare(row, sent);
   if (compared.alike === ALIKE.no || (isVague && compared.alike !== ALIKE.whole)) return null;
@@ -143,20 +144,21 @@ export type Known = {
 };
 
 /**
- * The email of the thread that is the one sent in; null when it is new. Its
- * words say it before an id alone does: agents make ids up ("1", "2"), and then
- * another chat gives the same one to another email. An id on a clearly
- * different email, for one that is new, is refused. Of more than one that fit,
- * it is the nearest in time, then in words, then the one that was here first:
- * so the same call finds the same emails again.
+ * The email of the thread that is the one sent in; null when it is new. The one
+ * with its id, when its sender and time or its words agree. Agents make ids up
+ * ("1", "2"), and then another chat gives the same one to another email: that is
+ * found by its words, and refused when it is new. Of more than one with its
+ * words, it is the nearest in time, then in words, then the one that was here
+ * first. So the same call finds the same emails again.
  */
 export async function emailIn(ctx: MutationCtx, compare: MailCompare, docId: Id<"docs">, sent: SentMail): Promise<Known | null> {
   const withId = sent.externalId ? await messageBy(ctx, docId, sent.externalId) : null;
-  const fits = withId !== null && isSameSender(withId.from, sent.from) && nearness(withId, sent) !== NEAR.no;
   if (withId) {
     const { alike, telling, outcome } = await compare(withId, sent);
-    // Another mail program gives another time and name.
-    if ((fits && outcome !== "kept") || (alike !== ALIKE.no && telling)) return { row: withId, outcome, matchedBy: "id" };
+    const isSender = isSameSender(withId.from, sent.from);
+    // A time zone off by mistake; and another mail program gives another time and name.
+    const isSameDay = Math.abs(withId.at - sent.at) <= DAY_MS;
+    if ((isSender && (nearness(withId, sent) !== NEAR.no || (isSameDay && alike >= ALIKE.own))) || (alike !== ALIKE.no && telling)) return { row: withId, outcome, matchedBy: "id" };
   }
 
   // An id that is on another email says nothing of this one.
@@ -171,17 +173,20 @@ export async function emailIn(ctx: MutationCtx, compare: MailCompare, docId: Id<
   }
   if (best) return { row: best.row, outcome: best.outcome, matchedBy: "minute", idTaken: withId !== null };
 
-  if (withId && !fits) {
+  if (withId) {
     throw new ConvexError(
       `The id ${inQuotes(sent.externalId!, ID_SHOWN)} is already on another email of this thread, from ${inQuotes(mailName(withId.from))} at ${new Date(withId.at).toISOString()}. Give each email the id it has in the mailbox, or leave the id out.`,
     );
   }
-  return withId && { row: withId, outcome: "kept", matchedBy: "id" };
+  return null;
 }
 
-/** Needs no texts, so it is asked first. */
-const sameWordsIn = async (ctx: MutationCtx, docId: Id<"docs">, { at, hash }: SentMail): Promise<Row[]> =>
-  await ctx.db.query("docMessages").withIndex("by_docId_hash_at", (q) => q.eq("docId", docId).eq("hash", hash).gte("at", at - DAY_MS).lte("at", at + DAY_MS)).collect();
+/** With those the backfill has not reached: they have no hash. */
+async function sameWordsIn(ctx: MutationCtx, docId: Id<"docs">, { at, hash }: SentMail): Promise<Row[]> {
+  const ofHash = async (value: string | undefined) =>
+    await ctx.db.query("docMessages").withIndex("by_docId_hash_at", (q) => q.eq("docId", docId).eq("hash", value).gte("at", at - DAY_MS).lte("at", at + DAY_MS)).collect();
+  return [...(await ofHash(hash)), ...(await ofHash(undefined))];
+}
 
 const sameMinuteIn = async (ctx: MutationCtx, docId: Id<"docs">, { at }: SentMail): Promise<Row[]> =>
   await ctx.db.query("docMessages").withIndex("by_docId_at", (q) => q.eq("docId", docId).gte("at", at - MINUTE_MS).lte("at", at + MINUTE_MS)).collect();

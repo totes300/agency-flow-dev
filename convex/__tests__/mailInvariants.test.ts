@@ -49,7 +49,10 @@ const EMAILS: NonNullable<Call["emails"]> = [
   { id: "#1", from: NORA, to: ADAM, at: NINE, text: MENU },
   { id: "m1", from: NORA, to: ADAM, at: "2026-12-01", text: MENU },
   { id: "1", from: NORA, to: ADAM, at: "2026-12-01T09:00:40Z", text: "Hi Adam, the address on the invoice is wrong, please change it." },
+  { id: "1", from: NORA, to: ADAM, at: NINE, text: MENU },
+  { id: "1", from: NORA, to: ADAM, at: "2026-12-01", text: FOOTER },
   { id: "1", from: BEN, to: ADAM, at: NINE, text: "Thanks!" },
+  { id: "b2", from: BEN, to: ADAM, at: "2026-12-01T10:00:00Z", text: "Thanks!" },
   { id: "b2", from: BEN, to: ADAM, at: NINE, text: "Thanks!" },
   { from: BEN, to: ADAM, at: "2026-12-01T09:00:30Z", text: "Thanks!" },
   { from: NORA, to: ADAM, at: "2026-12-01T09:01:10Z", text: MENU },
@@ -72,6 +75,8 @@ async function sequence(seed: number) {
   /** Links between two clients that a person made by moving one of the two. */
   const moved = new Set<Id<"docTasks">>();
   const kept: Kept[] = [];
+  /** Calls of the admin without a key, while their emails are where they were. */
+  let sent: Call[] = [];
   let keys = 0;
 
   const threads = async () => (await rows(w, "docs")).filter((page) => isMail(page.call?.source));
@@ -120,7 +125,10 @@ async function sequence(seed: number) {
   };
   const noChange = async (what: string, call: () => Promise<unknown>) => {
     const before = await everything(w);
-    await call();
+    await call().catch((error) => {
+      // A made-up id on an email with only a day, whose text has grown since: it cannot be told any more which one is meant.
+      if (!(error instanceof ConvexError && /is already on another email of this thread/.test(String(error.data)))) throw error;
+    });
     expect(await everything(w), what).toEqual(before);
   };
   const agent = (): Caller => (chance(0.7) ? "admin" : "mia");
@@ -154,7 +162,10 @@ async function sequence(seed: number) {
         ),
       };
       // Without a key too, it adds nothing the second time.
-      if (await attempt("save_emails", by, call, () => saveEmails(w[by], call))) await noChange("save_emails again", () => saveEmails(w[by], call));
+      if (await attempt("save_emails", by, call, () => saveEmails(w[by], call))) {
+        await noChange("save_emails again", () => saveEmails(w[by], call));
+        if (by === "admin") sent.push(call);
+      }
       if (chance(0.5)) await withKey("save_emails", by, call, (idempotencyKey) => saveEmails(w[by], { ...call, idempotencyKey }));
     },
     saveTasks: async () => {
@@ -191,10 +202,15 @@ async function sequence(seed: number) {
     move: async () => {
       const before = new Set((await rows(w, "docTasks")).map(({ _id }) => _id));
       const projectId = pick([w.shop, w.farm]);
+      // A call that names no thread is placed by its tasks: after a move it means another client's.
+      sent = [];
       const pages = await threads();
       if (pages.length > 0 && chance(0.5)) {
         const args = { docId: pick(pages)._id, place: { kind: "project" as const, projectId }, confirmWider: true };
         await attempt("move the page", "admin", args, () => asAdmin(w).mutation(api.docs.pages.move, args));
+      } else if (chance(0.3)) {
+        const item = { ref: await keyOf(), project: pick(PROJECTS) };
+        await attempt("move the task through an agent", "admin", item, () => w.admin.mutation(api.mcp.write.saveTasks, { items: [item] }));
       } else {
         const args = { id: (await anyTask())._id, projectId };
         await attempt("move the task", "admin", args, () => asAdmin(w).mutation(api.tasks.update, args));
@@ -212,6 +228,8 @@ async function sequence(seed: number) {
       const page = pick((await threads()).filter(({ _id }) => !isOld.has(_id)));
       if (!page) return;
       const isOneText = chance(0.4);
+      // The ids of other mailboxes are forgotten here, as nothing real forgets them.
+      sent = [];
       log.push(`old ${page._id} ${isOneText}`);
       await w.t.run(async (ctx) => {
         const mails = (await ctx.db.query("docMessages").collect()).filter(({ docId }) => docId === page._id);
@@ -239,6 +257,14 @@ async function sequence(seed: number) {
       if (kept.length === 0) return;
       const { by, name, call } = pick(kept);
       await attempt(`repeats ${name}`, by, "", () => noChange(`${name} repeated later`, call));
+    },
+    /** Whatever came in between, the same emails make no second task. */
+    sendAgain: async () => {
+      if (sent.length === 0) return;
+      const count = async () => [(await rows(w, "docMessages")).length, (await rows(w, "tasks")).length];
+      const before = await count();
+      const call = pick(sent);
+      if (await attempt("sends emails again", "admin", call, () => saveEmails(w.admin, call))) expect(await count(), "sent again later").toEqual(before);
     },
     /** An admin's answers are an admin's only. */
     demoted: async () => {

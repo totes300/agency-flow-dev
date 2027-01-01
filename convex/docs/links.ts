@@ -14,7 +14,7 @@ import { nameThread } from "./mail/thread";
  *
  * - A client's email never goes on another client's task. A page or task of no
  *   client goes with any. What is linked stays when somebody moves one of the
- *   two: that is their decision.
+ *   two, in the app or by naming it to an agent: that is their decision.
  * - A task is on few enough pages for a reader to read all of them.
  */
 
@@ -50,11 +50,6 @@ async function otherClient(ctx: MutationCtx, page: Doc<"docs">, task: Doc<"tasks
   return `The project ${plainLine(project.code ?? project.name)} belongs to another client than the thread ${nameThread(page)}. Take a task or project of the same client, or a thread of the other one.`;
 }
 
-export async function assertSameClient(ctx: MutationCtx, page: Doc<"docs">, task: Doc<"tasks">): Promise<void> {
-  const reason = await otherClient(ctx, page, task);
-  if (reason) throw new ConvexError(reason);
-}
-
 /**
  * Remembers that a task came from a page, and the words. False when it was
  * known, or when the two do not fit and are to be passed over: an outside id
@@ -84,7 +79,8 @@ export async function linkTask(
 export async function changeMailLink(ctx: MutationCtx, link: Doc<"docTasks">, next: { quote?: string } & Pick<MailLink, "messageId" | "effect">): Promise<boolean> {
   const quote = quoted(next.quote);
   if (link.messageId === next.messageId && link.quote === quote && link.effect === next.effect) return false;
-  if (link.messageId !== next.messageId) await assertSameClient(ctx, (await ctx.db.get(link.docId))!, (await ctx.db.get(link.taskId))!);
+  const reason = link.messageId === next.messageId ? null : await otherClient(ctx, (await ctx.db.get(link.docId))!, (await ctx.db.get(link.taskId))!);
+  if (reason) throw new ConvexError(reason);
   await ctx.db.patch(link._id, { ...next, quote });
   return true;
 }

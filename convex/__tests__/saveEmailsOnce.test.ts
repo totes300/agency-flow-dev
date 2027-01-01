@@ -11,7 +11,7 @@ import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { ORG_ID, asAdmin } from "./helpers/billingWorld";
-import { email, everything, first, mailWorld, refused, reply, rows, saveEmails, task, twice, work, type Call, type MailWorld } from "./helpers/mailWorld";
+import { FOOTER, email, everything, first, mailWorld, refused, reply, rows, saveEmails, task, twice, work, type Call, type MailWorld } from "./helpers/mailWorld";
 
 const modules = import.meta.glob("../**/*.*s");
 const world = () => mailWorld(convexTest(schema, modules));
@@ -187,6 +187,49 @@ describe("an email is one email", () => {
     const saved = await saveEmails(w.admin, first({ tasks: [made()] }));
     const [hers] = await twice(w, w.admin, first({ thread: "gmail:hers", emails: [email({ id: "hers-1", text: `${email().text}\n\nSent from my phone` })], tasks: [made()] }));
     expect(hers).toMatchObject({ thread: { docId: saved.thread.docId, total: 1 }, emails: [{ outcome: "longer" }], tasks: [{ id: saved.tasks[0].id, created: false }] });
+  });
+
+  it("the same call later makes no second task, also when its id is on other words and its words came under another id", async () => {
+    for (const at of ["2026-12-01", "2026-12-01T09:00:20Z"]) {
+      const w = await world();
+      await saveEmails(w.admin, first({ emails: [email({ id: "1", at, text: FOOTER })] }));
+      const call = first({ emails: [email({ id: "1" })], tasks: [made()] });
+      const saved = await saveEmails(w.admin, call);
+      await saveEmails(w.admin, first({ emails: [email({ id: "18c2f0" })] }));
+      const [again] = await twice(w, w.admin, call);
+      expect(again.tasks).toMatchObject([{ id: saved.tasks[0].id, created: false }]);
+    }
+  });
+
+  it("with its id and words it is the same one at another hour, however short, and refused on another day", async () => {
+    const w = await world();
+    await saveEmails(w.admin, first({ emails: [email({ text: "Thanks!" })] }));
+    const [again] = await twice(w, w.admin, first({ emails: [email({ text: "Thanks!", at: "2026-12-01T10:00:00Z" })] }));
+    expect(again).toMatchObject({ thread: { total: 1 }, emails: [{ outcome: "same", matchedBy: "id" }] });
+    expect(await refused(w, w.admin, first({ emails: [email({ text: "Thanks!", at: "2026-12-09T09:00:00Z" })], tasks: [made()] }))).toMatch(/is already on another email of this thread/);
+  });
+
+  it("before the conversion too, a day without a time finds the one of that day", async () => {
+    const w = await world();
+    const { thread } = await saveEmails(w.admin, first({ emails: [email({ id: undefined })] }));
+    await w.t.run(async (ctx) => {
+      const row = (await ctx.db.query("docMessages").first())!;
+      await ctx.db.patch(row._id, { externalId: "#1", text: email().text, hash: undefined, snippet: undefined, chars: undefined, ours: undefined });
+      for (const table of ["docMessageTexts", "docMessageWords"] as const) for (const { _id } of await ctx.db.query(table).collect()) await ctx.db.delete(_id);
+    });
+    const again = await saveEmails(w.admin, first({ thread: thread.docId, emails: [email({ at: "2026-12-01" })] }));
+    expect(again).toMatchObject({ thread: { total: 1 }, emails: [{ outcome: "same" }] });
+  });
+
+  it("a call whose task a person moved to another client since still saves what is new in it", async () => {
+    const w = await world();
+    const call = first({ tasks: [made()] });
+    const { tasks } = await saveEmails(w.admin, call);
+    await saveEmails(w.admin, first({ emails: [reply()], tasks: [work({ ref: tasks[0].key, email: "#1" })] }));
+    await asAdmin(w).mutation(api.tasks.update, { id: tasks[0].id, projectId: w.farm });
+    const later = email({ id: "m3", at: "2026-12-05T10:00:00Z", text: "One more thing for you to look at, please." });
+    const again = await saveEmails(w.admin, { ...call, emails: [...call.emails!, later] });
+    expect(again).toMatchObject({ thread: { total: 3 }, tasks: [{ id: tasks[0].id, created: false, link: "older" }] });
   });
 
   it("a place in the call is no id: it is not kept as one", async () => {

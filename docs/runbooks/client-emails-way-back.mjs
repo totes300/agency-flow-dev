@@ -23,6 +23,8 @@ const asWritten = (_, value, { source }) => (typeof value === "number" ? JSON.ra
 const number = (value) => JSON.rawJSON(Number.isInteger(value) ? `${value}.0` : `${value}`);
 const valueOf = (raw) => Number(raw.rawJSON);
 
+const without = (row, ...fields) => Object.fromEntries(Object.entries(row).filter(([field]) => !fields.includes(field)));
+
 const has = new Set(execFileSync("unzip", ["-Z1", now], { maxBuffer: 1e9 }).toString().split("\n"));
 const fileOf = (table) => `${table}/documents.jsonl`;
 const rows = (table) => {
@@ -32,6 +34,8 @@ const rows = (table) => {
 if (rows("orgMembers").length === 0) throw new Error(`${now} has no members in it: this is not a whole export.`);
 
 const dir = mkdtempSync(join(tmpdir(), "way-back-"));
+// It holds all emails as plain text: nothing of it stays, also when this breaks off.
+process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
 const changed = [];
 const write = (table, list) => {
   if (!has.has(fileOf(table))) return;
@@ -43,10 +47,10 @@ const write = (table, list) => {
 
 // Each email with its text in its row, as before.
 const texts = new Map(rows("docMessageTexts").map((row) => [row.messageId, row.text]));
-const emails = rows("docMessages").map(({ ours, snippet, chars, hash, pastTasks, ...row }) => {
+const emails = rows("docMessages").map((row) => {
   const text = row.text ?? texts.get(row._id);
   if (text === undefined) throw new Error(`The email ${row._id} has no text. Nothing was written.`);
-  return { ...row, text };
+  return { ...without(row, "ours", "snippet", "chars", "hash", "pastTasks"), text };
 });
 write("docMessages", emails);
 for (const table of ["docMessageIds", "docMessageTexts", "docMessageWords"]) write(table, []);
@@ -58,9 +62,8 @@ const docs = rows("docs");
 write("docs", docs.map((doc) => {
   const thread = threads.get(doc._id);
   if (!doc.call || !thread) return doc;
-  const { firstAt, writers, snippet, ...call } = doc.call;
   const [first] = thread;
-  return { ...doc, call: { ...call, from: first.from, ...(first.to === undefined ? {} : { people: first.to }) } };
+  return { ...doc, call: { ...without(doc.call, "firstAt", "writers", "snippet"), from: first.from, ...(first.to === undefined ? {} : { people: first.to }) } };
 }));
 
 // The old app also shows a thread as the text of its page, and searches that.
@@ -100,17 +103,18 @@ write("docTexts", [
   })),
 ]);
 
-write("docTasks", rows("docTasks").map(({ effect, made, ...row }) => row));
-write("notifications", rows("notifications").filter((row) => row.type !== "client_email").map(({ docMessageId, ...row }) => row));
+write("docTasks", rows("docTasks").map((row) => without(row, "effect", "made")));
+write("notifications", rows("notifications").filter((row) => row.type !== "client_email").map((row) => without(row, "docMessageId")));
 // What the old code has no word for: that an email came for a task.
 const isNews = (kind) => kind === "email_added";
 write("activityLog", rows("activityLog").filter((row) => !isNews(row.type)));
-write("tasks", rows("tasks").map(({ lastActivity, ...task }) => (lastActivity && !isNews(lastActivity.kind) ? { ...task, lastActivity } : task)));
+write("tasks", rows("tasks").map((task) => (isNews(task.lastActivity?.kind) ? without(task, "lastActivity") : task)));
 write("webhookEndpoints", rows("webhookEndpoints").map((row) => (row.eventTypes ? { ...row, eventTypes: row.eventTypes.filter((type) => !isNews(type)) } : row)));
 // The old code repeats a stored answer without asking what its reader may open now.
 write("mcpIdempotency", []);
 
-copyFileSync(now, out);
-execFileSync("zip", ["-q", out, ...changed], { cwd: dir });
-rmSync(dir, { recursive: true });
+const copy = join(dir, "out.zip");
+copyFileSync(now, copy);
+execFileSync("zip", ["-q", copy, ...changed], { cwd: dir });
+copyFileSync(copy, out);
 console.log(`Written: ${out}\n${emails.length} emails in ${threads.size} threads are in the old shape.`);

@@ -439,6 +439,7 @@ export default defineSchema({
     orgId: v.string(),
     docId: v.id("docs"),
     externalId: v.string(), // the email's own id in its mailbox; "" when nobody gave it, and never looked up then
+    savedBy: v.optional(v.id("users")), // whose mailbox that id is from; missing on those saved before this was kept
     from: v.string(), // "Nora Field <nora@…>"
     to: v.optional(v.string()),
     at: v.number(), // a date without a time is noon UTC
@@ -468,6 +469,7 @@ export default defineSchema({
     docId: v.id("docs"),
     messageId: v.id("docMessages"),
     externalId: v.string(),
+    savedBy: v.optional(v.id("users")), // as in docMessages
   })
     .index("by_docId_externalId", ["docId", "externalId"])
     .index("by_orgId_externalId", ["orgId", "externalId"]),

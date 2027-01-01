@@ -5,6 +5,7 @@ import { usePaginatedQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { GmailLink } from "@/components/mails/gmail-link"
 import { LoadMore } from "@/components/mails/load-more"
 import { MailTasks, type Email } from "@/components/mails/mail-row"
 import { MailText, MailWords, type Quoted } from "@/components/mails/mail-text"
@@ -36,6 +37,7 @@ export function ThreadTexts({ docId, emails, dates, aim, quoted }: { docId: Id<"
           key={text.id}
           text={text}
           tasks={heads.get(text.id)?.tasks}
+          gmail={heads.get(text.id)?.gmail}
           date={dates.get(text.id) ?? shortDate(text.at)}
           quoted={quoted}
         />
@@ -47,7 +49,7 @@ export function ThreadTexts({ docId, emails, dates, aim, quoted }: { docId: Id<"
 
 const NO_TASKS: Email["tasks"] = []
 
-const Article = memo(function Article({ text, tasks = NO_TASKS, date, quoted }: { text: Text; tasks?: Email["tasks"]; date: string; quoted: Quoted }) {
+const Article = memo(function Article({ text, tasks = NO_TASKS, gmail, date, quoted }: { text: Text; tasks?: Email["tasks"]; gmail?: Email["gmail"]; date: string; quoted: Quoted }) {
   const { name } = text
   return (
     <article data-mail={text.id} tabIndex={-1} className="focus-ring -m-1.5 rounded-lg p-1.5">
@@ -56,6 +58,7 @@ const Article = memo(function Article({ text, tasks = NO_TASKS, date, quoted }: 
         <span dir="auto" className="min-w-0 truncate font-medium">{name}</span>
         <MailTasks tasks={tasks} />
         <span className="min-w-11 flex-1 text-right text-xs text-muted-foreground tabular-nums">{date}</span>
+        <GmailLink href={gmail} />
       </header>
       <div className="@lg:pl-7.25">
         {text.parts ? <MailWords messageId={text.id} parts={text.parts} quoted={quoted} /> : <MailText messageId={text.id} quoted={quoted} />}

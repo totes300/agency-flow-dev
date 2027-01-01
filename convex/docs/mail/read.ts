@@ -7,6 +7,7 @@ import { ORG_TIMEZONE_FALLBACK } from "../../lib/timer";
 import { docReader, loadDocOrNull, sourceQuote, type DocReader } from "../access";
 import { linksOfTask } from "../links";
 import { pageStoredText } from "../../../lib/attachments/contents";
+import { gmailUrl, isGmailId } from "../../../lib/docs/gmail";
 import { isDateOnly, isMail, mailId, mailName } from "../../../lib/docs/mail";
 import { THREAD_MAILS_MAX } from "../../../lib/mcp/limits";
 import { oneLine } from "../../../lib/mcp/markdown-text";
@@ -57,6 +58,19 @@ export async function messageBy(ctx: QueryCtx, docId: Id<"docs">, id: string): P
   if (row) return row;
   const other = await ctx.db.query("docMessageIds").withIndex("by_docId_externalId", (q) => q.eq("docId", docId).eq("externalId", externalId)).first();
   return other && (await ctx.db.get(other.messageId));
+}
+
+/** Other ids of the emails of one thread that are read for their links. */
+const OTHER_IDS_MAX = 1000;
+
+/** Where each email of a thread opens in the caller's Gmail; null for one that did not come from Gmail. */
+export async function gmailLinks(ctx: QueryCtx, { userId, user }: AuthContext, docId: Id<"docs">): Promise<(mail: Head) => string | null> {
+  const others = await ctx.db.query("docMessageIds").withIndex("by_docId_externalId", (q) => q.eq("docId", docId)).take(OTHER_IDS_MAX);
+  return (mail) => {
+    const ids = [mail, ...others.filter(({ messageId }) => messageId === mail._id)].filter(({ externalId }) => isGmailId(externalId));
+    if (ids.length === 0 || !user.email) return null;
+    return gmailUrl({ viewer: user.email, ownId: ids.find(({ savedBy }) => savedBy === userId)?.externalId, from: mail.from, at: mail.at });
+  };
 }
 
 /** The emails of a workspace with this id, in any thread. */

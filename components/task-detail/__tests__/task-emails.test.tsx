@@ -4,6 +4,7 @@ import type { Id } from "@/convex/_generated/dataModel"
 import { TaskEmailRows } from "@/components/task-detail/task-email-rows"
 import { TaskEmailsTab } from "@/components/task-detail/task-emails-tab"
 import type { TaskThread } from "@/components/task-detail/use-task-threads"
+import { TooltipProvider } from "@/components/ui/tooltip"
 
 /** The answers of the backend by function name; undefined is still loading. */
 const { backend } = vi.hoisted(() => ({
@@ -299,6 +300,20 @@ describe("finding in the emails", () => {
     fireEvent.click(row("a3"))
     expect(within(document.querySelector<HTMLElement>('[data-mail="a3"]')!).getByRole("button", { name: "Show earlier emails" })).toBeTruthy()
   })
+})
+
+it("an open email opens in Gmail, a closed one and one from elsewhere do not", () => {
+  const threads = [thread("a", 3, 3)]
+  const { emails } = backend.thread.a as { emails: { id: string }[] }
+  backend.thread.a = { docId: "a", emails: emails.map((email) => ({ ...email, gmail: email.id === "a2" ? null : `https://mail.google.com/#all/${email.id}` })) }
+  render(<TooltipProvider>{tab(threads)}</TooltipProvider>)
+  const links = () => screen.queryAllByRole("link", { name: "Open in Gmail" }).map((el) => [el.closest<HTMLElement>("[data-mail]")?.dataset.mail, el.getAttribute("href"), el.getAttribute("target")])
+  const last = ["a3", "https://mail.google.com/#all/a3", "_blank"]
+  expect(links()).toEqual([last])
+  fireEvent.click(row("a2"))
+  expect(links()).toEqual([last])
+  fireEvent.click(screen.getByRole("button", { name: "Read all" }))
+  expect(links()).toEqual([["a1", "https://mail.google.com/#all/a1", "_blank"], last])
 })
 
 describe("reading all", () => {

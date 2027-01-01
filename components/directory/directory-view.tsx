@@ -112,6 +112,7 @@ export function DirectoryEmpty({
   const singular = name === "projects" ? "project" : "client"
   const content = filtered
     ? {
+        art: "magnifier" as const,
         title: `No matching ${name}`,
         description: "Try a different search or clear your filters.",
         action: "Clear filters",
@@ -119,12 +120,14 @@ export function DirectoryEmpty({
       }
     : hasArchived
       ? {
+          art: "archiveBox" as const,
           title: `No active ${name}`,
           description: `Archived ${name} are listed under All ${name}.`,
           action: `Show all ${name}`,
           onClick: onShowAll,
         }
       : {
+          art: name === "projects" ? ("folder" as const) : ("businessCards" as const),
           title: `No ${name} yet`,
           description: `Create your first ${name === "projects" ? "project to organize work and track budgets" : "client to organize contacts and projects"}.`,
           action: `Create ${singular}`,
@@ -132,11 +135,13 @@ export function DirectoryEmpty({
         }
   return (
     <EmptyState
-      className="min-h-64"
+      className="h-full"
+      art={content.art}
+      size={filtered ? "sm" : "default"}
       title={content.title}
       description={content.description}
       action={
-        <Button variant="outline" size="sm" onClick={content.onClick}>
+        <Button variant="outline" size={filtered ? "sm" : "default"} onClick={content.onClick}>
           {content.action}
         </Button>
       }

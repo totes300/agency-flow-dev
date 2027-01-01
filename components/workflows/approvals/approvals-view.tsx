@@ -2,7 +2,6 @@
 
 import { useId, useMemo, useRef, useState } from "react"
 import { usePaginatedQuery } from "convex/react"
-import { CircleCheckIcon } from "lucide-react"
 import { api } from "@/convex/_generated/api"
 import { ApprovalCard, Warning } from "@/components/workflows/approvals/approval-card"
 import { useDecide, type ReadEmails } from "@/components/workflows/approvals/use-decide"
@@ -48,7 +47,7 @@ export function ApprovalsView() {
 
   if (status === "LoadingFirstPage" && !edited) return <ApprovalsSkeleton />
   if (status === "Exhausted" && shown.length === 0) {
-    return <EmptyState className="h-full" icon={CircleCheckIcon} title="Nothing waits for your OK" description="Emails to clients show up here before they are sent." />
+    return <EmptyState className="h-full" art="envelopeSealed" title="Nothing waits for your OK" description="Emails to clients show up here before they are sent." />
   }
   return (
     <div ref={list} tabIndex={-1} role="group" aria-label="Emails that wait for an OK" className={LIST_CLASS}>

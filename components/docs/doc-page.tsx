@@ -67,6 +67,7 @@ export function DocPage({ docId }: { docId: string }) {
     return (
       <EmptyState
         className="h-full"
+        art="tornPage"
         title="This page is not here"
         description="It was removed, or you cannot read it."
         action={

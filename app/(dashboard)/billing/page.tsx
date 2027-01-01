@@ -66,7 +66,7 @@ export default function BillingPage() {
         ) : term ? (
           <NoResults onClear={() => setQuery("")} />
         ) : (
-          <EmptyState className="min-h-64" title="All caught up" description={nextReview(hub.today)} />
+          <EmptyState art="calendarCup" title="All caught up" description={nextReview(hub.today)} />
         )}
       </>
     )
@@ -104,16 +104,16 @@ export default function BillingPage() {
           <NoResults onClear={() => setQuery("")} />
         ) : status && invoices?.length ? (
           <EmptyState
-            className="min-h-64"
+            art="invoicePaid"
             title={`No ${INVOICE_STATUS_COPY[status].chip.toLowerCase()} invoices`}
             action={
-              <Button variant="outline" size="sm" onClick={() => router.replace(href("invoices"))}>
+              <Button variant="outline" onClick={() => router.replace(href("invoices"))}>
                 Show all
               </Button>
             }
           />
         ) : (
-          <EmptyState className="min-h-64" title="No invoices yet" description="Create a draft from a reviewed period." />
+          <EmptyState art="invoice" title="No invoices yet" description="Create a draft from a reviewed period." />
         )}
       </>
     )
@@ -125,7 +125,7 @@ export default function BillingPage() {
       ) : term ? (
         <NoResults onClear={() => setQuery("")} />
       ) : (
-        <EmptyState className="min-h-64" title="No retainers yet" description="Projects with included hours show up here." />
+        <EmptyState art="hourglass" title="No retainers yet" description="Projects with included hours show up here." />
       )
   }
 
@@ -152,7 +152,7 @@ export default function BillingPage() {
           <SearchBox value={query} onChange={setQuery} label="Search billing" />
         </div>
       </div>
-      <div className="@container min-h-0 flex-1 overflow-auto">{content}</div>
+      <div className="@container flex min-h-0 flex-1 flex-col overflow-auto *:shrink-0">{content}</div>
       {actions.dialogs}
     </div>
   )
@@ -171,7 +171,8 @@ function nextReview(todayStr: string): string {
 function NoResults({ onClear }: { onClear: () => void }) {
   return (
     <EmptyState
-      className="min-h-64"
+      art="magnifier"
+      size="sm"
       title="No matching results"
       action={
         <Button variant="outline" size="sm" onClick={onClear}>

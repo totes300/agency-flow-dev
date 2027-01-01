@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/empty-state"
 import { ComposeIcon } from "@/components/icons/nav-icons"
 import { Button } from "@/components/ui/button"
 import type { DocWhere } from "@/lib/docs/places"
+import { cn } from "@/lib/utils"
 import { toastError } from "@/lib/toast-helpers"
 
 /** A client or a project in words: what is true now on the left, its branch of the library on the right (§3). */
@@ -36,7 +37,7 @@ export function PlaceDocs({
   const pages = (
     <>
       {children}
-      <section aria-label="Docs">
+      <section aria-label="Docs" className={noBrief ? undefined : "flex flex-1 flex-col"}>
         <div className="flex h-7 items-center justify-between">
           <h2 className="text-sm font-semibold">Docs</h2>
           <Button variant="outline" size="sm" onClick={() => void library.createPage(place)}>
@@ -44,18 +45,24 @@ export function PlaceDocs({
             New page
           </Button>
         </div>
-        <div className="mt-2 -ml-2">
-          <Branch place={place} where={where} showDate empty={more ? null : <p className="px-2 text-ui text-muted-foreground">Nothing yet.</p>} />
+        <div className={cn("mt-2 -ml-2", !noBrief && "flex flex-1 flex-col")}>
+          <Branch place={place} where={where} showDate empty={
+              more ? null : noBrief ? (
+                <p className="px-2 text-ui text-muted-foreground">Nothing yet.</p>
+              ) : (
+                <EmptyState art="pages" title="No pages yet" description="Notes, plans and everything else written for this project." />
+              )
+            } />
           {more}
         </div>
       </section>
       {after}
     </>
   )
-  if (!noBrief) return <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 pt-6 pb-16 md:px-6">{pages}</div>
+  if (!noBrief) return <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 pt-6 pb-16 md:px-6">{pages}</div>
   return (
     <div className="flex min-w-0 flex-1 max-lg:flex-col">
-      <div className="min-w-0 flex-1">
+      <div className="flex min-w-0 flex-1 flex-col">
         <Brief where={where} noBrief={noBrief} />
       </div>
       <aside className="flex shrink-0 flex-col gap-6 border-border-subtle px-4 pt-4 pb-16 max-lg:border-t md:px-5 lg:w-80 lg:border-l">{pages}</aside>
@@ -73,6 +80,7 @@ export function Brief({ where, noBrief, after, readOnly = false }: { where: Pick
     return (
       <EmptyState
         className="min-h-80"
+        art="clipboard"
         title={noBrief.title}
         description={noBrief.description}
         action={

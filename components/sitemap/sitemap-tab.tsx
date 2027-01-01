@@ -2,7 +2,6 @@
 
 import { useState } from "react"
 import { useMutation, useQuery } from "convex/react"
-import { NetworkIcon } from "lucide-react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { SitemapView } from "@/convex/sitemap/read"
@@ -23,13 +22,13 @@ export function SitemapTab({ projectId, archived, onShowTasks }: { projectId: Id
   const start = useStartSitemap(projectId)
   if (sitemap === undefined) return <SitemapSkeleton />
   if (sitemap === "closed") {
-    return <EmptyState className="min-h-80" icon={NetworkIcon} title="Only the project's team can see its sitemap" description="An admin can add you to the team in the project's settings." />
+    return <EmptyState className="min-h-80" art="sitemap" title="Only the project's team can see its sitemap" description="An admin can add you to the team in the project's settings." />
   }
   if (sitemap === null) {
     return (
       <EmptyState
         className="min-h-80"
-        icon={NetworkIcon}
+        art="sitemap"
         title="No sitemap yet"
         description="Every page of the site and what is on it. The page tasks are made from it."
         action={archived ? undefined : <Button onClick={() => void start()}>Start the sitemap</Button>}

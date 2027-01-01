@@ -5,9 +5,9 @@ import Link from "next/link"
 import { useRouter, useSearchParams, usePathname } from "next/navigation"
 import type { FunctionReturnType } from "convex/server"
 import {
-  ClipboardListIcon,
+  
   PlusIcon,
-  ReceiptIcon,
+  
 } from "lucide-react"
 import type { api } from "@/convex/_generated/api"
 import type { Doc, Id } from "@/convex/_generated/dataModel"
@@ -282,7 +282,7 @@ export function ProjectTimeContent({
 
       {tmAllInvoiced && !hasFilters && (
         <EmptyState
-          icon={ReceiptIcon}
+          art="invoicePaid"
           title="All billable time has been invoiced."
           description="New billable entries will appear here automatically."
           action={
@@ -295,7 +295,8 @@ export function ProjectTimeContent({
 
       {filteredEntries.length === 0 ? (
         <EmptyState
-          icon={ClipboardListIcon}
+          art="magnifier"
+          size="sm"
           title="No entries match your filters"
           description="Try a wider date range, or remove a filter."
           action={

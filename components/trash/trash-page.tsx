@@ -47,7 +47,7 @@ export function TrashPage() {
   const answer = useLastDefined(useQuery(api.docs.trash.list, { find, limit }))
   const { restore, askErase, dialog } = useTrash()
   return (
-    <div className="mx-auto w-full max-w-4xl">
+    <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col">
       <PageHeader title="Trash" description={`Things stay here for ${TRASH_DAYS} days. After that they are deleted forever.`}>
         {find !== "" || (answer && answer.rows.length > 0) ? <SearchBox value={find} onChange={setFind} label="Find in Trash" /> : null}
       </PageHeader>
@@ -55,7 +55,9 @@ export function TrashPage() {
         <Skeleton className="mt-6 h-40" />
       ) : answer.rows.length === 0 ? (
         <EmptyState
-          className="min-h-64"
+          className="py-10"
+          art={find ? "magnifier" : "wastebasket"}
+          size={find ? "sm" : "default"}
           title={find ? "Nothing with that name" : "Trash is empty"}
           description={find ? undefined : `Pages and emails you delete stay here for ${TRASH_DAYS} days.`}
         />

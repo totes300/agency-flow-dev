@@ -5,7 +5,6 @@ import { useConvexAuth, useQuery } from "convex/react"
 import { DragDropProvider } from "@dnd-kit/react"
 import { isSortable, useSortable } from "@dnd-kit/react/sortable"
 import { Accessibility, PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom"
-import { CloudOffIcon } from "lucide-react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { EmptyState } from "@/components/empty-state"
@@ -90,7 +89,7 @@ export function TodayJournal({
     return (
       <EmptyState
         className="h-full"
-        icon={CloudOffIcon}
+        art="unplugged"
         title="Today couldn't load"
         description="Your plan is safe. Reload the page, or try again in a moment."
       />

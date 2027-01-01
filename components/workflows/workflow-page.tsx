@@ -2,7 +2,6 @@
 
 import Link from "next/link"
 import { useQuery } from "convex/react"
-import { WorkflowIcon } from "lucide-react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { WorkflowSkeleton } from "@/components/workflows/skeletons"
@@ -28,7 +27,7 @@ function MissingWorkflow() {
     <div className={TASK_VIEW_PANEL_CLASS} data-full-bleed data-fill>
       <EmptyState
         className="h-full"
-        icon={WorkflowIcon}
+        art="tornPage"
         title="This workflow is not here"
         description="It was deleted, or it belongs to another workspace."
         action={

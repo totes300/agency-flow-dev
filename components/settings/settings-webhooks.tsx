@@ -54,7 +54,8 @@ export function SettingsWebhooks() {
       ) : endpoint === null ? (
         <div className="rounded-xl border bg-card">
           <EmptyState
-            icon={WebhookIcon}
+            art="plug"
+            size="sm"
             title="No endpoint yet"
             description="Add your agent's HTTPS URL. Every task change is sent there, signed with a secret only you see."
             action={

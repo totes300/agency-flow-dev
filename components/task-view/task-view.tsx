@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
-import { ListTodoIcon, NetworkIcon, SearchXIcon } from "lucide-react"
 import { usePathname, useSearchParams } from "next/navigation"
 import { useConvexAuth, useMutation, useQuery } from "convex/react"
 import { toast } from "sonner"
@@ -908,7 +907,7 @@ export function TaskView({
   const emptyView = (
     <EmptyState
       className="h-full"
-      icon={ListTodoIcon}
+      art="checklist"
       title="No tasks in this view"
       description={
         projectScoped
@@ -916,7 +915,7 @@ export function TaskView({
           : "Tasks you create or are assigned to show up here."
       }
       action={
-        <Button variant="outline" size="sm" onClick={() => openCreate()}>
+        <Button variant="outline" onClick={() => openCreate()}>
           <ComposeIcon data-icon="inline-start" />
           New task
         </Button>
@@ -1089,11 +1088,11 @@ export function TaskView({
             ) : (
               <EmptyState
                 className="h-full"
-                icon={NetworkIcon}
+                art="sitemap"
                 title="No pages yet"
                 description="Draw the sitemap first. Its pages and their tasks show up here."
                 action={
-                  <Button asChild variant="outline" size="sm">
+                  <Button asChild variant="outline">
                     <Link href={sitemapHref} scroll={false}>Open the sitemap</Link>
                   </Button>
                 }
@@ -1118,7 +1117,8 @@ export function TaskView({
             narrowed ? (
               <EmptyState
                 className="h-full"
-                icon={SearchXIcon}
+                art="magnifier"
+                size="sm"
                 title="No tasks match"
                 description="Nothing in this view matches the current filters or search."
                 action={

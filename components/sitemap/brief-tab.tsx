@@ -15,7 +15,7 @@ export function BriefTab({ projectId, archived, onSitemap }: { projectId: Id<"pr
   const missing = useQuery(api.sitemap.pages.isMissing, { projectId })
   return (
     <LibraryProvider>
-      <div className="min-w-0 flex-1">
+      <div className="flex min-w-0 flex-1 flex-col">
         <Brief
           where={{ place: { kind: "project", projectId } }}
           noBrief={{ title: "No brief yet", description: "What the client does, the goals, the audience and what must be on the site. The sitemap is drawn from it." }}

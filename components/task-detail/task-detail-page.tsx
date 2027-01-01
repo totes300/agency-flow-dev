@@ -11,7 +11,6 @@ import type { Id } from "@/convex/_generated/dataModel"
 import { ErrorBoundary } from "@/components/error-boundary"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { FileQuestionIcon } from "lucide-react"
 import { EmptyState } from "@/components/empty-state"
 import { TimeToggle } from "@/components/tasks/time-toggle"
 import { ChevronLeftNavIcon } from "@/components/icons/nav-icons"
@@ -113,11 +112,11 @@ export function TaskDetailPage({ identifier }: { identifier: string }) {
       <div className={TASK_VIEW_PANEL_CLASS} data-full-bleed data-fill>
         <EmptyState
           className="h-full"
-          icon={FileQuestionIcon}
+          art="tornPage"
           title="Task not found"
           description="This task doesn't exist, was deleted, or you don't have access to it."
           action={
-            <Button variant="outline" size="sm" asChild>
+            <Button variant="outline" asChild>
               <Link href={back.href}>Back to {back.label}</Link>
             </Button>
           }

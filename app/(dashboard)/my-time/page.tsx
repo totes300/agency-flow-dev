@@ -20,9 +20,9 @@ export default function MyTimePage() {
   const totalMinutes = entries.reduce((sum, e) => sum + e.durationMinutes, 0)
 
   return (
-    <div className="mx-auto w-full max-w-2xl">
+    <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col">
       <TodaySummary totalMinutes={totalMinutes} />
-      <div className="mt-6">
+      <div className="mt-6 flex flex-1 flex-col">
         <TodayEntries entries={entries} />
       </div>
     </div>

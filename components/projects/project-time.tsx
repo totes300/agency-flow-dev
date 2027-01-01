@@ -4,7 +4,7 @@ import { useMemo, useState } from "react"
 import { useSearchParams } from "next/navigation"
 import { useQuery } from "convex/react"
 import { useConvexAuth } from "convex/react"
-import { ClipboardListIcon, PlusIcon } from "lucide-react"
+import { PlusIcon } from "lucide-react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import {
@@ -135,7 +135,7 @@ export function ProjectTime({
   if (availableMembers.length === 0) {
     return (
       <>
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-1 flex-col gap-4">
           <div className="flex items-center justify-end">
             <Button onClick={() => setIsAddOpen(true)}>
               <PlusIcon data-icon="inline-start" />
@@ -143,7 +143,7 @@ export function ProjectTime({
             </Button>
           </div>
           <EmptyState
-            icon={ClipboardListIcon}
+            art="clock"
             title="No time logged yet"
             description="Log time manually or start the timer on a task to see entries here."
           />

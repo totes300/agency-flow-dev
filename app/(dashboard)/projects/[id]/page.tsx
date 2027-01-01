@@ -256,7 +256,7 @@ export default function ProjectDetailPage() {
         </TabsContent>
 
         {isBillable && (
-          <TabsContent value="time" className="m-0 min-w-0 p-4 md:p-6">
+          <TabsContent value="time" className="m-0 min-w-0 flex-col p-4 data-[state=active]:flex md:p-6">
             {effectiveTab === "time" && (
               <ProjectTime
                 projectId={projectId}

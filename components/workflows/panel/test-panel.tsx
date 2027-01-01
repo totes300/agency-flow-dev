@@ -1,6 +1,6 @@
 "use client"
 
-import { FlaskConicalIcon, TriangleAlertIcon } from "lucide-react"
+import { TriangleAlertIcon } from "lucide-react"
 import { useEditorContext } from "@/components/workflows/editor-context"
 import { PanelBody, PanelHeader } from "@/components/workflows/panel/panel"
 import { canPickRecord, RecordPicker } from "@/components/workflows/panel/record-picker"
@@ -26,7 +26,7 @@ export function TestPanel({ test, onClose }: { test: ReturnType<typeof useTest>;
       <PanelHeader title="Test" description="Shows what would happen. Nothing is changed or sent." onClose={onClose} />
       <PanelBody>
         {steps.length === 0 ? (
-          <EmptyState icon={FlaskConicalIcon} title="Nothing to test yet" description="Add a step first." />
+          <EmptyState art="flow" size="sm" title="Nothing to test yet" description="Add a step first." />
         ) : (
           <>
             {canPickRecord(names.kind) ? <RecordPicker kind={names.kind} value={test.record} onPick={test.run} /> : <RunTest onRun={() => test.run(null)} />}

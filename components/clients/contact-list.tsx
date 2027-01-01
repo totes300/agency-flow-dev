@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { useMutation } from "convex/react"
 import { api } from "@/convex/_generated/api"
+import { EmptyState } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -49,9 +50,7 @@ export function ContactList({ clientId, contacts }: ContactListProps) {
       </div>
 
       {contacts.length === 0 ? (
-        <p className="py-3 text-sm text-muted-foreground">
-          No contacts yet. Add the first contact for this client.
-        </p>
+        <EmptyState art="addressBook" size="sm" title="No contacts yet" description="Add the first contact for this client." />
       ) : (
         <div className="divide-y">
           {contacts.map((contact) => (

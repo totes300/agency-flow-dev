@@ -8,7 +8,7 @@
 import { useState } from "react"
 import { useConvexAuth, useMutation } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
-import { BotIcon, ChevronRightIcon } from "lucide-react"
+import { ChevronRightIcon } from "lucide-react"
 import { toast } from "sonner"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
@@ -68,14 +68,15 @@ export function SettingsAgents() {
         >
           {error ? (
             <div className="rounded-xl border bg-card">
-              <EmptyState title="Couldn't load the agents" description={extractErrorMessage(error, "Reload the page to try again.")} />
+              <EmptyState art="unplugged" size="sm" title="Couldn't load the agents" description={extractErrorMessage(error, "Reload the page to try again.")} />
             </div>
           ) : data === undefined ? (
             <Skeleton className="h-51 w-full rounded-xl" />
           ) : data.coworkers.length === 0 && data.apps.length === 0 ? (
             <div className="rounded-xl border bg-card">
               <EmptyState
-                icon={BotIcon}
+                art="laptop"
+                size="sm"
                 title="No agents yet"
                 description="Connect an AI app under Connected apps. After its first request it appears here."
               />

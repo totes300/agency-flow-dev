@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/tooltip"
 import { toast } from "sonner"
 import { toastError } from "@/lib/toast-helpers"
-import { TagIcon, PlusIcon, Trash2Icon, RotateCcwIcon } from "lucide-react"
+import { PlusIcon, Trash2Icon, RotateCcwIcon } from "lucide-react"
 import { Spinner } from "@/components/ui/spinner"
 import { EmptyState } from "@/components/empty-state"
 import { useDefaultAssignees, type DefaultAssignee } from "@/lib/hooks/use-default-assignees"
@@ -184,7 +184,8 @@ export function SettingsBudgetEstimates({
       <CardContent>
       {rows.length === 0 ? (
         <EmptyState
-          icon={TagIcon}
+          art="tags"
+          size="sm"
           title="No categories added"
           description="Add categories to estimate hours and set rates."
         />

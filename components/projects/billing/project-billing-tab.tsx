@@ -84,7 +84,9 @@ export function ProjectBillingTab({
         <FixedInvoices projectId={projectId} projectName={projectName} model={model} from={from} actions={actions} />
       ) : model.periods.length === 0 ? (
         <EmptyState
-          className="min-h-64"
+          className="py-10"
+          art="calendar"
+          size="sm"
           title="No billing periods yet"
           description={
             model.billingType === "retainer"
@@ -274,7 +276,9 @@ function FixedInvoices({
   if (model.invoices.length === 0) {
     return (
       <EmptyState
-        className="min-h-64"
+        className="py-10"
+        art="invoice"
+        size="sm"
         title="No invoices yet"
         description={fixed ? `${formatMinor(fixed.remainingMinor, currency)} of the fee is left to invoice.` : undefined}
         action={createButton}

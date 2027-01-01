@@ -24,7 +24,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Card, CardAction, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card"
 import { UserAvatar } from "@/components/user-avatar"
 import { EmptyState } from "@/components/empty-state"
-import { PlusIcon, Trash2Icon, UsersIcon } from "lucide-react"
+import { PlusIcon, Trash2Icon } from "lucide-react"
 import { toast } from "sonner"
 import { extractErrorMessage } from "@/lib/toast-helpers"
 import type { DefaultAssignee } from "@/lib/hooks/use-default-assignees"
@@ -134,7 +134,8 @@ export function ProjectTeam({ projectId, teamMembers = [], defaultAssignees = []
       <CardContent>
         {resolvedMembers.length === 0 ? (
           <EmptyState
-            icon={UsersIcon}
+            art="badges"
+            size="sm"
             title="No team members"
             description="Add members to this project to manage assignments and time tracking."
           />

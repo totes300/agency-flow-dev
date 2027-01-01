@@ -1,7 +1,6 @@
 "use client"
 
 import Link from "next/link"
-import { HistoryIcon } from "lucide-react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { PanelBody, PanelHeader } from "@/components/workflows/panel/panel"
@@ -21,7 +20,7 @@ import { recordName } from "@/lib/workflows/links"
 export function RunDetails({ runId, workflow, hasChanges, onFixStep }: { runId: Id<"workflowRuns"> | null; workflow: Workflow; hasChanges: boolean; onFixStep: (stepId: string) => void }) {
   const { data: run, error } = useOptionalQuery(api.workflows.getRun, runId ? { runId } : "skip")
   if (error || (run && run.workflowId !== workflow._id)) {
-    return <EmptyState className="h-full" icon={HistoryIcon} title="This run is not here" description="Pick another one from the list." />
+    return <EmptyState className="h-full" art="tornPage" size="sm" title="This run is not here" description="Pick another one from the list." />
   }
   if (!run) {
     return (

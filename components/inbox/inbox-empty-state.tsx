@@ -1,4 +1,3 @@
-import { ArchiveIcon, CircleCheckIcon, InboxIcon } from "lucide-react"
 import { EmptyState } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
 
@@ -13,7 +12,8 @@ export function InboxEmptyState({
   if (view === "needs") {
     return (
       <EmptyState
-        icon={CircleCheckIcon}
+        art="notebookCup"
+        size="sm"
         title="Nothing needs you"
         description="Questions from agents, work ready for review, and work they could not finish will show up here."
       />
@@ -22,7 +22,8 @@ export function InboxEmptyState({
   if (view === "archived") {
     return (
       <EmptyState
-        icon={ArchiveIcon}
+        art="archiveBox"
+        size="sm"
         title="Nothing archived"
         description="Notifications you archive will be kept here."
       />
@@ -31,7 +32,8 @@ export function InboxEmptyState({
   if (onShowAll) {
     return (
       <EmptyState
-        icon={InboxIcon}
+        art="envelopeEmpty"
+        size="sm"
         title="Nothing unread"
         action={
           <Button variant="outline" size="sm" onClick={onShowAll}>
@@ -43,7 +45,8 @@ export function InboxEmptyState({
   }
   return (
     <EmptyState
-      icon={InboxIcon}
+      art="inboxTray"
+      size="sm"
       title="You're all caught up"
       description="Mentions, assignments, and comments on your tasks will show up here."
     />

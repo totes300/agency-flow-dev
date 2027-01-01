@@ -49,10 +49,11 @@ export default function InvoicePage() {
   if (data === null) {
     return (
       <BillingEmptyPage
+        art="tornPage"
         title="Invoice not found"
         description="It was deleted, or the link is wrong."
         action={
-          <Button variant="outline" size="sm" asChild>
+          <Button variant="outline" asChild>
             <Link href={backHref}>Back</Link>
           </Button>
         }

@@ -184,11 +184,12 @@ export async function storeEmails(ctx: MutationCtx, auth: AuthContext, thread: D
   let total = (doc.call?.emails ?? 0) + (changed ? 1 : 0);
   const oldest = await oldestOf(ctx, doc._id);
 
+  // Those with an id first: what they teach of a stored email (its time) decides which one the others are.
+  const idsFirst = [...emails.map(sentMail).entries()].sort(([, a], [, b]) => Number(!a.externalId) - Number(!b.externalId));
   const stored: StoredEmail[] = [];
   const compare = mailCompare(ctx);
   const fresh = new Map<Id<"docMessages">, string>();
-  for (const [i, input] of emails.entries()) {
-    const sent = sentMail(input);
+  for (const [i, sent] of idsFirst) {
     const label = sent.externalId ? inQuotes(sent.externalId, ID_SHOWN) : `#${i + 1}`;
     if (!sent.from) throw new ConvexError(`The email ${label} needs its from.`);
     if (sent.dateOnly && !sent.externalId) throw new ConvexError(`The email ${label} has a date without a time and no id, so it could not be told from others of that day. Give its time, or its id in the mailbox.`);
@@ -208,7 +209,7 @@ export async function storeEmails(ctx: MutationCtx, auth: AuthContext, thread: D
       };
       // The same email out of another mailbox: whoever has it there finds it by their id too.
       if (newId && row.externalId && newId !== row.externalId) await ctx.db.insert("docMessageIds", { orgId: doc.orgId, docId: doc._id, messageId, externalId: newId });
-      stored.push({ messageId, id: (idTaken ? undefined : sent.externalId) ?? (row.externalId || undefined), outcome, matchedBy });
+      stored[i] = { messageId, id: (idTaken ? undefined : sent.externalId) ?? (row.externalId || undefined), outcome, matchedBy };
       if (Object.keys(learned).length > 0) {
         await ctx.db.patch(messageId, learned);
         changed = true;
@@ -225,7 +226,7 @@ export async function storeEmails(ctx: MutationCtx, auth: AuthContext, thread: D
       await writeText(ctx, (await ctx.db.get(messageId))!, text);
       fresh.set(messageId, text);
       changed = true;
-      stored.push({ messageId, id: sent.externalId, outcome: "new" });
+      stored[i] = { messageId, id: sent.externalId, outcome: "new" };
     }
   }
   if (!changed) return stored;

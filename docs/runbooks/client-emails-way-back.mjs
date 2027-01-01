@@ -1,99 +1,116 @@
-// node docs/runbooks/client-emails-way-back.mjs <backup.zip> <now.zip> <out.zip>
+// node docs/runbooks/client-emails-way-back.mjs <now.zip> <out.zip>
 //
-// Step 3 of client-emails-way-back.md. A backup also brings back who could open
-// what on its day. This writes a copy of it in which nobody can open more than
-// they can now: its content is the backup's, access is what held then AND holds now.
+// Step 3 of client-emails-way-back.md. Writes a copy of an export in which the
+// emails have the shape they had before the release, so that the old code can
+// read them. Everything else goes through as it is: nobody's work, and nobody's access.
 
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
-/** Who is in, and what is connected: as it is now, row for row. */
-const AS_NOW = ["users", "orgMembers", "mcpConnections", "coworkers", "connections", "webhookEndpoints", "workflowHooks"];
+/** How much of a thread the old app shows as one page, and how much of it the old search reads. */
+const VIEW_BYTES_MAX = 400_000;
+const WORDS_MAX = 230_000;
 
-const [backup, now, out] = process.argv.slice(2).map((path) => resolve(path));
-if (!backup || !now || !out) throw new Error("Name three files: the backup, the export of now, and the file to write.");
+const [now, out] = process.argv.slice(2).map((path) => resolve(path));
+if (!now || !out) throw new Error("Name two files: the export of now, and the file to write.");
 if (!JSON.rawJSON) throw new Error("This needs Node 22 or newer.");
 if (existsSync(out)) throw new Error(`${out} is there already. Move it away first.`);
 
-const names = (zip) => execFileSync("unzip", ["-Z1", zip], { maxBuffer: 1e9 }).toString().split("\n");
-const has = new Map([backup, now].map((zip) => [zip, new Set(names(zip))]));
-const read = (zip, name) => (has.get(zip).has(name) ? execFileSync("unzip", ["-p", zip, name], { maxBuffer: 4e9 }) : Buffer.from(""));
 // Convex tells 5.0 (a number) from 5 (a bigint), JavaScript does not: numbers go through as they are written.
 const asWritten = (_, value, { source }) => (typeof value === "number" ? JSON.rawJSON(source) : value);
+const number = (value) => JSON.rawJSON(Number.isInteger(value) ? `${value}.0` : `${value}`);
+const valueOf = (raw) => Number(raw.rawJSON);
+
+const has = new Set(execFileSync("unzip", ["-Z1", now], { maxBuffer: 1e9 }).toString().split("\n"));
 const fileOf = (table) => `${table}/documents.jsonl`;
-const rows = (zip, table) => read(zip, fileOf(table)).toString().split("\n").filter(Boolean).map((line) => JSON.parse(line, asWritten));
-for (const zip of [backup, now]) if (rows(zip, "orgMembers").length === 0) throw new Error(`${zip} has no members in it: this is not a whole export.`);
+const rows = (table) => {
+  if (!has.has(fileOf(table))) return [];
+  return execFileSync("unzip", ["-p", now, fileOf(table)], { maxBuffer: 4e9 }).toString().split("\n").filter(Boolean).map((line) => JSON.parse(line, asWritten));
+};
+if (rows("orgMembers").length === 0) throw new Error(`${now} has no members in it: this is not a whole export.`);
 
 const dir = mkdtempSync(join(tmpdir(), "way-back-"));
 const changed = [];
-const put = (name, content) => {
-  mkdirSync(dirname(join(dir, name)), { recursive: true });
-  writeFileSync(join(dir, name), content, { mode: 0o600 });
-  changed.push(name);
+const write = (table, list) => {
+  if (!has.has(fileOf(table))) return;
+  const path = join(dir, fileOf(table));
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, list.map((row) => `${JSON.stringify(row)}\n`).join(""), { mode: 0o600 });
+  changed.push(fileOf(table));
 };
-const write = (table, list) => put(fileOf(table), list.map((row) => `${JSON.stringify(row)}\n`).join(""));
-const byId = (table) => new Map(rows(now, table).map((row) => [row._id, row]));
 
-for (const table of AS_NOW) for (const name of [fileOf(table), `${table}/generated_schema.jsonl`]) if (has.get(now).has(name)) put(name, read(now, name));
+// Each email with its text in its row, as before.
+const texts = new Map(rows("docMessageTexts").map((row) => [row.messageId, row.text]));
+const emails = rows("docMessages").map(({ ours, snippet, chars, hash, pastTasks, ...row }) => {
+  const text = row.text ?? texts.get(row._id);
+  if (text === undefined) throw new Error(`The email ${row._id} has no text. Nothing was written.`);
+  return { ...row, text };
+});
+write("docMessages", emails);
+for (const table of ["docMessageIds", "docMessageTexts", "docMessageWords"]) write(table, []);
 
-const projects = byId("projects");
-let offTeams = 0;
-write("projects", rows(backup, "projects").map((project) => {
-  if (!project.teamMembers) return project;
-  const team = projects.get(project._id)?.teamMembers ?? [];
-  const teamMembers = project.teamMembers.filter((id) => team.includes(id));
-  offTeams += project.teamMembers.length - teamMembers.length;
-  return { ...project, teamMembers };
+const threads = Map.groupBy(emails, (email) => email.docId);
+for (const thread of threads.values()) thread.sort((a, b) => valueOf(a.at) - valueOf(b.at) || valueOf(a._creationTime) - valueOf(b._creationTime));
+
+const docs = rows("docs");
+write("docs", docs.map((doc) => {
+  const thread = threads.get(doc._id);
+  if (!doc.call || !thread) return doc;
+  const { firstAt, writers, snippet, ...call } = doc.call;
+  const [first] = thread;
+  return { ...doc, call: { ...call, from: first.from, ...(first.to === undefined ? {} : { people: first.to }) } };
 }));
 
-const pair = ({ taskId, userId }) => `${taskId} ${userId}`;
-const assigned = new Set(rows(now, "taskAssignees").map(pair));
-const assignees = rows(backup, "taskAssignees");
-const stay = assignees.filter((row) => assigned.has(pair(row)));
-write("taskAssignees", stay);
-
-// Who is on a task may open its sub-tasks. One that is not under that task any more stands alone.
-const tasks = byId("tasks");
-const old = rows(backup, "tasks");
-const lifted = old.filter((task) => task.parentTaskId && tasks.get(task._id)?.parentTaskId !== task.parentTaskId);
-const alone = new Set(lifted.map(({ _id }) => _id));
-const left = new Set(lifted.map(({ parentTaskId }) => parentTaskId));
-/** The counters of a task that lost one, by the rules of convex/tasks/derived.ts. Written as Convex writes numbers. */
-const counters = (id) => {
-  const active = old.filter((task) => task.parentTaskId === id && !alone.has(task._id) && !task.archivedAt);
-  const done = active.filter(({ statusCategory }) => statusCategory === "completed" || statusCategory === "canceled");
-  return { subtaskCount: JSON.rawJSON(`${active.length}.0`), subtaskDoneCount: JSON.rawJSON(`${done.length}.0`) };
-};
-write("tasks", old.map(({ parentTaskId, ...task }) => ({
-  ...task,
-  ...(parentTaskId && !alone.has(task._id) ? { parentTaskId } : {}),
-  ...(left.has(task._id) ? counters(task._id) : {}),
-  assigneeIds: task.assigneeIds.filter((userId) => assigned.has(pair({ taskId: task._id, userId }))),
-})));
-
-// A page that was moved, locked or made private since: for admins, until one of them puts it where it belongs.
-const pages = byId("docs");
-const closed = new Map(rows(backup, "docs").flatMap((doc) => (doc.scope === "admins" || doc.scope.startsWith("private:") || pages.get(doc._id)?.scope === doc.scope ? [] : [[doc._id, doc.title]])));
-write("docs", rows(backup, "docs").map((doc) => (closed.has(doc._id) ? { ...doc, scope: "admins", adminsOnly: true } : doc)));
-write("docTexts", rows(backup, "docTexts").map((row) => (closed.has(row.docId) ? { ...row, scope: "admins", audience: "admins" } : row)));
-
-// An automation that was switched off or changed since does not start to write to people again.
-const flows = byId("workflows");
-const off = [];
-write("workflows", rows(backup, "workflows").map((flow) => {
-  const isOn = flow.enabled && flows.get(flow._id)?.enabled === true && flows.get(flow._id).liveVersionId === flow.liveVersionId;
-  if (flow.enabled && !isOn) off.push(flow.name);
-  return { ...flow, enabled: isOn };
+// The old app also shows a thread as the text of its page, and searches that.
+const zones = new Map(rows("orgSettings").map((row) => [row.orgId, row.timezone]));
+const nameOf = (from) => from.replace(/<[^<>]*>\s*$/, "").trim().replace(/^"(.*)"$/, "$1").trim() || from.replace(/[<>]/g, "").trim();
+const paragraphs = (text) => text.split(/\n{2,}/).filter((part) => part.trim()).map((part) => ({
+  type: "paragraph",
+  content: part.split("\n").flatMap((line, i) => [...(i > 0 ? [{ type: "hardBreak" }] : []), ...(line ? [{ type: "text", text: line }] : [])]),
 }));
+function pageOf(thread, timeZone = "America/New_York") {
+  const day = new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric", year: "numeric" });
+  const parts = [];
+  let room = VIEW_BYTES_MAX;
+  for (const email of thread.toReversed()) {
+    const title = { type: "paragraph", content: [{ type: "text", marks: [{ type: "bold" }], text: `${nameOf(email.from)} · ${day.format(valueOf(email.at))}` }] };
+    const part = [title, ...paragraphs(email.text)];
+    room -= Buffer.byteLength(JSON.stringify(part));
+    if (room < 0) break;
+    parts.push(part);
+  }
+  const left = thread.length - parts.length;
+  if (left > 0) parts.push(paragraphs(`${left} older ${left === 1 ? "email is" : "emails are"} kept, but too long to show here.`));
+  return { type: "doc", content: parts.reverse().flatMap((part, i) => (i > 0 ? [{ type: "horizontalRule" }, ...part] : part)) };
+}
+const bodies = rows("docBodies");
+const isShown = new Set(bodies.filter((row) => row.part === "synced").map((row) => row.docId));
+const back = docs.filter((doc) => threads.has(doc._id) && !isShown.has(doc._id));
+write("docBodies", [...bodies, ...back.map((doc) => ({
+  orgId: doc.orgId, docId: doc._id, part: "synced", version: number(1), content: JSON.stringify(pageOf(threads.get(doc._id), zones.get(doc.orgId))),
+  editedBy: doc.updatedBy, editedAt: doc.updatedAt, keptAt: doc.updatedAt,
+}))]);
+write("docTexts", [
+  ...rows("docTexts").filter((row) => row.part !== "people"),
+  ...back.filter((doc) => doc.archivedAt === undefined).map((doc) => ({
+    orgId: doc.orgId, docId: doc._id, part: "synced", scope: doc.scope, audience: doc.scope === "admins" || doc.scope.startsWith("private:") ? doc.scope : "shared",
+    text: `${doc.title}\n${threads.get(doc._id).toReversed().map((email) => email.text).join("\n")}`.normalize("NFC").slice(0, WORDS_MAX).toWellFormed(),
+  })),
+]);
 
-copyFileSync(backup, out);
+write("docTasks", rows("docTasks").map(({ effect, made, ...row }) => row));
+write("notifications", rows("notifications").filter((row) => row.type !== "client_email").map(({ docMessageId, ...row }) => row));
+// What the old code has no word for: that an email came for a task.
+const isNews = (kind) => kind === "email_added";
+write("activityLog", rows("activityLog").filter((row) => !isNews(row.type)));
+write("tasks", rows("tasks").map(({ lastActivity, ...task }) => (lastActivity && !isNews(lastActivity.kind) ? { ...task, lastActivity } : task)));
+write("webhookEndpoints", rows("webhookEndpoints").map((row) => (row.eventTypes ? { ...row, eventTypes: row.eventTypes.filter((type) => !isNews(type)) } : row)));
+// The old code repeats a stored answer without asking what its reader may open now.
+write("mcpIdempotency", []);
+
+copyFileSync(now, out);
 execFileSync("zip", ["-q", out, ...changed], { cwd: dir });
 rmSync(dir, { recursive: true });
-
-console.log(`Written: ${out}`);
-console.log(`People and connections: as they are now. Taken off a project's team: ${offTeams}. Taken off a task: ${assignees.length - stay.length}.`);
-console.log(`Sub-tasks that stand alone until somebody puts them back: ${lifted.length}${lifted.map(({ identifier, title }) => `\n- ${identifier} ${title}`).join("")}`);
-console.log(`Pages only admins see until somebody unlocks them: ${closed.size}${[...closed.values()].map((title) => `\n- ${title}`).join("")}`);
-console.log(`Workflows that stay off: ${off.length}${off.map((name) => `\n- ${name}`).join("")}`);
+console.log(`Written: ${out}\n${emails.length} emails in ${threads.size} threads are in the old shape.`);

@@ -662,7 +662,7 @@ describe("T8: archive/restore cascade and delete", () => {
     await expectTaskInvariants(t, parent);
   });
 
-  it("remove deletes the tree with its edges and aliases", async () => {
+  it("deleting forever takes the tree with its edges and aliases", async () => {
     const t = createT();
     const f = await setup(t);
     const admin = as(t, "admin");
@@ -671,10 +671,11 @@ describe("T8: archive/restore cascade and delete", () => {
     });
     const sub = await admin.mutation(api.tasks.create, { parentTaskId: parent, title: "Child" });
     await admin.mutation(api.tasks.update, { id: parent, projectId: f.prag }); // creates aliases
-    await admin.mutation(api.tasks.remove, { id: parent });
+    await admin.mutation(api.tasks.trash.trash, { taskId: parent });
+    await admin.mutation(api.tasks.trash.erase, { taskId: parent });
 
     const left = await t.run(async (ctx) => ({
-      tasks: await ctx.db.query("tasks").withIndex("by_orgId", (q) => q.eq("orgId", ORG)).collect(),
+      tasks: await ctx.db.query("tasks").collect(),
       assignees: await ctx.db.query("taskAssignees").collect(),
       labels: await ctx.db.query("taskLabels").collect(),
       aliases: await ctx.db.query("taskIdentifierAliases").collect(),
@@ -699,7 +700,7 @@ describe("T8: archive/restore cascade and delete", () => {
       await ctx.db.patch(f.bob, { timerTaskId: parent, timerStartedAt: now, timerAccumulatedMs: 60_000, timerStatus: "paused" });
       await ctx.db.patch(f.admin, { timerTaskId: elsewhere, timerStartedAt: now, timerAccumulatedMs: 0, timerStatus: "running" });
     });
-    await admin.mutation(api.tasks.remove, { id: parent });
+    await admin.mutation(api.tasks.trash.trash, { taskId: parent });
 
     const users = await t.run(async (ctx) => ({
       alice: (await ctx.db.get(f.alice))!, bob: (await ctx.db.get(f.bob))!, admin: (await ctx.db.get(f.admin))!,
@@ -720,7 +721,7 @@ describe("T8: archive/restore cascade and delete", () => {
     const admin = as(t, "admin");
     const parent = await admin.mutation(api.tasks.create, { title: "Parent" });
     const sub = await admin.mutation(api.tasks.create, { parentTaskId: parent, title: "Child" });
-    await admin.mutation(api.tasks.remove, { id: sub });
+    await admin.mutation(api.tasks.trash.trash, { taskId: sub });
     expect(await getTask(t, parent)).toMatchObject({ subtaskCount: 0, subtaskDoneCount: 0 });
     expect(await activityTypes(t, parent)).toContain("subtask_deleted");
   });
@@ -858,7 +859,7 @@ describe("T1: access matrix for every rewired public mutation", () => {
     {
       name: "tasks.remove",
       expected: { admin: "ok", assigned: "Only admins can delete tasks", ...DENIED },
-      run: (t, c, x) => as(t, c).mutation(api.tasks.remove, { id: x.task }),
+      run: (t, c, x) => as(t, c).mutation(api.tasks.trash.trash, { taskId: x.task }),
     },
     {
       name: "tasks.duplicate",
@@ -903,7 +904,7 @@ describe("T1: access matrix for every rewired public mutation", () => {
     {
       name: "sub-task via parent (§11.5): tasks.remove",
       expected: { admin: "ok", assigned: "Only admins can delete tasks", ...DENIED },
-      run: (t, c, x) => as(t, c).mutation(api.tasks.remove, { id: x.adminSub }),
+      run: (t, c, x) => as(t, c).mutation(api.tasks.trash.trash, { taskId: x.adminSub }),
     },
     {
       name: "sub-task via parent (§11.5): tasks.duplicate",

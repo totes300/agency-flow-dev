@@ -709,7 +709,7 @@ describe("bulkUpdate with a parent and its sub-tasks selected", () => {
     const { admin, all } = await family(t);
     const r = await admin.mutation(api.tasks.bulkUpdate, { taskIds: all, action: { type: "delete" } });
     expect(r).toMatchObject({ updated: 4, skipped: [] });
-    expect(await t.run(async (ctx) => await ctx.db.query("tasks").collect())).toEqual([]);
+    expect(await t.run(async (ctx) => await ctx.db.query("tasks").withIndex("by_orgId", (q) => q.eq("orgId", ORG)).collect())).toEqual([]);
   });
 
   it("status: one activity per task; openSubtasks counts what is left open after the call", async () => {

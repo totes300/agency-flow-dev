@@ -221,7 +221,7 @@ function SubtaskRowMenu({
           Archive
         </DropdownMenuItem>
         {actions.remove ? (
-          <DropdownMenuItem variant="destructive" onSelect={() => afterClose(() => actions.remove?.(row))}>
+          <DropdownMenuItem onSelect={() => afterClose(() => actions.remove?.(row))}>
             <Trash2Icon />
             Delete
           </DropdownMenuItem>

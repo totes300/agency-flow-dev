@@ -236,7 +236,7 @@ describe("hours of a fixed fee", () => {
       }
     });
     await asAdmin(w).mutation(api.tasks.archive, { id: parent });
-    await asAdmin(w).mutation(api.tasks.remove, { id: deleted, deleteEntries: true });
+    await asAdmin(w).mutation(api.tasks.trash.trash, { taskId: deleted });
     await expectHours(w, p, { kind: "budget", used: 140, budget: 60 });
     // Moved to another task of the project, then changed.
     await asAdmin(w).mutation(api.timeEntries.update, { id: entry as Id<"timeEntries">, taskId: open, durationMinutes: 90 });

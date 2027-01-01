@@ -260,18 +260,17 @@ export const saveTimeEntries = mutation({
 export const remove = mutation({
   args: {
     refs: v.array(v.string()),
-    deleteTimeEntries: v.optional(v.boolean()),
     idempotencyKey: v.optional(v.string()),
     clientName: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const auth = mcpActor(await getMcpAuthContext(ctx), args.clientName);
     const now = Date.now();
-    const fingerprint = requestFingerprint("delete", { refs: args.refs, deleteTimeEntries: args.deleteTimeEntries ?? false });
+    const fingerprint = requestFingerprint("delete", { refs: args.refs });
     const replay = await replayIdempotent(ctx, auth, "delete", args.idempotencyKey, fingerprint, now);
     if (replay) return { ...replay, replayed: true };
     assertBatch(args.refs.length, "ref");
-    const result = await deleteRecords(ctx, auth, args.refs, { deleteTimeEntries: args.deleteTimeEntries ?? false });
+    const result = await deleteRecords(ctx, auth, args.refs);
     await recordWrite(ctx, auth, "delete", args.idempotencyKey, fingerprint, result, now);
     return { ...result, replayed: false };
   },

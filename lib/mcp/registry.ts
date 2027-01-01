@@ -1947,7 +1947,6 @@ const markReadTool: McpTool = {
 
 const deleteInput = z.object({
   refs: z.array(ref).min(1).max(MCP_BATCH_MAX),
-  deleteTimeEntries: z.boolean().optional().describe("Also delete these tasks' logged time."),
   idempotencyKey,
 });
 
@@ -1957,10 +1956,10 @@ const deleteTool: McpTool = {
   name: "delete",
   title: "Delete Agency Flow records",
   description: [
-    "Permanently delete tasks (with sub-tasks, comments, files), comments, time entries, projects, clients (with",
-    "their projects), planner bars, time off or files (file ids from fetch include [\"files\"]); a page goes to Trash for 30 days. Tasks, projects and clients:",
-    "admins; the rest: your own, admins any. Logged time blocks a task unless deleteTimeEntries; settled time,",
-    "closed-period entries and non-empty projects are refused with what to do instead (e.g. archive). All-or-nothing.",
+    "Move tasks (with sub-tasks and logged time) and pages to Trash, where a person can restore them for 30 days. Permanently delete comments,",
+    "time entries, projects, clients (with their projects), planner bars, time off or files (file ids from fetch include [\"files\"]). Tasks, projects and clients:",
+    "admins; the rest: your own, admins any. Settled time, closed-period entries and",
+    "non-empty projects are refused with what to do instead (e.g. archive). All-or-nothing.",
     'Example: {"refs": ["ARLO-21"]}',
   ].join(" "),
   inputSchema: deleteInput,
@@ -1972,7 +1971,6 @@ const deleteTool: McpTool = {
     if (problem) return { text: `Error: ${problem}`, isError: true };
     return await runWrite(deleteOperations.delete, ctx, (clientName) => ({
       refs: input.refs,
-      deleteTimeEntries: input.deleteTimeEntries,
       idempotencyKey: input.idempotencyKey,
       clientName,
     }));

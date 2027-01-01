@@ -119,12 +119,12 @@ describe("MCP read budgets", () => {
     const { ranges, result } = await t.run(async (raw) => {
       const auth = await adminAuth(raw, f);
       const { ctx, ranges } = countingCtx(raw);
-      const result = await deleteRecords(ctx, auth, taskIds, { deleteTimeEntries: false });
+      const result = await deleteRecords(ctx, auth, taskIds);
       return { ranges: ranges(), result };
     });
 
     expect(result.items).toHaveLength(DELETED_TASKS);
-    expect(result.items.every((i) => i.action === "deleted")).toBe(true);
+    expect(result.items.every((i) => i.action === "archived")).toBe(true);
     const left = await t.run(async (ctx) => ({
       tasks: await ctx.db.query("tasks").withIndex("by_orgId", (q) => q.eq("orgId", ORG)).collect(),
       alice: (await ctx.db.get(f.alice))!,

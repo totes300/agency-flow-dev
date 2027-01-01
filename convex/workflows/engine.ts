@@ -10,6 +10,7 @@ import { dropUnsent, isUnsent, messagesOf } from "./messages";
 import { performStep, planStep } from "./steps";
 import { ensureStatusChangedAt } from "../tasks/write";
 import { isAdminOf, loadSubject, noteAbout, orgDay, ownerAuth, taskStamp, type Subject } from "./subject";
+import { taskIn } from "../tasks/access";
 
 /**
  * The engine (docs/prd-workflows.md): starts runs and moves them.
@@ -221,7 +222,7 @@ async function tellAdmin(ctx: MutationCtx, workflow: Doc<"workflows">, run: Run,
       .collect();
     recipients = members.flatMap((m) => (m.role === "admin" && m.userId ? [m.userId] : [])).slice(0, ADMINS_MAX);
   }
-  const task = run.subject.kind === "task" ? await ctx.db.get(run.subject.id) : null;
+  const task = run.subject.kind === "task" ? await taskIn(ctx, workflow.orgId, run.subject.id) : null;
   const events: Parameters<typeof createNotifications>[1]["events"] = [];
   for (const recipientId of recipients) {
     const unread = await ctx.db

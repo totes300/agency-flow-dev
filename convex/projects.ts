@@ -1434,7 +1434,7 @@ export async function removeProjectForAuth(
     );
   }
   if (blocker) throw new ConvexError(`Cannot delete a project with ${blocker.kind} — ${insteadOfDelete(blocker.kind)}`);
-  await assertMayTakeTrash(ctx, auth, `project:${args.id}`);
+  await assertMayTakeTrash(ctx, auth, { kind: "project", projectId: args.id });
 
   await deleteProjectRows(ctx, args.id);
 }

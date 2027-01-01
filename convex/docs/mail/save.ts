@@ -218,7 +218,7 @@ export async function saveEmails(ctx: MutationCtx, auth: McpAuthContext, input: 
 
   // Read last: a task of this call may have named an email just now.
   const rows = await Promise.all(stored.map(({ messageId }) => ctx.db.get(messageId)));
-  const taken = await withTask(ctx, new Set(stored.map(({ messageId }) => messageId)));
+  const taken = await withTask(ctx, auth.orgId, new Set(stored.map(({ messageId }) => messageId)));
   const doc = (await ctx.db.get(thread._id))!;
   const hadTasks = new Set([...stored.filter(({ outcome }) => outcome !== "new").map(({ messageId }) => messageId), ...asked.map(({ mail }) => mail._id)]);
   return {

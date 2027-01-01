@@ -2,7 +2,7 @@ import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { personIdOf, type AuthContext } from "../lib/auth";
-import { tasksWorkedOn, worksOnTask } from "../tasks/access";
+import { taskIn, tasksWorkedOn, worksOnTask } from "../tasks/access";
 import { isMail } from "../../lib/docs/mail";
 
 /**
@@ -72,7 +72,7 @@ const isOpenedByTask = ({ call, scope }: Doc<"docs">) => isMail(call?.source) &&
 /** Whether the subject works on a task that these emails are on. */
 async function worksOnThread(ctx: Ctx, doc: Doc<"docs">, { userId }: DocSubject): Promise<boolean> {
   for await (const { taskId } of ctx.db.query("docTasks").withIndex("by_docId", (q) => q.eq("docId", doc._id))) {
-    const task = await ctx.db.get(taskId);
+    const task = await taskIn(ctx, doc.orgId, taskId);
     if (task && (await worksOnTask(ctx, task, userId))) return true;
   }
   return false;

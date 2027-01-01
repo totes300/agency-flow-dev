@@ -445,7 +445,8 @@ export async function removeClientForAuth(
   if (await hasPages(ctx, orgId, rootKey)) {
     throw new ConvexError(`Cannot delete a client that has pages in Docs — ${insteadOfDelete("pages")}`);
   }
-  for (const key of [rootKey, ...projects.map(({ _id }) => `project:${_id}`)]) await assertMayTakeTrash(ctx, auth, key);
+  await assertMayTakeTrash(ctx, auth, { kind: "client", clientId: args.id });
+  for (const { _id: projectId } of projects) await assertMayTakeTrash(ctx, auth, { kind: "project", projectId });
 
   // Cascade delete contacts
   const contacts = await ctx.db

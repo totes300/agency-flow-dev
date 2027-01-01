@@ -3,7 +3,6 @@ import { query, mutation } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { getAuthContext } from "./lib/auth";
 import { agentsAmong } from "./agents/model";
-import { MAX_TIMER_MS } from "./lib/timer";
 import {
   TASK_NOT_FOUND,
   canChangeAssignees,
@@ -14,7 +13,6 @@ import {
 } from "./tasks/access";
 import { linkWords } from "./docs/mail/tasks";
 import { taskPriorityValidator } from "./tasks/model";
-import { loadSubtasksOf } from "./tasks/read";
 import {
   archiveTask,
   countOpenSubtasks,
@@ -22,11 +20,12 @@ import {
   duplicateTask,
   membersOn,
   personStays,
-  removeTask,
   reorderSubtasks as reorderSubtasksWrite,
   reorderTask as reorderTaskWrite,
   restoreBlocked,
   restoreTask,
+  trashBlocked,
+  trashTask,
   treeHasTimeEntries,
   updateTask,
   type ActivatedSubtask,
@@ -164,88 +163,6 @@ export const restore = mutation({
   },
 });
 
-/**
- * What deleting this task (and its sub-tasks) would destroy. Powers the
- * delete-confirmation dialog so the user gets the resolution (archive /
- * delete-with-entries) in place instead of a dead-end error.
- */
-export const deleteImpact = query({
-  args: { id: v.id("tasks") },
-  handler: async (ctx, args) => {
-    const access = await loadTaskForReadOrNull(ctx, args.id);
-    if (!access) return null;
-    const { task } = access;
-    const { orgId } = access.auth;
-
-    const subtasks = (await loadSubtasksOf(ctx, orgId, args.id)).tasks;
-
-    let entryCount = 0;
-    let totalMinutes = 0;
-    let lockedCount = 0;
-    let lockedMinutes = 0;
-    for (const t of [task, ...subtasks]) {
-      const entries = await ctx.db.query("timeEntries")
-        .withIndex("by_taskId", (q) => q.eq("taskId", t._id))
-        .collect();
-      for (const e of entries) {
-        entryCount++;
-        totalMinutes += e.durationMinutes;
-        if (e.closeId) {
-          lockedCount++;
-          lockedMinutes += e.durationMinutes;
-        }
-      }
-    }
-
-    // Running/paused timers on the tree: deleting the task discards them
-    // (an entry can't outlive its task), so the dialog must say so.
-    const affectedIds = new Set([task._id.toString(), ...subtasks.map((s) => s._id.toString())]);
-    const members = await ctx.db.query("orgMembers")
-      .withIndex("by_orgId", (q) => q.eq("orgId", orgId))
-      .collect();
-    let runningTimerCount = 0;
-    let runningTimerMinutes = 0;
-    const now = Date.now();
-    for (const member of members) {
-      if (!member.userId) continue;
-      const u = await ctx.db.get(member.userId);
-      if (!u?.timerTaskId || !affectedIds.has(u.timerTaskId.toString())) continue;
-      const accumulated = u.timerAccumulatedMs ?? 0;
-      const elapsedMs = Math.min(
-        u.timerStatus === "running" && u.timerStartedAt
-          ? now - u.timerStartedAt + accumulated
-          : accumulated,
-        MAX_TIMER_MS,
-      );
-      runningTimerCount++;
-      runningTimerMinutes += Math.round(elapsedMs / 60_000);
-    }
-
-    return {
-      entryCount,
-      totalMinutes,
-      lockedCount,
-      lockedMinutes,
-      subtaskCount: subtasks.length,
-      runningTimerCount,
-      runningTimerMinutes,
-    };
-  },
-});
-
-export const remove = mutation({
-  args: {
-    id: v.id("tasks"),
-    // Explicit consent to delete unlocked time entries along with the task.
-    // Invoiced/settled entries can never be deleted this way.
-    deleteEntries: v.optional(v.boolean()),
-  },
-  handler: async (ctx, args) => {
-    const access = await loadTaskForWrite(ctx, args.id);
-    await removeTask(ctx, access, { deleteEntries: args.deleteEntries });
-  },
-});
-
 export const duplicate = mutation({
   args: { id: v.id("tasks") },
   handler: async (ctx, args) => {
@@ -356,13 +273,14 @@ export const bulkUpdate = mutation({
           timerSaveFailures.push(...rescue.failed);
           break;
         }
-        case "delete":
+        case "delete": {
           if (!canDelete(access)) { skip("Only admins can delete tasks"); continue; }
-          // Time entries are ledger records — same rule as projects.remove.
-          if (await treeHasTimeEntries(ctx, task)) { skip("Task has logged time — archive it instead"); continue; }
-          await removeTask(ctx, access);
+          const blocked = await trashBlocked(ctx, task);
+          if (blocked) { skip(blocked); continue; }
+          await trashTask(ctx, access);
           cascaded.add(taskId);
           break;
+        }
         case "restore": {
           if (!task.archivedAt) {
             if (parentCascaded) break;

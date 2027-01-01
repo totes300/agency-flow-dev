@@ -212,7 +212,7 @@ describe("an assignment", () => {
     const g = await f.make("bob");
     await assign(t, f, g);
     const run = await lastRun(t);
-    await inApp(t, "admin").mutation(api.tasks.remove, { id: f.task } as never);
+    await inApp(t, "admin").mutation(api.tasks.trash.trash, { taskId: f.task } as never);
     expect((await lastRun(t)).state).toBe("stopped");
     expect(await update(t, { run: run._id }, "bob")).toMatchObject({ state: "stopped" });
     expect(await inApp(t, "admin").query(api.agents.runs.recentWork, { agentId: g.agentId })).toEqual([]);
@@ -1450,7 +1450,7 @@ describe("the Inbox of who asked", () => {
       const { bot, run } = await inReview(t, f);
       expect(await needs(t)).toHaveLength(1);
       if (how === "archived") await inApp(t, "admin").mutation(api.tasks.archive, { id: f.task } as never);
-      else if (how === "deleted") await inApp(t, "admin").mutation(api.tasks.remove, { id: f.task } as never);
+      else if (how === "deleted") await inApp(t, "admin").mutation(api.tasks.trash.trash, { taskId: f.task } as never);
       else if (how === "asks") await update(t, { run, question: "One more: which day?" });
       else if (how === "asked again") {
         await unassign(t, f);

@@ -841,7 +841,7 @@ describe("task delete cascade", () => {
     const s = await seed(t);
     const asAdmin = t.withIdentity(identityFor("clerk_admin", "admin"));
 
-    await asAdmin.mutation(api.tasks.remove, { id: s.taskA });
+    await asAdmin.mutation(api.tasks.trash.trash, { taskId: s.taskA });
 
     const remaining = await t.run(async (ctx) =>
       await ctx.db

@@ -60,7 +60,7 @@ of the design is not an editor but **a brief that an agent keeps current**. The 
 - **Client, deal, project**: the brief on the left, its branch of the library on the right. A project has this as its Docs tab.
 - **Deals** (under Manage, admins only): §7.
 - **Page**: title, one quiet line, text, then the pages inside it. "…" has favorite, move, duplicate, history, copy as Markdown, "Make a proposal from this", delete.
-- **Trash** (since 2027-01-01): a deleted page or thread waits 30 days under Trash in the sidebar, with the pages inside it, and comes back with one click. "Delete forever" is for admins (and one's own private pages); after 30 days it happens by itself. Its tasks stay. `convex/docs/trash.ts`.
+- **Trash** (since 2027-01-01; tasks with their sub-tasks and logged time too, for admins): a deleted page or thread waits 30 days under Trash in the sidebar, with the pages inside it, and comes back with one click. "Delete forever" is for admins (and one's own private pages); after 30 days it happens by itself. Its tasks stay. `convex/docs/trash.ts`.
 - **Inbox**: mentions, comments and answers, with a **Needs me** filter (owner, 2026-12-25): a question from an agent, work ready for review, an agent that got stuck, call tasks
   not handed out yet, and a proposal due for follow-up. It only lists them; approving still happens in Grok Bot's chat. **Search** (⌘K): pages, transcripts, tasks, deals, projects, clients; opens at the sentence.
 

@@ -16,6 +16,7 @@ import { fromPlain, goesUnread, isClientEmail, namesChannel, namesFor, toPlain }
 import { orgTimezone } from "../workflows/subject";
 import { testRun } from "../workflows/testRun";
 import { assertRevision, countMatches, createWorkflow, endRun, publishDraft, removeWorkflow, saveDraft, switchWorkflow } from "../workflows";
+import { taskIn } from "../tasks/access";
 
 /**
  * Workflows over MCP (docs/prd-workflows.md, slice 5): an admin's agent reads
@@ -68,7 +69,8 @@ export const list = query({
 });
 
 /** Its record was deleted since, so nobody can open it or test on it. */
-const isGone = async (ctx: QueryCtx, subject: SubjectRef): Promise<boolean> => subject.kind !== "moment" && subject.kind !== "request" && (await ctx.db.get(subject.id)) === null;
+const isGone = async (ctx: QueryCtx, orgId: string, subject: SubjectRef): Promise<boolean> =>
+  subject.kind === "task" ? (await taskIn(ctx, orgId, subject.id)) === null : subject.kind !== "moment" && subject.kind !== "request" && (await ctx.db.get(subject.id)) === null;
 
 const RUNS_SHOWN = 10;
 const RUN_STEPS_SHOWN = 50;
@@ -108,7 +110,7 @@ export const get = query({
       live: live && hasChanges ? JSON.stringify(toPlain(names, live.definition), null, 2) : null,
       problems: await openProblems(ctx, auth.orgId, draft),
       timezone: await orgTimezone(ctx, auth.orgId),
-      runs: await Promise.all(runs.map(async ({ _id: runId, subject, record: { key, title }, status, note, startedAt }) => ({ id: runId, key, title, isGone: await isGone(ctx, subject), status, note: note ?? null, startedAt }))),
+      runs: await Promise.all(runs.map(async ({ _id: runId, subject, record: { key, title }, status, note, startedAt }) => ({ id: runId, key, title, isGone: await isGone(ctx, auth.orgId, subject), status, note: note ?? null, startedAt }))),
       lastSteps: lastSteps.map(({ stepId, type, status, summary }) => ({ stepId, type, status, summary })),
     };
   },

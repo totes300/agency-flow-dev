@@ -1,3 +1,5 @@
+import { formatHoursShort, pluralize } from "../format";
+
 const DAY_MS = 24 * 60 * 60_000;
 
 /** How long what somebody deleted waits in Trash before it is gone for good. */
@@ -12,3 +14,9 @@ export function daysLeft(deletedAt: number, now: number): number {
 /** Pages that went along are counted up to here. */
 export const INSIDE_MAX = 50;
 export const insideText = (inside: number) => (inside >= INSIDE_MAX ? `${INSIDE_MAX}+` : String(inside));
+
+/** What a task takes along: "3 sub-tasks", "1h 15m of logged time". */
+export const taskContents = ({ subtasks, minutes }: { subtasks: number; minutes: number }): string[] => [
+  ...(subtasks > 0 ? [`${subtasks} ${pluralize(subtasks, "sub-task", "sub-tasks")}`] : []),
+  ...(minutes > 0 ? [`${formatHoursShort(minutes)} of logged time`] : []),
+];

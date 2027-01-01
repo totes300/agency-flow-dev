@@ -108,7 +108,8 @@ export async function cascadeDeleteTaskData(ctx: MutationCtx, taskId: Id<"tasks"
     .query("activityLog")
     .withIndex("by_task", (q) => q.eq("taskId", taskId))
     .collect();
-  for (const a of activities) await ctx.db.delete(a._id);
+  // Who deleted it stays on record.
+  for (const a of activities) if (a.type !== "task_deleted") await ctx.db.delete(a._id);
 
   // Comment reactions
   const reactions = await ctx.db

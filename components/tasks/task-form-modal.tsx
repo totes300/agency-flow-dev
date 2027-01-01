@@ -117,7 +117,11 @@ export function TaskFormModal({
   // Focus title on open
   useEffect(() => {
     if (open) {
-      setTimeout(() => titleRef.current?.focus(), 100)
+      setTimeout(() => {
+        titleRef.current?.focus()
+        // A long prefilled name is read from its beginning.
+        titleRef.current?.setSelectionRange(0, 0)
+      }, 100)
     }
   }, [open])
 

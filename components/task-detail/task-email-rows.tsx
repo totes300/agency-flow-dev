@@ -63,7 +63,7 @@ function Row({ thread }: { thread: TaskThread }) {
   return (
     <ThreadRow
       thread={thread}
-      {...lineOf(thread)}
+      line={lineOf(thread)}
       isOpen={isOpen}
       onOpenChange={(open) => {
         setIsOpen(open)

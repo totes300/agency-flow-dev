@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Client currency v3</title>
+<style>
+:root{
+  --sheet:oklch(.982 0 0);--ink:oklch(.248 .002 90);--card:oklch(1 0 0);
+  --primary:oklch(.565 .161 252.33);--primary-strong:color-mix(in oklab,var(--primary) 88%,black);
+  --muted:oklch(.953 0 0);--hover:oklch(.972 0 0);--accent:oklch(.93 0 0);
+  --muted-ink:oklch(.52 .0084 80.71);--subtle-ink:oklch(.65 .008 80);
+  --border:oklch(.922 0 0);--line:oklch(.95 0 0);--warning:oklch(.555 .13 62);--destructive:oklch(.577 .245 27.325);
+  --snap:cubic-bezier(.23,1,.32,1);
+  --float:0 0 0 1px oklch(0 0 0/.05),0 1px 2px oklch(0 0 0/.05);
+  --pop:0 0 0 1px oklch(0 0 0/.07),0 4px 10px oklch(0 0 0/.06),0 16px 36px oklch(0 0 0/.12);
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--muted);color:var(--ink);font:14px/20px Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input,textarea{font:inherit;color:inherit;letter-spacing:inherit}
+button{border:0;background:none;padding:0;cursor:pointer;text-align:left}
+input,textarea{border:0;background:none;outline:0;padding:0;min-width:0}
+input::placeholder,textarea::placeholder{color:var(--subtle-ink)}
+h1,h2,h3,p{margin:0;font-weight:inherit;font-size:inherit}
+svg{display:block;flex:none}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--muted-ink)}
+.ring:focus-visible{outline:0;box-shadow:0 0 0 2px color-mix(in oklab,var(--primary) 45%,transparent)}
+.trunc{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* App behind the dialog */
+.app{display:grid;grid-template-columns:216px 1fr;height:100%}
+.side{padding:14px 10px;display:flex;flex-direction:column;gap:2px;font-size:13px}
+.side b{font-weight:600;padding:4px 8px 14px}
+.side span{padding:5px 8px;border-radius:8px;color:var(--muted-ink)}
+.side .on{background:var(--accent);color:var(--ink);font-weight:500}
+.sheet{margin:8px 8px 8px 0;background:var(--sheet);border-radius:14px;box-shadow:var(--float);overflow:auto}
+.bar{display:flex;align-items:center;gap:8px;padding:12px 20px}
+.bar h1{font-weight:500;font-size:13px;margin-right:auto}
+.list{width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed}
+.list th{font-size:12px;font-weight:400;color:var(--muted-ink);text-align:left;padding:8px 20px}
+.list td{padding:10px 20px;color:var(--muted-ink)}
+.list tr[data-edit]{cursor:pointer}
+.list tr[data-edit]:hover{background:var(--hover)}
+.who{display:flex;align-items:center;gap:12px;color:var(--ink);font-weight:500;border-radius:6px;max-width:100%}
+
+/* Tiles */
+.tile{display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:7px;background:var(--muted);color:var(--muted-ink);font-size:11px;font-weight:600}
+.coin{display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:50%;background:var(--muted);color:var(--ink);font-size:11px;font-weight:600;letter-spacing:-.02em}
+.face{display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:50%;background:oklch(.62 .006 80);color:#fff;font-size:10px;font-weight:600}
+
+/* Buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;border-radius:10px;font-weight:500;white-space:nowrap;transition:background-color 120ms,transform 140ms var(--snap)}
+.btn:active{transform:scale(.98)}
+.btn.out{background:var(--card);box-shadow:var(--float)}
+.btn.out:hover{background:var(--hover)}
+.btn.ghost{color:var(--muted-ink)}
+.btn.ghost:hover{background:var(--muted);color:var(--ink)}
+.btn.pri{background:var(--primary);color:#fff}
+.btn.pri:hover{background:var(--primary-strong)}
+.btn:disabled{opacity:.45;pointer-events:none}
+.btn.sm{height:28px;padding:0 10px;font-size:13px;border-radius:8px}
+.btn:focus-visible{outline:2px solid color-mix(in oklab,var(--primary) 55%,transparent);outline-offset:2px}
+.icon{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;color:var(--muted-ink);transition:background-color 120ms}
+.icon:hover{background:var(--muted);color:var(--ink)}
+
+/* Dialog */
+dialog{border:0;padding:0;margin:auto;width:min(560px,calc(100vw - 24px));max-height:min(760px,calc(100dvh - 48px));background:var(--sheet);color:inherit;border-radius:14px;box-shadow:0 0 0 1px oklch(0 0 0/.08),0 24px 64px oklch(0 0 0/.22);overflow:visible}
+dialog[open]{display:flex}
+dialog::backdrop{background:oklch(0 0 0/.38)}
+dialog.in{animation:rise 220ms var(--snap)}
+@keyframes rise{from{opacity:0;transform:translateY(8px) scale(.985)}}
+form{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
+.head{display:flex;align-items:center;gap:8px;padding:14px 14px 10px 24px}
+.head.sub{padding-left:14px}
+.head h2{font-size:14px;font-weight:600;margin-right:auto}
+.body{flex:1;min-height:0;overflow:auto;padding:6px 24px 24px;display:flex;flex-direction:column;gap:20px}
+.fwd{animation:fwd 200ms var(--snap)}.bwd{animation:bwd 200ms var(--snap)}
+@keyframes fwd{from{opacity:0;transform:translateX(14px)}}
+@keyframes bwd{from{opacity:0;transform:translateX(-14px)}}
+.foot{display:flex;align-items:center;gap:8px;padding:14px 24px;border-top:1px solid var(--border)}
+.foot .push{margin-right:auto;font-size:13px}
+
+/* Name line */
+.hero{display:flex;align-items:center;gap:14px}
+.logo{width:52px;height:52px;border-radius:14px;background:var(--card);box-shadow:var(--float);font-size:17px;color:var(--ink);transition:background-color 120ms}
+.logo:hover{background:var(--hover)}
+.logo svg{color:var(--subtle-ink)}
+.hero input{flex:1;font-size:22px;line-height:30px;font-weight:600;letter-spacing:-.015em}
+.hero input::placeholder{font-weight:600}
+
+/* Panel of rows */
+.block{display:flex;flex-direction:column;gap:8px}
+.panel{background:var(--card);border-radius:12px;box-shadow:var(--float)}
+.row{display:flex;align-items:center;gap:16px;min-height:48px;padding:0 8px 0 16px;position:relative}
+.row+.row::before{content:"";position:absolute;top:0;left:16px;right:16px;height:1px;background:var(--line)}
+.row>label,.row>.lab{width:116px;flex:none;color:var(--muted-ink)}
+.row>input{flex:1;height:32px;padding:0 8px;border-radius:8px;transition:background-color 120ms}
+.row>input:hover{background:var(--hover)}
+.row>input:focus{background:var(--hover);box-shadow:0 0 0 2px color-mix(in oklab,var(--primary) 45%,transparent)}
+.val{display:flex;align-items:center;gap:10px;flex:1;min-width:0;height:36px;padding:0 8px;border-radius:8px;transition:background-color 120ms}
+button.val:hover,button.val[aria-expanded=true]{background:var(--hover)}
+.val>svg:last-child{margin-left:auto;color:var(--subtle-ink)}
+.val strong{font-weight:500}
+.hint{font-size:12px;line-height:16px;color:var(--muted-ink);padding:0 16px}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--warning);flex:none}
+.ok{color:var(--muted-ink)}
+
+.hues{display:flex;gap:4px;padding-left:4px}
+.hue{width:26px;height:26px;border-radius:50%;display:grid;place-items:center}
+.hue::before{content:"";width:14px;height:14px;border-radius:50%;background:var(--h);transition:box-shadow 120ms}
+.hue[aria-checked=true]::before{box-shadow:0 0 0 2px var(--card),0 0 0 3.5px var(--h)}
+.sw{justify-content:space-between;padding-right:16px}
+.switch{width:32px;height:18px;border-radius:99px;background:oklch(.82 0 0);padding:2px;transition:background-color 150ms}
+.switch::before{content:"";display:block;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px oklch(0 0 0/.25);transition:transform 160ms var(--snap)}
+.switch[aria-checked=true]{background:var(--primary)}
+.switch[aria-checked=true]::before{transform:translateX(14px)}
+
+/* Folded details */
+.fold{display:flex;align-items:center;gap:12px;width:100%;padding:12px 16px;border-radius:12px;transition:background-color 120ms}
+.fold:hover{background:var(--hover)}
+.fold p:first-child{font-weight:500}
+.fold p+p{font-size:13px;color:var(--muted-ink)}
+.fold svg{margin-left:auto;color:var(--subtle-ink);transition:transform 180ms var(--snap)}
+.fold[aria-expanded=true] svg{transform:rotate(180deg)}
+.addr{display:flex;flex-direction:column}
+.addr .row{min-height:44px}
+.note{width:100%;min-height:44px;padding:12px 16px;resize:none;field-sizing:content;display:block;border-radius:12px}
+.note:focus{box-shadow:0 0 0 2px color-mix(in oklab,var(--primary) 45%,transparent)}
+
+/* Rates */
+.sec{display:flex;align-items:baseline;gap:8px;padding:0 16px}
+.sec h3{font-weight:600}
+.sec p{color:var(--muted-ink);font-size:13px}
+.sec button{margin-left:auto;font-size:13px;color:var(--primary-strong);font-weight:500;border-radius:6px}
+.sec button:hover{text-decoration:underline}
+.rate{padding:0 10px 0 16px;gap:12px}
+.rate .n{flex:1;min-width:0}
+.rate .ref{font-size:13px;color:var(--muted-ink);white-space:nowrap}
+.money{display:flex;align-items:center;gap:6px;width:132px;height:34px;padding:0 10px;border-radius:8px;background:var(--sheet);box-shadow:inset 0 0 0 1px var(--border);color:var(--muted-ink);cursor:text;transition:box-shadow 120ms}
+.money:focus-within{box-shadow:inset 0 0 0 1px var(--primary),0 0 0 2px color-mix(in oklab,var(--primary) 30%,transparent);background:var(--card)}
+.money.bad{box-shadow:inset 0 0 0 1px var(--destructive)}
+.money input{flex:1;width:0;text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
+
+/* Billing type */
+.kinds{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.kind{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-radius:12px;background:var(--card);box-shadow:var(--float);transition:background-color 120ms,box-shadow 120ms}
+.kind:hover{background:var(--hover)}
+.kind b{font-weight:500}
+.kind span{font-size:13px;line-height:18px;color:var(--muted-ink)}
+.kind[aria-checked=true]{background:var(--card);box-shadow:0 0 0 1.5px var(--primary)}
+.team{display:flex;gap:4px;padding-left:4px}
+.team button{display:flex;align-items:center;gap:6px;height:30px;padding:0 10px 0 4px;border-radius:99px;font-size:13px;color:var(--muted-ink);transition:background-color 120ms}
+.team button:hover{background:var(--hover)}
+.team button[aria-pressed=true]{background:var(--muted);color:var(--ink)}
+.team button[aria-pressed=false] .face{opacity:.45}
+
+/* Amount */
+.amount{display:flex;align-items:baseline;gap:10px;padding:18px 20px;cursor:text}
+.amount input{flex:1;font-size:34px;line-height:42px;font-weight:600;letter-spacing:-.025em;font-variant-numeric:tabular-nums}
+.amount span{font-size:16px;color:var(--muted-ink);font-weight:500}
+.amount:focus-within{border-radius:12px;box-shadow:0 0 0 2px color-mix(in oklab,var(--primary) 45%,transparent)}
+
+/* Popover */
+.pop{position:fixed;z-index:5;width:320px;background:var(--card);border-radius:12px;box-shadow:var(--pop);overflow:hidden;display:flex;flex-direction:column;transform-origin:top left}
+.pop.in{animation:pop 150ms var(--snap)}
+@keyframes pop{from{opacity:0;transform:scale(.97) translateY(-4px)}}
+.find{display:flex;align-items:center;gap:8px;padding:0 12px;height:42px;border-bottom:1px solid var(--line);color:var(--subtle-ink)}
+.find input{flex:1;color:var(--ink)}
+.opts{overflow:auto;padding:4px;max-height:272px}
+.cap{font-size:12px;line-height:16px;color:var(--muted-ink);padding:8px 8px 4px}
+.opt{display:flex;align-items:center;gap:10px;width:100%;height:36px;padding:0 8px;border-radius:8px}
+.opt[data-on]{background:var(--muted)}
+.opt strong{font-weight:500}.opt .coin+strong{min-width:32px}
+.opt .end{margin-left:auto;font-size:12px;color:var(--muted-ink);padding-left:8px}
+.opt svg.end{padding:0;color:var(--ink)}
+.none{padding:18px 12px;text-align:center;color:var(--muted-ink);font-size:13px}
+
+.toast{position:fixed;right:20px;bottom:20px;display:flex;align-items:center;gap:14px;padding:10px 10px 10px 16px;min-height:48px;background:var(--card);border-radius:12px;box-shadow:var(--pop);animation:rise 220ms var(--snap)}
+[hidden]{display:none!important}
+@media(max-width:700px){
+  .app{grid-template-columns:1fr}.side{display:none}.sheet{margin:0;border-radius:0}
+  .list .opt-col{display:none}.list td,.list th{padding-inline:16px}.bar{padding-inline:16px}
+  .body{padding-inline:16px}.foot{padding-inline:16px}.head{padding-left:16px}
+  .row>label,.row>.lab{width:84px}.row{gap:8px;padding-left:12px}.rate{gap:10px}
+  .pop{width:min(320px,calc(100vw - 24px))}.money{width:112px}.sec p{display:none}
+  .team button{padding:0 4px}.team button span:last-child{display:none}
+  input,textarea{font-size:16px}
+}
+@media(prefers-reduced-motion:reduce){*{animation-duration:1ms!important;transition-duration:1ms!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="side" aria-label="Main"><b>Konverted</b><span>Inbox</span><span>My Tasks</span><span>Projects</span><span class="on">Clients</span><span>Planner</span><span>Billing</span><span>Reports</span></nav>
+  <main class="sheet">
+    <div class="bar"><h1>Clients</h1><button class="btn sm out" data-open="project">New project</button><button class="btn sm pri" data-open="client">New client</button></div>
+    <table class="list"><thead><tr><th>Client</th><th class="opt-col">Projects</th><th style="width:130px">Currency</th></tr></thead><tbody id="rows"></tbody></table>
+  </main>
+</div>
+<dialog id="dlg" aria-labelledby="ttl"></dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+const ico = (d, s=16) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`
+const I = {
+  down: ico('<path d="m6 9 6 6 6-6"/>'), right: ico('<path d="m9 18 6-6-6-6"/>'), x: ico('<path d="M18 6 6 18M6 6l12 12"/>'),
+  back: ico('<path d="m12 19-7-7 7-7M19 12H5"/>'), find: ico('<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>'),
+  lock: ico('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', 14), plus: ico('<path d="M12 5v14M5 12h14"/>'),
+  image: ico('<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4-4L6 21"/>', 20),
+}
+const check = ico('<path d="M20 6 9 17l-5-5"/>').replace("<svg", '<svg class="end"')
+const HOME = "HUF"
+const CUR = { HUF:["Ft","Hungarian forint"], EUR:["€","Euro"], USD:["$","US dollar"], GBP:["£","British pound"], CHF:["Fr","Swiss franc"], CZK:["Kč","Czech koruna"], PLN:["zł","Polish złoty"], SEK:["kr","Swedish krona"], NOK:["kr","Norwegian krone"], DKK:["kr","Danish krone"], RON:["lei","Romanian leu"], CAD:["$","Canadian dollar"], AUD:["$","Australian dollar"], JPY:["¥","Japanese yen"], BRL:["R$","Brazilian real"] }
+// Example data
+const PEOPLE = { "Ádám":{HUF:12000}, "Csaba":{HUF:8000}, "Attila":{HUF:7000} }
+const WORK = { Design:{HUF:20000}, Development:{HUF:20000}, Copywriting:{HUF:20000}, PM:{HUF:20000} }
+const CLIENTS = [ {name:"Everything Policy",currency:"HUF",prefix:"EVER",projects:0}, {name:"Pragmatico",currency:"HUF",prefix:"PRAG",projects:1} ]
+const HUES = { Gray:"oklch(.62 .006 80)", Blue:"oklch(.62 .15 250)", Green:"oklch(.62 .13 155)", Yellow:"oklch(.75 .14 85)", Orange:"oklch(.68 .16 50)", Red:"oklch(.6 .18 25)", Purple:"oklch(.58 .16 300)" }
+const KINDS = { fixed:["Fixed fee","One agreed price"], tm:["Time & materials","Bill the hours worked"], retainer:["Retainer","Monthly fee with hours"], none:["Non-billable","Internal work"] }
+
+const $ = (q, el=document) => el.querySelector(q)
+const dlg = $("#dlg")
+const esc = v => String(v).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))
+const fmt = n => n.toLocaleString("en-US", { maximumFractionDigits:2 })
+const initials = n => n.trim().split(/\s+/).slice(0,2).map(w=>w[0]??"").join("").toUpperCase()
+const autoPrefix = n => n.normalize("NFD").replace(/[^a-z0-9]/gi,"").slice(0,4).toUpperCase()
+const coin = c => `<span class="coin" aria-hidden="true">${CUR[c][0]}</span>`
+const missing = c => [...Object.values(PEOPLE),...Object.values(WORK)].filter(r=>r[c]===undefined).length
+/** "1,250" and "1 250" are thousands, "18,5" and "18.5" are decimals. null = empty, NaN = not an amount. */
+function amount(t) {
+  t = t.replace(/\s/g,""); if (!t) return null
+  t = /^\d{1,3}([.,]\d{3})+$/.test(t) ? t.replace(/[.,]/g,"") : t.replace(",",".")
+  return /^\d+(\.\d+)?$/.test(t) ? Number(t) : NaN
+}
+
+let s = null, pop = null
+const blank = kind => ({ kind, view:"form", name:"", currency:HOME, prefix:"", billing:false, b:{}, notes:"", client:null, title:"", code:"", type:"fixed", team:["Ádám"], contact:"", email:"", fee:"", hours:"", draft:{}, hue:"Blue", usePrefix:false, emails:true })
+
+/* ---------- pieces ---------- */
+const head = (title, back) => `<div class="head ${back?"sub":""}">${back?`<button type="button" class="icon ring" data-do="back" aria-label="Back">${I.back}</button>`:""}<h2 id="ttl">${title}</h2><button type="button" class="icon ring" data-do="close" aria-label="Close">${I.x}</button></div>`
+const textRow = (key, label, ph, v="") => `<div class="row"><label for="${key}">${label}</label><input id="${key}" data-key="${key}" placeholder="${esc(ph)}" value="${esc(v)}" autocomplete="off"></div>`
+function currencyRows(locked) {
+  const c = s.currency, n = missing(c)
+  const inner = `${coin(c)}<strong>${c}</strong><span class="muted trunc">${CUR[c][1]}</span>`
+  return `<div class="row"><span class="lab" id="cl">Currency</span>${locked
+      ? `<div class="val">${inner}${I.lock}</div>`
+      : `<button type="button" class="val ring" id="currency" data-pop="currency" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="cl currency">${inner}${I.down}</button>`}</div>
+    <div class="row"><span class="lab" id="rl">${c} rates</span><button type="button" class="val ring" id="rates" data-do="rates" aria-labelledby="rl rates">${n?`<i class="dot"></i><span>${n} not set</span>`:`<span class="ok">All set</span>`}${I.right}</button></div>`
+}
+const currencyHint = () => "The currency can’t be changed later." + (
+  Object.values(PEOPLE).some(r=>r[s.currency]===undefined) ? ` People without a ${s.currency} rate can’t log time for this client.`
+  : missing(s.currency) ? ` Hourly work without a ${s.currency} price can’t be logged.` : "")
+
+/* ---------- views ---------- */
+function clientView() {
+  const edit = s.kind==="edit"
+  return `${head(edit?"Edit client":"New client")}
+  <div class="body">
+    <div class="hero"><button type="button" class="tile logo ring" aria-label="Upload logo" title="Upload logo" id="logo">${s.name.trim()?esc(initials(s.name)):I.image}</button>
+      <input id="name" data-key="name" placeholder="Client name" aria-label="Client name" value="${esc(s.name)}" autocomplete="off"></div>
+    <div class="block"><div class="panel">${currencyRows(edit)}${textRow("prefix","Prefix",autoPrefix(s.name)||"From the name",s.prefix)}</div>
+      <p class="hint" id="chint">${edit?`Rates, hours and invoices use ${s.currency}. To bill in another currency, add a new client.`:currencyHint()}</p></div>
+    ${edit?`<div class="panel">
+      <div class="row"><span class="lab" id="colr">Color</span><div class="hues" role="radiogroup" aria-labelledby="colr">${Object.entries(HUES).map(([n,h])=>`<button type="button" class="hue ring" role="radio" id="h-${n}" data-hue="${n}" aria-checked="${s.hue===n}" aria-label="${n}" title="${n}" style="--h:${h}"></button>`).join("")}</div></div>
+      ${[["usePrefix","Show the prefix in task lists"],["emails","Send automatic emails"]].map(([k,l])=>`<div class="row sw"><span id="${k}-l">${l}</span><button type="button" class="switch ring" role="switch" id="${k}" data-switch="${k}" aria-checked="${s[k]}" aria-labelledby="${k}-l"></button></div>`).join("")}</div>`:""}
+    <div class="panel"><button type="button" class="fold ring" id="fold" data-do="fold" aria-expanded="${s.billing}"><div><p>Billing details</p><p>${esc([s.b.company,s.b.city].filter(Boolean).join(", "))||"Company, tax ID and address for invoices"}</p></div>${I.down}</button>
+      ${s.billing?`<div class="addr">${[["company","Company","Acme Kft."],["bmail","Email","billing@acme.com"],["tax","Tax ID","HU12345678"],["street","Street","Fő utca 1."],["line2","Address line 2","Floor, door"],["city","City","Budapest"],["zip","Zip code","1011"],["country","Country","Hungary"]].map(([k,l,p])=>textRow("b."+k,l,p,s.b[k]??"")).join("")}</div>`:""}</div>
+    <div class="panel"><textarea class="note" id="notes" data-key="notes" rows="1" placeholder="Add a note for your team" aria-label="Notes">${esc(s.notes)}</textarea></div>
+  </div>
+  <div class="foot"><span class="push"></span><button type="button" class="btn ghost" data-do="close">Cancel</button><button class="btn pri" id="go">${edit?"Save changes":"Create client"}</button></div>`
+}
+
+function ratesView() {
+  const c = s.currency, ref = c===HOME ? "" : HOME
+  const row = (set, k, n, face) => `<div class="row rate">${face?`<span class="face" aria-hidden="true">${initials(n)}</span>`:""}<label class="n trunc" for="${k}" style="width:auto;color:inherit">${n}</label>${ref&&set[n][ref]!==undefined?`<span class="ref num">${ref} ${fmt(set[n][ref])}</span>`:""}
+    <label class="money"><span aria-hidden="true">${CUR[c][0]}</span><input id="${k}" data-rate="${k}" inputmode="decimal" autocomplete="off" placeholder="–" aria-label="${n}, ${c} per hour" value="${esc(s.draft[k]??"")}"><span aria-hidden="true">/h</span></label></div>`
+  return `${head(`${c} rates`, true)}
+  <div class="body">
+    <div class="block"><div class="sec"><h3>Team</h3><p>What an hour costs you</p></div><div class="panel">${Object.keys(PEOPLE).map((n,i)=>row(PEOPLE,"p"+i,n,true)).join("")}</div></div>
+    <div class="block"><div class="sec"><h3>Work</h3><p>What clients pay for an hour</p><button type="button" class="ring" id="fill" data-do="fill" hidden></button></div><div class="panel">${Object.keys(WORK).map((n,i)=>row(WORK,"w"+i,n,false)).join("")}</div>
+      <p class="hint">Used for every client billed in ${c}. A project can still have its own prices.</p></div>
+  </div>
+  <div class="foot"><span class="push muted num" id="count"></span><button type="button" class="btn ghost" data-do="back">Cancel</button><button class="btn pri" id="go">Save rates</button></div>`
+}
+
+function projectView() {
+  const isNew = s.client==="new", own = CLIENTS.find(c=>c.name===s.client)
+  const cv = isNew ? `<span class="tile">${esc(initials(s.name))||"+"}</span><strong class="trunc">${esc(s.name)||"New client"}</strong><span class="muted">New</span>`
+    : own ? `<span class="tile">${initials(own.name)}</span><strong class="trunc">${esc(own.name)}</strong><span class="muted">${own.currency}</span>` : `<span class="muted">Choose or add a client</span>`
+  return `${head("New project")}
+  <div class="body">
+    <div class="hero"><input id="title" data-key="title" placeholder="Project name" aria-label="Project name" value="${esc(s.title)}" autocomplete="off"></div>
+    <div class="block"><div class="panel">
+      <div class="row"><span class="lab" id="kl">Client</span><button type="button" class="val ring" id="client" data-pop="client" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="kl client">${cv}${I.down}</button></div>
+      ${isNew?currencyRows(false)+textRow("contact","Contact","Name",s.contact)+textRow("email","Email","name@company.com",s.email):""}</div>
+      ${isNew?`<p class="hint">${currencyHint()}</p>`:""}</div>
+    <div class="panel">${textRow("code","Code",autoPrefix(s.title)||"From the name",s.code)}
+      <div class="row"><span class="lab">Team</span><div class="team">${Object.keys(PEOPLE).map(n=>`<button type="button" class="ring" id="t-${n}" data-team="${n}" aria-pressed="${s.team.includes(n)}" aria-label="${n}"><span class="face">${initials(n)}</span><span>${n}</span></button>`).join("")}</div></div></div>
+    <div class="block"><div class="sec"><h3 id="bt">Billing</h3><p>Can’t be changed later</p></div><div class="kinds" role="radiogroup" aria-labelledby="bt">${Object.entries(KINDS).map(([k,[t,d]])=>`<button type="button" class="kind ring" role="radio" id="k-${k}" data-kind="${k}" aria-checked="${s.type===k}"><b>${t}</b><span>${d}</span></button>`).join("")}</div></div>
+  </div>
+  <div class="foot"><span class="push"></span><button type="button" class="btn ghost" data-do="close">Cancel</button><button class="btn pri" id="go">${s.type==="none"?"Create project":"Continue"}</button></div>`
+}
+const projectCurrency = () => s.client==="new" ? s.currency : CLIENTS.find(c=>c.name===s.client).currency
+
+function priceView() {
+  const c = projectCurrency(), big = (k,l) => `<div class="block"><div class="sec"><h3>${l}</h3></div><label class="panel amount"><input id="${k}" data-key="${k}" data-money inputmode="decimal" placeholder="0" aria-label="${l}" value="${esc(s[k])}" autocomplete="off"><span>${c}</span></label></div>`
+  const who = s.client==="new" ? s.name : s.client
+  const body = s.type==="fixed" ? big("fee","Project price")
+    : s.type==="retainer" ? big("fee","Monthly fee")+`<div class="panel">${textRow("hours","Hours a month","20",s.hours)}</div>`
+    : `<div class="block"><div class="sec"><h3>Hourly prices</h3></div><div class="panel">${Object.entries(WORK).map(([n,r])=>`<div class="row" style="padding-right:16px"><span style="flex:1">${n}</span><span class="num ${r[c]===undefined?"muted":""}">${r[c]===undefined?"Not set":`${c} ${fmt(r[c])}`}</span></div>`).join("")}</div><p class="hint">You can change these for this project once it’s created.</p></div>`
+  return `${head(KINDS[s.type][0], true)}<div class="body"><p class="muted" style="padding:0 16px">${esc(s.title)} for ${esc(who)}</p>${body}</div>
+  <div class="foot"><span class="push"></span><button type="button" class="btn ghost" data-do="close">Cancel</button><button class="btn pri" id="go">Create project</button></div>`
+}
+
+/* ---------- drawing ---------- */
+function list() {
+  $("#rows").innerHTML = CLIENTS.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(c=>`<tr data-edit="${esc(c.name)}"><td><button class="who ring"><span class="tile">${esc(initials(c.name))}</span><span class="trunc">${esc(c.name)}</span></button></td><td class="opt-col num">${c.projects}</td><td>${c.currency}</td></tr>`).join("")
+}
+function draw(focus, motion) {
+  closePop()
+  const y = $(".body",dlg)?.scrollTop ?? 0
+  dlg.innerHTML = `<form novalidate>${{form: s.kind==="project"?projectView:clientView, rates:ratesView, price:priceView}[s.view]()}</form>`
+  if (motion) $(".body",dlg).classList.add(motion); else $(".body",dlg).scrollTop = y
+  if (focus) $("#"+CSS.escape(focus),dlg)?.focus({preventScroll:!!motion})
+  sync()
+}
+/** Everything that follows typing, without redrawing the field being typed in. */
+function sync() {
+  const go = $("#go",dlg)
+  if (s.view==="rates") {
+    const all = [...dlg.querySelectorAll("[data-rate]")], set = all.filter(e=>amount(e.value)>=0 && e.value.trim()).length
+    $("#count",dlg).textContent = `${set} of ${all.length} set`
+    const work = all.filter(e=>e.id[0]==="w"), first = work.find(e=>e.value.trim() && amount(e.value)>=0), fill = $("#fill",dlg)
+    fill.hidden = !first || work.every(e=>e.value.trim())
+    if (!fill.hidden) { fill.textContent = `Use ${fmt(amount(first.value))} for all`; fill.dataset.v = first.value }
+    return
+  }
+  if (s.view==="price") { const f=$("#fee",dlg); go.disabled = !!f && !(amount(f.value)>0); return }
+  if (s.kind==="project") {
+    go.disabled = !s.title.trim() || !s.client || (s.client==="new" && !s.name.trim())
+    $("#code",dlg).placeholder = autoPrefix(s.title) || "From the name"
+    return
+  }
+  go.disabled = !s.name.trim()
+  $("#logo",dlg).innerHTML = s.name.trim() ? esc(initials(s.name)) : I.image
+  $("#prefix",dlg).placeholder = autoPrefix(s.name) || "From the name"
+}
+function open(kind, client) {
+  s = blank(kind); $("#toast").hidden = true
+  if (client) Object.assign(s, { name:client.name, currency:client.currency, prefix:client.prefix, b:{...client.b}, notes:client.notes??"", hue:client.hue??"Blue", usePrefix:client.usePrefix??false, emails:client.emails??true, target:client })
+  draw(); dlg.showModal()
+  dlg.classList.remove("in"); void dlg.offsetWidth; dlg.classList.add("in")
+  $(kind==="project"?"#title":"#name",dlg).focus()
+}
+function openRates() {
+  s.view = "rates"; s.draft = {}
+  Object.values(PEOPLE).forEach((r,i)=>{ if (r[s.currency]!==undefined) s.draft["p"+i]=fmt(r[s.currency]) })
+  Object.values(WORK).forEach((r,i)=>{ if (r[s.currency]!==undefined) s.draft["w"+i]=fmt(r[s.currency]) })
+  draw(null,"fwd"); ([...dlg.querySelectorAll("[data-rate]")].find(e=>!e.value) ?? $("[data-rate]",dlg)).focus()
+}
+let timer
+function toast(text, label, run) {
+  const t = $("#toast"); t.innerHTML = `<span>${esc(text)}</span>${label?`<button class="btn sm out">${label}</button>`:'<span></span>'}`
+  t.hidden = false; if (label) $("button",t).onclick = run
+  clearTimeout(timer); timer = setTimeout(()=>t.hidden=true, 6000)
+}
+
+/* ---------- pickers ---------- */
+function openPop(kind, btn) {
+  if (pop?.kind===kind) return closePop()
+  closePop(); const r = btn.getBoundingClientRect(), el = document.createElement("div")
+  el.className = "pop in"; el.innerHTML = `<div class="find">${I.find}<input placeholder="${kind==="client"?"Find or add a client":"Find a currency"}" aria-label="Search" role="combobox" aria-expanded="true" aria-controls="opts" autocomplete="off"></div><div class="opts" role="listbox" id="opts"></div>`
+  dlg.append(el); pop = { kind, el, btn, at:0 }; btn.setAttribute("aria-expanded","true"); fillPop("")
+  const below = innerHeight - r.bottom - 16, h = el.offsetHeight
+  el.style.left = Math.max(12, Math.min(r.left, innerWidth-el.offsetWidth-12))+"px"
+  if (below < h && r.top > h+16) { el.style.top = r.top-h-6+"px"; el.style.transformOrigin = "bottom left" } else el.style.top = Math.min(r.bottom+6, innerHeight-h-12)+"px"
+  $("input",el).focus()
+}
+function closePop(refocus) { if (!pop) return; pop.btn.setAttribute("aria-expanded","false"); pop.el.remove(); if (refocus) pop.btn.focus(); pop = null }
+function fillPop(q) {
+  const has = t => t.toLowerCase().includes(q.trim().toLowerCase()); let html
+  if (pop.kind==="currency") {
+    const used = [...new Set([HOME,...CLIENTS.map(c=>c.currency)])], all = Object.keys(CUR).filter(c=>has(c+" "+CUR[c][1]))
+    const opt = c => `<button type="button" class="opt" role="option" tabindex="-1" aria-selected="${c===s.currency}" data-v="${c}">${coin(c)}<strong>${c}</strong><span class="muted trunc">${CUR[c][1]}</span>${c===s.currency?check:c===HOME?'<span class="end">Default</span>':""}</button>`
+    const a = all.filter(c=>used.includes(c)), b = all.filter(c=>!used.includes(c))
+    html = q.trim() ? all.map(opt).join("") : `<p class="cap">In use</p>${a.map(opt).join("")}<p class="cap">All currencies</p>${b.map(opt).join("")}`
+    html ||= `<p class="none">No currency found</p>`
+  } else {
+    const hit = CLIENTS.filter(c=>has(c.name)), exact = CLIENTS.some(c=>c.name.toLowerCase()===q.trim().toLowerCase())
+    html = hit.map(c=>`<button type="button" class="opt" role="option" tabindex="-1" aria-selected="${s.client===c.name}" data-v="${esc(c.name)}"><span class="tile">${esc(initials(c.name))}</span><strong class="trunc">${esc(c.name)}</strong><span class="end">${c.currency}</span></button>`).join("")
+      + (q.trim() && !exact ? `<button type="button" class="opt" role="option" tabindex="-1" aria-selected="false" data-new="${esc(q.trim())}"><span class="tile">${I.plus}</span><span class="trunc">Add <strong>${esc(q.trim())}</strong></span></button>` : q.trim() ? "" : `<p class="cap">Type a name to add a new client</p>`)
+  }
+  $(".opts",pop.el).innerHTML = html; mark(0)
+}
+function mark(i) { const o=[...pop.el.querySelectorAll(".opt")]; if (!o.length) return; pop.at=(i+o.length)%o.length; o.forEach((e,j)=>e.toggleAttribute("data-on",j===pop.at)) ; o[pop.at].scrollIntoView({block:"nearest"}) }
+function choose(o) {
+  const kind = pop.kind
+  if (kind==="currency") s.currency = o.dataset.v
+  else if (o.dataset.new) { s.client = "new"; s.name = o.dataset.new; s.currency = HOME }
+  else s.client = o.dataset.v
+  draw(kind)
+}
+
+/* ---------- events ---------- */
+function save() {
+  const made = { currency:s.currency, prefix:s.prefix||autoPrefix(s.name), name:s.name.trim(), b:s.b, notes:s.notes, hue:s.hue, usePrefix:s.usePrefix, emails:s.emails }
+  const ask = (text,c) => { const n = missing(c); n ? toast(text,`Set ${c} rates`,()=>{ open("edit",CLIENTS.find(x=>x.currency===c)); openRates() }) : toast(text) }
+  if (s.kind==="edit") { Object.assign(s.target,made); toast("Changes saved") }
+  else if (s.kind==="client") { CLIENTS.push({...made,projects:0}); ask(`${made.name} created`,made.currency) }
+  else { const c = projectCurrency(); if (s.client==="new") CLIENTS.push({...made,projects:1}); else CLIENTS.find(x=>x.name===s.client).projects++; ask(`${s.title.trim()} created`,c) }
+  list(); dlg.close()
+}
+document.addEventListener("submit", e => {
+  e.preventDefault(); if ($("#go",dlg).disabled) return
+  if (s.view==="rates") {
+    const all=[...dlg.querySelectorAll("[data-rate]")], bad=all.find(x=>Number.isNaN(amount(x.value)))
+    all.forEach(x=>x.parentElement.classList.toggle("bad",Number.isNaN(amount(x.value)))); if (bad) return bad.focus()
+    for (const x of all) { const r=Object.values(x.id[0]==="p"?PEOPLE:WORK)[x.id.slice(1)], v=amount(x.value); if (v===null) delete r[s.currency]; else r[s.currency]=v }
+    s.view="form"; return draw("rates","bwd")
+  }
+  if (s.kind==="project" && s.view==="form" && s.type!=="none") { s.view="price"; draw(null,"fwd"); return ($("#fee",dlg)??$("#go",dlg)).focus() }
+  save()
+})
+document.addEventListener("click", e => {
+  const el = e.target.closest("button,[data-edit]")
+  if (pop && !e.target.closest(".pop") && !el?.dataset.pop) closePop()
+  if (e.target===dlg) return dlg.close()
+  if (!el) return
+  const d = el.dataset
+  if (el.closest("[data-edit]")) return open("edit", CLIENTS.find(c=>c.name===el.closest("[data-edit]").dataset.edit))
+  if (d.open) return open(d.open)
+  if (d.pop) return openPop(d.pop, el)
+  if (el.classList.contains("opt")) return choose(el)
+  if (d.kind) { s.type = d.kind; return draw(el.id) }
+  if (d.team) { s.team = s.team.includes(d.team) ? s.team.filter(t=>t!==d.team) : [...s.team,d.team]; return draw(el.id) }
+  if (d.hue) { s.hue = d.hue; return draw(el.id) }
+  if (d.switch) { s[d.switch] = !s[d.switch]; return el.setAttribute("aria-checked", s[d.switch]) }
+  if (d.do==="close") return dlg.close()
+  if (d.do==="rates") return openRates()
+  if (d.do==="back") { const from=s.view; s.view="form"; return draw(from==="rates"?"rates":"go","bwd") }
+  if (d.do==="fold") { s.billing=!s.billing; draw("fold"); if (s.billing) $("#"+CSS.escape("b.company"),dlg).focus(); return }
+  if (d.do==="fill") { dlg.querySelectorAll('[data-rate^="w"]').forEach(x=>{ if(!x.value.trim()) x.value=d.v }); sync(); $("#go",dlg).focus() }
+})
+document.addEventListener("input", e => {
+  const t = e.target, k = t.dataset.key
+  if (t.closest(".pop")) return fillPop(t.value)
+  if (k?.startsWith("b.")) s.b[k.slice(2)] = t.value; else if (k) s[k] = t.value
+  t.closest(".money")?.classList.remove("bad")
+  sync()
+})
+document.addEventListener("focusout", e => { const t=e.target; if (t.dataset?.rate || t.dataset?.money!==undefined) { const v=amount(t.value); if (v>=0 && v!==null) { t.value=fmt(v); if (t.dataset.key) s[t.dataset.key]=t.value } } })
+document.addEventListener("pointermove", e => { const o=e.target.closest?.(".opt"); if (o && pop && !o.hasAttribute("data-on")) { pop.el.querySelectorAll(".opt").forEach((x,i)=>{ x.toggleAttribute("data-on",x===o); if (x===o) pop.at=i }) } })
+document.addEventListener("keydown", e => {
+  if (pop) {
+    if (e.key==="ArrowDown"||e.key==="ArrowUp") { e.preventDefault(); mark(pop.at+(e.key==="ArrowDown"?1:-1)) }
+    if (e.key==="Enter") { e.preventDefault(); const o=$(".opt[data-on]",pop.el); if (o) choose(o) }
+    if (e.key==="Escape") { e.preventDefault(); closePop(true) }
+    if (e.key==="Tab") closePop(true)
+    return
+  }
+  if (!dlg.open) return
+  if (e.key==="Escape" && s.view!=="form") { e.preventDefault(); const from=s.view; s.view="form"; draw(from==="rates"?"rates":"go") }
+  if (e.key==="Enter" && (e.metaKey||e.ctrlKey)) { e.preventDefault(); $("form",dlg).requestSubmit() }
+})
+list(); open("client")
+</script>
+</body>
+</html>

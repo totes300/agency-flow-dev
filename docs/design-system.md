@@ -116,12 +116,18 @@ same rule. A shared overlay that must open at once from a key takes `key-input:`
 | Text field | `Input` / `Textarea`; `inputSize="sm"` in toolbars; `variant="cell"` for an editable value in a row or table, `variant="ghost"` for a title or note typed straight onto the page |
 | Form row | `Field` + `FieldLabel` + `FieldDescription` / `FieldError` |
 | Dialog with a form | `FormModal`: title on the left, the body scrolls, Cancel and the primary action stay at the bottom right. `Dialog` for a short one, `ConfirmDialog` for a question |
+| Dialog with a form about one thing (client, project) | `FormModal surface="sheet"` with one `FormModalView` at a time: title, close, Cancel and the one primary action. `onBack` makes it a second view: Escape goes back |
+| What stands on that sheet | `FormSection` (title, one line of help) around a `FormPanel` of `FormPanelRow`s: the label on the left, `Input variant="cell"`, a `FormPanelButton` or a `Switch` on the right. The name on top is `Input variant="ghost" inputSize="title"`, notes are `Textarea variant="panel"` |
+| An amount in a row | `AmountInput`: thousands at rest, plain digits while edited |
+| Currency | `CurrencyPicker`, `LockedCurrency` once it can't change; `CurrencyRows` adds how many rates are missing |
+| Rates of a currency | `RatesView` in a sheet, `openRatesDialog(currency)` from anywhere else; `toastCreated` leads there when some are missing |
 | Part of the Settings page | `SettingsSection`: title, one line, its action on the right. `Card` with `CardDescription` / `CardAction` in project settings |
 | Pick one of 2–4 | `Segmented` |
 | Date | `DatePicker` in forms, `DatePanel` in a popover with presets, `DueDatePanel` for tasks |
 | Menu | `DropdownMenu`; `Command` when searchable; `Option` for a popover list that can be neither (`active` marks where the arrow keys are when a text field steers the list) |
 | State or category label | `Tag`: `tone` for meaning, `hue` for a picked colour. In list rows plain muted text comes first |
 | Coloured dot | `Dot`; `breathing` while something runs |
+| A colour from a row of them | `RadioGroup` of `RadioGroupHue`; `ColorSwatchPicker` where there is no room |
 | Tick to select or agree | `Checkbox` |
 | Tick to finish a line of a list | `Checkbox variant="done"`: green, the tick is drawn |
 | A closer look at one thing | `HoverCard`; the same must be reachable by a click |

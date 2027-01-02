@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultRatesFor, resolveRate, type RateContext } from "./rates";
+import { billRateFor, costRateFor, defaultRatesFor, resolveRate, type RateContext } from "./rates";
 
 describe("resolveRate", () => {
   const base: RateContext = {
@@ -172,5 +172,30 @@ describe("defaultRatesFor", () => {
     expect(defaultRatesFor({ defaultRates }, "HUF")).toBeNull();
     expect(defaultRatesFor({}, "EUR")).toBeNull();
     expect(defaultRatesFor(null, "EUR")).toBeNull();
+  });
+});
+
+describe("costRateFor and billRateFor", () => {
+  const defaults = { billRate: 80, costRate: 30 };
+
+  it("take the own rate first, 0 included", () => {
+    expect(costRateFor(55, defaults)).toBe(55);
+    expect(costRateFor(0, defaults)).toBe(0);
+    expect(billRateFor(120, defaults)).toBe(120);
+    expect(billRateFor(0, defaults)).toBe(0);
+  });
+
+  it("take their own default without one, 0 included", () => {
+    expect(costRateFor(null, defaults)).toBe(30);
+    expect(billRateFor(null, defaults)).toBe(80);
+    expect(costRateFor(null, { billRate: 80, costRate: 0 })).toBe(0);
+    expect(billRateFor(null, { billRate: 0, costRate: 30 })).toBe(0);
+  });
+
+  it("are null when neither is set", () => {
+    expect(costRateFor(null, null)).toBeNull();
+    expect(billRateFor(null, null)).toBeNull();
+    expect(costRateFor(55, null)).toBe(55);
+    expect(billRateFor(120, null)).toBe(120);
   });
 });

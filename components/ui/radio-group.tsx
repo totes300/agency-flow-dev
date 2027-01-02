@@ -3,6 +3,7 @@
 import * as React from "react"
 import { RadioGroup as RadioGroupPrimitive } from "radix-ui"
 
+import { hueColor, hueLabel, type HueName } from "@/lib/hues"
 import { cn } from "@/lib/utils"
 
 function RadioGroup({
@@ -41,4 +42,28 @@ function RadioGroupItem({
   )
 }
 
-export { RadioGroup, RadioGroupItem }
+/** A colour to pick from a row of them: a dot, ringed in its own colour once chosen. */
+function RadioGroupHue({
+  value,
+  className,
+  ...props
+}: Omit<React.ComponentProps<typeof RadioGroupPrimitive.Item>, "value" | "children"> & { value: HueName }) {
+  return (
+    <RadioGroupPrimitive.Item
+      data-slot="radio-group-hue"
+      value={value}
+      aria-label={hueLabel(value)}
+      title={hueLabel(value)}
+      className={cn(
+        "group/hue flex size-6.5 shrink-0 items-center justify-center rounded-full focus-ring disabled:cursor-not-allowed disabled:opacity-50",
+        className
+      )}
+      style={{ "--hue": hueColor(value) } as React.CSSProperties}
+      {...props}
+    >
+      <span className="size-3.5 rounded-full bg-(--hue) ring-(--hue) ring-offset-2 ring-offset-card group-data-[state=checked]/hue:ring-[1.5px]" />
+    </RadioGroupPrimitive.Item>
+  )
+}
+
+export { RadioGroup, RadioGroupHue, RadioGroupItem }

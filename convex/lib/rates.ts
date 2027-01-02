@@ -22,6 +22,16 @@ export function defaultRatesFor(
   return { billRate: rates.billRate, costRate: rates.costRate };
 }
 
+/** What an hour of a person costs: their own rate, else the workspace default. 0 is a rate; null when neither is set. */
+export function costRateFor(own: number | null, defaults: DefaultRates | null): number | null {
+  return own ?? defaults?.costRate ?? null;
+}
+
+/** What an hour is billed at: the rate set for the work, else the workspace default. 0 is a rate; null when neither is set. */
+export function billRateFor(own: number | null, defaults: DefaultRates | null): number | null {
+  return own ?? defaults?.billRate ?? null;
+}
+
 export type RateSnapshot = {
   costRate: number;
   billableRate: number;

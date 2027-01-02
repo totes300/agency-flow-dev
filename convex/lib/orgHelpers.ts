@@ -2,7 +2,7 @@ import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { RateSnapshot } from "./rates";
-import { defaultRatesFor, resolveRate } from "./rates";
+import { billRateFor, costRateFor, defaultRatesFor, resolveRate } from "./rates";
 
 export async function getOrgSettings(ctx: Pick<QueryCtx, "db">, orgId: string) {
   return await ctx.db
@@ -132,8 +132,8 @@ export async function resolveRateSnapshot(
   const result = resolveRate({
     isBillable,
     isNonBillableProject: project.billingType === "non_billable",
-    userCostRate: ownCostRate ?? defaults?.costRate ?? null,
-    resolvedBillableRate: isRetainer ? 0 : ownBillRate ?? defaults?.billRate ?? null,
+    userCostRate: costRateFor(ownCostRate, defaults),
+    resolvedBillableRate: isRetainer ? 0 : billRateFor(ownBillRate, defaults),
     billableRateError: workCategoryId
       ? `Set a billable rate for this category in ${currency}`
       : "Choose a work category before logging billable time",

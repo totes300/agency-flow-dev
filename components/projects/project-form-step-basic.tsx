@@ -1,345 +1,167 @@
 "use client"
 
-import { useQuery } from "convex/react"
-import { api } from "@/convex/_generated/api"
-import { Button } from "@/components/ui/button"
-import { Field, FieldLabel, FieldDescription } from "@/components/ui/field"
-import { FormModalBody, FormModalFooter } from "@/components/ui/form-modal"
+import { RadioGroup as RadioGroupPrimitive } from "radix-ui"
+
+import { CurrencyRows, currencyHint } from "@/components/currency/currency-rows"
+import type { useCurrencyRates } from "@/components/currency/use-currency-rates"
+import { ProjectFormClientPicker, type PickableClient } from "@/components/projects/project-form-client-picker"
+import { ProjectFormTeam } from "@/components/projects/project-form-team"
+import {
+  BILLING_TYPES,
+  billsHours,
+  type BillingType,
+  type ClientChoice,
+  type ProjectFormValues,
+} from "@/components/projects/project-form-values"
+import { FormPanel, FormPanelRow, FormSection } from "@/components/ui/form-panel"
 import { Input } from "@/components/ui/input"
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { DialogClose } from "@/components/ui/dialog"
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover"
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command"
-import { Tag } from "@/components/ui/tag"
-import { CheckIcon, ChevronsUpDownIcon, XIcon } from "lucide-react"
-// CURRENCIES import removed — currency is now derived from client
-import { cn } from "@/lib/utils"
-import type { Id } from "@/convex/_generated/dataModel"
-import { useState } from "react"
+import { RadioGroup } from "@/components/ui/radio-group"
+import type { Currency } from "@/convex/lib/constants"
 
-export type BillingType = "fixed" | "t_and_m" | "retainer" | "non_billable"
-
-export const NEW_CLIENT_VALUE = "__new__"
-
-type StepBasicProps = {
-  clientId: string
-  setClientId: (v: string) => void
-  newClientName: string
-  setNewClientName: (v: string) => void
-  newClientContactName: string
-  setNewClientContactName: (v: string) => void
-  newClientEmail: string
-  setNewClientEmail: (v: string) => void
-  name: string
-  setName: (v: string) => void
-  code: string
-  setCode: (v: string) => void
-  billingType: BillingType
-  setBillingType: (v: BillingType) => void
-  currency: string
-  setCurrency: (v: string) => void
-  teamMembers: Id<"users">[]
-  setTeamMembers: (v: Id<"users">[]) => void
-  onContinue: () => void
-  onCreateNonBillable: () => void
-  submitting: boolean
-  error: string
+type ProjectFormStepBasicProps = ReturnType<typeof useCurrencyRates> & {
+  values: ProjectFormValues
+  onChange: (change: Partial<ProjectFormValues>) => void
+  onClientChange: (choice: ClientChoice) => void
+  onBillingTypeChange: (type: BillingType) => void
+  clients: readonly PickableClient[] | undefined
+  members: React.ComponentProps<typeof ProjectFormTeam>["members"]
+  /** The client's; undefined while no client is chosen or the workspace's own is not known yet. */
+  currency: Currency | undefined
+  onCurrencyChange: (currency: Currency) => void
+  defaultCurrency: Currency | undefined
+  onOpenRates: () => void
+  focusRates: boolean
 }
 
-const BILLING_TYPE_OPTIONS: { value: BillingType; label: string }[] = [
-  { value: "fixed", label: "Fixed fee" },
-  { value: "t_and_m", label: "Time & materials" },
-  { value: "retainer", label: "Retainer" },
-  { value: "non_billable", label: "Non-billable" },
-]
-
+/** What the project is, whose, and how it is billed. */
 export function ProjectFormStepBasic({
-  clientId,
-  setClientId,
-  newClientName,
-  setNewClientName,
-  newClientContactName,
-  setNewClientContactName,
-  newClientEmail,
-  setNewClientEmail,
-  name,
-  setName,
-  code,
-  setCode,
-  billingType,
-  setBillingType,
+  values,
+  onChange,
+  onClientChange,
+  onBillingTypeChange,
+  clients,
+  members,
   currency,
-  setCurrency,
-  teamMembers,
-  setTeamMembers,
-  onContinue,
-  onCreateNonBillable,
-  submitting,
-  error,
-}: StepBasicProps) {
-  const clients = useQuery(api.clients.list, { includeArchived: false })
-  const orgMembers = useQuery(api.orgMembers.listOrgMembers, {})
-  const [teamPickerOpen, setTeamPickerOpen] = useState(false)
-
-  const isNewClient = clientId === NEW_CLIENT_VALUE
-  const hasValidClient = isNewClient ? Boolean(newClientName.trim()) : Boolean(clientId)
-  const canProceed = hasValidClient && Boolean(name.trim()) && !submitting
-  const displayedCurrency = isNewClient
-    ? currency || ""
-    : clients?.find((c) => c._id === clientId)?.currency ?? currency ?? ""
-
-  function handleToggleMember(userId: Id<"users">) {
-    if (teamMembers.includes(userId)) {
-      setTeamMembers(teamMembers.filter((id) => id !== userId))
-    } else {
-      setTeamMembers([...teamMembers, userId])
-    }
-  }
-
-  function handleRemoveMember(userId: Id<"users">) {
-    setTeamMembers(teamMembers.filter((id) => id !== userId))
-  }
-
-  function handleAction() {
-    if (billingType === "non_billable") {
-      onCreateNonBillable()
-    } else {
-      onContinue()
-    }
-  }
+  onCurrencyChange,
+  defaultCurrency,
+  rates,
+  inUse,
+  onOpenRates,
+  focusRates,
+}: ProjectFormStepBasicProps) {
+  const { client, billingType } = values
+  const isNewClient = client !== null && "newName" in client
+  const hasClient = isNewClient || currency !== undefined
 
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault()
-        handleAction()
-      }}
-    >
-      <FormModalBody>
-        {/* Client */}
-        <Field>
-          <FieldLabel htmlFor="project-client">Client</FieldLabel>
-          <Select value={clientId} onValueChange={setClientId}>
-            <SelectTrigger id="project-client">
-              <SelectValue placeholder="Select a client..." />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value={NEW_CLIENT_VALUE} className="font-medium">
-                  + New client
-                </SelectItem>
-                {clients?.map((c) => (
-                  <SelectItem key={c._id} value={c._id}>{c.name}</SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-        </Field>
+    <>
+      <Input
+        variant="ghost"
+        inputSize="title"
+        value={values.title}
+        onChange={(event) => onChange({ title: event.target.value })}
+        placeholder="Project name"
+        aria-label="Project name"
+        maxLength={100}
+        autoComplete="off"
+      />
 
-        {/* New Client inline fields */}
-        {isNewClient && (
-          <div className="flex flex-col gap-4 border-l-2 border-primary/30 pl-4">
-            <Field>
-              <FieldLabel htmlFor="new-client-name">Company name</FieldLabel>
-              <Input
-                id="new-client-name"
-                value={newClientName}
-                onChange={(e) => setNewClientName(e.target.value)}
-                placeholder="Company name"
-                maxLength={200}
-              />
-            </Field>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field>
-                <FieldLabel htmlFor="new-client-contact">Contact name</FieldLabel>
+      <FormSection
+        hint={
+          hasClient
+            ? currencyHint(currency, rates, { billsHours: billsHours(billingType), isLocked: !isNewClient })
+            : undefined
+        }
+      >
+        <FormPanel>
+          <FormPanelRow label="Client" labelId="project-client-label">
+            <ProjectFormClientPicker
+              id="project-client"
+              labelId="project-client-label"
+              clients={clients}
+              value={client}
+              onSelect={onClientChange}
+            />
+          </FormPanelRow>
+          {hasClient ? (
+            <CurrencyRows
+              currency={currency}
+              onCurrencyChange={isNewClient ? onCurrencyChange : undefined}
+              rates={rates}
+              inUse={inUse}
+              defaultCurrency={defaultCurrency}
+              onOpenRates={onOpenRates}
+              focusRates={focusRates}
+            />
+          ) : null}
+          {isNewClient ? (
+            <>
+              <FormPanelRow label="Contact" htmlFor="project-client-contact">
                 <Input
-                  id="new-client-contact"
-                  value={newClientContactName}
-                  onChange={(e) => setNewClientContactName(e.target.value)}
-                  placeholder="Contact name"
+                  id="project-client-contact"
+                  variant="cell"
+                  value={values.contact}
+                  onChange={(event) => onChange({ contact: event.target.value })}
+                  placeholder="Name"
+                  autoComplete="off"
                 />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="new-client-email">Email</FieldLabel>
+              </FormPanelRow>
+              <FormPanelRow label="Email" htmlFor="project-client-email">
                 <Input
-                  id="new-client-email"
+                  id="project-client-email"
+                  variant="cell"
                   type="email"
-                  value={newClientEmail}
-                  onChange={(e) => setNewClientEmail(e.target.value)}
-                  placeholder="Email"
+                  value={values.email}
+                  onChange={(event) => onChange({ email: event.target.value })}
+                  placeholder="name@company.com"
+                  autoComplete="off"
                 />
-              </Field>
-            </div>
-          </div>
-        )}
+              </FormPanelRow>
+            </>
+          ) : null}
+        </FormPanel>
+      </FormSection>
 
-        {/* Project Title */}
-        <Field>
-          <FieldLabel htmlFor="project-name">Project title</FieldLabel>
-          <Input
-            id="project-name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Website Redesign"
-            maxLength={100}
-            autoFocus
-          />
-        </Field>
-
-        {/* Project Code */}
-        <Field>
-          <FieldLabel htmlFor="project-code">Project code</FieldLabel>
+      <FormPanel>
+        <FormPanelRow label="Code" htmlFor="project-code">
           <Input
             id="project-code"
-            value={code}
-            onChange={(e) => setCode(e.target.value.toUpperCase())}
-            placeholder="ARLO"
-            className="font-mono"
+            variant="cell"
+            value={values.code ?? ""}
+            onChange={(event) => onChange({ code: event.target.value.toUpperCase() })}
+            placeholder="From the client"
+            autoComplete="off"
+            className="font-mono placeholder:font-sans"
           />
-        </Field>
+        </FormPanelRow>
+        <ProjectFormTeam members={members} value={values.team} onChange={(team) => onChange({ team })} />
+      </FormPanel>
 
-        {/* Billing Type */}
-        <Field>
-          <FieldLabel>Billing type</FieldLabel>
-          <ToggleGroup
-            type="single"
-            value={billingType}
-            onValueChange={(v) => { if (v) setBillingType(v as BillingType) }}
-            variant="pill"
-            spacing={2}
-            className="flex-wrap"
-            aria-label="Billing type"
-          >
-            {BILLING_TYPE_OPTIONS.map((opt) => (
-              <ToggleGroupItem
-                key={opt.value}
-                value={opt.value}
-                className="px-3.5"
-              >
-                {opt.label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          <FieldDescription>
-            Cannot be changed after creation.
-          </FieldDescription>
-        </Field>
-
-        <Field>
-          <FieldLabel htmlFor="project-currency">Currency</FieldLabel>
-          <Input id="project-currency" value={displayedCurrency} placeholder="Set by org default" disabled />
-          <FieldDescription>
-            Inherited from the client. Cannot be changed.
-          </FieldDescription>
-        </Field>
-
-        {/* Project Team */}
-        <Field>
-          <FieldLabel>Project team</FieldLabel>
-          <Popover open={teamPickerOpen} onOpenChange={setTeamPickerOpen}>
-            <PopoverTrigger asChild>
-              <Button
-                type="button"
-                variant="field"
-                size="lg"
-                role="combobox"
-                aria-expanded={teamPickerOpen}
-                className="h-auto min-h-10 w-full justify-between"
-              >
-                <div className="flex flex-wrap gap-1">
-                  {teamMembers.length === 0 && (
-                    <span className="text-muted-foreground">Select team members...</span>
-                  )}
-                  {teamMembers.map((id) => {
-                    const member = orgMembers?.find((m) => m._id === id)
-                    if (!member) return null
-                    return (
-                      <Tag
-                        key={id}
-                        onPointerDown={(e) => {
-                          e.preventDefault()
-                          e.stopPropagation()
-                          handleRemoveMember(id)
-                        }}
-                      >
-                        <span className="inline-flex items-center gap-1">
-                          {member.name}
-                          <XIcon className="opacity-60" aria-hidden />
-                        </span>
-                      </Tag>
-                    )
-                  })}
-                </div>
-                <ChevronsUpDownIcon className="ml-2 opacity-50" />
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
-              <Command>
-                <CommandInput placeholder="Search members..." />
-                <CommandList>
-                  <CommandEmpty>No members found.</CommandEmpty>
-                  <CommandGroup>
-                    {orgMembers?.map((member) => (
-                      <CommandItem
-                        key={member._id}
-                        value={member.name}
-                        onSelect={() => handleToggleMember(member._id)}
-                      >
-                        <CheckIcon
-                          className={cn(
-                            "mr-2 size-4",
-                            teamMembers.includes(member._id)
-                              ? "opacity-100"
-                              : "opacity-0"
-                          )}
-                        />
-                        {member.name}
-                      </CommandItem>
-                    ))}
-                  </CommandGroup>
-                </CommandList>
-              </Command>
-            </PopoverContent>
-          </Popover>
-        </Field>
-
-        {error && <p className="text-sm text-destructive">{error}</p>}
-      </FormModalBody>
-
-      <FormModalFooter>
-        <DialogClose asChild>
-          <Button type="button" variant="outline" disabled={submitting}>
-            Cancel
-          </Button>
-        </DialogClose>
-        <Button type="submit" disabled={!canProceed}>
-          {submitting
-            ? "Creating..."
-            : billingType === "non_billable"
-              ? "Create project"
-              : "Continue"
-          }
-        </Button>
-      </FormModalFooter>
-    </form>
+      <FormSection title="Billing" titleId="project-billing-type" description="Can’t be changed later">
+        <RadioGroup
+          aria-labelledby="project-billing-type"
+          value={billingType}
+          onValueChange={(type) => onBillingTypeChange(type as BillingType)}
+          className="grid-cols-2"
+        >
+          {BILLING_TYPES.map(({ value, label, description }) => (
+            <RadioGroupPrimitive.Item
+              key={value}
+              value={value}
+              aria-labelledby={`project-billing-${value}`}
+              aria-describedby={`project-billing-${value}-help`}
+              className="flex min-w-0 flex-col gap-0.5 rounded-xl border bg-card px-3 py-3 text-left transition-colors outline-none hover:bg-muted-subtle focus-visible:ring-2 focus-visible:ring-ring/40 data-[state=checked]:border-primary data-[state=checked]:bg-card data-[state=checked]:inset-ring data-[state=checked]:inset-ring-primary sm:px-3.5"
+            >
+              <span id={`project-billing-${value}`} className="font-medium">
+                {label}
+              </span>
+              <span id={`project-billing-${value}-help`} className="text-ui text-muted-foreground">
+                {description}
+              </span>
+            </RadioGroupPrimitive.Item>
+          ))}
+        </RadioGroup>
+      </FormSection>
+    </>
   )
 }

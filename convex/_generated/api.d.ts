@@ -45,6 +45,7 @@ import type * as comments from "../comments.js";
 import type * as connectedApps from "../connectedApps.js";
 import type * as connections from "../connections.js";
 import type * as crons from "../crons.js";
+import type * as currencyRates from "../currencyRates.js";
 import type * as dailyNotes from "../dailyNotes.js";
 import type * as devSeedArloJune from "../devSeedArloJune.js";
 import type * as devSeedInbox from "../devSeedInbox.js";
@@ -317,6 +318,7 @@ declare const fullApi: ApiFromModules<{
   connectedApps: typeof connectedApps;
   connections: typeof connections;
   crons: typeof crons;
+  currencyRates: typeof currencyRates;
   dailyNotes: typeof dailyNotes;
   devSeedArloJune: typeof devSeedArloJune;
   devSeedInbox: typeof devSeedInbox;

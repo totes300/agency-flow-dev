@@ -33,12 +33,15 @@ const inputVariants = cva(
         sm: "text-base md:text-ui",
         /* The size of the text around it. 16px on phones, or iOS zooms in on focus. */
         inherit: "max-md:text-base",
+        /** The name a dialog is about, typed straight onto its sheet. */
+        title: "text-xl font-semibold tracking-tight",
       },
     },
     compoundVariants: [
       { variant: "default", inputSize: "default", className: "h-10 px-3 py-2" },
       { variant: "default", inputSize: "sm", className: "h-7 rounded-md px-2.5" },
       { variant: "cell", inputSize: "sm", className: "h-7" },
+      { variant: "cell", inputSize: "default", className: "h-8 px-2" },
     ],
     defaultVariants: { variant: "default", inputSize: "default" },
   }

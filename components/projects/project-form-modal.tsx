@@ -1,21 +1,36 @@
 "use client"
 
-import { useState, useEffect } from "react"
-import { useQuery, useMutation } from "convex/react"
+import { useRef, useState } from "react"
+import { useMutation, useQuery } from "convex/react"
 import { useRouter } from "next/navigation"
-import { api } from "@/convex/_generated/api"
+import { flushSync } from "react-dom"
+
+import { RatesView } from "@/components/currency/rates-view"
+import { toastCreated } from "@/components/currency/toast-created"
+import { useCurrencyRates } from "@/components/currency/use-currency-rates"
+import { ProjectFormStepBasic } from "@/components/projects/project-form-step-basic"
+import { ProjectFormStepBilling } from "@/components/projects/project-form-step-billing"
 import {
-  FormModal,
-  FormModalDescription,
-  FormModalHeader,
-  FormModalTitle,
-} from "@/components/ui/form-modal"
-import { CURRENCIES } from "@/convex/lib/constants"
+  BILLING_TYPES,
+  billingTerms,
+  billsHours,
+  createClientArgs,
+  createProjectArgs,
+  newBillingValues,
+  newProjectValues,
+  type BillingType,
+  type BillingValues,
+  type ClientChoice,
+  type ProjectFormValues,
+} from "@/components/projects/project-form-values"
+import { FormModal, FormModalView } from "@/components/ui/form-modal"
+import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import { formatDateToYMD } from "@/lib/format"
+import type { Currency } from "@/convex/lib/constants"
 import { extractErrorMessage, toastError } from "@/lib/toast-helpers"
-import { ProjectFormStepBasic, NEW_CLIENT_VALUE, type BillingType } from "./project-form-step-basic"
-import { ProjectFormStepBilling } from "./project-form-step-billing"
+
+/** A second click or key meant for the view before it must not press this one's button. */
+const SETTLE_MS = 300
 
 type ProjectFormModalProps = {
   open: boolean
@@ -23,171 +38,115 @@ type ProjectFormModalProps = {
 }
 
 export function ProjectFormModal({ open, onOpenChange }: ProjectFormModalProps) {
+  return (
+    <FormModal surface="sheet" open={open} onOpenChange={onOpenChange}>
+      {/* Only there while the dialog is: every opening starts empty. */}
+      <ProjectForm onClose={() => onOpenChange(false)} />
+    </FormModal>
+  )
+}
+
+function ProjectForm({ onClose }: { onClose: () => void }) {
   const createProject = useMutation(api.projects.create)
   const createClient = useMutation(api.clients.create)
   const removeClient = useMutation(api.clients.remove)
-  const nextCode = useQuery(api.projects.nextCode, open ? {} : "skip")
-  const orgSettings = useQuery(api.orgSettings.get, open ? {} : "skip")
-  const clients = useQuery(api.clients.list, open ? { includeArchived: false } : "skip")
+  const nextCode = useQuery(api.projects.nextCode, {})
+  const settings = useQuery(api.orgSettings.get, {})
+  const clients = useQuery(api.clients.list, { includeArchived: false })
+  const members = useQuery(api.orgMembers.listOrgMembers, {})
+  const categories = useQuery(api.workCategories.list, { includeArchived: false })
   const router = useRouter()
 
-  // Wizard step
-  const [step, setStep] = useState<1 | 2>(1)
-
-  // Step 1 state
-  const [clientId, setClientId] = useState("")
-  const [newClientName, setNewClientName] = useState("")
-  const [newClientContactName, setNewClientContactName] = useState("")
-  const [newClientEmail, setNewClientEmail] = useState("")
-  const [name, setName] = useState("")
-  const [code, setCode] = useState("")
-  const [billingType, setBillingType] = useState<BillingType>("fixed")
-  const [currency, setCurrency] = useState("USD")
-  const [teamMembers, setTeamMembers] = useState<Id<"users">[]>([])
-
-  // Step 2 — Fixed
-  const [fixedPrice, setFixedPrice] = useState("")
-  // Fixed scope: workCategoryId → hours string. Populated lazily as the user
-  // types; any category not in this map is treated as 0 hours on submit.
-  const [categoryEstimates, setCategoryEstimates] = useState<Record<string, string>>({})
-  // Step 2 — Retainer
-  const [monthlyHours, setMonthlyHours] = useState("")
-  const [monthlyFee, setMonthlyFee] = useState("")
-  const [overageRate, setOverageRate] = useState("")
-  const [retainerStartDate, setRetainerStartDate] = useState<Date | undefined>(undefined)
-  const [cycleLength, setCycleLength] = useState("1")
-  const [rolloverEnabled, setRolloverEnabled] = useState(false)
-
+  const [values, setValues] = useState(newProjectValues)
+  const [billing, setBilling] = useState(newBillingValues)
+  const [pickedCurrency, setPickedCurrency] = useState<Currency>()
+  const [view, setView] = useState<"basic" | "billing" | "rates">("basic")
+  /** The view the first step was left for. */
+  const [cameFrom, setCameFrom] = useState<"billing" | "rates">()
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState("")
+  const submit = useRef<HTMLButtonElement>(null)
+  const backArrow = useRef<HTMLButtonElement>(null)
+  const viewChangedAt = useRef(-Infinity)
 
-  // Reset form when opened
-  useEffect(() => {
-    if (open) {
-      setStep(1)
-      setClientId("")
-      setNewClientName("")
-      setNewClientContactName("")
-      setNewClientEmail("")
-      setName("")
-      setCode("")
-      setCodePreFilled(false)
-      setBillingType("fixed")
-      setCurrency("USD")
-      setTeamMembers([])
-      setFixedPrice("")
-      setCategoryEstimates({})
-      setMonthlyHours("")
-      setMonthlyFee("")
-      setOverageRate("")
-      const now = new Date()
-      setRetainerStartDate(new Date(now.getFullYear(), now.getMonth(), 1))
-      setCycleLength("1")
-      setRolloverEnabled(false)
-      setError("")
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: reset only on open, orgSettings read is snapshot
-  }, [open])
+  // Once: a code that was changed or emptied stays so.
+  if (nextCode && values.code === undefined) setValues({ ...values, code: nextCode })
 
-  // Pre-fill code only once when nextCode first loads (not after user clears it)
-  const [codePreFilled, setCodePreFilled] = useState(false)
-  useEffect(() => {
-    if (nextCode && !codePreFilled) {
-      setCode(nextCode)
-      setCodePreFilled(true)
-    }
-  }, [nextCode, codePreFilled])
+  const choice = values.client
+  const newClientName = choice && "newName" in choice ? choice.newName : undefined
+  const existing = choice && "id" in choice ? clients?.find((client) => client._id === choice.id) : undefined
+  const defaultCurrency = settings === undefined ? undefined : ((settings?.defaultCurrency ?? "USD") as Currency)
+  const currency =
+    newClientName !== undefined ? (pickedCurrency ?? defaultCurrency) : (existing?.currency as Currency | undefined)
+  const { rates, inUse } = useCurrencyRates(currency)
 
-  // Wrap setClientId to auto-fill currency from selected client
-  function handleClientIdChange(newClientId: string) {
-    setClientId(newClientId)
-    if (newClientId && newClientId !== NEW_CLIENT_VALUE && clients) {
-      const client = clients.find((c) => c._id === newClientId)
-      if (client) setCurrency(client.currency)
-    }
+  const { billingType } = values
+  const terms = billingTerms(billingType, billing)
+  const isComplete = values.title.trim() !== "" && currency !== undefined
+
+  const change = (part: Partial<ProjectFormValues>) => setValues((before) => ({ ...before, ...part }))
+
+  function chooseClient(client: ClientChoice) {
+    change({ client })
+    if ("id" in client) setPickedCurrency(undefined)
   }
 
-  // Reset billing-specific state when billing type changes
-  function handleBillingTypeChange(newType: BillingType) {
-    setBillingType(newType)
-    setFixedPrice("")
-    setCategoryEstimates({})
-    setMonthlyHours("")
-    setMonthlyFee("")
-    setOverageRate("")
-    const now = new Date()
-    setRetainerStartDate(new Date(now.getFullYear(), now.getMonth(), 1))
-    setCycleLength("1")
-    setRolloverEnabled(false)
+  function chooseBillingType(type: BillingType) {
+    change({ billingType: type })
+    setBilling(newBillingValues())
     setError("")
   }
 
-  async function handleSubmit() {
-    const isNewClient = clientId === NEW_CLIENT_VALUE
-    if ((!clientId || (isNewClient && !newClientName.trim())) || !name.trim()) return
+  function openBilling() {
+    viewChangedAt.current = performance.now()
+    flushSync(() => {
+      setError("")
+      setView("billing")
+    })
+    // The amount took the focus. Hourly prices have nothing to fill in, and the next Enter must not create.
+    if (billingType === "t_and_m") backArrow.current?.focus()
+  }
 
+  function back(from: "billing" | "rates") {
+    viewChangedAt.current = performance.now()
+    flushSync(() => {
+      setError("")
+      setCameFrom(from)
+      setView("basic")
+    })
+    if (from === "billing") submit.current?.focus()
+  }
+
+  async function handleCreate() {
+    if (!isComplete || !currency || !terms) return
+    if (performance.now() - viewChangedAt.current < SETTLE_MS) return
     setSubmitting(true)
     setError("")
-
     try {
-      // Create client first if new
-      let resolvedClientId: Id<"clients">
-      let createdNewClient = false
-      if (isNewClient) {
-        resolvedClientId = await createClient({
-          name: newClientName.trim(),
-          currency: currency as typeof CURRENCIES[number],
-          ...(newClientContactName.trim() ? { billingName: newClientContactName.trim() } : {}),
-          ...(newClientEmail.trim() ? { billingEmail: newClientEmail.trim() } : {}),
-        })
-        createdNewClient = true
-      } else {
-        resolvedClientId = clientId as Id<"clients">
+      let clientId: Id<"clients">
+      if (newClientName !== undefined) clientId = await createClient(createClientArgs(newClientName, values, currency))
+      else if (existing) clientId = existing._id
+      else return
+
+      let projectId: Id<"projects">
+      try {
+        projectId = await createProject(createProjectArgs(values, clientId, terms))
+      } catch (projectError) {
+        // Nobody asked for a client without its project, and its name would be taken at the next try.
+        if (newClientName !== undefined) {
+          await removeClient({ id: clientId }).catch((err) => toastError(err, "Failed to clean up client"))
+        }
+        throw projectError
       }
 
-      let newId: Id<"projects">
-      try {
-        newId = await createProject({
-          clientId: resolvedClientId,
-        name: name.trim(),
-        billingType,
-        code: code.trim() || undefined,
-        teamMembers: teamMembers.length > 0 ? teamMembers : undefined,
-        ...(billingType === "fixed" ? {
-          fixedPrice: parseFloat(fixedPrice) || 0,
-          ...(Object.keys(categoryEstimates).length > 0
-            ? {
-                categoryEstimates: Object.entries(categoryEstimates)
-                  .map(([workCategoryId, hoursStr]) => ({
-                    workCategoryId: workCategoryId as Id<"workCategories">,
-                    estimatedMinutes: Math.round((parseFloat(hoursStr) || 0) * 60),
-                  }))
-                  .filter((e) => e.estimatedMinutes > 0),
-              }
-            : {}),
-        } : {}),
-        ...(billingType === "retainer" ? {
-          includedMinutesPerMonth: Math.round((parseFloat(monthlyHours) || 0) * 60),
-          monthlyFee: parseFloat(monthlyFee) || 0,
-          overageRate: parseFloat(overageRate) || 0,
-          startDate: retainerStartDate ? formatDateToYMD(retainerStartDate) : "",
-          cycleLength: parseInt(cycleLength) || 1,
-          rolloverEnabled,
-        } : {}),
-      })
-      } catch (projectErr) {
-        // Rollback: delete orphan client if we just created it
-        if (createdNewClient) {
-          try {
-            await removeClient({ id: resolvedClientId })
-          } catch (rollbackErr) {
-            toastError(rollbackErr, "Failed to clean up client")
-          }
-        }
-        throw projectErr
+      if (newClientName !== undefined) {
+        toastCreated(values.title.trim(), {
+          currency,
+          missing: rates ? rates.missing.people + (billsHours(billingType) ? rates.missing.work : 0) : 0,
+        })
       }
-      onOpenChange(false)
-      router.push(`/projects/${newId}`)
+      onClose()
+      router.push(`/projects/${projectId}`)
     } catch (err) {
       setError(extractErrorMessage(err, "Something went wrong"))
     } finally {
@@ -195,74 +154,67 @@ export function ProjectFormModal({ open, onOpenChange }: ProjectFormModalProps) 
     }
   }
 
-  function handleContinue() {
-    setError("")
-    setStep(2)
+  if (view === "rates" && currency) {
+    return <RatesView currency={currency} onDone={() => back("rates")} onBack={() => back("rates")} />
   }
 
-  return (
-    <FormModal open={open} onOpenChange={(v) => { if (!submitting) onOpenChange(v) }} size="xl">
-        {step === 1 && (
-          <>
-            <FormModalHeader>
-              <FormModalTitle>New project</FormModalTitle>
-              <FormModalDescription srOnly>
-                Add a new project to start tracking time and budgets.
-              </FormModalDescription>
-            </FormModalHeader>
-            <ProjectFormStepBasic
-              clientId={clientId}
-              setClientId={handleClientIdChange}
-              newClientName={newClientName}
-              setNewClientName={setNewClientName}
-              newClientContactName={newClientContactName}
-              setNewClientContactName={setNewClientContactName}
-              newClientEmail={newClientEmail}
-              setNewClientEmail={setNewClientEmail}
-              name={name}
-              setName={setName}
-              code={code}
-              setCode={setCode}
-              billingType={billingType}
-              setBillingType={handleBillingTypeChange}
-              currency={currency}
-              setCurrency={setCurrency}
-              teamMembers={teamMembers}
-              setTeamMembers={setTeamMembers}
-              onContinue={handleContinue}
-              onCreateNonBillable={handleSubmit}
-              submitting={submitting}
-              error={error}
-            />
-          </>
-        )}
+  if (view === "billing" && currency) {
+    return (
+      <FormModalView
+        key="billing"
+        title={BILLING_TYPES.find((type) => type.value === billingType)?.label}
+        onBack={() => back("billing")}
+        onSubmit={handleCreate}
+        submitLabel="Create project"
+        submitDisabled={!isComplete || !terms}
+        backRef={backArrow}
+        busy={submitting}
+        error={error}
+        enter="forward"
+      >
+        <p className="px-3 wrap-anywhere text-muted-foreground sm:px-4">
+          {values.title.trim()} for {newClientName ?? existing?.name}
+        </p>
+        <ProjectFormStepBilling
+          billingType={billingType}
+          currency={currency}
+          values={billing}
+          onChange={(part: Partial<BillingValues>) => setBilling((before) => ({ ...before, ...part }))}
+          rates={rates}
+          categories={categories}
+        />
+      </FormModalView>
+    )
+  }
 
-        {step === 2 && billingType !== "non_billable" && (
-          <ProjectFormStepBilling
-              billingType={billingType}
-              currency={currency}
-              fixedPrice={fixedPrice}
-              setFixedPrice={setFixedPrice}
-              categoryEstimates={categoryEstimates}
-              setCategoryEstimates={setCategoryEstimates}
-              monthlyHours={monthlyHours}
-              setMonthlyHours={setMonthlyHours}
-              monthlyFee={monthlyFee}
-              setMonthlyFee={setMonthlyFee}
-              overageRate={overageRate}
-              setOverageRate={setOverageRate}
-              retainerStartDate={retainerStartDate}
-              setRetainerStartDate={setRetainerStartDate}
-              cycleLength={cycleLength}
-              setCycleLength={setCycleLength}
-              rolloverEnabled={rolloverEnabled}
-              setRolloverEnabled={setRolloverEnabled}
-              onBack={() => { setError(""); setStep(1) }}
-              onSubmit={handleSubmit}
-              submitting={submitting}
-              error={error}
-            />
-        )}
-    </FormModal>
+  const isNonBillable = billingType === "non_billable"
+  return (
+    <FormModalView
+      key="basic"
+      title="New project"
+      onSubmit={isNonBillable ? handleCreate : openBilling}
+      submitLabel={isNonBillable ? "Create project" : "Continue"}
+      submitDisabled={!isComplete}
+      submitRef={submit}
+      busy={submitting}
+      error={error}
+      enter={cameFrom && "back"}
+    >
+      <ProjectFormStepBasic
+        values={values}
+        onChange={change}
+        onClientChange={chooseClient}
+        onBillingTypeChange={chooseBillingType}
+        clients={clients}
+        members={members}
+        currency={currency}
+        onCurrencyChange={setPickedCurrency}
+        defaultCurrency={defaultCurrency}
+        rates={rates}
+        inUse={inUse}
+        onOpenRates={() => setView("rates")}
+        focusRates={cameFrom === "rates"}
+      />
+    </FormModalView>
   )
 }

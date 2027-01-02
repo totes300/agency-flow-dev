@@ -1,361 +1,302 @@
 "use client"
 
-import { useQuery } from "convex/react"
-import { api } from "@/convex/_generated/api"
-import type { Id } from "@/convex/_generated/dataModel"
-import { Button } from "@/components/ui/button"
-import { Field, FieldLabel, FieldDescription } from "@/components/ui/field"
+import { useState } from "react"
+import { CalendarIcon } from "lucide-react"
+
+import type { CurrencyRates } from "@/components/currency/use-currency-rates"
 import {
-  FormModalBody,
-  FormModalFooter,
-  FormModalHeader,
-  FormModalTitle,
-  FormModalDescription,
-} from "@/components/ui/form-modal"
-import { Input } from "@/components/ui/input"
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group"
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+  isNotAmount,
+  isNotHours,
+  restingHours,
+  totalEstimate,
+  type BillingType,
+  type BillingValues,
+} from "@/components/projects/project-form-values"
+import { AmountInput } from "@/components/ui/amount-input"
+import { Calendar } from "@/components/ui/calendar"
+import { FormPanel, FormPanelButton, FormPanelRow, FormSection } from "@/components/ui/form-panel"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
-import { DatePicker } from "@/components/ui/date-picker"
-import { DialogClose } from "@/components/ui/dialog"
-import { ArrowLeftIcon, InfoIcon } from "lucide-react"
-import { formatCurrencyPrecise, formatHoursShort } from "@/lib/format"
-import type { BillingType } from "./project-form-step-basic"
+import type { Doc } from "@/convex/_generated/dataModel"
+import type { Currency } from "@/convex/lib/constants"
+import { billRateFor } from "@/convex/lib/rates"
+import { formatAmount, readAmount } from "@/lib/amount-input"
+import { formatCurrencyPrecise, formatHoursShort, formatTimestampDate, getCurrencySymbol } from "@/lib/format"
+import { cn } from "@/lib/utils"
 
-type StepBillingProps = {
-  billingType: Exclude<BillingType, "non_billable">
-  currency: string
-  // Fixed
-  fixedPrice: string
-  setFixedPrice: (v: string) => void
-  categoryEstimates: Record<string, string>
-  setCategoryEstimates: (fn: (prev: Record<string, string>) => Record<string, string>) => void
-  // Retainer
-  monthlyHours: string
-  setMonthlyHours: (v: string) => void
-  monthlyFee: string
-  setMonthlyFee: (v: string) => void
-  overageRate: string
-  setOverageRate: (v: string) => void
-  retainerStartDate: Date | undefined
-  setRetainerStartDate: (v: Date | undefined) => void
-  cycleLength: string
-  setCycleLength: (v: string) => void
-  rolloverEnabled: boolean
-  setRolloverEnabled: (v: boolean) => void
-  // Actions
-  onBack: () => void
-  onSubmit: () => void
-  submitting: boolean
-  error: string
+type StepProps = {
+  currency: Currency
+  values: BillingValues
+  onChange: (change: Partial<BillingValues>) => void
 }
 
-const BILLING_TITLES: Record<Exclude<BillingType, "non_billable">, { title: string; subtitle: string }> = {
-  fixed: { title: "Billing details", subtitle: "Set the price and scope estimates" },
-  t_and_m: { title: "Billing details", subtitle: "Rates are configured after creation" },
-  retainer: { title: "Billing details", subtitle: "Monthly recurring billing cycle" },
-}
+type WorkCategory = Pick<Doc<"workCategories">, "_id" | "name">
 
+/** The terms of the billing type that was chosen. */
 export function ProjectFormStepBilling({
   billingType,
-  currency,
-  fixedPrice,
-  setFixedPrice,
-  categoryEstimates,
-  setCategoryEstimates,
-  monthlyHours,
-  setMonthlyHours,
-  monthlyFee,
-  setMonthlyFee,
-  overageRate,
-  setOverageRate,
-  retainerStartDate,
-  setRetainerStartDate,
-  cycleLength,
-  setCycleLength,
-  rolloverEnabled,
-  setRolloverEnabled,
-  onBack,
-  onSubmit,
-  submitting,
-  error,
-}: StepBillingProps) {
-  const cycleLengthNum = parseInt(cycleLength) || 1
+  rates,
+  categories,
+  ...step
+}: StepProps & {
+  billingType: BillingType
+  rates: CurrencyRates | undefined
+  categories: readonly WorkCategory[] | undefined
+}) {
+  if (billingType === "fixed") return <FixedTerms {...step} categories={categories} />
+  if (billingType === "retainer") return <RetainerTerms {...step} />
+  return <HourlyPrices currency={step.currency} rates={rates} />
+}
 
-  const { title, subtitle } = BILLING_TITLES[billingType]
+function FixedTerms({
+  currency,
+  values,
+  onChange,
+  categories,
+}: StepProps & { categories: readonly WorkCategory[] | undefined }) {
+  const hours = totalEstimate(values.estimates)
+  const price = readAmount(values.price) ?? 0
+  const expectedRate = hours > 0 && price > 0 ? price / hours : null
 
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault()
-        onSubmit()
-      }}
-    >
-      <FormModalHeader
-        leading={
-          <Button
-            type="button"
-            onClick={onBack}
-            variant="quiet"
-            size="icon-sm"
-            aria-label="Back"
-          >
-            <ArrowLeftIcon />
-          </Button>
+    <>
+      <BigAmount
+        label="Project price"
+        currency={currency}
+        value={values.price}
+        onValueChange={(price) => onChange({ price })}
+      />
+      <FormSection
+        title="Estimated hours"
+        description="Optional"
+        hint={
+          categories?.length === 0
+            ? "No work categories yet. You can add estimates later."
+            : "Shows the expected hourly rate, and later when the work takes longer than planned."
         }
       >
-        <FormModalTitle>{title}</FormModalTitle>
-        <FormModalDescription>{subtitle}</FormModalDescription>
-      </FormModalHeader>
-
-      <FormModalBody>
-        {/* Fixed fee fields */}
-        {billingType === "fixed" && (
-          <>
-            <Field>
-              <FieldLabel htmlFor="fixed-price">Fixed fee</FieldLabel>
-              <InputGroup className="w-48">
-                <InputGroupInput
-                  id="fixed-price"
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  value={fixedPrice}
-                  onChange={(e) => setFixedPrice(e.target.value)}
-                  placeholder="10000"
-                  autoFocus
-                />
-                <InputGroupAddon align="inline-end">{currency}</InputGroupAddon>
-              </InputGroup>
-              <FieldDescription>
-                The sold project price. Used to calculate profit and effective rate.
-              </FieldDescription>
-            </Field>
-            <FixedScopeFieldset
-              fixedPrice={fixedPrice}
-              currency={currency}
-              categoryEstimates={categoryEstimates}
-              setCategoryEstimates={setCategoryEstimates}
-            />
-          </>
-        )}
-
-        {/* T&M — no rate inputs at creation time */}
-        {billingType === "t_and_m" && (
-          <div className="flex items-start gap-3 rounded-md border bg-muted-subtle p-4">
-            <InfoIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-            <p className="text-sm text-muted-foreground">
-              Billing rates can be configured per category after creating the project.
-            </p>
-          </div>
-        )}
-
-        {/* Retainer fields */}
-        {billingType === "retainer" && (
-          <>
-            <div className="grid gap-6 sm:grid-cols-2">
-              <Field>
-                <FieldLabel htmlFor="monthly-hours">Monthly hours</FieldLabel>
-                <InputGroup>
-                  <InputGroupInput
-                    id="monthly-hours"
-                    type="number"
-                    min="0.5"
-                    step="0.5"
-                    value={monthlyHours}
-                    onChange={(e) => setMonthlyHours(e.target.value)}
-                    placeholder="10"
-                    autoFocus
-                  />
-                  <InputGroupAddon align="inline-end">h/mo</InputGroupAddon>
-                </InputGroup>
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="monthly-fee">Monthly fee</FieldLabel>
-                <InputGroup>
-                  <InputGroupInput
-                    id="monthly-fee"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={monthlyFee}
-                    onChange={(e) => setMonthlyFee(e.target.value)}
-                    placeholder="2000"
-                  />
-                  <InputGroupAddon align="inline-end">{currency}</InputGroupAddon>
-                </InputGroup>
-              </Field>
-            </div>
-
-            <Field>
-              <FieldLabel htmlFor="overage-rate">Overage rate</FieldLabel>
-              <InputGroup className="w-48">
-                <InputGroupInput
-                  id="overage-rate"
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  value={overageRate}
-                  onChange={(e) => setOverageRate(e.target.value)}
-                  placeholder="150"
-                />
-                <InputGroupAddon align="inline-end">{currency}/h</InputGroupAddon>
-              </InputGroup>
-              <FieldDescription>
-                Hourly rate charged for hours exceeding the monthly budget.
-              </FieldDescription>
-            </Field>
-
-            <div className="grid gap-6 sm:grid-cols-2">
-              <Field>
-                <FieldLabel htmlFor="ret-start-date">Start date</FieldLabel>
-                <DatePicker
-                  id="ret-start-date"
-                  value={retainerStartDate}
-                  onChange={setRetainerStartDate}
-                  placeholder="Pick start date"
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="cycle-length">Cycle length</FieldLabel>
-                <Select value={cycleLength} onValueChange={setCycleLength}>
-                  <SelectTrigger id="cycle-length">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => (
-                        <SelectItem key={n} value={String(n)}>
-                          {n} {n === 1 ? "month" : "months"}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-              </Field>
-            </div>
-
-            {/* Rollover — only shown when cycle >= 2 months */}
-            {cycleLengthNum >= 2 && (
-              <Field orientation="horizontal" className="rounded-md border bg-muted-subtle p-3">
-                <FieldLabel htmlFor="rollover-toggle" className="font-normal">Rollover</FieldLabel>
-                <Switch
-                  id="rollover-toggle"
-                  checked={rolloverEnabled}
-                  onCheckedChange={setRolloverEnabled}
-                />
-                <FieldDescription className="flex items-start gap-1.5">
-                  <InfoIcon className="mt-0.5 size-3 shrink-0" />
-                  {rolloverEnabled
-                    ? "Unused hours carry forward within each cycle. Forfeited at cycle end."
-                    : "Each month is independent. Overage billed monthly."
-                  }
-                </FieldDescription>
-              </Field>
+        {categories?.length === 0 ? null : (
+          <FormPanel aria-busy={categories === undefined}>
+            {categories === undefined
+              ? [0, 1, 2].map((row) => <LoadingRow key={row} />)
+              : categories.map((category) => (
+                  <FormPanelRow
+                    key={category._id}
+                    wide
+                    label={category.name}
+                    htmlFor={`project-estimate-${category._id}`}
+                    className="pr-2.5 sm:pr-2.5"
+                  >
+                    <HoursInput
+                      id={`project-estimate-${category._id}`}
+                      aria-label={`Hours for ${category.name}`}
+                      unit="h"
+                      placeholder="0"
+                      value={values.estimates[category._id] ?? ""}
+                      onValueChange={(text) => onChange({ estimates: { ...values.estimates, [category._id]: text } })}
+                    />
+                  </FormPanelRow>
+                ))}
+            {categories === undefined ? null : (
+              <FormPanelRow className="justify-between pr-4 text-muted-foreground tabular-nums sm:pr-5">
+                <span>Total {formatHoursShort(Math.round(hours * 60))}</span>
+                {expectedRate === null ? null : (
+                  <span>
+                    Expected rate{" "}
+                    <span className="font-medium text-foreground">{formatCurrencyPrecise(expectedRate, currency)}/h</span>
+                  </span>
+                )}
+              </FormPanelRow>
             )}
-          </>
+          </FormPanel>
         )}
-
-        {error && <p className="text-sm text-destructive">{error}</p>}
-      </FormModalBody>
-
-      <FormModalFooter>
-        <DialogClose asChild>
-          <Button type="button" variant="outline" disabled={submitting}>
-            Cancel
-          </Button>
-        </DialogClose>
-        <Button type="submit" disabled={submitting}>
-          {submitting ? "Creating..." : "Create project"}
-        </Button>
-      </FormModalFooter>
-    </form>
+      </FormSection>
+    </>
   )
 }
 
-/**
- * Per-category scope estimate rows for Fixed project creation. Compact, optional —
- * user can skip and every row defaults to 0. The hint at the bottom computes a
- * live Expected rate so the agency sees "ezért adom el az órát" before creating.
- */
-function FixedScopeFieldset({
-  fixedPrice,
-  currency,
-  categoryEstimates,
-  setCategoryEstimates,
-}: {
-  fixedPrice: string
-  currency: string
-  categoryEstimates: Record<string, string>
-  setCategoryEstimates: (
-    fn: (prev: Record<string, string>) => Record<string, string>,
-  ) => void
-}) {
-  const categories = useQuery(api.workCategories.list, { includeArchived: false })
-
-  const totalHours = Object.values(categoryEstimates).reduce(
-    (sum, h) => sum + (parseFloat(h) || 0),
-    0,
-  )
-  const priceNum = parseFloat(fixedPrice) || 0
-  const expectedRate = totalHours > 0 && priceNum > 0 ? priceNum / totalHours : null
-
+function HourlyPrices({ currency, rates }: { currency: Currency; rates: CurrencyRates | undefined }) {
   return (
-    <Field>
-      <FieldLabel>Scope estimates <span className="font-normal text-muted-foreground">(optional)</span></FieldLabel>
-      <FieldDescription>
-        Hours per category. Unlocks Expected hourly rate and scope-creep tracking after creation.
-      </FieldDescription>
-      {categories === undefined ? (
-        <div className="mt-2 h-24 rounded-md border bg-muted-subtle" />
-      ) : categories.length === 0 ? (
-        <p className="mt-2 text-sm text-muted-foreground">
-          No work categories yet. You can add estimates later.
-        </p>
-      ) : (
-        <div className="mt-2 flex flex-col gap-1 rounded-md border bg-background p-2">
-          {categories.map((cat: { _id: Id<"workCategories">; name: string }) => (
-            <div key={cat._id} className="grid grid-cols-[1fr_auto] items-center gap-3 px-1 py-0.5">
-              <span className="text-sm">{cat.name}</span>
-              <Input
-                type="number"
-                min="0"
-                step="0.5"
-                value={categoryEstimates[cat._id.toString()] ?? ""}
-                onChange={(e) =>
-                  setCategoryEstimates((prev) => ({
-                    ...prev,
-                    [cat._id.toString()]: e.target.value,
-                  }))
-                }
-                placeholder="0"
-                aria-label={`Hours for ${cat.name}`}
-                inputSize="sm"
-                className="w-24 text-right tabular-nums"
-              />
-            </div>
-          ))}
-          <div className="mt-1 flex items-center justify-between border-t px-1 pt-2 text-xs">
-            <span className="text-muted-foreground">
-              Total {formatHoursShort(Math.round(totalHours * 60))}
-              {expectedRate !== null && (
-                <> · Expected rate <span className="font-medium text-foreground tabular-nums">{formatCurrencyPrecise(expectedRate, currency)}/h</span></>
-              )}
-            </span>
-          </div>
-        </div>
-      )}
-    </Field>
+    <FormSection title="Hourly prices" hint="You can change these for this project once it’s created.">
+      <FormPanel aria-busy={rates === undefined}>
+        {rates === undefined ? (
+          [0, 1, 2].map((row) => <LoadingRow key={row} />)
+        ) : rates.work.length === 0 ? (
+          <FormPanelRow className="text-muted-foreground">No work categories yet</FormPanelRow>
+        ) : (
+          rates.work.map((category) => {
+            const price = billRateFor(category.billRate, rates.fallback)
+            return (
+              <FormPanelRow key={category.workCategoryId} className="justify-between pr-3 sm:pr-4">
+                <span className="min-w-0 truncate">{category.name}</span>
+                <span className={cn("shrink-0 tabular-nums", price === null && "text-muted-foreground")}>
+                  {price === null ? "Not set" : `${currency} ${formatAmount(price)}`}
+                </span>
+              </FormPanelRow>
+            )
+          })
+        )}
+      </FormPanel>
+    </FormSection>
   )
 }
+
+function RetainerTerms({ currency, values, onChange }: StepProps) {
+  return (
+    <>
+      <BigAmount
+        label="Monthly fee"
+        currency={currency}
+        value={values.monthlyFee}
+        onValueChange={(monthlyFee) => onChange({ monthlyFee })}
+      />
+      <FormSection hint="Hours above the monthly ones are billed at the overage rate.">
+        <FormPanel>
+          <FormPanelRow wide label="Hours a month" htmlFor="project-monthly-hours" className="pr-2.5 sm:pr-2.5">
+            <HoursInput
+              id="project-monthly-hours"
+              unit="h"
+              placeholder="20"
+              value={values.monthlyHours}
+              onValueChange={(monthlyHours) => onChange({ monthlyHours })}
+            />
+          </FormPanelRow>
+          <FormPanelRow wide label="Overage rate" htmlFor="project-overage-rate" className="pr-2.5 sm:pr-2.5">
+            <AmountInput
+              id="project-overage-rate"
+              aria-label={`Overage rate, ${currency} per hour`}
+              sign={getCurrencySymbol(currency)}
+              unit="/h"
+              placeholder="–"
+              value={values.overageRate}
+              onValueChange={(overageRate) => onChange({ overageRate })}
+              aria-invalid={isNotAmount(values.overageRate) || undefined}
+            />
+          </FormPanelRow>
+        </FormPanel>
+      </FormSection>
+      <FormSection
+        hint={
+          values.cycleLength < 2
+            ? undefined
+            : values.rollover
+              ? "Unused hours carry forward within each cycle and are lost at its end."
+              : "Each month is independent, and its overage is billed monthly."
+        }
+      >
+        <FormPanel>
+          <FormPanelRow label="Start date" labelId="project-start-date-label">
+            <StartDate value={values.startDate} onChange={(startDate) => onChange({ startDate })} />
+          </FormPanelRow>
+          <FormPanelRow label="Cycle length" htmlFor="project-cycle-length">
+            <Select
+              value={String(values.cycleLength)}
+              onValueChange={(months) => onChange({ cycleLength: Number(months) })}
+            >
+              <SelectTrigger id="project-cycle-length" variant="ghost" className="min-w-0 flex-1 px-2 hover:bg-muted">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {Array.from({ length: 12 }, (_, index) => index + 1).map((months) => (
+                    <SelectItem key={months} value={String(months)}>
+                      {months} {months === 1 ? "month" : "months"}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </FormPanelRow>
+          {values.cycleLength >= 2 ? (
+            <FormPanelRow wide label="Roll over unused hours" htmlFor="project-rollover">
+              <Switch
+                id="project-rollover"
+                checked={values.rollover}
+                onCheckedChange={(rollover) => onChange({ rollover })}
+              />
+            </FormPanelRow>
+          ) : null}
+        </FormPanel>
+      </FormSection>
+    </>
+  )
+}
+
+/** The one amount a project is about. Takes the focus. */
+function BigAmount({
+  label,
+  currency,
+  value,
+  onValueChange,
+}: {
+  label: string
+  currency: Currency
+  value: string
+  onValueChange: (text: string) => void
+}) {
+  return (
+    <FormSection title={label}>
+      <FormPanel>
+        <AmountInput
+          autoFocus
+          aria-label={`${label}, ${currency}`}
+          unit={currency}
+          placeholder="0"
+          value={value}
+          onValueChange={onValueChange}
+          aria-invalid={isNotAmount(value) || undefined}
+          className="h-auto w-full rounded-xl border-0 bg-transparent px-3 py-4 sm:w-full sm:px-4 [&_[data-slot=input-group-addon]]:text-base [&_input]:h-10 [&_input]:px-0 [&_input]:text-left [&_input]:text-3xl [&_input]:font-semibold [&_input]:tracking-tight"
+        />
+      </FormPanel>
+    </FormSection>
+  )
+}
+
+function HoursInput({ value, onValueChange, ...props }: React.ComponentProps<typeof AmountInput>) {
+  return (
+    <AmountInput
+      value={value}
+      onValueChange={onValueChange}
+      onBlur={() => {
+        if (restingHours(value) !== value) onValueChange(restingHours(value))
+      }}
+      aria-invalid={isNotHours(value) || undefined}
+      {...props}
+    />
+  )
+}
+
+function StartDate({ value, onChange }: { value: Date | undefined; onChange: (date: Date) => void }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <FormPanelButton id="project-start-date" labelId="project-start-date-label" icon={<CalendarIcon />}>
+          {value ? formatTimestampDate(value.getTime()) : <span className="text-muted-foreground">Pick a date</span>}
+        </FormPanelButton>
+      </PopoverTrigger>
+      <PopoverContent align="start" collisionPadding={12} aria-label="Start date" className="w-auto p-0">
+        <Calendar
+          mode="single"
+          autoFocus
+          defaultMonth={value}
+          selected={value}
+          onSelect={(date) => {
+            // Undefined is a press on the chosen day: it stays.
+            if (date) onChange(date)
+            setOpen(false)
+          }}
+        />
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+const LoadingRow = () => (
+  <FormPanelRow className="justify-between pr-4">
+    <Skeleton className="h-4 w-28" />
+    <Skeleton className="h-4 w-16" />
+  </FormPanelRow>
+)

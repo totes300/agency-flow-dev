@@ -1,5 +1,6 @@
-import { query, mutation, type QueryCtx } from "./_generated/server";
+import { query, mutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
+import type { Id } from "./_generated/dataModel";
 import { requireAdmin, type AuthContext } from "./lib/auth";
 import { currencyValidator } from "./lib/validators";
 
@@ -31,6 +32,44 @@ export const listForCategory = query({
   },
 });
 
+type CategoryRate = { workCategoryId: Id<"workCategories">; defaultBillRate: number };
+
+/** Refuses the rates unless each is 0 or more and for a category of the org. */
+export async function checkCategoryRates(ctx: MutationCtx, orgId: string, rates: CategoryRate[]): Promise<void> {
+  if (rates.some((rate) => rate.defaultBillRate < 0)) {
+    throw new ConvexError("Bill rate cannot be negative");
+  }
+  for (const { workCategoryId } of rates) {
+    const category = await ctx.db.get(workCategoryId);
+    if (!category || category.orgId !== orgId) {
+      throw new ConvexError("Category not found");
+    }
+  }
+}
+
+/** Sets a category's bill rate in one currency. The caller checks it first (`checkCategoryRates`). */
+export async function upsertCategoryRate(
+  ctx: MutationCtx,
+  orgId: string,
+  { workCategoryId, currency, defaultBillRate }: CategoryRate & { currency: string },
+): Promise<Id<"categoryRates">> {
+  const existing = await ctx.db
+    .query("categoryRates")
+    .withIndex("by_orgId_workCategoryId_currency", (q) =>
+      q.eq("orgId", orgId).eq("workCategoryId", workCategoryId).eq("currency", currency)
+    )
+    .unique();
+
+  const now = Date.now();
+
+  if (existing) {
+    await ctx.db.patch(existing._id, { defaultBillRate, updatedAt: now });
+    return existing._id;
+  }
+
+  return await ctx.db.insert("categoryRates", { orgId, workCategoryId, currency, defaultBillRate, createdAt: now, updatedAt: now });
+}
+
 export const upsert = mutation({
   args: {
     workCategoryId: v.id("workCategories"),
@@ -40,41 +79,8 @@ export const upsert = mutation({
   handler: async (ctx, args) => {
     const { orgId } = await requireAdmin(ctx);
 
-    if (args.defaultBillRate < 0) {
-      throw new ConvexError("Bill rate cannot be negative");
-    }
-
-    // Verify category belongs to org
-    const category = await ctx.db.get(args.workCategoryId);
-    if (!category || category.orgId !== orgId) {
-      throw new ConvexError("Category not found");
-    }
-
-    const existing = await ctx.db
-      .query("categoryRates")
-      .withIndex("by_orgId_workCategoryId_currency", (q) =>
-        q.eq("orgId", orgId).eq("workCategoryId", args.workCategoryId).eq("currency", args.currency)
-      )
-      .unique();
-
-    const now = Date.now();
-
-    if (existing) {
-      await ctx.db.patch(existing._id, {
-        defaultBillRate: args.defaultBillRate,
-        updatedAt: now,
-      });
-      return existing._id;
-    }
-
-    return await ctx.db.insert("categoryRates", {
-      orgId,
-      workCategoryId: args.workCategoryId,
-      currency: args.currency,
-      defaultBillRate: args.defaultBillRate,
-      createdAt: now,
-      updatedAt: now,
-    });
+    await checkCategoryRates(ctx, orgId, [args]);
+    return await upsertCategoryRate(ctx, orgId, args);
   },
 });
 

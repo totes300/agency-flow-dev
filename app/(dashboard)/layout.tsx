@@ -1,5 +1,6 @@
 import { SidebarInset, SidebarTrigger } from "@/components/ui/sidebar"
 import { AppSidebar } from "@/components/app-sidebar"
+import { RatesDialogHost } from "@/components/currency/rates-dialog-host"
 import { InboxSidebar } from "@/components/inbox/inbox-sidebar"
 import { InboxSidebarProvider } from "@/components/inbox/inbox-sidebar-context"
 import { Separator } from "@/components/ui/separator"
@@ -71,6 +72,8 @@ export default function DashboardLayout({
           </TimerProvider>
           </SearchProvider>
         </InboxSidebarProvider>
+        {/* Opened from a toast, so it outlives the form and the page the toast came from. */}
+        <RatesDialogHost />
       </OnboardingGate>
       <Toaster />
     </>

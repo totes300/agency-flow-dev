@@ -1,251 +1,115 @@
 "use client"
 
-import { useState, useEffect, useRef } from "react"
-import { useMutation } from "convex/react"
-import { api } from "@/convex/_generated/api"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Separator } from "@/components/ui/separator"
-import { Textarea } from "@/components/ui/textarea"
-import { DialogClose } from "@/components/ui/dialog"
-import { Spinner } from "@/components/ui/spinner"
-import { Checkbox } from "@/components/ui/checkbox"
-import { ColorSwatchPicker } from "@/components/color-swatch-picker"
-import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field"
-import {
-  FormModal,
-  FormModalDescription,
-  FormModalFooter,
-  FormModalHeader,
-  FormModalTitle,
-} from "@/components/ui/form-modal"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
-import { Switch } from "@/components/ui/switch"
-import { ImageIcon, Trash2Icon } from "lucide-react"
-import { CLIENT_COLOR_NAMES, CURRENCIES } from "@/convex/lib/constants"
+import { useEffect, useRef, useState } from "react"
+import { useMutation, useQuery } from "convex/react"
+import { ChevronDownIcon } from "lucide-react"
+import { flushSync } from "react-dom"
 import { toast } from "sonner"
-import { extractErrorMessage } from "@/lib/toast-helpers"
-import Image from "next/image"
-import { validateLogoFile } from "@/lib/file-upload"
-import type { ClientColorName, Currency } from "@/convex/lib/constants"
+
+import {
+  BILLING_FIELDS,
+  clientFormValues,
+  createClientArgs,
+  isEmailOrEmpty,
+  prefixOf,
+  updateClientArgs,
+  type ClientFormValues,
+} from "@/components/clients/client-form-values"
+import { ClientLogoButton } from "@/components/clients/client-logo-button"
+import { CurrencyRows, currencyHint } from "@/components/currency/currency-rows"
+import { RatesView } from "@/components/currency/rates-view"
+import { toastCreated } from "@/components/currency/toast-created"
+import { useCurrencyRates } from "@/components/currency/use-currency-rates"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { FormModal, FormModalView } from "@/components/ui/form-modal"
+import { FormPanel, FormPanelRow, FormSection } from "@/components/ui/form-panel"
+import { Input } from "@/components/ui/input"
+import { RadioGroup, RadioGroupHue } from "@/components/ui/radio-group"
+import { Switch } from "@/components/ui/switch"
+import { Textarea } from "@/components/ui/textarea"
+import { api } from "@/convex/_generated/api"
 import type { Doc, Id } from "@/convex/_generated/dataModel"
+import { CLIENT_COLOR_NAMES, type ClientColorName, type Currency } from "@/convex/lib/constants"
+import { generateClientPrefix } from "@/convex/lib/helpers"
+import { extractErrorMessage } from "@/lib/toast-helpers"
 
 type ClientFormModalProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** The client to edit; left out for a new one. */
   client?: (Doc<"clients"> & { logoUrl?: string | null }) | null
-  defaultCurrency?: string
 }
 
-export function ClientFormModal({ open, onOpenChange, client, defaultCurrency = "USD" }: ClientFormModalProps) {
+export function ClientFormModal(props: ClientFormModalProps) {
+  // Every opening starts from the client as it is now.
+  const [wasOpen, setWasOpen] = useState(props.open)
+  const [visit, setVisit] = useState(0)
+  if (props.open !== wasOpen) {
+    setWasOpen(props.open)
+    if (props.open) setVisit(visit + 1)
+  }
+  return <ClientFormDialog key={visit} {...props} />
+}
+
+function ClientFormDialog({ open, onOpenChange, ...props }: ClientFormModalProps) {
   const createClient = useMutation(api.clients.create)
   const updateClient = useMutation(api.clients.update)
-  const generateUploadUrl = useMutation(api.clients.generateUploadUrl)
   const removeClientLogo = useMutation(api.clients.removeClientLogo)
+  const settings = useQuery(api.orgSettings.get, {})
 
-  const isEdit = Boolean(client)
+  // The page forgets the client as soon as it closes the form, which is still fading out then.
+  const [client] = useState(props.client ?? null)
+  const [values, setValues] = useState(() => clientFormValues(client))
+  const [pickedCurrency, setPickedCurrency] = useState<Currency>()
+  const logo = useLogo(client)
 
-  // General
-  const [name, setName] = useState("")
-  const [currency, setCurrency] = useState(defaultCurrency)
-  const [prefix, setPrefix] = useState("")
-  const [usePrefix, setUsePrefix] = useState(false)
-  // Undefined for a new client: the server picks one
-  const [color, setColor] = useState<ClientColorName>()
-  // Logo
-  const [logoPreview, setLogoPreview] = useState<string | null>(null)
-  const [pendingLogoFile, setPendingLogoFile] = useState<File | null>(null)
-  const [removeExistingLogo, setRemoveExistingLogo] = useState(false)
-  const [uploading, setUploading] = useState(false)
-  const fileInputRef = useRef<HTMLInputElement>(null)
-  const logoPreviewUrlRef = useRef<string | null>(null)
-  // Only of a client that exists
-  const [noAutomaticEmail, setNoAutomaticEmail] = useState(false)
-  // Billing
-  const [billingName, setBillingName] = useState("")
-  const [taxId, setTaxId] = useState("")
-  const [billingEmail, setBillingEmail] = useState("")
-  const [billingCountry, setBillingCountry] = useState("")
-  const [billingCity, setBillingCity] = useState("")
-  const [billingZip, setBillingZip] = useState("")
-  const [billingStreet, setBillingStreet] = useState("")
-  const [billingStreet2, setBillingStreet2] = useState("")
-  // Notes
-  const [notes, setNotes] = useState("")
+  const [view, setView] = useState<"form" | "rates">("form")
+  const [cameBack, setCameBack] = useState(false)
+  const [isBillingOpen, setBillingOpen] = useState(false)
+  const billing = useRef<HTMLDivElement>(null)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState("")
 
-  // Resolve logo from the client prop (parent already enriches with logoUrl)
-  const resolvedLogoUrl = client?.logoUrl ?? null
-  const resolvedLogoStorageId = client?.logoStorageId ?? null
+  const defaultCurrency = settings === undefined ? undefined : ((settings?.defaultCurrency ?? "USD") as Currency)
+  const currency = client ? (client.currency as Currency) : (pickedCurrency ?? defaultCurrency)
+  const { rates, inUse } = useCurrencyRates(open ? currency : undefined)
 
-  const prevOpenRef = useRef(false)
-  useEffect(() => {
-    const justOpened = open && !prevOpenRef.current
-    prevOpenRef.current = open
+  function set<Key extends keyof ClientFormValues>(key: Key, value: ClientFormValues[Key]) {
+    setValues((before) => ({ ...before, [key]: value }))
+  }
 
-    if (!justOpened) return
+  function back() {
+    setCameBack(true)
+    setView("form")
+  }
 
-    if (client) {
-      setName(client.name)
-      setCurrency(client.currency)
-      setPrefix(client.prefix ?? client.invoicePrefix ?? "")
-      setUsePrefix(client.usePrefix ?? false)
-      setColor(client.color)
-      setNoAutomaticEmail(client.noAutomaticEmail ?? false)
-      setBillingName(client.billingName ?? "")
-      setTaxId(client.taxId ?? "")
-      setBillingEmail(client.billingEmail ?? "")
-      setBillingCountry(client.billingCountry ?? "")
-      setBillingCity(client.billingCity ?? "")
-      setBillingZip(client.billingZip ?? "")
-      setBillingStreet(client.billingStreet ?? "")
-      setBillingStreet2(client.billingStreet2 ?? "")
-      setNotes(client.notes ?? "")
-    } else {
-      setName("")
-      setCurrency(defaultCurrency)
-      setPrefix("")
-      setUsePrefix(false)
-      setColor(undefined)
-      setBillingName("")
-      setTaxId("")
-      setBillingEmail("")
-      setBillingCountry("")
-      setBillingCity("")
-      setBillingZip("")
-      setBillingStreet("")
-      setBillingStreet2("")
-      setNotes("")
-    }
-    if (logoPreviewUrlRef.current) {
-      URL.revokeObjectURL(logoPreviewUrlRef.current)
-      logoPreviewUrlRef.current = null
-    }
-    setLogoPreview(null)
-    setPendingLogoFile(null)
-    setRemoveExistingLogo(false)
-    setError("")
-  }, [open, client, defaultCurrency])
-
-  function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    if (!file) return
-    e.target.value = ""
-
-    const validationError = validateLogoFile(file)
-    if (validationError) {
-      toast.error(validationError)
+  async function handleSubmit() {
+    if (!currency) return
+    if (!isEmailOrEmpty(values.billingEmail)) {
+      // Folded away, the field is not in the form, and the browser did not check it.
+      flushSync(() => setBillingOpen(true))
+      const field = billing.current?.querySelector<HTMLInputElement>("input[type=email]")
+      field?.focus()
+      field?.reportValidity()
       return
     }
-
-    if (logoPreviewUrlRef.current) {
-      URL.revokeObjectURL(logoPreviewUrlRef.current)
-    }
-    const url = URL.createObjectURL(file)
-    logoPreviewUrlRef.current = url
-    setPendingLogoFile(file)
-    setLogoPreview(url)
-  }
-
-  function handleRemoveLogo() {
-    if (logoPreviewUrlRef.current) {
-      URL.revokeObjectURL(logoPreviewUrlRef.current)
-      logoPreviewUrlRef.current = null
-    }
-    setPendingLogoFile(null)
-    setLogoPreview(null)
-    if (resolvedLogoStorageId) {
-      setRemoveExistingLogo(true)
-    }
-  }
-
-  async function uploadLogo(clientId: Id<"clients">) {
-    if (!pendingLogoFile) return
-
-    setUploading(true)
-    try {
-      const uploadUrl = await generateUploadUrl()
-      const response = await fetch(uploadUrl, {
-        method: "POST",
-        headers: { "Content-Type": pendingLogoFile.type },
-        body: pendingLogoFile,
-      })
-      if (!response.ok) throw new Error("Upload failed")
-      const json = await response.json()
-      const storageId = json?.storageId
-      if (!storageId) throw new Error("Upload did not return a storage ID")
-
-      await updateClient({ id: clientId, logoStorageId: storageId })
-
-      // Remove old logo after successful update
-      if (resolvedLogoStorageId) {
-        void removeClientLogo({ clientId, storageId: resolvedLogoStorageId }).catch((err) => {
-          toast.error(extractErrorMessage(err, "Failed to clean up old logo"))
-        })
-      }
-    } catch (err) {
-      toast.error("Failed to upload logo")
-      throw err
-    } finally {
-      setUploading(false)
-    }
-  }
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    if (!name.trim()) return
-
     setSubmitting(true)
     setError("")
-
-    const payload = {
-      name: name.trim(),
-      currency: currency as Currency,
-      prefix: prefix.trim() || undefined,
-      usePrefix,
-      color,
-      billingName: billingName || undefined,
-      billingEmail: billingEmail || undefined,
-      billingCountry: billingCountry || undefined,
-      billingCity: billingCity || undefined,
-      billingZip: billingZip || undefined,
-      billingStreet: billingStreet || undefined,
-      billingStreet2: billingStreet2 || undefined,
-      taxId: taxId || undefined,
-      notes: notes || undefined,
-    }
-
     try {
-      if (isEdit && client) {
-        // Exclude currency from update — immutable after creation
-        const { currency: _currency, ...updateFields } = payload
-        const updatePayload = {
-          id: client._id,
-          ...updateFields,
-          noAutomaticEmail,
-          ...(removeExistingLogo && resolvedLogoStorageId && !pendingLogoFile
-            ? { logoStorageId: null as null }
-            : {}),
-        }
-        await updateClient(updatePayload)
-        if (removeExistingLogo && resolvedLogoStorageId && !pendingLogoFile) {
-          await removeClientLogo({ clientId: client._id, storageId: resolvedLogoStorageId })
-        } else if (pendingLogoFile) {
-          await uploadLogo(client._id)
-        }
+      if (client) {
+        const removedLogo = logo.isRemoved ? client.logoStorageId : undefined
+        await updateClient({ ...updateClientArgs(values, client), ...(removedLogo ? { logoStorageId: null } : {}) })
+        if (removedLogo) await removeClientLogo({ clientId: client._id, storageId: removedLogo })
+        else await logo.upload(client._id)
+        toast.success("Changes saved")
       } else {
-        const newId = await createClient(payload)
-        if (pendingLogoFile) {
-          await uploadLogo(newId)
-        }
+        const id = await createClient(createClientArgs(values, currency))
+        // The client is there even when its logo is not: trying again would only make a second one.
+        await logo.upload(id).catch(() => {})
+        toastCreated(values.name.trim(), {
+          currency,
+          missing: rates ? rates.missing.people + rates.missing.work : 0,
+        })
       }
       onOpenChange(false)
     } catch (err) {
@@ -255,284 +119,221 @@ export function ClientFormModal({ open, onOpenChange, client, defaultCurrency = 
     }
   }
 
-  // Which logo to show: pending preview > existing logo (unless flagged for removal) > nothing
-  const displayLogoUrl = logoPreview ?? (removeExistingLogo ? null : resolvedLogoUrl)
+  const prefixPlaceholder = client
+    ? prefixOf(client) || "Not set"
+    : values.name.trim()
+      ? generateClientPrefix(values.name)
+      : "From the name"
 
   return (
-    <FormModal
-      open={open}
-      onOpenChange={(v) => { if (!submitting) onOpenChange(v) }}
-      size="3xl"
-    >
-      <FormModalHeader>
-        <FormModalTitle>{isEdit ? "Edit client" : "New client"}</FormModalTitle>
-        <FormModalDescription>
-          {isEdit ? "Update client details and billing information." : "Add a new client to your organization."}
-        </FormModalDescription>
-      </FormModalHeader>
-
-      <form onSubmit={handleSubmit}>
-          <div className="flex flex-col gap-6 sm:flex-row sm:gap-0">
-            {/* ── Left column: Client ──────────────────── */}
-            <div className="flex flex-1 flex-col gap-6 sm:pr-8">
-              <p className="text-xs font-medium text-muted-foreground">
-                Client
-              </p>
-
-              {/* Logo */}
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".png,.jpg,.jpeg,.svg"
-                onChange={handleFileSelect}
-                className="hidden"
-                aria-label="Upload client logo"
-              />
-              <div className="flex items-center gap-3.5">
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  aria-label="Upload client logo"
-                  className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-dashed border-border bg-muted-subtle transition-colors hover:bg-muted focus-ring"
-                >
-                  {uploading ? (
-                    <Spinner className="m-auto size-4 text-muted-foreground" />
-                  ) : displayLogoUrl ? (
-                    <div className="relative size-full">
-                      <Image src={displayLogoUrl} alt="" fill className="object-contain" />
-                    </div>
-                  ) : (
-                    <ImageIcon className="m-auto size-4 text-subtle-foreground" />
-                  )}
-                </button>
-                <div className="flex flex-col gap-0.5">
-                  <div className="flex items-center gap-2">
-                    <Label className="cursor-pointer" onClick={() => fileInputRef.current?.click()}>
-                      Logo
-                    </Label>
-                    {displayLogoUrl && (
-                      <Button
-                        type="button"
-                        variant="quiet-destructive"
-                        size="icon-xs"
-                        aria-label="Remove logo"
-                        onClick={handleRemoveLogo}
-                      >
-                        <Trash2Icon />
-                      </Button>
-                    )}
-                  </div>
-                  <p className="text-2xs text-muted-foreground">PNG, JPG or SVG · Max 2MB</p>
-                </div>
-              </div>
-
-              {/* Client Name */}
-              <Field>
-                <FieldLabel htmlFor="client-name">Client name</FieldLabel>
-                <Input
-                  id="client-name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Acme Corp"
-                  autoFocus
-                />
-              </Field>
-
-              {/* Currency + Prefix — 50/50 */}
-              <div className="grid grid-cols-2 gap-4">
-                <Field>
-                  <FieldLabel htmlFor="client-currency">Currency</FieldLabel>
-                  <Select
-                    value={currency}
-                    onValueChange={setCurrency}
-                    disabled={isEdit}
-                  >
-                    <SelectTrigger id="client-currency">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {CURRENCIES.map((c) => (
-                        <SelectItem key={c} value={c}>{c}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="client-prefix">Prefix</FieldLabel>
-                  <Input
-                    id="client-prefix"
-                    value={prefix}
-                    onChange={(e) => setPrefix(e.target.value)}
-                    placeholder="Auto from name"
-                    maxLength={10}
-                  />
-                </Field>
-              </div>
-
-              {/* Use prefix toggle */}
-              <Field orientation="horizontal">
-                <Checkbox
-                  id="client-use-prefix"
-                  checked={usePrefix}
-                  onCheckedChange={(checked) => setUsePrefix(checked === true)}
-                />
-                <FieldLabel htmlFor="client-use-prefix" className="font-normal text-muted-foreground">
-                  Use prefix instead of full name in task lists
-                </FieldLabel>
-              </Field>
-
-              {/* Planner colour */}
-              {color ? (
-                <Field>
-                  <FieldLabel htmlFor="client-color">Color</FieldLabel>
-                  <ColorSwatchPicker
-                    id="client-color"
-                    labelled
-                    value={color}
-                    onChange={setColor}
-                    colors={CLIENT_COLOR_NAMES}
-                  />
-                  <FieldDescription>Shown on the Planner. New clients get one automatically.</FieldDescription>
-                </Field>
-              ) : null}
-
-              {isEdit ? (
-                <Field orientation="horizontal">
-                  <FieldContent>
-                    <FieldLabel htmlFor="client-no-automatic-email">No automatic emails</FieldLabel>
-                    <FieldDescription id="client-no-automatic-email-hint">Workflows send nothing to this client.</FieldDescription>
-                  </FieldContent>
-                  <Switch id="client-no-automatic-email" aria-describedby="client-no-automatic-email-hint" checked={noAutomaticEmail} onCheckedChange={setNoAutomaticEmail} />
-                </Field>
-              ) : null}
-
-              {/* Notes */}
-              <Field>
-                <FieldLabel htmlFor="client-notes">Notes</FieldLabel>
-                <Textarea
-                  id="client-notes"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Internal notes about this client..."
-                  rows={3}
-                />
-              </Field>
-            </div>
-
-            {/* ── Divider ──────────────────────────────── */}
-            <Separator orientation="vertical" className="mx-0 hidden h-auto sm:block" />
-            <Separator className="sm:hidden" />
-
-            {/* ── Right column: Billing ────────────────── */}
-            <div className="flex flex-1 flex-col gap-6 sm:pl-8">
-              <p className="text-xs font-medium text-muted-foreground">
-                Billing
-              </p>
-
-              {/* Company Name — 100% */}
-              <Field>
-                <FieldLabel htmlFor="billing-name">Company name</FieldLabel>
-                <Input
-                  id="billing-name"
-                  value={billingName}
-                  onChange={(e) => setBillingName(e.target.value)}
-                  placeholder="e.g. Acme Corporation Kft."
-                />
-              </Field>
-
-              {/* Billing Email — 100% */}
-              <Field>
-                <FieldLabel htmlFor="billing-email">Billing email</FieldLabel>
-                <Input
-                  id="billing-email"
-                  type="email"
-                  value={billingEmail}
-                  onChange={(e) => setBillingEmail(e.target.value)}
-                  placeholder="billing@example.com"
-                />
-              </Field>
-
-              {/* Tax ID — 100% */}
-              <Field>
-                <FieldLabel htmlFor="tax-id">Tax ID</FieldLabel>
-                <Input
-                  id="tax-id"
-                  value={taxId}
-                  onChange={(e) => setTaxId(e.target.value)}
-                  placeholder="e.g. HU12345678"
-                />
-              </Field>
-
-              {/* Country + Zip Code — 50/50 */}
-              <div className="grid grid-cols-2 gap-4">
-                <Field>
-                  <FieldLabel htmlFor="billing-country">Country</FieldLabel>
-                  <Input
-                    id="billing-country"
-                    value={billingCountry}
-                    onChange={(e) => setBillingCountry(e.target.value)}
-                    placeholder="e.g. Hungary"
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="billing-zip">Zip code</FieldLabel>
-                  <Input
-                    id="billing-zip"
-                    value={billingZip}
-                    onChange={(e) => setBillingZip(e.target.value)}
-                    placeholder="e.g. 1011"
-                  />
-                </Field>
-              </div>
-
-              {/* City — 100% */}
-              <Field>
-                <FieldLabel htmlFor="billing-city">City</FieldLabel>
-                <Input
-                  id="billing-city"
-                  value={billingCity}
-                  onChange={(e) => setBillingCity(e.target.value)}
-                  placeholder="e.g. Budapest"
-                />
-              </Field>
-
-              {/* Street Address — 100% */}
-              <Field>
-                <FieldLabel htmlFor="billing-street">Street address</FieldLabel>
-                <Input
-                  id="billing-street"
-                  value={billingStreet}
-                  onChange={(e) => setBillingStreet(e.target.value)}
-                  placeholder="e.g. Fő utca 1."
-                />
-              </Field>
-
-              {/* Address Line 2 — 100% */}
-              <Field>
-                <FieldLabel htmlFor="billing-street2">Address line 2</FieldLabel>
-                <Input
-                  id="billing-street2"
-                  value={billingStreet2}
-                  onChange={(e) => setBillingStreet2(e.target.value)}
-                  placeholder="Floor, suite, unit (optional)"
-                />
-              </Field>
-            </div>
+    <FormModal surface="sheet" open={open} onOpenChange={onOpenChange}>
+      {view === "rates" && currency ? (
+        <RatesView currency={currency} onDone={back} onBack={back} />
+      ) : (
+        <FormModalView
+          title={client ? "Edit client" : "New client"}
+          submitLabel={client ? "Save changes" : "Create client"}
+          submitDisabled={!values.name.trim() || !currency}
+          onSubmit={handleSubmit}
+          busy={submitting}
+          error={error}
+          enter={cameBack ? "back" : undefined}
+        >
+          <div className="flex items-center gap-3.5">
+            <ClientLogoButton
+              name={values.name}
+              logoUrl={logo.url}
+              uploading={logo.isUploading}
+              onSelect={logo.select}
+              onRemove={logo.remove}
+            />
+            <Input
+              variant="ghost"
+              inputSize="title"
+              value={values.name}
+              onChange={(event) => set("name", event.target.value)}
+              placeholder="Client name"
+              aria-label="Client name"
+              maxLength={200}
+              autoComplete="off"
+            />
           </div>
 
-          {error && <p className="mt-4 text-sm text-destructive">{error}</p>}
+          <FormSection
+            hint={
+              client
+                ? `Rates, hours and invoices use ${currency}. To bill in another currency, add a new client.`
+                : currencyHint(currency, rates)
+            }
+          >
+            <FormPanel>
+              <CurrencyRows
+                currency={currency}
+                onCurrencyChange={client ? undefined : setPickedCurrency}
+                rates={rates}
+                inUse={inUse}
+                defaultCurrency={defaultCurrency}
+                onOpenRates={() => setView("rates")}
+                focusRates={cameBack}
+              />
+              <FormPanelRow label="Prefix" htmlFor="client-prefix">
+                <Input
+                  id="client-prefix"
+                  variant="cell"
+                  value={values.prefix}
+                  onChange={(event) => set("prefix", event.target.value)}
+                  placeholder={prefixPlaceholder}
+                  maxLength={10}
+                  autoComplete="off"
+                />
+              </FormPanelRow>
+            </FormPanel>
+          </FormSection>
 
-          <FormModalFooter>
-            <DialogClose asChild>
-              <Button type="button" variant="outline" disabled={submitting}>
-                Cancel
-              </Button>
-            </DialogClose>
-            <Button type="submit" disabled={!name.trim() || submitting}>
-              {submitting ? "Saving..." : isEdit ? "Save changes" : "Create client"}
-            </Button>
-          </FormModalFooter>
-        </form>
+          {client ? (
+            <FormPanel>
+              <FormPanelRow label="Color" labelId="client-color-label">
+                <RadioGroup
+                  aria-labelledby="client-color-label"
+                  value={values.color ?? ""}
+                  onValueChange={(color) => set("color", color as ClientColorName)}
+                  className="flex flex-1 flex-wrap gap-1 py-2 pl-1"
+                >
+                  {CLIENT_COLOR_NAMES.map((color) => (
+                    <RadioGroupHue key={color} value={color} />
+                  ))}
+                </RadioGroup>
+              </FormPanelRow>
+              <FormPanelRow wide label="Show the prefix in task lists" htmlFor="client-use-prefix">
+                <Switch
+                  id="client-use-prefix"
+                  checked={values.usePrefix}
+                  onCheckedChange={(checked) => set("usePrefix", checked)}
+                />
+              </FormPanelRow>
+              <FormPanelRow wide label="Send automatic emails" htmlFor="client-automatic-emails">
+                <Switch
+                  id="client-automatic-emails"
+                  checked={values.automaticEmails}
+                  onCheckedChange={(checked) => set("automaticEmails", checked)}
+                />
+              </FormPanelRow>
+            </FormPanel>
+          ) : null}
+
+          <FormPanel>
+            <Collapsible
+              open={isBillingOpen}
+              onOpenChange={(next) => {
+                flushSync(() => setBillingOpen(next))
+                if (next) billing.current?.querySelector("input")?.focus()
+              }}
+            >
+              <CollapsibleTrigger className="group/fold flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors hover:bg-muted-subtle focus-ring sm:px-4">
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="font-medium">Billing details</span>
+                  <span className="truncate text-ui text-muted-foreground">
+                    {[values.billingName.trim(), values.billingCity.trim()].filter(Boolean).join(", ") ||
+                      "Company, tax ID and address for invoices"}
+                  </span>
+                </span>
+                <ChevronDownIcon
+                  aria-hidden
+                  className="size-4 shrink-0 text-subtle-foreground transition-transform ease-snap group-aria-expanded/fold:rotate-180 motion-reduce:transition-none"
+                />
+              </CollapsibleTrigger>
+              <CollapsibleContent ref={billing}>
+                {BILLING_FIELDS.map((field) => (
+                  <FormPanelRow key={field.key} label={field.label} htmlFor={`client-${field.key}`}>
+                    <Input
+                      id={`client-${field.key}`}
+                      variant="cell"
+                      type={"type" in field ? field.type : "text"}
+                      value={values[field.key]}
+                      onChange={(event) => set(field.key, event.target.value)}
+                      placeholder={field.placeholder}
+                      autoComplete="off"
+                    />
+                  </FormPanelRow>
+                ))}
+              </CollapsibleContent>
+            </Collapsible>
+          </FormPanel>
+
+          <FormPanel>
+            <Textarea
+              variant="panel"
+              rows={1}
+              value={values.notes}
+              onChange={(event) => set("notes", event.target.value)}
+              placeholder="Add a note for your team"
+              aria-label="Notes"
+            />
+          </FormPanel>
+        </FormModalView>
+      )}
     </FormModal>
   )
+}
+
+/** The logo while the form is open: nothing is uploaded or removed before the client is saved. */
+function useLogo(client: ClientFormModalProps["client"]) {
+  const generateUploadUrl = useMutation(api.clients.generateUploadUrl)
+  const updateClient = useMutation(api.clients.update)
+  const removeClientLogo = useMutation(api.clients.removeClientLogo)
+  const [picked, setPicked] = useState<{ file: File; url: string } | null>(null)
+  const [removedStored, setRemovedStored] = useState(false)
+  const [isUploading, setUploading] = useState(false)
+  const pickedUrl = useRef<string | null>(null)
+  const stored = client?.logoStorageId
+
+  function preview(file: File | null) {
+    if (pickedUrl.current) URL.revokeObjectURL(pickedUrl.current)
+    pickedUrl.current = file && URL.createObjectURL(file)
+    setPicked(file && pickedUrl.current ? { file, url: pickedUrl.current } : null)
+  }
+  useEffect(
+    () => () => {
+      if (pickedUrl.current) URL.revokeObjectURL(pickedUrl.current)
+    },
+    [],
+  )
+
+  return {
+    url: picked?.url ?? (removedStored ? null : (client?.logoUrl ?? null)),
+    isUploading,
+    /** The stored logo goes, and no other takes its place. */
+    isRemoved: removedStored && !picked,
+    select: preview,
+    remove() {
+      preview(null)
+      if (stored) setRemovedStored(true)
+    },
+    /** Uploads the picked file, if there is one. Says itself when it fails. */
+    async upload(clientId: Id<"clients">) {
+      if (!picked) return
+      setUploading(true)
+      try {
+        const response = await fetch(await generateUploadUrl(), {
+          method: "POST",
+          headers: { "Content-Type": picked.file.type },
+          body: picked.file,
+        })
+        if (!response.ok) throw new Error("Upload failed")
+        const storageId: Id<"_storage"> | undefined = (await response.json())?.storageId
+        if (!storageId) throw new Error("Upload did not return a storage ID")
+        await updateClient({ id: clientId, logoStorageId: storageId })
+        if (stored) {
+          void removeClientLogo({ clientId, storageId: stored }).catch((err) => {
+            toast.error(extractErrorMessage(err, "Failed to clean up old logo"))
+          })
+        }
+      } catch (err) {
+        toast.error("Failed to upload logo")
+        throw err
+      } finally {
+        setUploading(false)
+      }
+    },
+  }
 }
